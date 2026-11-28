@@ -51,12 +51,10 @@ object LocalRouteRuleValidator {
         val value = if (rule.type == LocalRuleType.IP_CIDR && parseIpv4Cidr(input) == null) {
             canonicalLegacyIpv4(input) ?: input
         } else input
-        validate(rule.type, value)
-        val canonical = when (rule.type) {
-            LocalRuleType.DOMAIN, LocalRuleType.DOMAIN_SUFFIX -> value.removePrefix(".")
-            else -> value
-        }
-        return rule.copy(id = id, value = canonical)
+        val domain = rule.type == LocalRuleType.DOMAIN || rule.type == LocalRuleType.DOMAIN_SUFFIX
+        val normalized = if (domain) value.removeSuffix(".") else value
+        validate(rule.type, normalized)
+        return rule.copy(id = id, value = if (domain) normalized.removePrefix(".") else normalized)
     }
 
     fun validate(type: LocalRuleType, value: String) {
