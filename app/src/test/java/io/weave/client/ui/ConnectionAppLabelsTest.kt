@@ -92,6 +92,22 @@ class ConnectionAppLabelsTest {
         assertEquals(emptyList<CoreConnection>(), filterConnectionRows(rows, "UID -1", labels))
     }
 
+    @Test
+    fun matchingDestinationsAndRulesDoNotReadTheAppLabelCache() {
+        var lookups = 0
+        val labels = object : Map<Int, String> by emptyMap() {
+            override fun get(key: Int): String? { lookups++; return null }
+        }
+        val rows = List(500) { i ->
+            if (i % 2 == 0) row("$i", i, destination = "example.test")
+            else row("$i", i, rule = "example rule")
+        }
+        assertEquals(rows, filterConnectionRows(rows, " EXAMPLE ", labels))
+        assertEquals(0, lookups)
+        assertEquals(emptyList<CoreConnection>(), filterConnectionRows(rows, "no match", labels))
+        assertEquals(rows.size, lookups)
+    }
+
     private fun row(id: String, uid: Int, process: String = "", destination: String = "", rule: String = "") =
         CoreConnection(id, uid, process, "tcp", destination, rule, emptyList(), 0L, 0L, "")
 }
