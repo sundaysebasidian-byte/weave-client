@@ -28,7 +28,8 @@ internal fun rememberRankedPickerNodes(
                 if (index % 128 == 0) checkActive()
                 subscriptionId == null || node.subscriptionId == subscriptionId
             }
-            orderRoutePickerNodes(candidates.asIterable(), favorites, favoritesOnly, "") { health[it]?.qualityScoreMs }
+            val score: ((String) -> Int?)? = if (health.isEmpty) null else { name -> health[name]?.qualityScoreMs }
+            orderRoutePickerNodes(candidates.asIterable(), favorites, favoritesOnly, "", score)
         }
     }
     val ranked = rememberNodeProjection(nodes.size, scope, rank)
@@ -74,16 +75,18 @@ internal fun orderRoutePickerNodes(
     favorites: Set<String>,
     favoritesOnly: Boolean,
     query: String,
-    scoreFor: (rawName: String) -> Int?,
+    scoreFor: ((rawName: String) -> Int?)?,
 ): List<ProxyNode> {
     if (favoritesOnly && favorites.isEmpty()) return emptyList()
     val hasQuery = query.isNotBlank()
+    // Before a health run (with no favorites), the only ordering key is the name.
+    if (scoreFor == null && favorites.isEmpty() && !hasQuery) return nodes.sortedBy { it.name }
     val ranked = ArrayList<RankedPickerNode>()
     for (node in nodes) {
         if (hasQuery && !node.name.contains(query, ignoreCase = true)) continue
         val favorite = favorites.isNotEmpty() && "${node.subscriptionId}/${node.id}" in favorites
         if (favoritesOnly && !favorite) continue
-        ranked.add(RankedPickerNode(node, favorite, scoreFor(node.name)))
+        ranked.add(RankedPickerNode(node, favorite, scoreFor?.invoke(node.name)))
     }
     ranked.sortWith(ROUTE_PICKER_ORDER)
     return ranked.map { it.node }

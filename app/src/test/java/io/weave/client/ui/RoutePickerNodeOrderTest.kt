@@ -40,6 +40,16 @@ class RoutePickerNodeOrderTest {
         }
     }
 
+    @Test fun emptyHealthRanksTheSameRowsWithoutCollapsingEqualNames() {
+        val rows = listOf(node("3", "b"), node("2", "a"), node("1", "a", "other"))
+        for (query in listOf("", " ", "a")) for (only in listOf(true, false)) {
+            for (favorites in listOf(emptySet(), setOf("fixture/3"))) {
+                assertEquals(previous(rows, favorites, only, query) { null },
+                    orderRoutePickerNodes(rows.asSequence().asIterable(), favorites, only, query, null))
+            }
+        }
+    }
+
     @Test fun repeatedSortComparisonsDoNotReReadScores() {
         val nodes = (0 until 512).map { node("id-$it", "Node ${it.toString().padStart(3, '0')}") }.shuffled(Random(76))
         var before = 0

@@ -11,14 +11,18 @@ final class ReleaseMeasurementText {
 
     static String reading(String canonical, DecimalFormatSymbols symbols, boolean rtl) {
         if (symbols == null || "—".equals(canonical)) return canonical;
+        char zero = symbols.getZeroDigit();
+        char decimal = symbols.getDecimalSeparator();
+        // Mexican Spanish and Korean readings already use the canonical LTR glyphs.
+        if (!rtl && zero == '0' && decimal == '.') return canonical;
         StringBuilder result = new StringBuilder(canonical.length() + (rtl ? 2 : 0));
         if (rtl) result.append('\u2066');
         for (int i = 0; i < canonical.length(); i++) {
             char ch = canonical.charAt(i);
             if (ch >= '0' && ch <= '9') {
-                result.append((char) (symbols.getZeroDigit() + ch - '0'));
+                result.append((char) (zero + ch - '0'));
             } else if (ch == '.') {
-                result.append(symbols.getDecimalSeparator());
+                result.append(decimal);
             } else if (rtl && ch == ' ' && i > 0 && i + 1 < canonical.length()
                     && canonical.charAt(i - 1) != '·' && canonical.charAt(i + 1) != '·') {
                 // Bind a value to its unit, not across the inter-reading separators.

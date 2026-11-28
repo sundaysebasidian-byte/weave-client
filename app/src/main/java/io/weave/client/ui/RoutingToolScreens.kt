@@ -536,9 +536,8 @@ private fun CustomGroupEditor(
     pickingHop?.let { role ->
         var entryQuery by remember { mutableStateOf("") }
         val entryCandidates = remember(nodes, entryQuery, forwarding, role) {
-            val needle = entryQuery.trim()
-            val reserved = if (role == HopPicker.ENTRY) forwarding - entry else forwarding
-            nodes.filter { NodeRef(it.subscriptionId, it.id) !in reserved && (needle.isEmpty() || it.name.contains(needle, true)) }
+            val reserved = if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
+            filterNodeChoices(nodes, entryQuery, reserved)
         }
         WeaveDialog(
             onDismissRequest = { pickingHop = null },

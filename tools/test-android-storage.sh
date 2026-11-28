@@ -103,3 +103,14 @@ awk -v expected="$expected_routing_tests" '
     exit !(started == expected && passed == expected && unsuccessful == 0)
   }
 ' "$results/routing-instrumentation.txt"
+
+# Verify the installed manifest through PackageManager without launching a subscription or VPN.
+"${target[@]}" shell am instrument -w -r -e class io.weave.client.subscription.ExternalImportDispatchTest \
+  "$component" > "$results/import-dispatch-instrumentation.txt" 2>&1
+grep -Fx "OK (2 tests)" "$results/import-dispatch-instrumentation.txt"
+awk '
+  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
+  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
+  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
+  END { exit !(started == 2 && passed == 2 && unsuccessful == 0) }
+' "$results/import-dispatch-instrumentation.txt"
