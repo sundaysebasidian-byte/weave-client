@@ -25,6 +25,16 @@ class ExitMonogramTest {
     }
 
     @Test
+    fun `regional indicators must be adjacent and keyword priority is unchanged`() {
+        assertEquals("HK", ExitMonogram.of("PARIS to 香港"))
+        assertEquals("HK", ExitMonogram.of("🇯x🇵 香港"))
+        assertEquals("JP", ExitMonogram.of("🚩🇯🇵" + "x".repeat(300)))
+        assertNull(ExitMonogram.of("🇯"))
+        assertNull(ExitMonogram.of("\uD83C"))
+        assertNull(ExitMonogram.of("🇯-🇵"))
+    }
+
+    @Test
     fun `unknown names get no monogram`() {
         assertNull(ExitMonogram.of("自动选择"))
         assertNull(ExitMonogram.of(""))

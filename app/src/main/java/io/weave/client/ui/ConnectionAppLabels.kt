@@ -16,10 +16,11 @@ internal fun filterConnectionRows(
     val needle = query.trim()
     if (needle.isEmpty()) return connections
     return connections.filter { connection ->
+        if (connection.destination.contains(needle, ignoreCase = true) ||
+            connection.rule.contains(needle, ignoreCase = true)
+        ) return@filter true
         val resolvedLabel = labels[connection.uid]
-        connection.destination.contains(needle, ignoreCase = true) ||
-            connection.rule.contains(needle, ignoreCase = true) ||
-            connectionAppLabel(connection, resolvedLabel).contains(needle, ignoreCase = true) ||
+        connectionAppLabel(connection, resolvedLabel).contains(needle, ignoreCase = true) ||
             (resolvedLabel != null && connection.process.contains(needle, ignoreCase = true))
     }
 }
