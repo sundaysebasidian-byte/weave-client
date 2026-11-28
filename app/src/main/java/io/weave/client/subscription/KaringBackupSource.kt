@@ -61,7 +61,17 @@ internal class KaringBackupSource {
         if (NODE_FIELDS.minus(setOf("server_port", "tls", "transport")).any { node[it] != null && node[it] !is String }) return false
         val port = node["server_port"]
         if (port !is Int && port !is Long || (port as Number).toLong() !in 1..65535) return false
-        if (node["type"] !in setOf("socks", "http", "shadowsocks", "vmess", "vless", "trojan", "hysteria2", "tuic")) return false
+        fun present(key: String) = !(node[key] as? String).isNullOrBlank()
+        if (!present("server")) return false
+        val complete = when (node["type"]) {
+            "http", "socks" -> true
+            "vmess", "vless" -> present("uuid")
+            "trojan", "hysteria2" -> present("password")
+            "shadowsocks" -> present("method") && present("password")
+            "tuic" -> present("uuid") && present("password")
+            else -> false
+        }
+        if (!complete) return false
         val tls = node["tls"] as? Map<*, *>
         if (node["tls"] != null && tls == null) return false
         if (tls != null && tls.keys.any { it !in setOf("enabled", "server_name", "insecure", "reality") }) return false
