@@ -60,13 +60,17 @@ object RuleSetParser {
         "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "DST-PORT",
         "PROCESS-NAME", "GEOSITE", "GEOIP", "IP-ASN",
     )
+    private val YAML_PAYLOAD = Regex("""(?:^|[,{])[ \t]*(?:payload|'payload'|"payload")[ \t]*:""")
     private val PORT = Regex("""[0-9]{1,5}(?:-[0-9]{1,5})?""")
     private val ASCII_ASN = Regex("""(?:0|[1-9][0-9]{0,9})""")
     private val TOKEN = Regex("""[A-Za-z0-9_.@!+-]{1,128}""")
 
     fun parse(body: String, behavior: RuleSetBehavior): List<String> {
         val trimmed = body.trimStart('\uFEFF')
-        val raw = if (trimmed.lineSequence().any { it.trimStart().startsWith("payload:") }) {
+        val hasYamlPayload = trimmed.lineSequence().map(String::trimStart)
+            .filterNot { it.startsWith('#') || it.startsWith("//") }
+            .any(YAML_PAYLOAD::containsMatchIn)
+        val raw = if (hasYamlPayload) {
             val root = runCatching { ClashYamlCodec.read(trimmed) }
                 .getOrElse { throw RuleSetException("规则集 YAML 格式无效") }
             (root["payload"] as? List<*>)?.map { it?.toString().orEmpty() }
