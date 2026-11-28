@@ -80,10 +80,12 @@ internal fun ShareGrantDialog(
     val exitPools = remember(groups) { groups.filter { it.strategy == CustomGroupStrategy.FAILOVER } }
     val groupNames = remember(groups) { groups.associate { it.id to it.name } }
     var query by remember { mutableStateOf("") }
-    val names = remember(nodes) { nodes.associate { NodeRef(it.subscriptionId, it.id) to NodeDisplayName.core(it.name) } }
-    val matching = remember(nodes, query) {
-        filterNodeChoices(nodes, query)
+    val names = remember(nodes, grants, edits) {
+        shareNodeNames(nodes, if (edits) null else grants.mapNotNull { it.node })
     }
+    val matching = if (edits) remember(nodes, query) {
+        filterNodeChoices(nodes, query)
+    } else emptyList()
 
     LaunchedEffect(store) {
         try {
@@ -97,10 +99,10 @@ internal fun ShareGrantDialog(
         } catch (_: Exception) {
             failed = true
         }
-        while (true) {
-            delay(1_000)
-            now = SystemClock.elapsedRealtime()
-        }
+    }
+    val lastExpiry = remember(grants) { grants.maxOfOrNull { it.expiresAtMs } }
+    LaunchedEffect(lastExpiry) {
+        tickGrantCountdown(lastExpiry, SystemClock::elapsedRealtime, { now = it }, { delay(it) })
     }
     val active = grants.filter { it.expiresAtMs > now }
     val visible = if (connected) active.firstOrNull { it.user == selected } else null
@@ -158,7 +160,9 @@ internal fun ShareGrantDialog(
                     }
                     items(matching, key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
                         val reference = NodeRef(candidate.subscriptionId, candidate.id)
-                        WeaveChoiceRow(names.getValue(reference), node == reference, { node = reference; groupId = null },
+                        val rawName = names.getValue(reference)
+                        val displayName = remember(rawName) { NodeDisplayName.core(rawName) }
+                        WeaveChoiceRow(displayName, node == reference, { node = reference; groupId = null },
                             enabled = !busy, translateTitle = false)
                     }
                 } else {
@@ -179,8 +183,10 @@ internal fun ShareGrantDialog(
                     }
                     items(active, key = LanShareGrant::user) { grant ->
                         Column {
+                            val rawName = grant.node?.let(names::get)
+                            val displayName = remember(rawName) { rawName?.let(NodeDisplayName::core) }
                             Text(grant.groupId?.let { groupNames[it] ?: copy("策略组引用的节点已不存在") }
-                                ?: grant.node?.let(names::get) ?: copy("自动选择"), translate = false)
+                                ?: displayName ?: copy("自动选择"), translate = false)
                             val remaining = (grant.expiresAtMs - now + 999) / 1_000
                             Text("$remaining s · ${Formatter.formatShortFileSize(context, grant.maxBytesPerSec.toLong())}/s",
                                 translate = false)
