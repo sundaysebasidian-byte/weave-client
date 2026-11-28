@@ -13,6 +13,13 @@ class DnsProbeQualityTest {
         assertTrue(dnsQualityOrder.compare(consistent, flaky) < 0)
     }
 
+    @Test fun skipsMissingSamplesWithoutSortingTheJitterSequence() {
+        val readings = listOf(100, null, 0, 1, -1, 80, 8)
+        assertEquals(DnsProbeQuality(7, 4, 44, 83), DnsProbeQuality.from(readings))
+        assertEquals(DnsProbeQuality(2, 2, Int.MAX_VALUE - 1, 1),
+            DnsProbeQuality.from(listOf(Int.MAX_VALUE, Int.MAX_VALUE - 1)))
+    }
+
     @Test fun unreachableAndUnmeasuredHaveDistinctSampleCounts() {
         assertEquals(0, DnsProbeQuality.from(emptyList()).attempts)
         assertEquals(3, DnsProbeQuality.from(listOf(null, null, null)).attempts)
