@@ -155,12 +155,19 @@ internal fun WeaveStrands(
         val limit = if (frayed) 1.8f else Float.MAX_VALUE
         var elapsed = 0f
         var last = 0L
+        // Throughput changes on a telemetry tick, not on every animation frame.
+        var lastRate = 0L
+        var target = 0f
         while (elapsed < limit) {
             withInfiniteAnimationFrameNanos { now ->
                 val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
                 last = now
                 elapsed += dt
-                val target = if (currentStage == WeaveStage.WOVEN) trafficLevel(currentTraffic()) else 0f
+                val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
+                if (rate != lastRate) {
+                    lastRate = rate
+                    target = trafficLevel(rate)
+                }
                 boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
                 clock.floatValue += dt * (speed.value + boost.floatValue * 1.4f)
             }
@@ -238,6 +245,12 @@ internal fun WeaveStrands(
                 val crossingHalf = 9.dp.toPx()
                 val start = -w * 0.03f
                 val span = w * 1.06f
+                val centre = Offset(w / 2f, cy)
+                val bloomRadius = 34.dp.toPx()
+                // Once the knot has settled, all frames use the same gradient and shader.
+                val settledBloom by lazy(LazyThreadSafetyMode.NONE) {
+                    Brush.radialGradient(listOf(live.copy(alpha = 0.24f), Color.Transparent), centre, bloomRadius)
+                }
                 onDrawBehind {
                     val t = clock.floatValue
                     val ten = tension.value
@@ -320,10 +333,9 @@ internal fun WeaveStrands(
 
                     val kn = knot.value
                     if (kn > 0.001f) {
-                        val centre = Offset(w / 2f, cy)
-                        val bloom = 34.dp.toPx() * kn * (1f + 1.6f * burst)
+                        val bloom = bloomRadius * kn * (1f + 1.6f * burst)
                         drawCircle(
-                            Brush.radialGradient(
+                            if (kn == 1f && burst == 0f) settledBloom else Brush.radialGradient(
                                 listOf(live.copy(alpha = (0.24f + 0.42f * burst) * kn), Color.Transparent),
                                 centre,
                                 bloom,
