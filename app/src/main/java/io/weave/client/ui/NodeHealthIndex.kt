@@ -12,5 +12,7 @@ internal class NodeHealthIndex(snapshots: List<NodeHealthSnapshot>) {
         }
     }
 
+    val isEmpty: Boolean get() = byRawName.isEmpty()
+
     operator fun get(rawName: String): NodeHealthSnapshot? = byRawName[rawName]
 }

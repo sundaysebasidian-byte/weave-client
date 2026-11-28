@@ -82,7 +82,7 @@ internal fun ShareGrantDialog(
     var query by remember { mutableStateOf("") }
     val names = remember(nodes) { nodes.associate { NodeRef(it.subscriptionId, it.id) to NodeDisplayName.core(it.name) } }
     val matching = remember(nodes, query) {
-        nodes.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+        filterNodeChoices(nodes, query)
     }
 
     LaunchedEffect(store) {
