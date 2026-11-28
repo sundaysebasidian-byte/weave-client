@@ -1374,11 +1374,12 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 val removal = withContext(Dispatchers.IO) {
                     probeSafely { groupProfile.deleteSubscription(checkNotNull(epoch) { "订阅仍在读取" }, subscriptionId) }
                 }
-                removal.onSuccess { (deleted, persisted) ->
+                removal.onSuccess { (deletedName, persisted, favorites) ->
                     deletedOk = true
                     healthCache.remove(subscriptionId)
                     publishGroupProfile(persisted)
-                    mutableDashboard.update { it.copy(statusMessage = "已删除订阅「${deleted.name}」") }
+                    mutableFavoriteNodes.value = favorites
+                    mutableDashboard.update { it.copy(statusMessage = "已删除订阅「$deletedName」") }
                     mutableEditorState.compareAndSet(active, SubscriptionEditorState())
                     val mustDisconnect = persisted.subscriptions.isEmpty() &&
                         mutableDashboard.value.routingMode != RoutingMode.DIRECT &&
