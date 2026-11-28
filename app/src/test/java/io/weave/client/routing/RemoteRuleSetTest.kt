@@ -15,6 +15,18 @@ class RemoteRuleSetTest {
         assertEquals(listOf("10.0.0.0/8", "2001:db8::/32"), entries)
     }
 
+    @Test fun `yaml payload allows quoted keys and flow mappings`() {
+        val variants = listOf(
+            "'payload' :\n  - Example.com",
+            """{"payload": ["Example.com"]}""",
+            "{ payload: [Example.com] }",
+        )
+        for (body in variants) assertEquals(listOf("example.com"), RuleSetParser.parse(body, RuleSetBehavior.DOMAIN))
+        val nested = """{wrapper: {payload: [Example.com]}}"""
+        assertTrue(runCatching { RuleSetParser.parse(nested, RuleSetBehavior.DOMAIN) }.exceptionOrNull() is RuleSetException)
+        assertEquals(listOf("example.com"), RuleSetParser.parse("# Comment, 'payload': metadata\nexample.com", RuleSetBehavior.DOMAIN))
+    }
+
     @Test fun `validates classical entries`() {
         val entries = RuleSetParser.parse(
             "DOMAIN-SUFFIX,google.com\nIP-CIDR,1.1.1.0/24,no-resolve\nDST-PORT,443\nGEOIP,CN,no-resolve\n",

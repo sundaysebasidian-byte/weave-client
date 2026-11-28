@@ -162,8 +162,6 @@ import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.DnsRoutingMode
 import io.weave.client.domain.DnsTransport
 import io.weave.client.core.engine.MihomoFeatureCompiler
-import io.weave.client.core.dns.DnsProbeQuality
-import io.weave.client.core.dns.dnsQualityOrder
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.NavigationItem
@@ -446,13 +444,8 @@ private fun DnsProbePanel(
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
         // Bars compare only endpoints measured in this same run; the exact RTT stays as text.
-        val slowestMs = state.results.values.filter { it.available }.mapNotNull { it.latencyMs }.maxOrNull()
-        val profiles = DnsProfile.entries.filter { it != DnsProfile.CUSTOM || state.results.containsKey(it) }
-        val ordered = if (state.running) profiles else profiles.sortedWith { left, right ->
-            fun quality(profile: DnsProfile): DnsProbeQuality = state.results[profile]?.let {
-                DnsProbeQuality(it.attempts, it.answered, it.latencyMs, it.jitterMs)
-            } ?: DnsProbeQuality(0, 0, null, null)
-            dnsQualityOrder.compare(quality(left), quality(right))
+        val (ordered, slowestMs) = remember(state.results, state.running) {
+            dnsProbePanelRows(state.running, state.results)
         }
         ordered.forEach { profile ->
                 val result = state.results[profile]

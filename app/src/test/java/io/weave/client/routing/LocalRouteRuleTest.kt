@@ -3,6 +3,7 @@ package io.weave.client.routing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class LocalRouteRuleTest {
@@ -76,6 +77,20 @@ class LocalRouteRuleTest {
         val v6 = LocalRouteRule(type = LocalRuleType.IP_CIDR6, value = "2001:db8::/32", action = LocalRuleAction.DIRECT)
         assertSame(v4, LocalRuleMatcher.firstMatch("unknown", "203.0.113.4", listOf(v4)))
         assertSame(v6, LocalRuleMatcher.firstMatch("unknown", "2001:db8:1::4", listOf(v6)))
+    }
+
+    @Test fun `fully qualified domain names with a root dot are valid saved rules`() {
+        val suffix = LocalRouteRule(type = LocalRuleType.DOMAIN_SUFFIX, value = ".Example.COM.", action = LocalRuleAction.DIRECT)
+        val exact = LocalRouteRule(type = LocalRuleType.DOMAIN, value = "shop.EXAMPLE.com.", action = LocalRuleAction.DIRECT)
+        val stored = listOf(exact, suffix).map(LocalRouteRuleValidator::normalize)
+        assertEquals(listOf("shop.example.com", "example.com"), stored.map { it.value })
+        assertSame(stored.first(), LocalRuleMatcher.firstMatch("shop.example.com.", null, stored))
+        assertSame(stored.last(), LocalRuleMatcher.firstMatch("cdn.example.com", null, stored))
+        assertNull(LocalRuleMatcher.firstMatch("notexample.com", null, stored))
+        assertEquals(listOf("DOMAIN,shop.example.com,DIRECT", "DOMAIN-SUFFIX,example.com,DIRECT"), LocalRuleCompiler.compile(listOf(exact, suffix)))
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalRouteRuleValidator.normalize(exact.copy(value = "example.com.."))
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)

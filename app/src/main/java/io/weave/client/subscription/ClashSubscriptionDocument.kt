@@ -4,6 +4,20 @@ package io.weave.client.subscription
 internal object ClashSubscriptionDocument {
     private val marker = Regex("(?:^|[\\n\\r,{])[ \\t]*[\"']?(?:proxies|proxy-providers)[\"']?[ \\t]*:")
 
+    /** A title such as "proxies: nearby servers" has a scalar, not a node collection. */
+    fun hasNodeSectionLine(text: String): Boolean = text.lineSequence().any { raw ->
+        val line = raw.trimStart()
+        val key = marker.matchAt(line, 0) ?: return@any false
+        val tail = line.substring(key.range.last + 1).trimStart()
+        // YAML can name a collection with an anchor or refer to one with an alias.
+        val value = if (tail.startsWith('&')) tail.dropWhile { !it.isWhitespace() }.trimStart() else tail
+        when (value.firstOrNull()) {
+            null, '#', '[', '{' -> true
+            '*' -> value.length > 1 && !value[1].isWhitespace()
+            else -> false
+        }
+    }
+
     fun readRootWithKey(
         text: String,
         key: String,

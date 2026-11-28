@@ -16,6 +16,36 @@ class KaringBackupSourceTest {
     private fun group(id: String = "one", options: String = "") = """{"groupid":"$id","remark":"Synthetic","servers":[{"type":"socks","tag":"Fixture","server":"127.0.0.1","server_port":1080$options}]}"""
     private fun backup(items: String): ByteArray = zip("karing_subscribe.json" to "{\"items\":[$items]}".toByteArray())
 
+    @Test fun catalogueAgreesWithTheImportConverterOnRequiredServerDetails() = runBlocking<Unit> {
+        val required = mapOf(
+            "http" to emptyMap(), "socks" to emptyMap(),
+            "vless" to mapOf("uuid" to "fixture-id"), "vmess" to mapOf("uuid" to "fixture-id"),
+            "trojan" to mapOf("password" to "fixture"), "hysteria2" to mapOf("password" to "fixture"),
+            "shadowsocks" to mapOf("method" to "aes-128-gcm", "password" to "fixture"),
+            "tuic" to mapOf("uuid" to "fixture-id", "password" to "fixture"),
+        )
+        val common = mapOf("server" to "example.invalid", "server_port" to 443)
+        for ((kind, auth) in required) {
+            val complete = common + auth + mapOf("type" to kind, "tag" to kind)
+            val entry = mapOf("groupid" to "candidate", "servers" to listOf(complete))
+            val record = KaringBackupSource().catalogue(backup(KaringDataJson.encode(entry)).inputStream()).single()
+            assertTrue(kind, record.entry.available)
+            assertEquals(1, pipeline.prepare(record.read(), record.source).counts.imported)
+
+            for (field in auth.keys + "server") {
+                for (incomplete in listOf(complete - field, complete + (field to "  "))) {
+                    val partial = mapOf("groupid" to "mixed", "servers" to listOf(complete, incomplete))
+                    val raw = KaringDataJson.encode(mapOf("outbounds" to listOf(incomplete)))
+                    assertTrue("$kind without $field", runCatching { pipeline.prepare(raw, record.source) }.isFailure)
+                    val records = KaringBackupSource().catalogue(backup(KaringDataJson.encode(partial) + "," + group()).inputStream())
+                    assertFalse("$kind without $field must disable the whole mixed group", records.first().entry.available)
+                    assertTrue(runCatching { records.first().read() }.isFailure)
+                    assertTrue("unrelated group remains selectable", records.last().entry.available)
+                }
+            }
+        }
+    }
+
     @Test fun verifiedOfficialExportShapeYieldsRealGroupsAndOneExactNode() = runBlocking<Unit> {
         val records = KaringBackupSource().catalogue(official().inputStream())
         assertEquals(2, records.size)

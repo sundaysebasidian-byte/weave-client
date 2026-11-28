@@ -62,14 +62,16 @@ object ExternalImportParser {
         val value = text.trim()
         if (value.isEmpty() || value.length > MAX_TEXT_LENGTH) return null
         if (!value.contains('\n')) fromLink(value)?.let { return it }
-        // Share sheets often prepend a title before the link; accept the first bare link line.
-        value.lineSequence()
-            .map(String::trim)
-            .filter { line -> line.startsWith("https://", ignoreCase = true) ||
-                LINK_SCHEMES.any { line.startsWith("$it://", ignoreCase = true) } }
-            .mapNotNull(::fromLink)
-            .firstOrNull()
-            ?.let { return it }
+        // Share sheets often prepend a title. Indented URLs inside a provider document are
+        // YAML values (for example a group's status URL), not the subscription itself.
+        for (raw in value.lineSequence()) {
+            val line = raw.trim()
+            if (!line.startsWith("https://", ignoreCase = true) &&
+                LINK_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
+            val remote = fromLink(line) ?: continue
+            if (raw.first().isWhitespace() && ClashSubscriptionDocument.hasNodeSectionLine(value)) break
+            return remote
+        }
         return ExternalImport.Inline(value)
     }
 
