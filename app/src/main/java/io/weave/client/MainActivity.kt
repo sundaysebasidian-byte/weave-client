@@ -412,7 +412,7 @@ class MainActivity : ComponentActivity() {
     private fun sharedImport(intent: Intent): ExternalImport? = SharedSubscriptionImport.select(
         intent.type,
         intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
-        intent.getStringExtra(Intent.EXTRA_TEXT),
+        intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
         ExternalImportParser::fromSharedText,
     ) {
         val stream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
