@@ -37,7 +37,7 @@ class SubscriptionImportException(
  */
 class SubscriptionPayloadParser {
     fun parse(input: String): ParsedSubscription {
-        val payload = input.trim().removePrefix("\uFEFF")
+        val payload = documentText(input)
         if (payload.isEmpty()) {
             throw SubscriptionImportException("订阅内容为空")
         }
@@ -152,7 +152,7 @@ class SubscriptionPayloadParser {
 
     /** Returns a structured document either as supplied or after one strict Base64 decode. */
     private fun structuredPayload(input: String, marker: Regex): String {
-        val payload = input.trim().removePrefix("\uFEFF")
+        val payload = documentText(input)
         if (marker.containsMatchIn(payload)) return payload
         val decoded = decodeBase64(payload)
         if (!marker.containsMatchIn(decoded)) {
@@ -165,7 +165,7 @@ class SubscriptionPayloadParser {
         // Providers occasionally put an UTF-8 BOM inside the Base64 envelope. Normalize it here
         // as well as at the public parse boundary so a valid first `proxies:`/`outbounds` key is
         // not mistaken for an opaque URI list.
-        val document = payload.trim().removePrefix("\uFEFF")
+        val document = documentText(payload)
         val clashRoot = ClashSubscriptionDocument.readRootWithKey(document, "proxies")
         if (clashRoot != null) {
             return clashMetadata(ClashYamlCodec.nodes(clashRoot))
@@ -286,7 +286,7 @@ class SubscriptionPayloadParser {
     private fun decodeBase64(payload: String): String {
         val compact = payload.withoutSubscriptionWhitespace()
         return try {
-            decodeSubscriptionEnvelope(compact)
+            documentText(decodeSubscriptionEnvelope(compact))
         } catch (_: java.nio.charset.CharacterCodingException) {
             throw SubscriptionImportException("订阅文本不是有效 UTF-8")
         } catch (_: IllegalArgumentException) {
@@ -294,8 +294,12 @@ class SubscriptionPayloadParser {
         }
     }
 
-    private fun uriPayload(payload: String): String =
-        if (payload.lineSequence().any(::looksLikeProxyUri)) payload.trim() else decodeBase64(payload)
+    private fun documentText(value: String): String = value.trim().removePrefix("\uFEFF").trimStart()
+
+    private fun uriPayload(input: String): String {
+        val payload = documentText(input)
+        return if (payload.lineSequence().any(::looksLikeProxyUri)) payload else decodeBase64(payload)
+    }
 
     private data class YamlScalar(val value: String, val quoted: Boolean = true)
 
@@ -329,7 +333,7 @@ class SubscriptionPayloadParser {
         val host = uri.host ?: uri.rawAuthority?.substringAfterLast('@')?.substringBefore(':')
             ?.takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("节点缺少服务器地址")
-        val port = uri.port.takeIf { it > 0 }
+        val port = uri.port.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("$name 缺少端口")
         val query = queryMap(uri.rawQuery)
         return when (scheme) {
@@ -401,7 +405,7 @@ class SubscriptionPayloadParser {
     }
 
     private fun parseVmess(value: String): ProxySpec {
-        val encoded = value.substringAfter("vmess://").substringBefore('#')
+        val encoded = value.substringAfter("://").substringBefore('#')
         val rawJson = runCatching {
             Base64.getDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
         }.recoverCatching {
@@ -414,7 +418,7 @@ class SubscriptionPayloadParser {
         }
         val host = jsonString(json, "add")?.takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("$name 缺少服务器地址")
-        val port = jsonInt(json, "port")?.takeIf { it > 0 }
+        val port = jsonInt(json, "port")?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("$name 缺少端口")
         return ProxySpec(name, "vmess").apply {
             fields["server"] = YamlScalar(host)
@@ -441,7 +445,7 @@ class SubscriptionPayloadParser {
     }
 
     private fun parseShadowsocks(value: String, name: String): ProxySpec {
-        val beforeFragment = value.substringAfter("ss://").substringBefore('#')
+        val beforeFragment = value.substringAfter("://").substringBefore('#')
         val rawQuery = beforeFragment.substringAfter('?', "")
         if (queryMap(rawQuery).keys.any { it.equals("plugin", ignoreCase = true) }) {
             throw SubscriptionImportException("暂不支持带 plugin 参数的 Shadowsocks URI，请导入 Clash YAML")
@@ -486,7 +490,7 @@ class SubscriptionPayloadParser {
     }.getOrNull()
 
     private fun parseShadowsocksR(value: String): ProxySpec {
-        val encoded = value.substringAfter("ssr://").substringBefore('#')
+        val encoded = value.substringAfter("://").substringBefore('#')
         val decoded = runCatching {
             Base64.getUrlDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
         }.recoverCatching {
@@ -497,7 +501,7 @@ class SubscriptionPayloadParser {
         if (parts.size != 6) throw SubscriptionImportException("SSR 节点字段不完整")
         val host = parts[0].takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("SSR 节点缺少服务器地址")
-        val port = parts[1].toIntOrNull()?.takeIf { it > 0 }
+        val port = parts[1].toIntOrNull()?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("SSR 节点缺少端口")
         val query = decoded.substringAfter("/?", "")
         val name = queryMap(query)["remarks"] ?: "ssr 节点"
@@ -578,7 +582,7 @@ class SubscriptionPayloadParser {
         }
         val host = jsonString(serverObject, "address")?.takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("$name 缺少服务器地址")
-        val port = jsonInt(serverObject, "port")?.takeIf { it > 0 }
+        val port = jsonInt(serverObject, "port")?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("$name 缺少端口")
         return ProxySpec(name, mappedType).apply {
             fields["server"] = YamlScalar(host)
@@ -660,7 +664,7 @@ class SubscriptionPayloadParser {
         return ProxySpec(name, mappedType).apply {
             val host = jsonString(outbound, "server")?.takeIf(String::isNotBlank)
                 ?: throw SubscriptionImportException("$name 缺少服务器地址")
-            val port = jsonInt(outbound, "server_port")?.takeIf { it > 0 }
+            val port = jsonInt(outbound, "server_port")?.takeIf { it in 1..65535 }
                 ?: throw SubscriptionImportException("$name 缺少端口")
             fields["server"] = YamlScalar(host)
             fields["port"] = YamlScalar(port.toString(), quoted = false)
@@ -783,19 +787,23 @@ class SubscriptionPayloadParser {
         .split('&')
         .mapNotNull { field ->
             val index = field.indexOf('=')
-            if (index <= 0) null else decodePart(field.substring(0, index)) to decodePart(field.substring(index + 1))
+            if (index <= 0) null else decodePart(field.substring(0, index), form = true) to decodePart(field.substring(index + 1), form = true)
         }
         .toMap()
 
     // URI user-info, fragment and query values are optional Java platform types. Do not let
     // Kotlin insert a null assertion before decoding anonymous HTTP/SOCKS or unnamed nodes.
-    private fun decodePart(value: String?): String = runCatching {
-        URLDecoder.decode(value.orEmpty(), StandardCharsets.UTF_8.name())
-    }.getOrDefault(value.orEmpty())
+    private fun decodePart(value: String?, form: Boolean = false): String {
+        val raw = value.orEmpty()
+        return runCatching {
+            URLDecoder.decode(if (form) raw else raw.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        }.getOrDefault(raw)
+    }
 
     private fun looksLikeProxyUri(line: String): Boolean = proxyScheme(line.trim()) != null
 
     private fun looksLikeHtml(payload: String): Boolean {
+        if (!payload.startsWith('<')) return false
         val prefix = payload.take(512).lowercase()
         return prefix.startsWith("<!doctype html") ||
             prefix.startsWith("<html") ||
