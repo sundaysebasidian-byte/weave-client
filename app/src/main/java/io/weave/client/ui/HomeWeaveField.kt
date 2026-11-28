@@ -271,25 +271,19 @@ internal fun WeaveStrands(
                     val ripplePhase = -TAU * 0.42f * t
                     val ripple = amp * 0.12f
                     val drop = w * 0.16f
-                    fun y(x: Float, sign: Float): Float {
-                        var v = cy + sign * amp * sin(k * x) + ripple * sin(rippleK * x + ripplePhase)
-                        if (fr > 0f) {
-                            // The loose ends of a failed weave hang down.
-                            val d = ((x - (end - drop)) / drop).coerceIn(0f, 1f)
-                            v += fr * h * 0.22f * d * d
-                        }
-                        return v
-                    }
                     if (reveal > 0.001f) {
                         pathA.rewind()
                         pathB.rewind()
-                        var x = start
-                        pathA.moveTo(x, y(x, -1f))
-                        pathB.moveTo(x, y(x, 1f))
-                        while (x < end) {
-                            x = min(x + step, end)
-                            pathA.lineTo(x, y(x, -1f))
-                            pathB.lineTo(x, y(x, 1f))
+                        val tipY = writePairedWeaveStrands(
+                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f,
+                        ) { first, x, a, b ->
+                            if (first) {
+                                pathA.moveTo(x, a)
+                                pathB.moveTo(x, b)
+                            } else {
+                                pathA.lineTo(x, a)
+                                pathB.lineTo(x, b)
+                            }
                         }
                         val glow = if (fr > 0.5f) 0f else 0.14f + 0.3f * burst
                         if (glow > 0f) {
@@ -303,19 +297,21 @@ internal fun WeaveStrands(
                         // passes over at the first crossing; B comes back over at the third.
                         val cross = w * 0.75f
                         if (fr <= 0f && end > cross + crossingHalf) {
+                            // This crossing is visible only when the strands have no fray.
+                            fun crossingY(x: Float) = cy + amp * sin(k * x) + ripple * sin(rippleK * x + ripplePhase)
                             segment.rewind()
                             var sx = cross - crossingHalf
-                            segment.moveTo(sx, y(sx, 1f))
+                            segment.moveTo(sx, crossingY(sx))
                             while (sx < cross + crossingHalf) {
                                 sx = min(sx + step / 2f, cross + crossingHalf)
-                                segment.lineTo(sx, y(sx, 1f))
+                                segment.lineTo(sx, crossingY(sx))
                             }
                             drawPath(segment, ground.copy(alpha = 0.92f), style = gap)
                             drawPath(segment, strandB, style = strokeB)
                         }
                         if (weaving && reveal < 0.995f) {
                             // The shuttle carrying the thread across.
-                            val tip = Offset(end, y(end, -1f))
+                            val tip = Offset(end, tipY)
                             drawCircle(knotColor.copy(alpha = 0.12f), 16.dp.toPx(), tip)
                             drawCircle(knotColor.copy(alpha = 0.28f), 8.dp.toPx(), tip)
                             drawCircle(knotColor, 3.6.dp.toPx(), tip)
