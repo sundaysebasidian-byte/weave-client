@@ -38,13 +38,20 @@ object ExternalImportParser {
         val value = raw.trim()
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
-            "https" -> remote(value.substringBefore('#'), fragmentName(uri))
+            "https" -> remote(value, null)
             in LINK_SCHEMES -> {
-                val query = queryParameters(uri.rawQuery)
-                val wrapped = query["url"]
-                    ?: pathUrl(uri, scheme)
-                    ?: return null
-                remote(wrapped, query["name"] ?: fragmentName(uri))
+                // In a literal path wrapper, the query belongs to the provider, even if it
+                // contains keys named "url" or "name". Encoded paths may have outer metadata.
+                val path = if ((scheme == "hiddify" || scheme == "weave") && uri.host.equals("import", true))
+                    uri.rawPath?.removePrefix("/").orEmpty() else ""
+                if (path.startsWith("https://", ignoreCase = true)) {
+                    val source = if (uri.rawQuery == null) path else "$path?${uri.rawQuery}"
+                    remote(source, fragmentName(uri))
+                } else {
+                    val query = queryParameters(uri.rawQuery)
+                    val source = if (path.isNotEmpty()) decodeUriComponent(path) else query["url"] ?: return null
+                    remote(source, query["name"] ?: fragmentName(uri))
+                }
             }
             else -> null
         }
@@ -70,18 +77,9 @@ object ExternalImportParser {
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
         if (uri.scheme?.lowercase(Locale.ROOT) != "https") return null
         val host = uri.host?.takeIf(String::isNotBlank) ?: return null
-        return ExternalImport.Remote(url.trim(), host.lowercase(Locale.ROOT), cleanName(name))
-    }
-
-    /** hiddify://import/https://… and sing-box style links that put the URL in the path. */
-    private fun pathUrl(uri: URI, scheme: String?): String? {
-        if (scheme != "hiddify" && scheme != "weave") return null
-        val raw = uri.rawSchemeSpecificPart?.removePrefix("//") ?: return null
-        val path = raw.substringAfter("import/", missingDelimiterValue = "").substringBefore('#')
-        // An already literal URL contains its own valid percent escapes and plus signs.
-        // Decode only an encoded outer path, and preserve literal plus in URI components.
-        val candidate = if (path.startsWith("https://", ignoreCase = true)) path else decodeUriComponent(path)
-        return candidate.takeIf { it.startsWith("https://", ignoreCase = true) }
+        return ExternalImport.Remote(
+            url.trim().substringBefore('#'), host.lowercase(Locale.ROOT), cleanName(name) ?: cleanName(fragmentName(uri)),
+        )
     }
 
     private fun fragmentName(uri: URI): String? = uri.rawFragment?.let(::decodeUriComponent)

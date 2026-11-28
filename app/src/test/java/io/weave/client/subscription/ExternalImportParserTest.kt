@@ -6,6 +6,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalImportParserTest {
+    @Test fun pathWrappedSourceOwnsItsQueryEvenWhenKeysMatchWrapperFields() {
+        val target = "https://example.invalid/profile?url=monthly&name=plan+one"
+        val link = "hiddify://import/$target#Desk"
+        val record = ExternalImportParser.fromLink(link) as ExternalImport.Remote
+        assertEquals(target, record.url)
+        assertEquals("Desk", record.suggestedName)
+        assertEquals(QrSubscriptionInput.RemoteUrl(target), QrSubscriptionDecoder().decode(link))
+    }
+
+    @Test fun encodedNestedFragmentIsALabelNotPartOfTheFetchAddress() {
+        val target = "https://example.invalid/p?label=%23keep"
+        val encoded = java.net.URLEncoder.encode("$target#Home+Desk", Charsets.UTF_8.name())
+        val record = ExternalImportParser.fromLink("clash://install-config?url=$encoded") as ExternalImport.Remote
+        assertEquals(target, record.url)
+        assertEquals("Home+Desk", record.suggestedName)
+        val named = ExternalImportParser.fromLink("clash://install-config?url=$encoded&name=Explicit") as ExternalImport.Remote
+        assertEquals("Explicit", named.suggestedName)
+    }
+
+    @Test fun importActionHostIsCaseInsensitiveAndMatchesAsAWhole() {
+        val parsed = ExternalImportParser.fromLink("WEAVE://IMPORT/https://example.invalid/p") as ExternalImport.Remote
+        assertEquals("https://example.invalid/p", parsed.url)
+        assertNull(ExternalImportParser.fromLink("weave://not-import/https://example.invalid/p"))
+    }
+
+    @Test fun queryOnEncodedPathIsWrapperMetadataNotAnAppendedProviderQuery() {
+        val parsed = ExternalImportParser.fromLink(
+            "weave://import/https%3A%2F%2Fexample.invalid%2Fp%3Fa%3D1?name=Desk",
+        ) as ExternalImport.Remote
+        assertEquals("https://example.invalid/p?a=1", parsed.url)
+        assertEquals("Desk", parsed.suggestedName)
+    }
+
     @Test fun directHttpsFragmentLabelsDoNotReachTheFetcher() {
         val url = "https://example.invalid/sub?token=fixture%2Bvalue"
         val parsed = ExternalImportParser.fromLink("$url#Home+Desk") as ExternalImport.Remote
