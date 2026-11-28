@@ -5,6 +5,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class QualityMatrixTest {
+    @Test fun previewPreservesStableBoundaryAtTheEighthRow() {
+        val known = List(7) { NodeHealthSnapshot("known ${it}", "ss", 12 + it) }
+        val tied = List(12) { NodeHealthSnapshot("same name", "fixture-${it}", 270, samples = 1 + it) }
+        val lateWinner = NodeHealthSnapshot("late better", "vless", 20)
+        val largeTail = List(4096) { NodeHealthSnapshot("tail ${it}", "socks5", null) }
+        assertEquals(tied.first().protocol, QualityMatrixBuilder.previewRows(known + tied + largeTail).last().protocol)
+        for (nodes in listOf(known + tied + largeTail, known + tied + largeTail + lateWinner, tied.reversed() + known)) {
+            assertEquals(QualityMatrixBuilder.build(nodes).take(8), QualityMatrixBuilder.previewRows(nodes))
+        }
+    }
+
     @Test
     fun `matrix ranks stable rows and keeps unavailable measurements null`() {
         val rows = QualityMatrixBuilder.build(

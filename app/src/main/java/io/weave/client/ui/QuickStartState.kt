@@ -41,14 +41,14 @@ internal data class QuickStartState(
     fun cancelAction() = copy(action = QuickStartAction.NONE)
     fun afterConnectionProgress(runtimeChanged: Boolean, resumed: Boolean): QuickStartState =
         if (action == QuickStartAction.CONNECT && (runtimeChanged || resumed)) cancelAction() else this
-    fun imported(hasNodes: Boolean): QuickStartState =
+    inline fun imported(hasNodes: () -> Boolean): QuickStartState =
         if (visible && action == QuickStartAction.IMPORT) copy(
-            step = if (hasNodes) QuickStartStep.NODE else QuickStartStep.IMPORT,
+            step = if (hasNodes()) QuickStartStep.NODE else QuickStartStep.IMPORT,
             action = QuickStartAction.NONE,
         ) else this
-    fun selected(hasProxyTarget: Boolean): QuickStartState =
+    inline fun selected(hasProxyTarget: () -> Boolean): QuickStartState =
         if (visible && action == QuickStartAction.NODE) copy(
-            step = if (hasProxyTarget) QuickStartStep.CONNECT else QuickStartStep.NODE,
+            step = if (hasProxyTarget()) QuickStartStep.CONNECT else QuickStartStep.NODE,
             action = QuickStartAction.NONE,
         ) else this
 
