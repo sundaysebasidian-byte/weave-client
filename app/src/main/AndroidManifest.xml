@@ -68,6 +68,9 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="clash" />
                 <data android:scheme="clashmeta" />
+                <data android:scheme="clash-verge" />
+                <data android:scheme="clashmi" />
+                <data android:scheme="karing" />
                 <data android:scheme="flclash" />
                 <data android:scheme="sing-box" />
                 <data android:scheme="hiddify" />
@@ -90,6 +93,7 @@
                 <data android:mimeType="application/yaml" />
                 <data android:mimeType="application/x-yaml" />
                 <data android:mimeType="text/yaml" />
+                <data android:mimeType="text/x-yaml" />
                 <data android:mimeType="application/json" />
             </intent-filter>
             <meta-data

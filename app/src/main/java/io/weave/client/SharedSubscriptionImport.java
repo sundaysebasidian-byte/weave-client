@@ -32,6 +32,7 @@ final class SharedSubscriptionImport {
             case "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml" ->
                     title.isEmpty() || YAML_NAME.matcher(title).matches();
             case "application/json" -> title.isEmpty() || JSON_NAME.matcher(title).matches();
+            case "text/plain" -> title.isEmpty();
             default -> false;
         };
     }

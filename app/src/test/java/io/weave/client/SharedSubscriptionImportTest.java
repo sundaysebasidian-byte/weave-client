@@ -23,6 +23,13 @@ public class SharedSubscriptionImportTest {
     }
 
     @Test
+    public void grantedPlainTextDocumentsRemainAvailableWhenTheSenderIncludesABlankCaption() {
+        assertEquals(DOCUMENT, select("text/plain", true, " \n", DOCUMENT));
+        assertNull(select("text/plain", true, " \n", null));
+        assertTextWithoutReadingStream("text/plain", false, " ");
+    }
+
+    @Test
     public void preservesActualSharedContentEvenWithAnAttachment() {
         assertEquals("https://example.test/sub", select("text/plain", true, "https://example.test/sub", DOCUMENT));
         assertEquals("Title\nhttps://example.test/sub",
