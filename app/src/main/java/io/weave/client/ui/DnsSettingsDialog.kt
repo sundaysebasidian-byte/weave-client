@@ -204,6 +204,7 @@ internal fun DnsSettingsDialog(
     var endpoint by remember { mutableStateOf(preferences.customDnsEndpoint) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val endpointTooLong = endpoint.length > MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT
     val showingChildPanel = editingCustom || choosingTransport || choosingRouting || showingProbe
     val returnToOverview = {
         editingCustom = false
@@ -280,7 +281,7 @@ internal fun DnsSettingsDialog(
                     OutlinedTextField(
                         value = endpoint,
                         onValueChange = {
-                            endpoint = it.take(MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT)
+                            endpoint = capCustomDnsDraft(it)
                             error = null
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -289,8 +290,9 @@ internal fun DnsSettingsDialog(
                         minLines = 2,
                         maxLines = 6,
                         enabled = !saving,
-                        isError = error != null,
-                        supportingText = error?.let { message -> { Text(message) } },
+                        isError = endpointTooLong || error != null,
+                        supportingText = (if (endpointTooLong) "自定义 DNS 地址格式无效" else error)
+                            ?.let { message -> { Text(message) } },
                     )
                 }
                 else -> Column(
@@ -384,7 +386,7 @@ internal fun DnsSettingsDialog(
         confirmButton = {
             if (editingCustom) {
                 TextButton(
-                    enabled = !saving,
+                    enabled = !saving && !endpointTooLong,
                     onClick = {
                         saving = true
                         error = null
