@@ -33,6 +33,18 @@ class QuickStartStateTest {
         }
     }
 
+    @Test fun `ordinary import and route changes do not scan guide catalogs`() {
+        for (step in QuickStartStep.entries) for (action in QuickStartAction.entries) for (visible in listOf(false, true)) {
+            val state = QuickStartState(visible, step, action)
+            var importCalls = 0
+            var targetCalls = 0
+            state.imported { importCalls++; true }
+            state.selected { targetCalls++; true }
+            assertEquals(if (visible && action == QuickStartAction.IMPORT) 1 else 0, importCalls)
+            assertEquals(if (visible && action == QuickStartAction.NODE) 1 else 0, targetCalls)
+        }
+    }
+
     @Test fun `fresh empty installation receives the guide after data loads`() { assertTrue(offer()) }
     @Test fun `guide never interrupts existing users or an external import`() {
         assertFalse(offer(seen=true));assertFalse(offer(upgraded=true));assertFalse(offer(subs=true))
@@ -45,20 +57,20 @@ class QuickStartStateTest {
         assertEquals(QuickStartStep.IMPORT,cancelled.step);assertEquals(QuickStartAction.IMPORT,cancelled.beginAction(QuickStartAction.IMPORT).action)
     }
     @Test fun `failed or empty import cannot advance the guide`() {
-        assertEquals(QuickStartStep.IMPORT,QuickStartState().open().beginAction(QuickStartAction.IMPORT).imported(false).step)
+        assertEquals(QuickStartStep.IMPORT,QuickStartState().open().beginAction(QuickStartAction.IMPORT).imported { false }.step)
         assertEquals(QuickStartStep.IMPORT,QuickStartState().open().next(false,false).step)
     }
     @Test fun `successful import and valid selection follow the three real tasks`() {
-        val imported=QuickStartState().open().beginAction(QuickStartAction.IMPORT).imported(true)
+        val imported=QuickStartState().open().beginAction(QuickStartAction.IMPORT).imported { true }
         assertEquals(QuickStartStep.NODE,imported.step)
-        val selected=imported.beginAction(QuickStartAction.NODE).selected(true)
+        val selected=imported.beginAction(QuickStartAction.NODE).selected { true }
         assertEquals(QuickStartStep.CONNECT,selected.step);assertEquals(QuickStartAction.NONE,selected.action)
     }
     @Test fun `direct or blocked selection does not complete node selection`() {
         for (kind in listOf(RouteKind.DIRECT,RouteKind.BLOCK)) {
             assertFalse(QuickStartPolicy.hasProxyTarget(RouteTarget(kind,""),listOf(node)))
         }
-        assertEquals(QuickStartStep.NODE,QuickStartState(true,QuickStartStep.NODE,QuickStartAction.NODE).selected(false).step)
+        assertEquals(QuickStartStep.NODE,QuickStartState(true,QuickStartStep.NODE,QuickStartAction.NODE).selected { false }.step)
     }
     @Test fun `stale node references and empty automatic groups cannot pass readiness`() {
         assertTrue(QuickStartPolicy.hasProxyTarget(target,listOf(node)))

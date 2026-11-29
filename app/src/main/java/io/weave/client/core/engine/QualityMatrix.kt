@@ -45,22 +45,31 @@ object QualityMatrixBuilder {
         for (node in nodes) {
             val rank = score(node) ?: -1
             val latency = node.latencyMs ?: Int.MAX_VALUE
-            var position = 0
-            while (position < best.size) {
-                val existing = best[position]
-                val existingLatency = existing.latencyMs ?: Int.MAX_VALUE
-                if (rank > scores[position] || (rank == scores[position] &&
-                    (latency < existingLatency || (latency == existingLatency && node.name < existing.name)))
-                ) break
-                position++
+            // Most of a large catalog cannot improve a full preview. An equal rank must keep
+            // the earlier row, so one comparison rejects the entire tail in the common case.
+            if (best.size == limit && !outranks(node, rank, latency, best[limit - 1], scores[limit - 1])) continue
+            var lo = 0
+            var hi = best.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (outranks(node, rank, latency, best[mid], scores[mid])) hi = mid
+                else lo = mid + 1
             }
-            if (position == limit) continue
+            val position = lo
             if (best.size == limit) best.removeAt(limit - 1)
             for (index in best.size downTo position + 1) scores[index] = scores[index - 1]
             best.add(position, node)
             scores[position] = rank
         }
         return best.mapIndexed { index, node -> row(node, scores[index].takeIf { it >= 0 }) }
+    }
+
+    private fun outranks(
+        node: NodeHealthSnapshot, rank: Int, latency: Int, existing: NodeHealthSnapshot, existingRank: Int,
+    ): Boolean {
+        if (rank != existingRank) return rank > existingRank
+        val existingLatency = existing.latencyMs ?: Int.MAX_VALUE
+        return latency < existingLatency || (latency == existingLatency && node.name < existing.name)
     }
 
     private fun row(node: NodeHealthSnapshot, score: Int?): QualityMatrixRow =

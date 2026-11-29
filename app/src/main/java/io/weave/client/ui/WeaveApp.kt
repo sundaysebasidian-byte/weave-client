@@ -800,7 +800,7 @@ fun WeaveApp(
                 importStartWith = null
             }
             if (ExternalImportPreviewOwner.owns(externalImport?.id, owner)) externalImport = null
-            quickStart = quickStart.imported(usableGuideNodes().isNotEmpty())
+            quickStart = quickStart.imported { usableGuideNodes().isNotEmpty() }
         },
     )
 
@@ -1251,8 +1251,11 @@ fun WeaveApp(
         val currentRoutes by viewModel.routes.collectAsStateWithLifecycle()
         val currentDashboard by viewModel.dashboard.collectAsStateWithLifecycle()
         var accepted by remember(preview.token) { mutableStateOf(false) }
-        val affected = currentRoutes.filter { it.target.subscriptionId == preview.subscriptionId &&
-            it.target.nodeId in preview.removedNodeIds }.map { it.appName }
+        val affected = remember(currentRoutes, preview.subscriptionId, preview.removedNodeIds) {
+            affectedPreviewApps(currentRoutes, preview.subscriptionId, preview.removedNodeIds)
+        }
+        val addedNames = remember(preview.addedNames) { preview.addedNames.take(100) }
+        val removedNames = remember(preview.removedNames) { preview.removedNames.take(100) }
         val defaultAffected = currentDashboard.defaultRouteTarget?.let {
             it.subscriptionId == preview.subscriptionId && it.nodeId in preview.removedNodeIds } == true
         WeaveDialog(onDismissRequest = viewModel::discardUpdatePreview,
@@ -1262,9 +1265,9 @@ fun WeaveApp(
                     item { Text("${preview.before} → ${preview.after}", translate = false) }
                     item { Text("确认前不会覆盖现有订阅；改名无法可靠确认时按新增和移除展示。") }
                     item { Text("新增节点") }
-                    items(preview.addedNames.take(100)) { Text(it, translate = false) }
+                    items(addedNames) { Text(it, translate = false) }
                     item { Text("移除节点") }
-                    items(preview.removedNames.take(100)) { Text(it, translate = false) }
+                    items(removedNames) { Text(it, translate = false) }
                     item { Text("受影响的应用规则") }
                     items(affected) { Text(it, translate = false) }
                     if (defaultAffected) item { Text("默认出口将失效，需要重新选择。", color = MaterialTheme.colorScheme.error) }
@@ -1531,7 +1534,9 @@ fun WeaveApp(
                     viewModel.setDefaultRouteTarget(epoch, target) { result ->
                         finishRouteChoice(result) {
                             defaultRoutePickerEpoch = null
-                            quickStart = quickStart.selected(QuickStartPolicy.hasProxyTarget(target, usableGuideNodes(), viewModel.customGroups.value))
+                            quickStart = quickStart.selected {
+                                QuickStartPolicy.hasProxyTarget(target, usableGuideNodes(), viewModel.customGroups.value)
+                            }
                         }
                     }
                 }
