@@ -129,12 +129,18 @@ internal fun LanProxySharingDialog(
         devices = null
         failed = false
         if (!active) return@LaunchedEffect
+        // A trusted link already carries current addresses from the watcher. Its snapshot is
+        // part of the effect's key, so it needs neither polling nor an IO dispatcher round-trip.
+        val watchedAddresses = trustedLink?.addresses
+        if (watchedAddresses != null) addresses = watchedAddresses
         var refreshAddresses = 0
         while (true) {
-            if (refreshAddresses == 0) addresses = withContext(Dispatchers.IO) {
-                trustedLink?.addresses ?: runCatching { LanProxyAddresses.current(app) }.getOrDefault(emptyList())
+            if (watchedAddresses == null) {
+                if (refreshAddresses == 0) addresses = withContext(Dispatchers.IO) {
+                    runCatching { LanProxyAddresses.current(app) }.getOrDefault(emptyList())
+                }
+                refreshAddresses = (refreshAddresses + 1) % 3
             }
-            refreshAddresses = (refreshAddresses + 1) % 3
             devices = try {
                 api.sharedDevices()
             } catch (cancelled: CancellationException) {

@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NodeHealthIndexTest {
+    @Test fun largeIndexPreservesUniqueInstancesAndEveryAmbiguousRawName() {
+        val rows = List(8192) { i ->
+            NodeHealthSnapshot(if (i % 2 == 0) "shared ${i % 30}" else "unique $i", "ss", i)
+        }
+        val index = NodeHealthIndex(rows)
+        for ((i, row) in rows.withIndex()) {
+            if (i % 2 == 0) assertNull(index[row.name]) else assertSame(row, index[row.name])
+        }
+    }
+
     @Test fun `decorative labels cannot share measurements`() {
         val first = NodeHealthSnapshot("🇯🇵 JP-1", "http", 30)
         val second = NodeHealthSnapshot("🇺🇸 JP-1", "http", 250)

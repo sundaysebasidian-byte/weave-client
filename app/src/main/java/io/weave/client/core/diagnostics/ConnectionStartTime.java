@@ -1,12 +1,14 @@
 package io.weave.client.core.diagnostics;
 
-import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 
 final class ConnectionStartTime {
+    private static final int[] MONTH_START = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
+    // Days in Gregorian years 0 through 1969 (including the leap day in year 0).
+    private static final int EPOCH_ORIGIN = 719_528;
+
     private ConnectionStartTime() {}
 
     static Instant parse(String timestamp) {
@@ -28,18 +30,24 @@ final class ConnectionStartTime {
             if ((year | month | day | hour | minute | second | fraction) < 0
                     || hour > 23 || minute > 59 || second > 59) return null;
             for (int places = length == 20 ? 9 : length - 21; places < 9; places++) fraction *= 10;
-            try {
-                long epoch = LocalDate.of(year, month, day).toEpochDay() * 86_400L;
-                return Instant.ofEpochSecond(epoch + hour * 3600L + minute * 60L + second, fraction);
-            } catch (DateTimeException ignored) {
-                return null;
-            }
+            if (month < 1 || month > 12 || day < 1) return null;
+            boolean leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+            int daysInMonth = MONTH_START[month] - MONTH_START[month - 1] + (month == 2 && leap ? 1 : 0);
+            if (day > daysInMonth) return null;
+            long epoch = epochDay(year, month, day, leap) * 86_400L;
+            return Instant.ofEpochSecond(epoch + hour * 3600L + minute * 60L + second, fraction);
         }
         try {
             return OffsetDateTime.parse(timestamp).toInstant();
         } catch (DateTimeParseException ignored) {
             return null;
         }
+    }
+
+    private static int epochDay(int year, int month, int day, boolean leap) {
+        // For 0..9999, count multiples of 4, 100 and 400 strictly before this year.
+        int leaps = (year + 3) / 4 - (year + 99) / 100 + (year + 399) / 400;
+        return year * 365 + leaps + MONTH_START[month - 1] + (month > 2 && leap ? 1 : 0) + day - 1 - EPOCH_ORIGIN;
     }
 
     private static int digits(String text, int start, int count) {

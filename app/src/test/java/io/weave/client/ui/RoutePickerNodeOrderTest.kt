@@ -70,6 +70,31 @@ class RoutePickerNodeOrderTest {
         })
     }
 
+    @Test fun noFavoritesNeverReadsCandidateRows() {
+        val mustNotRead = Iterable<ProxyNode> { error("No favorite can match") }
+        assertEquals(emptyList<ProxyNode>(), orderRoutePickerNodes(mustNotRead, emptySet(), true, "", null))
+    }
+
+    @Test fun manyScoredNodesPreserveOrderAtTheIntegerAndMissingBoundaries() {
+        val rows = List(4096) { i -> node("$i", "Node ${i % 1003}") }.shuffled(Random(227))
+        val favorites = rows.filterIndexed { i, _ -> i % 17 == 0 }.map { "fixture/${it.id}" }.toSet()
+        val score: (String) -> Int? = { raw ->
+            val n = raw.substringAfter(' ').toInt()
+            when (n % 7) { 0 -> null; 1 -> Int.MAX_VALUE; 2 -> Int.MIN_VALUE; else -> 128 + n * 13 }
+        }
+        assertEquals(previous(rows, favorites, false, "", score), orderRoutePickerNodes(rows, favorites, false, "", score))
+    }
+
+    @Test fun favoritesKeepCompositeKeysWithLegacySeparatorsAndEmptyComponents() {
+        val rows = listOf(node("b/c", "one", "a"), node("c", "two", "a/b"), node("", "three", ""),
+            node("abc", "four", ""), node("abc", "five", "p"))
+        val cases = listOf(setOf("p/abc", "/"), setOf("a/b/c", "/abc"), setOf("broken"), emptySet())
+        for (favorites in cases) for (only in listOf(true, false)) {
+            assertEquals(previous(rows, favorites, only, "") { null },
+                orderRoutePickerNodes(rows, favorites, only, "", null))
+        }
+    }
+
     private fun previous(
         nodes: List<ProxyNode>, favorites: Set<String>, favoritesOnly: Boolean, query: String, scoreFor: (String) -> Int?,
     ): List<ProxyNode> = nodes.filter {

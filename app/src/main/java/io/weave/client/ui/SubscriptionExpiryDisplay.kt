@@ -4,6 +4,7 @@ import io.weave.client.domain.WeaveLanguage
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /** Render date punctuation and the adjacent status in the same active app language. */
 internal fun subscriptionExpiryText(
@@ -12,6 +13,7 @@ internal fun subscriptionExpiryText(
     language: WeaveLanguage,
     staged: StagedComposeLocale? = null,
     released: ReleasedAppCopy? = null,
+    zone: TimeZone = TimeZone.getDefault(),
 ): String {
     val label = when (expiry) {
         SubscriptionExpiryStatus.EXPIRED -> "已到期"
@@ -19,6 +21,6 @@ internal fun subscriptionExpiryText(
         else -> "到期"
     }
     val locale = Locale.forLanguageTag(staged?.languageTag ?: released?.renderer?.languageTag ?: language.localeTag)
-    val date = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(timestamp))
+    val date = DateFormat.getDateInstance(DateFormat.MEDIUM, locale).apply { timeZone = zone }.format(Date(timestamp))
     return "$date ${resolveAppOwnedCopy(label, language, staged, released)}"
 }

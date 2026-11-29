@@ -14,6 +14,14 @@ final class QuickStartGroupReadiness {
 
     static boolean hasUsableTargets(List<ProxyNode> nodes, List<NodeRef> members, List<NodeRef> hops) {
         if (members.isEmpty()) return false;
+        if (members.size() == 1 && hops.isEmpty()) {
+            NodeRef only = members.get(0);
+            for (ProxyNode node : nodes) {
+                if (node.getId().equals(only.getNodeId())
+                        && node.getSubscriptionId().equals(only.getSubscriptionId())) return true;
+            }
+            return false;
+        }
         Map<String, Set<String>> missing = new HashMap<>();
         int remaining = 0;
         for (NodeRef member : members) {

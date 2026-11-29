@@ -81,7 +81,7 @@ internal fun ShareGrantDialog(
     val groupNames = remember(groups) { groups.associate { it.id to it.name } }
     var query by remember { mutableStateOf("") }
     val names = remember(nodes, grants, edits) {
-        shareNodeNames(nodes, if (edits) null else grants.mapNotNull { it.node })
+        routeNodeNames(nodes, if (edits) null else grants.mapNotNull { it.node })
     }
     val matching = if (edits) remember(nodes, query) {
         filterNodeChoices(nodes, query)

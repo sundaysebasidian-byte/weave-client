@@ -5,14 +5,19 @@ import io.weave.client.routing.NodeRef
 
 /** Share and hop pickers display provider order. The reserved hop list contains at most eight refs. */
 internal fun filterNodeChoices(
-    nodes: List<ProxyNode>, query: String, reserved: List<NodeRef> = emptyList(),
+    nodes: List<ProxyNode>, query: String, reserved: List<NodeRef> = emptyList(), checkActive: () -> Unit = {},
 ): List<ProxyNode> {
     val needle = query.trim()
-    if (reserved.isEmpty()) {
-        return if (needle.isEmpty()) nodes else nodes.filter { it.name.contains(needle, ignoreCase = true) }
+    if (reserved.isEmpty() && needle.isEmpty()) return nodes
+    // Two or fewer reserved hops are cheaper to compare directly. Longer chains need only
+    // one scoped lookup per candidate instead of rechecking every hop.
+    val byProvider = if (reserved.size < 3) null else buildMap<String, MutableSet<String>> {
+        for (ref in reserved) getOrPut(ref.subscriptionId) { HashSet() }.add(ref.nodeId)
     }
-    return nodes.filter { node ->
+    return nodes.filterIndexed { index, node ->
+        if (index % 128 == 0) checkActive()
         (needle.isEmpty() || node.name.contains(needle, ignoreCase = true)) &&
-            reserved.none { it.subscriptionId == node.subscriptionId && it.nodeId == node.id }
+            if (byProvider == null) reserved.none { it.subscriptionId == node.subscriptionId && it.nodeId == node.id }
+            else byProvider[node.subscriptionId]?.contains(node.id) != true
     }
 }

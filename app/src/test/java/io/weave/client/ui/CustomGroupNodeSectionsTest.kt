@@ -38,6 +38,22 @@ class CustomGroupNodeSectionsTest {
         }
     }
 
+    @Test fun abandonedSearchStopsAtTheNextCheckpoint() {
+        var reads = 0
+        val catalog = object : AbstractList<ProxyNode>() {
+            override val size = 8192
+            override fun get(index: Int): ProxyNode { reads++; return node("p", "Sample $index", "$index") }
+        }
+        var checks = 0
+        val failure = runCatching {
+            groupMatchingCustomGroupNodes(catalog, "sample") {
+                if (++checks == 2) throw java.util.concurrent.CancellationException("Search replaced")
+            }
+        }.exceptionOrNull()
+        assertEquals(java.util.concurrent.CancellationException::class.java, failure?.javaClass)
+        assertEquals(129, reads)
+    }
+
     private fun node(provider: String, name: String, id: String) =
         ProxyNode(id, name, "", provider, "http", null)
 }

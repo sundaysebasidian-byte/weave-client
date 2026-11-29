@@ -473,6 +473,12 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val critical = MaterialTheme.colorScheme.error
+    val detailVariants = remember(critical, muted) {
+        HeroDetail.entries.map { Triple(it, it.source, if (it.tone == WeaveStatusTone.CRITICAL) critical else muted) }
+    }
+    val headlineVariants = remember(onSurface) {
+        HeroHeadline.entries.map { Triple(it, it.source, onSurface) }
+    }
     val density = LocalDensity.current
     val fontScale = density.fontScale
     // Display type is already large; past 1.3x it grows more slowly so long translations still fit.
@@ -494,9 +500,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
             Spacer(Modifier.width(8.dp))
             StableTextSlot(
                 active = hero.detail,
-                variants = HeroDetail.entries.map {
-                    Triple(it, it.source, if (it.tone == WeaveStatusTone.CRITICAL) critical else muted)
-                },
+                variants = detailVariants,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1,
             )
@@ -504,7 +508,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
         Spacer(Modifier.height(10.dp))
         StableTextSlot(
             active = hero.headline,
-            variants = HeroHeadline.entries.map { Triple(it, it.source, onSurface) },
+            variants = headlineVariants,
             style = headline,
             maxLines = 2,
         )
@@ -621,7 +625,11 @@ internal fun LiveMetrics(
         texts.maxOf { measurer.measure(it, style, softWrap = false).size.width }
     val labelWidth = remember(measurer, labelStyle, labels, density) { widest(labels, labelStyle) }
     val largeWidth = remember(measurer, large, samples, density) { widest(samples, large) }
-    val compactWidth = remember(measurer, compact, samples, density) { widest(samples, compact) }
+    // Compact width is only consulted by the middle, horizontal layout. Skip shaping eight
+    // samples up front on a wide tablet and in the full-width accessibility stack.
+    val compactWidth = remember(measurer, compact, samples, density) {
+        lazy(LazyThreadSafetyMode.NONE) { widest(samples, compact) }
+    }
     val narrowWidth = remember(measurer, narrow, samples, density) { widest(samples, narrow) }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val gap = 8.dp
@@ -633,7 +641,7 @@ internal fun LiveMetrics(
             packaged == null || with(density) { maxWidth.toPx() } >= largeWidth
         val valueStyle = when {
             useLarge -> large
-            !horizontal || cellWidth >= compactWidth -> compact
+            !horizontal || cellWidth >= compactWidth.value -> compact
             else -> narrow
         }
         val divider = MaterialTheme.colorScheme.outlineVariant
@@ -967,8 +975,9 @@ private fun <T> StableTextSlot(
     fontWeight: FontWeight? = null,
     maxLines: Int = 2,
 ) {
+    val labels = remember(variants) { variants.map { it.second } }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val fitted = fitLongestWord(variants.map { it.second }, style, fontWeight, constraints.maxWidth)
+        val fitted = fitLongestWord(labels, style, fontWeight, constraints.maxWidth)
         variants.forEach { (key, text, color) ->
             val isActive = key == active
             val alpha by animateFloatAsState(
@@ -1013,14 +1022,15 @@ private fun fitLongestWord(texts: List<String>, style: TextStyle, fontWeight: Fo
     val staged = LocalStagedWeaveLocale.current
     val released = LocalReleasedAppCopy.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    return remember(texts, style, fontWeight, maxWidth, language, staged, released, measurer) {
+    val widest = remember(texts, style, fontWeight, language, staged, released, measurer) {
         val measured = if (fontWeight == null) style else style.copy(fontWeight = fontWeight)
-        val widest = texts.maxOfOrNull { text ->
-            resolveAppOwnedCopy(text, language, staged, released)
-                .split(' ', '\u00A0', '\n')
-                .filter { word -> word.isNotEmpty() && word.none(::breaksAnywhere) }
-                .maxOfOrNull { word -> measurer.measure(word, measured, softWrap = false).size.width } ?: 0
+        texts.maxOfOrNull { text ->
+            widestUnbreakableWord(resolveAppOwnedCopy(text, language, staged, released)) { word ->
+                measurer.measure(word, measured, softWrap = false).size.width
+            }
         } ?: 0
+    }
+    return remember(style, widest, maxWidth) {
         if (maxWidth <= 0 || widest <= maxWidth) {
             style
         } else {
@@ -1031,11 +1041,6 @@ private fun fitLongestWord(texts: List<String>, style: TextStyle, fontWeight: Fo
             )
         }
     }
-}
-
-private fun breaksAnywhere(char: Char): Boolean = when (Character.UnicodeScript.of(char.code)) {
-    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> true
-    else -> false
 }
 
 /** The bounded surface for an essential failure and, when useful, the way out of it. */

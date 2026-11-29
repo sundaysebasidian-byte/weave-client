@@ -13,7 +13,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -296,9 +296,10 @@ internal fun Sparkline(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
-    Canvas(modifier = modifier) {
-        if (samples.size < 2) return@Canvas
+    Spacer(modifier.drawWithCache {
+        if (samples.size < 2) return@drawWithCache onDrawBehind { }
         val line = Path()
+        val fill = Path()
         writeSparklineGeometry(
             samples = samples,
             width = size.width,
@@ -306,15 +307,17 @@ internal fun Sparkline(
             moveTo = { x, y -> line.moveTo(x, y) },
             cubicTo = { x1, y1, x2, y2, x3, y3 -> line.cubicTo(x1, y1, x2, y2, x3, y3) },
             finish = { firstX, lastX ->
-                val fill = Path().apply {
-                    addPath(line)
-                    lineTo(lastX, size.height)
-                    lineTo(firstX, size.height)
-                    close()
-                }
-                drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent)))
-                drawPath(line, color, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                fill.addPath(line)
+                fill.lineTo(lastX, size.height)
+                fill.lineTo(firstX, size.height)
+                fill.close()
             },
         )
-    }
+        val gradient = Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent))
+        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        onDrawBehind {
+            drawPath(fill, gradient)
+            drawPath(line, color, style = stroke)
+        }
+    })
 }

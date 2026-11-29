@@ -19,8 +19,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -117,7 +119,6 @@ private fun connectingBreath(): State<Float> {
 @Composable
 internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
-    val orbit = if (connecting) connectingOrbit() else IdleOrbit
     val halo = remember { Animatable(0f) }
     val wasConnected = remember { booleanArrayOf(connected) }
     LaunchedEffect(connected) {
@@ -129,9 +130,13 @@ internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean
         }
     }
     val lit = animateFloatAsState(if (connected) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "action-lit")
-    val arc = scheme.primary
     val glow = weaveLiveTone()
-    return drawWithContent {
+    val orbitModifier = if (connecting) {
+        val angle = connectingOrbit()
+        Modifier.connectingActionOrbit(scheme.primary, angle)
+    } else Modifier
+    // The orbit wraps the disc's other effects, so it is still drawn last.
+    return then(orbitModifier).drawWithContent {
         val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
         val l = lit.value
@@ -164,24 +169,27 @@ internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean
             drawCircle(glow.copy(alpha = 0.55f * (1f - h)), spread, center, style = Stroke(2.dp.toPx() * (1f - h * 0.6f)))
         }
         drawContent()
-        if (connecting) {
-            val ring = radius + 3.5.dp.toPx()
-            rotate(orbit.value, center) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        0f to Color.Transparent,
-                        0.28f to arc.copy(alpha = 0.95f),
-                        0.3f to Color.Transparent,
-                        center = center,
-                    ),
-                    startAngle = 0f,
-                    sweepAngle = 110f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - ring, center.y - ring),
-                    size = androidx.compose.ui.geometry.Size(ring * 2f, ring * 2f),
-                    style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
+    }
+}
+
+private fun Modifier.connectingActionOrbit(arc: Color, angle: State<Float>): Modifier = drawWithCache {
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val ring = size.minDimension / 2f + 3.5.dp.toPx()
+    val topLeft = Offset(center.x - ring, center.y - ring)
+    val arcSize = Size(ring * 2f, ring * 2f)
+    val stroke = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round)
+    val brush = Brush.sweepGradient(
+        0f to Color.Transparent,
+        0.28f to arc.copy(alpha = 0.95f),
+        0.3f to Color.Transparent,
+        center = center,
+    )
+    // The angle changes every frame; reading it here leaves the cached shader intact.
+    onDrawWithContent {
+        drawContent()
+        rotate(angle.value, center) {
+            drawArc(brush, startAngle = 0f, sweepAngle = 110f, useCenter = false,
+                topLeft = topLeft, size = arcSize, style = stroke)
         }
     }
 }
@@ -216,8 +224,6 @@ private inline fun Color.adjustHsv(block: (FloatArray) -> Unit): Color {
     block(hsv)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
-
-private val IdleOrbit: State<Float> = mutableFloatStateOf(0f)
 
 @Composable
 private fun connectingOrbit(): State<Float> {

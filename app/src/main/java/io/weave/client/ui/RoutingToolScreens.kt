@@ -389,10 +389,22 @@ private fun CustomGroupEditor(
     var pickingHop by remember { mutableStateOf<HopPicker?>(null) }
     var via by remember { mutableStateOf(initial?.via.orEmpty()) }
     var fallbackEntries by remember { mutableStateOf(initial?.entryFallbacks.orEmpty()) }
-    val namesByRef = remember(nodes) { nodes.associate { NodeRef(it.subscriptionId, it.id) to it.name } }
-    // Compare with the full supplied catalog, never the search-filtered rows.
-    val unlistedMembers = remember(members, namesByRef) { unlistedCustomGroupMembers(members, namesByRef.keys) }
-    val forwarding = listOfNotNull(entry) + fallbackEntries + via
+    val forwarding = remember(entry, fallbackEntries, via) { listOfNotNull(entry) + fallbackEntries + via }
+    // Include every selected member, not just search matches: an unlisted ref must remain removable.
+    // The same scoped labels cover diagnostics whenever the draft still matches the saved chain.
+    val labelRefs = remember(forwarding, members) { forwarding + members }
+    val resolvedNames = if (labelRefs.isEmpty()) emptyMap() else {
+        val labelScope = remember(nodes, labelRefs) { Any() }
+        val lookup = remember(labelScope) {
+            { check: () -> Unit -> routeNodeNames(nodes, labelRefs, check) }
+        }
+        rememberNodeProjection(nodes.size, labelScope, lookup)
+    }
+    val namesByRef = resolvedNames.orEmpty()
+    // Pending work is not evidence that a member was removed from its provider.
+    val unlistedMembers = remember(members, resolvedNames) {
+        if (resolvedNames == null) emptyList() else unlistedCustomGroupMembers(members, resolvedNames.keys)
+    }
     var confirmingDelete by remember { mutableStateOf(false) }
     var saveRejection by remember(initial?.id) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -407,7 +419,12 @@ private fun CustomGroupEditor(
         }
     }
     val subscriptionNames = remember(subscriptions) { subscriptions.associate { it.id to it.name } }
-    val groupedNodes = remember(nodes, query) { groupMatchingCustomGroupNodes(nodes, query) }
+    val term = query.trim()
+    val searchScope = remember(nodes, term) { Any() }
+    val groupNodes = remember(searchScope) {
+        { check: () -> Unit -> groupMatchingCustomGroupNodes(nodes, term, check) }
+    }
+    val groupedNodes = rememberNodeProjection(nodes.size, searchScope, groupNodes, debounceMillis = if (term.isEmpty()) 0 else 75)
     WeaveToolScreen(
         title = if (initial == null) "新建策略组" else "编辑策略组",
         subtitle = "已选 ${members.size} 个节点",
@@ -476,7 +493,7 @@ private fun CustomGroupEditor(
                                 val language = LocalWeaveLanguage.current
                                 val packaged = LocalReleasedAppCopy.current
                                 Text(
-                                    entry?.let(namesByRef::get)?.let(NodeDisplayName::core)
+                                    entry?.displayNameOrId(namesByRef)
                                         ?: resolveAppOwnedCopy("选择入口节点", language, staged = null, released = packaged),
                                     translate = false,
                                     maxLines = 1,
@@ -504,14 +521,14 @@ private fun CustomGroupEditor(
                     }
                 }
             }
-            if (initial?.entry != null && chained && initial.entry == entry &&
+            if (resolvedNames != null && initial?.entry != null && chained && initial.entry == entry &&
                 initial.via == via && initial.entryFallbacks == fallbackEntries && initial.matchesDraftExitSelection(strategy, members)
             ) {
                 item { ChainDiagnostics(initial, namesByRef) }
             }
             item {
                 OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, label = { Text("搜索节点") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("custom-group-node-search"))
             }
             if (unlistedMembers.isNotEmpty()) {
                 item(key = "unlisted-members") { TargetSectionLabel(stringResource(R.string.group_editor_unlisted_members)) }
@@ -531,7 +548,10 @@ private fun CustomGroupEditor(
                     }
                 }
             }
-            groupedNodes.forEach { (subscriptionId, subscriptionNodes) ->
+            if (groupedNodes == null) item {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+            groupedNodes?.forEach { (subscriptionId, subscriptionNodes) ->
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
                 items(subscriptionNodes, key = { "${it.subscriptionId}/${it.id}" }) { node ->
                     val ref = NodeRef(node.subscriptionId, node.id)
@@ -568,9 +588,16 @@ private fun CustomGroupEditor(
     }
     pickingHop?.let { role ->
         var entryQuery by remember { mutableStateOf("") }
-        val entryCandidates = remember(nodes, entryQuery, forwarding, role) {
-            val reserved = if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
-            filterNodeChoices(nodes, entryQuery, reserved)
+        val reserved = remember(entry, forwarding, role) {
+            if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
+        }
+        val needle = entryQuery.trim()
+        val entryCandidates = if (needle.isEmpty() && reserved.isEmpty()) nodes else {
+            val chooserScope = remember(nodes, needle, reserved) { Any() }
+            val filter = remember(chooserScope) {
+                { check: () -> Unit -> filterNodeChoices(nodes, needle, reserved, check) }
+            }
+            rememberNodeProjection(nodes.size, chooserScope, filter, debounceMillis = if (needle.isEmpty()) 0 else 75)
         }
         WeaveDialog(
             onDismissRequest = { pickingHop = null },
@@ -584,7 +611,8 @@ private fun CustomGroupEditor(
                     OutlinedTextField(value = entryQuery, onValueChange = { entryQuery = it.take(100) },
                         label = { Text("搜索节点") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(entryCandidates, key = { "${it.subscriptionId}/${it.id}" }) { node ->
+                        if (entryCandidates == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        items(entryCandidates.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                             val ref = NodeRef(node.subscriptionId, node.id)
                             Row(
                                 Modifier.fillMaxWidth().clickable {
@@ -644,7 +672,7 @@ private fun ChainHopRows(
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(names[ref]?.let(NodeDisplayName::core).orEmpty().ifBlank { "—" }, modifier = Modifier.weight(1f), translate = false)
+                Text(ref.displayNameOrId(names), modifier = Modifier.weight(1f), translate = false)
                 IconButton(onClick = { onReorder(ref, -1) }, enabled = enabled && index > 0) {
                     Icon(Icons.Rounded.KeyboardArrowUp, localizedContentDescription("上移"))
                 }
