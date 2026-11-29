@@ -52,46 +52,25 @@ dialog::backdrop{background:#151a244d}
 
 .stamp h2{display:flex;align-items:center;gap:6px}.stamp h2>a{color:inherit;text-decoration:none}.stamp h2>a:hover{text-decoration:underline}.latest{font-size:10px;font-weight:500;line-height:17px;padding:0 6px;background:var(--tile);color:var(--sub);border-radius:10px}
 @media(min-width:1051px){.search-open{transform:translateX(-20px)}}
-/* Weave: one navigation spine, a version rail, and quiet inline disclosures. */
-:root{--top:64px;--page:#fcfefe;--ink:#18252b;--sub:#4e626a;--edge:#cfdbdf;--line:#dce7e9;--card:#f1f7f8;--tile:#e9f3f5;--hover:#dfeff2;--bar:#f3f8f9;--active:#e0eff2;--accent:#146375;--solid:#164a58;--on-solid:#fff;--ring:#14758c;--axis:#b8d0d6}
-:root[data-theme=dark]{--page:#121b20;--ink:#e1edf0;--sub:#adc3cb;--edge:#3a515a;--line:#2f464f;--card:#1a2a31;--tile:#233840;--hover:#2b444d;--bar:#17242b;--active:#263f48;--accent:#8cd5e4;--solid:#91d1df;--on-solid:#14252c;--ring:#80d6ea;--axis:#42666e}
-.chrome{background:var(--page);border-bottom:1px solid var(--line)}
-.topbar{max-width:1280px;margin:auto;border:0;height:64px;grid-template-columns:auto minmax(0,1fr) minmax(132px,190px) auto;grid-template-areas:"brand nav search actions";padding:0 26px;gap:21px}
-.brand{grid-area:brand;font-size:22px}.brand svg{color:var(--accent)}.brand small{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.09em}
-.navlinks{grid-area:nav;min-height:0;padding:0;gap:8px;background:none;border:0;align-self:stretch}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{margin:0;padding:0 7px;display:flex;align-items:center;border-radius:0;position:relative;font-size:13px}.navlinks a[aria-current]{background:none;color:var(--accent);font-weight:600}.navlinks a[aria-current]::after{position:absolute;content:"";height:2px;background:var(--accent);bottom:0;left:7px;right:7px}
-.actions{grid-area:actions;gap:5px}.actions .pill{padding:6px 10px;border-radius:7px;font-size:13px}.actions .ghost{border-color:transparent}.actions .primary{color:var(--accent);background:var(--active);border:1px solid var(--line)}.actions .primary:hover{background:var(--hover)}
-.search-open{grid-area:search;transform:none;height:34px;border-radius:7px;background:var(--bar);padding:0 9px;gap:7px}.search-open kbd{border:0;padding:0}.icon{border-radius:7px}
-.layout{max-width:1136px;grid-template-columns:minmax(0,1fr) 174px;gap:64px;padding-top:35px}.crumb{min-height:26px}.trail{font-size:12px;letter-spacing:.015em}.md{border-radius:6px;color:var(--accent);background:none;padding:3px 8px}.md:hover{background:var(--tile)}
-h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacing:-1.5px}.intro{margin-top:12px;line-height:24px}.notice{margin-top:21px;min-height:34px;padding:7px 35px 7px 28px;justify-content:flex-start;border:0;background:transparent;text-align:left;font-size:13px;line-height:20px}.notice::before{content:"";position:absolute;left:8px;top:14px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.notice a{color:var(--accent);margin-left:4px}.notice .icon{right:0}
-.tabbar{gap:9px;margin-top:14px;border-bottom:1px solid var(--line);padding-bottom:6px}.tabbar button{height:32px;padding:0 11px;border-radius:6px;font-size:13px}.tabbar button[aria-selected=true]{background:var(--active);color:var(--accent)}.tabbar button[aria-selected=true]::after{display:none}.note{min-height:55px}
-.entry{grid-template-columns:118px minmax(0,1fr);gap:24px;margin:0;position:relative;padding-bottom:28px}.stamp{position:relative;align-self:stretch;padding:8px 14px 7px 0;border-right:1px solid var(--axis);margin-bottom:-28px}.stamp::after{content:"";position:absolute;right:-4px;top:17px;width:7px;height:7px;border-radius:50%;background:var(--page);border:2px solid var(--accent)}.stamp h2{font:600 14px/22px ui-monospace,SFMono-Regular,Consolas,monospace}.stamp h2>a{color:var(--accent)}.stamp time{font:12px/20px ui-monospace,SFMono-Regular,Consolas,monospace}.latest{border:1px solid var(--line);color:var(--sub);background:transparent;border-radius:4px;font-family:Arial,sans-serif;padding:0 4px}
-.card{background:transparent;border-radius:0;padding:6px 0 0}.card h3{font-size:17px;line-height:25px}.card>p{line-height:23px;margin:6px 0 13px}
-.group{margin:0;background:transparent;border-radius:0;border-top:1px solid var(--line);overflow:visible}.group:last-child{border-bottom:1px solid var(--line)}.group summary{min-height:43px;padding:5px 7px;gap:11px}.group summary:hover,.group[open]>summary{background:var(--card)}.group summary .chev{color:var(--accent)}.group .items{padding:0 7px 9px}
-.rail{top:calc(var(--top) + 31px);border-left:0;padding-left:0;margin-top:48px}.rail h2{padding:0 0 9px;border-bottom:1px solid var(--line);font-size:12px;color:var(--sub);letter-spacing:.045em;margin-bottom:5px}.rail a{border:0;border-radius:5px;padding:4px 8px;position:relative}.rail a[aria-current]{background:var(--card);color:var(--accent);font-weight:600}.rail a[aria-current]::after{content:"";position:absolute;right:8px;top:50%;width:4px;height:4px;background:var(--accent);border-radius:50%}
-@media(max-width:1050px){.topbar{gap:10px}.layout{gap:36px;grid-template-columns:minmax(0,1fr) 135px}.navlinks{gap:1px}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{padding-inline:5px}}
-@media(max-width:900px){:root{--top:92px}.topbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"brand search actions" "nav nav nav";grid-template-rows:53px 38px;height:auto;gap:0 6px;padding:0 15px}.brand{margin-right:0}.navlinks{border-top:1px solid var(--line);width:100%;gap:8px}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{padding-inline:7px}.actions .ghost{display:none}.search-open{width:36px;display:grid;place-items:center;padding:0;border:0;background:transparent}.search-open span,.search-open kbd{display:none}}
-@media(max-width:780px){.layout{padding-top:24px}.notice{margin-top:13px}.entry{grid-template-columns:100px minmax(0,1fr);gap:15px}}
-@media(max-width:560px){.brand{font-size:20px}.actions .pill{padding:5px 8px}.topbar{padding:0 12px}.navlinks{gap:3px}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{padding-inline:6px}.layout{margin:0 16px}.entry{display:block;border-left:1px solid var(--axis);padding:0 0 24px 13px}.stamp{border:0;margin:0;padding:1px 0 5px;min-width:0}.stamp::after{left:-18px;right:auto;top:10px}.stamp h2{font-size:13px}.stamp time{margin-top:0}.card{padding:3px 0 0}.card h3{font-size:16px}h1{font-size:31px;margin-top:15px}.intro{font-size:15px}.notice{padding-left:21px}.notice::before{left:3px}.note{gap:6px}.flat{padding-inline:4px}}
-/* Quiet interaction states; the active destination stays legible during motion. */
-.tabbar button,.rail a,.flat,.search-open,.actions a,.icon,.md{transition:color 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}
-.tabbar button:not([aria-selected=true]):hover{background:transparent}
+
+/* Pointer and keyboard feedback retained without changing the reference hierarchy. */
+.tabbar button,.rail a,.flat,.search-open,.actions a,.icon,.md,.group summary{transition:color 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}
+.tabbar button:hover{background:transparent}
 .rail a:hover{text-decoration:none}
-.entry:focus-visible{outline:1px solid var(--ring);outline-offset:4px;border-radius:2px}
-@media(hover:hover){.tabbar button:not([aria-selected=true]):hover,.rail a:not([aria-current]):hover{color:var(--ink);background:var(--tile)}}
+@media(hover:hover){.tabbar button:not([aria-selected=true]):hover{color:var(--ink)}.rail a:not([aria-current]):hover{color:var(--ink);background:var(--bar)}}
+.entry:focus-visible,h1:focus-visible{outline:1px solid var(--ring);outline-offset:4px;border-radius:2px}
 </style><noscript><style>#panel-review[hidden]{display:block!important}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language{display:none}</style></noscript></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="index.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
-<nav class="navlinks" aria-label="Weave"><a href="android-next-rc5.html" ><span class="zh">迁移指南</span><span class="en" lang="en">Migration guide</span></a><a href="android-next-rc5-history-index.html" ><span class="zh">历史验证</span><span class="en" lang="en">Verification index</span></a><a href="https://github.com/sundaysebasidian-byte/weave-client/pulls" ><span class="zh">代码评审</span><span class="en" lang="en">Pull requests</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav>
 <button class="search-open" id="find" aria-label="搜索更新" data-label-zh="搜索更新" data-label-en="Search updates"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><span class="zh">搜索更新</span><span class="en" lang="en">Search changes</span><kbd>⌘ K</kbd></button>
 <div class="actions"><a class="pill ghost" href="https://github.com/sundaysebasidian-byte/weave-client">GitHub</a><a class="pill primary" href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">下载</span><span class="en" lang="en">Download</span></a>
 <button type="button" class="icon" id="theme" aria-label="切换明暗主题" data-label-en="Toggle light or dark theme" data-label-zh="切换明暗主题" title="切换明暗主题"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-theme"/></svg></button><button type="button" class="icon" id="language" aria-label="Switch to English" data-label-en="切换到中文" data-label-zh="Switch to English" title="Switch to English"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lang"/></svg></button></div></div>
-</header>
-
+<nav class="navlinks" aria-label="Weave"><a href="android-next-rc5.html" ><span class="zh">迁移指南</span><span class="en" lang="en">Migration guide</span></a><a href="android-next-rc5-history-index.html" ><span class="zh">历史验证</span><span class="en" lang="en">Verification index</span></a><a href="https://github.com/sundaysebasidian-byte/weave-client/pulls" ><span class="zh">代码评审</span><span class="en" lang="en">Pull requests</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav></header>
+<div class="notice" id="notice"><span><span class="zh">28 项 Android 修复和 24 项性能优化正在评审。</span><span class="en" lang="en">28 Android fixes and 24 optimizations are in review.</span> <a href="#pr68"><span class="zh">查看进展</span><span class="en" lang="en">See progress</span></a></span><button type="button" class="icon" id="dismiss" aria-label="关闭公告" data-label-en="Dismiss announcement" data-label-zh="关闭公告" title="关闭公告"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
 <div class="layout"><main id="content"><div class="crumb"><div class="trail"><a href="index.html"><span class="zh">文档</span><span class="en" lang="en">Docs</span></a><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></div>
 <button type="button" class="pill primary md" id="markdown"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-md"/></svg>Markdown</button></div>
-<h1><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></h1>
+<h1 id="overview" tabindex="-1"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></h1>
 <p class="intro"><span class="zh">查看 Weave Next 的 Android 更新、问题修复和性能改进。</span><span class="en" lang="en">Follow Android updates, fixes and performance improvements in Weave Next.</span></p>
-<div class="notice" id="notice"><span><span class="zh">28 项 Android 修复和 24 项性能优化正在评审。</span><span class="en" lang="en">28 Android fixes and 24 optimizations are in review.</span> <a href="#pr68"><span class="zh">查看进展</span><span class="en" lang="en">See progress</span></a></span><button type="button" class="icon" id="dismiss" aria-label="关闭公告" data-label-en="Dismiss announcement" data-label-zh="关闭公告" title="关闭公告"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
 <div class="tabbar" role="tablist" aria-label="更新分类"><button id="tab-android" role="tab" aria-controls="panel-android" aria-selected="true">Android</button><button id="tab-review" role="tab" aria-controls="panel-review" aria-selected="false" tabindex="-1"><span class="zh">评审中</span><span class="en" lang="en">In review</span></button></div>
 <div class="note"><span id="scope-note"><span class="zh">版本号对应源码基线；安装包以发布页为准。</span><span class="en" lang="en">Versions identify source baselines. See Releases for installable builds.</span></span>
 <button class="flat" id="expand" type="button"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg><span id="expand-text"><span class="zh">全部展开</span><span class="en" lang="en">Expand all</span></span></button></div>
@@ -196,7 +175,7 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
   function markTOC(){
     const offset=q('.chrome').getBoundingClientRect().height+28;
     const end=scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2;
-    const current=landing||(end?observed.at(-1):[...observed].reverse().find(n=>n.getBoundingClientRect().top<=offset)||observed[0]);
+    const current=landing||(end?observed.at(-1):[...observed].reverse().find(n=>n.getBoundingClientRect().top<=offset)||q('#overview'));
     for(const a of all('#toc a')){if(a.hash==='#'+current?.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}
   }
   addEventListener('scroll',()=>{if(!tick)tick=requestAnimationFrame(()=>{tick=0;markTOC()})},{passive:true});
@@ -204,14 +183,16 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
     active=id;
     tabs.forEach(tab=>{const selected=tab.id==='tab-'+id;tab.setAttribute('aria-selected',selected);tab.tabIndex=selected?0:-1;q('#'+tab.getAttribute('aria-controls')).hidden=!selected});
     q('#scope-note').textContent=id==='android'?t('版本号对应源码基线；安装包以发布页为准。','Versions identify source baselines. See Releases for installable builds.'):t('以下改动尚未计入主分支。实时状态见对应 PR。','These changes are outside the recorded baseline. See each PR for live status.');
-    observed=all('.entry',panel());q('#toc').replaceChildren(...observed.map(n=>{const a=document.createElement('a');a.href='#'+n.id;a.textContent=q('h2 a',n).textContent;return a}));
+    observed=all('.entry',panel());
+    const overview=q('#overview');
+    q('#toc').replaceChildren(...[overview,...observed].map(n=>{const a=document.createElement('a');a.href='#'+n.id;a.textContent=n===overview?t('概览','Overview'):q('h2 a',n).textContent;return a}));
     markTOC();syncExpand();
   }
   function stopJump(){cancelAnimationFrame(motionFrame);motionFrame=0;if(landing){landing=null;markTOC()}}
   function smoothTo(node,entry){
     const top=q('.chrome').getBoundingClientRect().height+18;
     const start=scrollY, max=Math.max(0,document.documentElement.scrollHeight-innerHeight);
-    const end=Math.min(max,Math.max(0,start+node.getBoundingClientRect().top-top));
+    const end=node.id==='overview'?0:Math.min(max,Math.max(0,start+node.getBoundingClientRect().top-top));
     if(Math.abs(end-start)<2){scrollTo({top:end,behavior:'instant'});return}
     landing=entry;const duration=Math.min(520,Math.max(290,Math.sqrt(Math.abs(end-start))*10));
     let elapsedFrom;
@@ -230,6 +211,13 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
   reduced.addEventListener('change',stopJump);
   function visit(id,focus=false,animate=false){
     const node=document.getElementById(id),entry=node?.closest('.entry');
+    if(id==='overview'&&node){
+      stopJump();if(!observed.length)choose(active);
+      if(animate&&!reduced.matches)smoothTo(node,node);
+      else scrollTo({top:0,behavior:'instant'});
+      if(focus)node.focus({preventScroll:true});
+      markTOC();return true;
+    }
     if(!entry)return false;
     stopJump();if(entry.dataset.tab!==active||!observed.length)choose(entry.dataset.tab);
     const d=node.closest('details');if(d)d.open=true;
@@ -245,7 +233,7 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
   });
   function readHash(){const id=location.hash.slice(1);if(id==='tab-review'||id==='tab-android')choose(id.slice(4));else if(!visit(id))choose('android')}
   addEventListener('hashchange',readHash);addEventListener('popstate',readHash);
-  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.closest('.entry')){e.preventDefault();go(node.id,e.detail===0,Boolean(a.closest('#toc')))}});
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.id==='overview'||node?.closest('.entry')){e.preventDefault();go(node.id,e.detail===0,Boolean(a.closest('#toc')))}});
   function setLang(en){english=en;root.lang=en?'en':'zh-CN';document.title=t('更新记录','Changelog')+' | Weave Next';
     for(const b of all('[data-label-en]')){const label=en?b.dataset.labelEn:b.dataset.labelZh;b.setAttribute('aria-label',label);b.title=label}
     q('#query').placeholder=t('版本、PR 或关键词','Version, PR or keyword');q('.tabbar').setAttribute('aria-label',t('更新分类','Update category'));q('.rail').setAttribute('aria-label',t('本页目录','Page contents'));choose(active);
