@@ -920,9 +920,7 @@ private fun SubscriptionCard(
                     if (showExpiry && expireAt != null) {
                         val staged = LocalStagedWeaveLocale.current
                         val released = LocalReleasedAppCopy.current
-                        val expiryText = remember(expireAt, expiry, language, staged, released) {
-                            subscriptionExpiryText(expireAt, expiry, language, staged, released)
-                        }
+                        val expiryText = subscriptionExpiryText(expireAt, expiry, language, staged, released)
                         Text(
                             expiryText,
                             color = if (attention) scheme.tertiary else scheme.onSurfaceVariant,
