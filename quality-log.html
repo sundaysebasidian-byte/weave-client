@@ -1,35 +1,240 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>质量更新记录 | Weave Next</title>
-<meta name="description" content="Weave Android 的问题修复、性能优化和对应的 GitHub 验证记录。">
-<link rel="stylesheet" href="styles.css">
-<style>
-.quality-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:24px 0 0;padding:20px 0;border-block:1px solid var(--line)}.quality-meta dt{color:var(--muted);font-size:14px}.quality-meta dd{margin:0;font-size:28px;font-weight:600;line-height:1.4;letter-spacing:-.02em}.quality-meta small{font-size:14px;font-weight:400;color:var(--muted)}.quality-date{font-size:14px;color:var(--muted)}.quality-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}.quality-entry h3{margin:0 0 4px;font-size:16px}.quality-entry p{margin:0;max-width:55ch}.quality-link{align-self:start;white-space:nowrap}.quality-note{color:var(--muted);margin-top:16px}.quality-entry:last-child{margin-bottom:32px}
-@media(max-width:480px){.quality-entry{grid-template-columns:1fr}.quality-meta{gap:12px}.quality-meta dd{font-size:24px}}
-</style>
-</head>
-<body>
-<a class="skip" href="#content">跳到正文</a><header class="mast"><div>Weave Next / Android</div></header>
-<div class="layout">
-<nav aria-label="页面导航"><a href="android-next-rc5.html">改动与迁移指南</a><a href="android-next-rc5-history-index.html">历史验证索引</a><a href="quality-log.html" aria-current="page">质量更新记录</a></nav>
-<main id="content">
-<h1>质量更新记录</h1>
-<p>记录本轮 Android 问题修复和性能优化。只计进主分支的变更；APK 下载和版本说明以 <a href="https://github.com/sundaysebasidian-byte/weave-client/releases">GitHub Releases</a> 为准。</p>
-<dl class="quality-meta" aria-label="本轮累计已合入">
-<div><dt>问题修复</dt><dd>22 <small>/ 50 已合入</small></dd></div>
-<div><dt>性能优化</dt><dd>26 <small>/ 50 已合入</small></dd></div>
-</dl>
-<p class="quality-note">截至 <time datetime="2026-11-29">2026 年 11 月 29 日</time>，对照<a href="https://github.com/sundaysebasidian-byte/weave-client/commit/e331c9f026bc88c43aa5f70620ba73f881c72a68">主分支快照</a>。</p>
-<section aria-labelledby="nov29">
-<h2 id="nov29">11 月 29 日</h2>
-<p class="quality-date">已合入 · 最近更新</p>
-<article class="quality-entry"><div><h3>语言切换和订阅到期日期</h3><p>系统较晚确认语言时不再重复写入；订阅卡片使用当前应用语言显示到期日期与标签。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/66" aria-label="语言切换和订阅到期日期，PR 66">PR #66</a></article>
-<article class="quality-entry"><div><h3>减少连接页、线路选择和日志列表的重复工作</h3><p>连接筛选跳过无用的编号转换；流量刷新不再驱动无关的线路选择重算；追加单条日志时少建一个临时列表。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/65" aria-label="连接页、线路选择和日志列表优化，PR 65">PR #65</a></article>
-<article class="quality-entry"><div><h3>粘贴 DNS 地址或端口时保留原输入</h3><p>无效输入会被提示，而不是悄悄截断成另一个可用地址或端口。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/64" aria-label="输入粘贴修复，PR 64">PR #64</a></article>
-</section>
-</main>
-</div>
-</body>
-</html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>更新记录 | Weave Next</title><meta name="description" content="Weave Next Android 的主分支改动、评审进展和历史验证。">
+<style>*{box-sizing:border-box}
+:root{color-scheme:light;--page:#fff;--ink:#202124;--sub:#5f6368;--edge:#dadce0;--line:#e6e8ed;--card:#f8f9fc;--tile:#eef1f6;--hover:#e4e8f0;--bar:#f8f9fa;--active:#e5e9f0;--accent:#1559a8;--solid:#202124;--on-solid:#fff;--ring:#397bc6;--top:110px;font-family:Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+:root[data-theme=dark]{color-scheme:dark;--page:#17181a;--ink:#e4e6eb;--sub:#b1b5bc;--edge:#43464d;--line:#383a40;--card:#22252a;--tile:#2e3239;--hover:#383e47;--bar:#202226;--active:#353a43;--accent:#a1c6fa;--solid:#e7e9ef;--on-solid:#202124;--ring:#92bfff}
+html{scroll-padding-top:calc(var(--top) + 18px)}
+body{margin:0;background:var(--page);color:var(--ink);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+a{color:var(--accent);text-underline-offset:3px}button,input{font:inherit}button{color:inherit;cursor:pointer}button,a,summary,input{touch-action:manipulation}
+button{background:none;border:0;padding:0}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+[hidden]{display:none!important}
+html:lang(zh) .en,html:lang(en) .zh{display:none}
+svg{display:block;width:18px;height:18px;pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.skip{position:fixed;left:12px;top:-100px;z-index:20;background:var(--page);padding:8px 12px}.skip:focus{top:8px}
+.chrome{position:sticky;top:0;z-index:5;background:var(--page)}
+.topbar{height:68px;display:grid;grid-template-columns:1fr minmax(200px,410px) 1fr;align-items:center;gap:24px;padding:0 26px;border-bottom:1px solid var(--line)}
+.brand{display:inline-flex;align-items:center;gap:9px;color:var(--ink);font-size:24px;line-height:1;text-decoration:none;letter-spacing:-1.2px;width:max-content}
+.brand svg{width:28px;height:28px;stroke-width:2.15}.brand b{font-weight:600}.brand small{font-size:15px;color:var(--sub);letter-spacing:0;align-self:end;margin-bottom:1px}
+.search-open{border:1px solid var(--edge);height:40px;border-radius:100px;background:var(--page);display:flex;align-items:center;gap:10px;text-align:left;color:var(--sub);padding:0 15px;font-size:14px}
+.search-open kbd{margin-left:auto;color:var(--sub);font:12px ui-monospace,monospace;border:1px solid var(--edge);border-radius:4px;padding:0 5px}
+.actions,.navlinks,.tools,.crumb,.note,.tabbar,.meta,.copyrow{display:flex;align-items:center}.actions{justify-self:end;gap:8px}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:100px;padding:8px 15px;line-height:20px;white-space:nowrap;font-size:14px;text-decoration:none;color:var(--ink);font-weight:500}
+.ghost{border:1px solid var(--edge)}.primary{background:var(--solid);color:var(--on-solid)}.primary:hover{opacity:.88}
+.icon{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--sub)}
+.icon:hover,.ghost:hover,.search-open:hover,.navlinks a:hover,.tabbar button:hover,.flat:hover{background:var(--tile)}
+.navlinks{min-height:42px;padding:0 26px;gap:4px;background:var(--bar);border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto;scrollbar-width:none}.navlinks a{padding:4px 14px;color:var(--sub);text-decoration:none;border-radius:100px;font-size:14px;line-height:22px}.navlinks a:first-child{margin-left:-12px}.navlinks a[aria-current]{margin-left:auto;background:var(--active);color:var(--ink)}
+.notice{min-height:40px;position:relative;display:flex;justify-content:center;align-items:center;background:var(--card);border-bottom:1px solid var(--line);color:var(--sub);font-size:13px;padding:7px 52px;text-align:center}.notice a{color:var(--ink)}.notice .icon{position:absolute;right:20px;top:50%;transform:translateY(-50%);width:28px;height:28px}
+.layout{width:calc(100% - 64px);max-width:1149px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 218px;gap:62px;align-items:start;padding:24px 0 64px}
+main{min-width:0}.crumb{justify-content:space-between;gap:12px;min-height:32px}.trail{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}.trail a{color:inherit;text-decoration:none}.trail svg{width:12px;height:12px}
+.md{font-size:12px;line-height:18px;padding:5px 12px}.md svg{width:15px;height:15px}
+h1{font-size:36px;line-height:45px;letter-spacing:-1.35px;font-weight:500;margin-top:20px}
+.intro{font-size:16px;line-height:26px;color:var(--sub);margin-top:21px}
+.tabbar{margin-top:46px;gap:24px;border-bottom:1px solid var(--line)}.tabbar button{height:40px;position:relative;font-size:14px;color:var(--sub);padding:0 2px;white-space:nowrap}.tabbar button[aria-selected=true]{color:var(--ink);font-weight:600}.tabbar button[aria-selected=true]::after{content:"";height:2px;background:var(--ink);position:absolute;bottom:-1px;left:0;right:0}
+.note{min-height:64px;justify-content:space-between;gap:16px;font-size:13px;color:var(--sub);line-height:20px}.flat{padding:5px 9px;border-radius:6px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}.flat svg{width:15px;height:15px}
+.entry{display:grid;grid-template-columns:110px minmax(0,1fr);gap:20px;margin:0 0 26px;scroll-margin-top:4px}
+.stamp{padding:12px 0}.stamp h2{font-size:17px;font-weight:500;line-height:24px}.stamp time{display:block;margin-top:4px;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
+.card{background:var(--card);border-radius:12px;padding:16px 20px 20px}.card h3{font-size:16px;line-height:24px;font-weight:600}.card>p{color:var(--sub);font-size:14px;line-height:22px;margin:5px 0 17px}
+.group{background:var(--tile);border-radius:8px;margin-top:12px;overflow:clip}
+.group summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:66px;padding:10px 16px;cursor:pointer;font-size:14px;font-weight:500}.group summary::-webkit-details-marker{display:none}.group summary:hover{background:var(--hover)}.group summary:focus-visible{outline-offset:-3px}.count{margin-left:-6px;color:var(--sub);font-weight:400;font-size:13px;white-space:nowrap}.chev{margin-left:auto;width:16px;height:16px;transition:transform .16s ease}.group[open] .chev{transform:rotate(180deg)}.items{padding:0 16px 12px}.item{border-top:1px solid var(--edge);padding:12px 0;font-size:14px;line-height:22px}.item a{font-weight:500}.item p{color:var(--sub);margin-top:4px}
+.rail{position:sticky;top:calc(var(--top) + 23px);max-height:calc(100vh - var(--top) - 50px);overflow:auto;border-left:1px solid var(--line);padding:0 0 8px 18px;margin-top:4px;font-size:13px}.rail h2{font-size:14px;font-weight:600;margin:0 0 11px}.rail a{display:block;color:var(--sub);text-decoration:none;line-height:20px;padding:5px 0 5px 12px;border-left:2px solid transparent}.rail a[aria-current]{color:var(--accent);border-color:var(--accent)}.rail a:hover{text-decoration:underline}
+.end{font-size:13px;color:var(--sub);border-top:1px solid var(--line);margin-top:30px;padding-top:16px}
+dialog{color:var(--ink);background:var(--page);border:1px solid var(--edge);border-radius:16px;width:min(548px,calc(100% - 28px));padding:0;max-height:78vh;box-shadow:0 12px 60px #12162725}
+dialog::backdrop{background:#151a244d}
+.dialoghead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.dialoghead input{flex:1;min-width:0;border:none;background:transparent;color:var(--ink);outline:none!important;font-size:16px}.dialoghead strong{flex:1}.results{padding:8px;max-height:49vh;overflow:auto}.result{display:block;width:100%;color:var(--ink);text-align:left;padding:10px;border-radius:8px;text-decoration:none;font-size:14px}.result small{display:block;color:var(--sub)}.result:hover,.result:focus{background:var(--tile)}
+.empty{padding:16px;color:var(--sub)}.export{padding:16px}.export pre{white-space:pre-wrap;max-height:42vh;overflow:auto;background:var(--card);padding:14px;border-radius:8px;font:13px/1.6 ui-monospace,monospace}.copyrow{justify-content:flex-end;gap:8px}
+@media(min-width:1550px){.layout{max-width:1280px;grid-template-columns:minmax(0,1fr) 245px;gap:68px}}
+@media(max-width:1050px){.layout{gap:32px;grid-template-columns:minmax(0,1fr) 157px}.topbar{grid-template-columns:1fr minmax(160px,32%) auto;gap:16px}.brand small{display:none}}
+@media(max-width:780px){:root{--top:99px}.topbar{height:57px;display:flex;gap:10px;padding:0 16px}.brand{margin-right:auto}.actions{gap:2px}.actions .ghost{display:none}.search-open{width:36px;height:36px;display:grid;place-items:center;padding:0;border:0}.search-open span,.search-open kbd{display:none}.navlinks{padding:0 16px}.notice{padding:8px 36px;font-size:12px}.notice .icon{right:5px}.layout{display:block;width:auto;margin:0 20px;padding-top:18px}.rail{display:none}.entry{grid-template-columns:92px minmax(0,1fr);gap:12px}.tabbar{margin-top:24px}}
+@media(max-width:560px){.brand{font-size:20px;gap:5px}.brand svg{width:24px;height:24px}.topbar{gap:3px;padding:0 12px}.actions .pill{padding:5px 11px}.icon{width:32px;height:32px}.navlinks a{font-size:13px;padding:3px 10px}.layout{margin:0 16px}.entry{display:block}.stamp{display:flex;align-items:baseline;gap:10px;padding:0 0 8px}.stamp h2{font-size:15px}.stamp time{margin:0}.card{padding:14px 14px 16px}h1{font-size:30px;line-height:1.3;margin-top:16px}.intro{margin-top:10px;font-size:15px}.tabbar{margin-top:18px;gap:20px}.note{min-height:60px;gap:6px}.note>span{max-width:70%}.group summary{padding:10px 12px;min-height:54px}.notice{line-height:18px}.item{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+.stamp h2{display:flex;align-items:center;gap:6px}.stamp h2>a{color:inherit;text-decoration:none}.stamp h2>a:hover{text-decoration:underline}.latest{font-size:10px;font-weight:500;line-height:17px;padding:0 6px;background:var(--tile);color:var(--sub);border-radius:10px}
+@media(min-width:1051px){.search-open{transform:translateX(-20px)}}
+</style><noscript><style>#panel-review[hidden]{display:block!important}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language{display:none}</style></noscript></head>
+<body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
+<a class="brand" href="index.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
+<button class="search-open" id="find" aria-label="搜索更新" data-label-zh="搜索更新" data-label-en="Search updates"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><span class="zh">搜索更新</span><span class="en" lang="en">Search changes</span><kbd>⌘ K</kbd></button>
+<div class="actions"><a class="pill ghost" href="https://github.com/sundaysebasidian-byte/weave-client">GitHub</a><a class="pill primary" href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">下载</span><span class="en" lang="en">Download</span></a>
+<button type="button" class="icon" id="theme" aria-label="切换明暗主题" data-label-en="Toggle light or dark theme" data-label-zh="切换明暗主题" title="切换明暗主题"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-theme"/></svg></button><button type="button" class="icon" id="language" aria-label="Switch to English" data-label-en="切换到中文" data-label-zh="Switch to English" title="Switch to English"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lang"/></svg></button></div></div>
+<nav class="navlinks" aria-label="Weave"><a href="android-next-rc5.html" ><span class="zh">迁移指南</span><span class="en" lang="en">Migration guide</span></a><a href="android-next-rc5-history-index.html" ><span class="zh">历史验证</span><span class="en" lang="en">Verification index</span></a><a href="https://github.com/sundaysebasidian-byte/weave-client/pulls" ><span class="zh">代码评审</span><span class="en" lang="en">Pull requests</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav></header>
+<div class="notice" id="notice"><span><span class="zh">28 项 Android 修复和 24 项性能优化正在评审。</span><span class="en" lang="en">28 Android fixes and 24 optimizations are in review.</span> <a href="#pr68"><span class="zh">查看进展</span><span class="en" lang="en">See progress</span></a></span><button type="button" class="icon" id="dismiss" aria-label="关闭公告" data-label-en="Dismiss announcement" data-label-zh="关闭公告" title="关闭公告"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+<div class="layout"><main id="content"><div class="crumb"><div class="trail"><a href="index.html"><span class="zh">文档</span><span class="en" lang="en">Docs</span></a><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></div>
+<button type="button" class="pill primary md" id="markdown"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-md"/></svg>Markdown</button></div>
+<h1><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></h1>
+<p class="intro"><span class="zh">查看 Weave Next 的 Android 更新、问题修复和性能改进。</span><span class="en" lang="en">Follow Android updates, fixes and performance improvements in Weave Next.</span></p>
+<div class="tabbar" role="tablist" aria-label="更新分类"><button id="tab-android" role="tab" aria-controls="panel-android" aria-selected="true">Android</button><button id="tab-review" role="tab" aria-controls="panel-review" aria-selected="false" tabindex="-1"><span class="zh">评审中</span><span class="en" lang="en">In review</span></button></div>
+<div class="note"><span id="scope-note"><span class="zh">版本号对应源码基线；安装包以发布页为准。</span><span class="en" lang="en">Versions identify source baselines. See Releases for installable builds.</span></span>
+<button class="flat" id="expand" type="button"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg><span id="expand-text"><span class="zh">全部展开</span><span class="en" lang="en">Expand all</span></span></button></div>
+<section role="tabpanel" aria-labelledby="tab-android" id="panel-android"><article id="nov29" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="https://github.com/sundaysebasidian-byte/weave-client/commit/e331c9f026bc88c43aa5f70620ba73f881c72a68">RC13</a><span class="latest"><span class="zh">基线</span><span class="en" lang="en">Base</span></span></h2><time datetime="2026-11-29">2026-11-29</time></div><div class="card"><h3><span class="zh">语言切换、订阅日期和连接列表</span><span class="en" lang="en">Locale changes, subscription dates and connection lists</span></h3><p><span class="zh">订阅卡片跟随当前语言显示日期；粘贴无效的 DNS 地址或端口时，原输入会保留。连接页和日志列表减少了重复计算。本轮主分支累计已合入 22 / 50 项修复、26 / 50 项性能优化。</span><span class="en" lang="en">Dates follow the app language, invalid DNS and port entries stay editable, and connection and log views do less repeated work. The RC13 baseline includes 22 of 50 fixes and 26 of 50 optimizations.</span> <a href="https://github.com/sundaysebasidian-byte/weave-client/commit/e331c9f026bc88c43aa5f70620ba73f881c72a68"><span class="zh">主分支快照</span><span class="en" lang="en">Source snapshot</span></a></p>
+<details class="group" id="nov29-fixes"><summary><span class="zh">问题修复</span><span class="en" lang="en">Fixes</span><span class="count">(2)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="nov29-fixes-1" tabindex="-1"><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/66"><span class="zh">语言切换和订阅到期日期 · #66</span><span class="en" lang="en">Locale changes and subscription expiry · #66</span></a><p><span class="zh">系统较晚确认语言时不再重复写入。到期日期与标签跟随当前应用语言。</span><span class="en" lang="en">Late language confirmation no longer repeats a write. Subscription labels and dates use the active app language.</span></p></div>
+<div class="item" id="nov29-fixes-2" tabindex="-1"><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/64"><span class="zh">粘贴 DNS 地址与端口 · #64</span><span class="en" lang="en">Pasted DNS addresses and ports · #64</span></a><p><span class="zh">提示无效输入，保留原文，不悄悄截断成另一个地址或端口。</span><span class="en" lang="en">Invalid values stay in the field instead of being silently truncated to a different address or port.</span></p></div>
+</div></details>
+<details class="group" id="nov29-perf"><summary><span class="zh">性能优化</span><span class="en" lang="en">Performance</span><span class="count">(3)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="nov29-perf-1" tabindex="-1"><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/65"><span class="zh">连接筛选</span><span class="en" lang="en">Connection filtering</span></a><p><span class="zh">跳过不必要的编号转换。</span><span class="en" lang="en">Skip unnecessary ID conversions.</span></p></div>
+<div class="item" id="nov29-perf-2" tabindex="-1"><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/65"><span class="zh">线路选择</span><span class="en" lang="en">Route selection</span></a><p><span class="zh">流量刷新不再触发无关的线路排序。</span><span class="en" lang="en">Traffic refreshes no longer trigger unrelated route calculations.</span></p></div>
+<div class="item" id="nov29-perf-3" tabindex="-1"><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/65"><span class="zh">日志列表</span><span class="en" lang="en">Log list</span></a><p><span class="zh">追加一条日志时，少创建一个临时列表。</span><span class="en" lang="en">Appending a single log entry no longer creates an extra list.</span></p></div>
+</div></details></div></article>
+<article id="rc5" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="android-next-rc5.html">RC5</a></h2><time datetime="2026-11-23">2026-11-23</time></div><div class="card"><h3><span class="zh">Android 迁移验证</span><span class="en" lang="en">Android migration checks</span></h3><p><span class="zh">Build 111 与旧版共存。迁移需要导出加密备份，再由新版导入；两款应用不会自动同步。</span><span class="en" lang="en">Build 111 can coexist with the previous app. Transfer an encrypted backup to migrate; data is not synchronized automatically.</span></p>
+<details class="group" id="rc5-migration"><summary><span class="zh">配置与迁移</span><span class="en" lang="en">Configuration and migration</span><span class="count">(1)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="rc5-migration-1" tabindex="-1"><a href="android-next-rc5.html"><span class="zh">安装与迁移指南</span><span class="en" lang="en">Installation and migration guide</span></a><p><span class="zh">保留旧版，直到订阅、规则、固定线路和分组核对完毕。</span><span class="en" lang="en">Keep the old installation until subscriptions, rules, pinned routes and groups are checked.</span></p></div>
+</div></details>
+<details class="group" id="rc5-archive"><summary><span class="zh">历史验证</span><span class="en" lang="en">Historical verification</span><span class="count">(1)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="rc5-archive-1" tabindex="-1"><a href="android-next-rc5-history-index.html"><span class="zh">99 项历史改动及其证据</span><span class="en" lang="en">99 historical changes and their evidence</span></a><p><span class="zh">历史运行结果与最终签名包验证分开记录。</span><span class="en" lang="en">Historical run evidence is listed separately from verification of the signed build.</span></p></div>
+</div></details></div></article></section>
+<section role="tabpanel" aria-labelledby="tab-review" id="panel-review" hidden><article id="pr68" class="entry" data-tab="review" tabindex="-1"><div class="stamp"><h2><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/68">PR #68</a></h2><time datetime="2026-11-29">2026-11-29</time></div><div class="card"><h3><span class="zh">问题修复 · 验收中</span><span class="en" lang="en">Fixes · in review</span></h3><p><span class="zh">28 项待合入修复，未计入主分支。覆盖备份恢复、首次设置、分组、系统选择器和路由规则。</span><span class="en" lang="en">28 proposed fixes, not included in the baseline. They cover recovery, setup, groups, system pickers and route rules.</span> <a href="https://github.com/sundaysebasidian-byte/weave-client/pull/68"><span class="zh">查看 PR</span><span class="en" lang="en">View PR</span></a></p>
+<details class="group" id="pr68-changes"><summary><span class="zh">修复明细</span><span class="en" lang="en">Proposed fixes</span><span class="count">(28)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="pr68-changes-1" tabindex="-1"><span class="zh">分享带有标点或表情的文件时，保留随附的 JSON 或 YAML 文档。</span><span class="en" lang="en">Android file sharing: titles containing ordinary punctuation or emoji now retain their accompanying granted JSON/YAML document.</span></div>
+<div class="item" id="pr68-changes-2" tabindex="-1"><span class="zh">共享关闭后重新加载失败，诊断只报告错误类别，不显示原始异常内容。</span><span class="en" lang="en">Recovery diagnostics: distinguish a failed disabled-sharing reload and report only the allowlisted category, not raw exception text.</span></div>
+<div class="item" id="pr68-changes-3" tabindex="-1"><span class="zh">备份恢复区分大小写不同的应用 ID，同时仍拒绝完全重复的 ID。</span><span class="en" lang="en">Backup restoration: distinct case-sensitive application IDs round-trip; identical IDs are still rejected.</span></div>
+<div class="item" id="pr68-changes-4" tabindex="-1"><span class="zh">本地规则文件读不出来时，不再按零条规则准备连接。</span><span class="en" lang="en">Runtime rules: an unreadable local rules file no longer silently means “zero rules” when preparing rule-mode configuration.</span></div>
+<div class="item" id="pr68-changes-5" tabindex="-1"><span class="zh">首次打开时取消外部分享或快捷操作，仍可回到入门引导。</span><span class="en" lang="en">First launch: canceling an external share or shortcut no longer permanently dismisses onboarding.</span></div>
+<div class="item" id="pr68-changes-6" tabindex="-1"><span class="zh">首次连接检查实际订阅内容和出口，不再把旧分组信息当作已就绪。</span><span class="en" lang="en">Setup readiness: require an actual, usable subscription payload and valid exact exit references rather than stale/group metadata.</span></div>
+<div class="item" id="pr68-changes-7" tabindex="-1"><span class="zh">应用标签为空时，用包名末段代替空白名称。</span><span class="en" lang="en">Application picker: blank Android labels fall back to a readable package basename; real localized labels remain unchanged.</span></div>
+<div class="item" id="pr68-changes-8" tabindex="-1"><span class="zh">仅连接通知频道被静音时，直接打开该频道的设置。</span><span class="en" lang="en">Notifications: when only the connection-status channel is muted, open that channel&#x27;s settings rather than the already-enabled master switch.</span></div>
+<div class="item" id="pr68-changes-9" tabindex="-1"><span class="zh">旧版配置仍在查找或查找失败时，不再显示「未检测到」。</span><span class="en" lang="en">Migration: show “not detected” only after a successful completed lookup, never during a pending/failed scan.</span></div>
+<div class="item" id="pr68-changes-10" tabindex="-1"><span class="zh">恢复中心刷新失败后停用旧数据；不会取消已开始的清理。</span><span class="en" lang="en">Recovery Center: after a failed refresh, do not show or act on stale health data; a refresh cannot cancel an accepted clear.</span></div>
+<div class="item" id="pr68-changes-11" tabindex="-1"><span class="zh">配置读不到时，仍恢复已核实的语言和书写方向，包括阿拉伯语。</span><span class="en" lang="en">Startup recovery: when the profile cannot be read, recover the independently verified app language and layout direction, including Arabic.</span></div>
+<div class="item" id="pr68-changes-12" tabindex="-1"><span class="zh">加密备份使用完整密码；旧版截短密码的兼容方式必须手动选择。</span><span class="en" lang="en">Encrypted backups: compare and encrypt the entire passphrase, support old clipped-password archives only when explicitly requested.</span></div>
+<div class="item" id="pr68-changes-13" tabindex="-1"><span class="zh">备份预览的日期和数量均使用当前界面语言。</span><span class="en" lang="en">Backup preview: show counts and dates using the active language rather than a mixed-language fallback.</span></div>
+<div class="item" id="pr68-changes-14" tabindex="-1"><span class="zh">编辑自定义分组不会改变它在列表里的位置。</span><span class="en" lang="en">Custom groups: editing an existing group keeps its position in the list.</span></div>
+<div class="item" id="pr68-changes-15" tabindex="-1"><span class="zh">节点目录没有读全时，不再擅自改写已保存的线路。</span><span class="en" lang="en">Custom groups: an incomplete catalog read cannot permanently rewrite or “repair” valid stored routes during startup.</span></div>
+<div class="item" id="pr68-changes-16" tabindex="-1"><span class="zh">分组开始保存后锁定本次草稿，避免正在写入的编辑丢失。</span><span class="en" lang="en">Custom groups: once a save has been accepted, lock the draft until that operation finishes, avoiding discarded edits.</span></div>
+<div class="item" id="pr68-changes-17" tabindex="-1"><span class="zh">已选节点从目录消失后仍能看见，并可明确移除。</span><span class="en" lang="en">Custom groups: show previously selected nodes missing from the current catalog and allow explicitly removing them.</span></div>
+<div class="item" id="pr68-changes-18" tabindex="-1"><span class="zh">修改策略或回退顺序后，隐藏与新草稿不符的旧诊断。</span><span class="en" lang="en">Custom groups: hide stale saved diagnostic results when draft strategy or fallback priority changes.</span></div>
+<div class="item" id="pr68-changes-19" tabindex="-1"><span class="zh">策略包导入失败后不再显示上一次的成功提示。</span><span class="en" lang="en">Policy packs: a failed import no longer displays success left over from the previous operation.</span></div>
+<div class="item" id="pr68-changes-20" tabindex="-1"><span class="zh">策略包正在写入时，避免同时接受冲突操作。</span><span class="en" lang="en">Policy packs: disable overlapping mutations while a currently accepted operation is in flight.</span></div>
+<div class="item" id="pr68-changes-21" tabindex="-1"><span class="zh">Android 文档选择器不可用时可重试，不再导致应用崩溃。</span><span class="en" lang="en">Policy packs: an unavailable or refusing Android document picker gives a retryable notice instead of crashing.</span></div>
+<div class="item" id="pr68-changes-22" tabindex="-1"><span class="zh">全局直连模式下，入门页不再要求启动未使用的代理。</span><span class="en" lang="en">Setup: global direct mode no longer invites users to start a proxy or celebrates a connection that is not being used.</span></div>
+<div class="item" id="pr68-changes-23" tabindex="-1"><span class="zh">定时订阅更新显示调度器是否真正接受，并保留有效的现有周期。</span><span class="en" lang="en">Scheduled subscription updates: report the Android scheduler&#x27;s actual acceptance and avoid resetting existing valid periods.</span></div>
+<div class="item" id="pr68-changes-24" tabindex="-1"><span class="zh">文件选择期间丢失临时备份密码时，只提示重试，不动文件。</span><span class="en" lang="en">Backup picker: if recreation loses the in-memory passphrase while the picker is open, report a retry without reading or writing the returned document.</span></div>
+<div class="item" id="pr68-changes-25" tabindex="-1"><span class="zh">路由解释器只提供明确的 TCP 和 UDP 选项，不再接受拼错的协议。</span><span class="en" lang="en">Route Lens: use explicit TCP/UDP choices; never return plausible-looking output from a mistyped free-form transport.</span></div>
+<div class="item" id="pr68-changes-26" tabindex="-1"><span class="zh">查询、目标或规则变化后清除旧解释，等待重新运行。</span><span class="en" lang="en">Route Lens: invalidate old local explanations when their query, target or rules have changed; rerun explicitly.</span></div>
+<div class="item" id="pr68-changes-27" tabindex="-1"><span class="zh">粘贴过长的远程规则 URL 时提示修改，不截成另一个可用地址。</span><span class="en" lang="en">Remote rule editor: reject an overlong pasted URL instead of submitting a valid-looking, different prefix.</span></div>
+<div class="item" id="pr68-changes-28" tabindex="-1"><span class="zh">较早保存的本地规则不会清掉同值但动作不同的新草稿。</span><span class="en" lang="en">Local rule editor: completion of an older save cannot wipe a newer draft with the same value but a different action.</span></div>
+</div></details></div></article>
+<article id="pr69" class="entry" data-tab="review" tabindex="-1"><div class="stamp"><h2><a href="https://github.com/sundaysebasidian-byte/weave-client/pull/69">PR #69</a></h2><time datetime="2026-11-29">2026-11-29</time></div><div class="card"><h3><span class="zh">性能优化 · 验收中</span><span class="en" lang="en">Performance · in review</span></h3><p><span class="zh">24 项待合入优化，基于 #68。减少本地分配、重算和界面线程工作，不等于实机网速提升。</span><span class="en" lang="en">24 proposed optimizations on top of #68 reduce local allocation, recomputation and UI work. These are not device speed claims.</span> <a href="https://github.com/sundaysebasidian-byte/weave-client/pull/69"><span class="zh">查看 PR</span><span class="en" lang="en">View PR</span></a></p>
+<details class="group" id="pr69-changes"><summary><span class="zh">优化明细</span><span class="en" lang="en">Proposed optimizations</span><span class="count">(24)</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items">
+<div class="item" id="pr69-changes-1" tabindex="-1"><span class="zh">P09 · 流量曲线复用绘图路径；尺寸、颜色或输入变化时才重建。</span><span class="en" lang="en">P09 · Reuse sparkline paths until their inputs, size or color change.</span></div>
+<div class="item" id="pr69-changes-2" tabindex="-1"><span class="zh">P19 · 检查单节点分组时直接匹配节点，不构建整套索引。</span><span class="en" lang="en">P19 · Check a single-member route group without building nested indexes.</span></div>
+<div class="item" id="pr69-changes-3" tabindex="-1"><span class="zh">P20 · 首页标题宽度变化时，不重复测量与宽度无关的文字。</span><span class="en" lang="en">P20 · Reuse width-independent title measurements on the home screen.</span></div>
+<div class="item" id="pr69-changes-4" tabindex="-1"><span class="zh">P23 · 线路排序变化时，复用当前服务商的筛选结果。</span><span class="en" lang="en">P23 · Rerank the current provider’s routes without filtering the catalog again.</span></div>
+<div class="item" id="pr69-changes-5" tabindex="-1"><span class="zh">P24 · 线路列表从缓存读取应用图标时，不再启动新的加载任务。</span><span class="en" lang="en">P24 · Read a warm application icon without launching a producer task.</span></div>
+<div class="item" id="pr69-changes-6" tabindex="-1"><span class="zh">P25 · 连接动画复用渐变和描边，不在每帧重建。</span><span class="en" lang="en">P25 · Reuse the connecting orbit’s gradient and stroke between frames.</span></div>
+<div class="item" id="pr69-changes-7" tabindex="-1"><span class="zh">P26 · 建立节点延迟索引时，预估容量并减少重复查询。</span><span class="en" lang="en">P26 · Size the latency index up front and merge each key in one lookup.</span></div>
+<div class="item" id="pr69-changes-8" tabindex="-1"><span class="zh">P28 · 到期日按日期、语言和时区缓存，保留跨时区的正确显示。</span><span class="en" lang="en">P28 · Cache formatted expiry dates by date, language and time zone.</span></div>
+<div class="item" id="pr69-changes-9" tabindex="-1"><span class="zh">P29 · 订阅用量的可见文字和读屏标签共用换算结果。</span><span class="en" lang="en">P29 · Share converted quota values between visible and accessible labels.</span></div>
+<div class="item" id="pr69-changes-10" tabindex="-1"><span class="zh">P30 · 分钟刷新只更新有时效文字的订阅卡片。</span><span class="en" lang="en">P30 · Limit minute updates to subscription labels that actually show time.</span></div>
+<div class="item" id="pr69-changes-11" tabindex="-1"><span class="zh">P35 · 线路排名直接比较整数，保留收藏优先与未知值置后的顺序。</span><span class="en" lang="en">P35 · Compare integer scores directly while preserving favorites and unknown-last order.</span></div>
+<div class="item" id="pr69-changes-12" tabindex="-1"><span class="zh">P36 · 分组编辑器只保留需要展示的成员名称。</span><span class="en" lang="en">P36 · Collect only the forwarding and member names the group editor needs.</span></div>
+<div class="item" id="pr69-changes-13" tabindex="-1"><span class="zh">P37 · 首页宽布局或堆叠布局不再预先测量紧凑版样式。</span><span class="en" lang="en">P37 · Skip compact text-width samples when a wide or stacked layout cannot use them.</span></div>
+<div class="item" id="pr69-changes-14" tabindex="-1"><span class="zh">P38 · 滚动数字在常规读数中直接比较数字前缀。</span><span class="en" lang="en">P38 · Compare rolling numeric prefixes without allocating temporary strings.</span></div>
+<div class="item" id="pr69-changes-15" tabindex="-1"><span class="zh">P39 · 局域网共享面板复用监听器已提供的地址列表。</span><span class="en" lang="en">P39 · Reuse addresses already collected by the trusted-link watcher.</span></div>
+<div class="item" id="pr69-changes-16" tabindex="-1"><span class="zh">P41 · 按作用域索引收藏节点，省去逐个生成组合字符串。</span><span class="en" lang="en">P41 · Index scoped favorites rather than building a key for every catalog candidate.</span></div>
+<div class="item" id="pr69-changes-17" tabindex="-1"><span class="zh">P42 · 连接追踪的应用名与线路共用一份 UID 索引。</span><span class="en" lang="en">P42 · Share one UID index for connection trace labels and routes.</span></div>
+<div class="item" id="pr69-changes-18" tabindex="-1"><span class="zh">P43 · 读取 UTC 连接开始时间时，不再创建临时日期对象。</span><span class="en" lang="en">P43 · Parse UTC connection timestamps without allocating an intermediate date.</span></div>
+<div class="item" id="pr69-changes-19" tabindex="-1"><span class="zh">P44 · 分组搜索超过 512 项时，将候选项整理移出界面线程。</span><span class="en" lang="en">P44 · Prepare group search results off the UI thread above 512 rows.</span></div>
+<div class="item" id="pr69-changes-20" tabindex="-1"><span class="zh">P45 · 较长转发链用索引查找保留节点，减少逐条比较。</span><span class="en" lang="en">P45 · Index reserved choices in longer chains instead of comparing every reference.</span></div>
+<div class="item" id="pr69-changes-21" tabindex="-1"><span class="zh">P46 · 选择转发跳点时，大列表在可取消的后台任务中整理。</span><span class="en" lang="en">P46 · Prepare large hop-picker results on a cancellable worker.</span></div>
+<div class="item" id="pr69-changes-22" tabindex="-1"><span class="zh">P47 · 数字动画复用上一次解析值；不需要滚动时跳过方向判断。</span><span class="en" lang="en">P47 · Reuse the previous reading and skip direction work for nonrolling text.</span></div>
+<div class="item" id="pr69-changes-23" tabindex="-1"><span class="zh">P49 · 连接标签缓存达到上限时，一次合并仍需保留的标签。</span><span class="en" lang="en">P49 · Merge retained and newly collected connection labels in one map on overflow.</span></div>
+<div class="item" id="pr69-changes-24" tabindex="-1"><span class="zh">P50 · 主题不变时复用首页标题的文字与颜色组合。</span><span class="en" lang="en">P50 · Reuse home title text and color variants while the theme stays the same.</span></div>
+</div></details></div></article></section>
+<p class="end"><span class="zh">记录日期：2026 年 11 月 29 日。</span><span class="en" lang="en">Recorded on November 29, 2026.</span> <a href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">查看正式发布</span><span class="en" lang="en">Browse releases</span></a></p></main>
+<aside class="rail" aria-label="本页目录"><h2><span class="zh">本页内容</span><span class="en" lang="en">On this page</span></h2><nav id="toc"><a href="#nov29" aria-current="location">RC13</a><a href="#rc5">RC5</a></nav></aside></div>
+<dialog id="search-dialog" aria-labelledby="search-title"><div class="dialoghead"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><label id="search-title" for="query"><span class="zh">搜索</span><span class="en" lang="en">Search</span></label><input type="search" id="query" autocomplete="off" placeholder="版本、PR 或关键词"><button type="button" class="icon" id="close-search" aria-label="关闭搜索" data-label-en="Close search" data-label-zh="关闭搜索" title="关闭搜索"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div><div class="results" id="results"></div><p class="empty" id="empty" hidden><span class="zh">没有找到匹配的记录。</span><span class="en" lang="en">No matching changes.</span></p></dialog>
+<dialog id="md-dialog" aria-labelledby="md-title"><div class="dialoghead"><strong id="md-title">Markdown</strong><button type="button" class="icon" id="close-md" aria-label="关闭 Markdown" data-label-en="Close Markdown" data-label-zh="关闭 Markdown" title="关闭 Markdown"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div><div class="export"><pre id="md-body" tabindex="0"></pre><div class="copyrow"><span role="status" id="copy-status"></span><button type="button" class="pill ghost" id="save-md"><span class="zh">下载文件</span><span class="en" lang="en">Download</span></button><button type="button" class="pill primary" id="copy-md"><span class="zh">复制</span><span class="en" lang="en">Copy</span></button></div></div></dialog>
+<script>(() => {
+  'use strict';
+  const q=(selector,root=document)=>root.querySelector(selector), all=(selector,root=document)=>[...root.querySelectorAll(selector)];
+  const root=document.documentElement, tabs=all('[role=tab]'), search=q('#search-dialog'), md=q('#md-dialog');
+  let active='android', english=false, observed=[], tick=0, returnTo=null;
+  const t=(zh,en)=>english?en:zh, store={
+    get(k){try{return localStorage.getItem('weave-'+k)}catch{return null}},
+    set(k,v){try{localStorage.setItem('weave-'+k,v)}catch{}}
+  };
+  const sys=matchMedia('(prefers-color-scheme:dark)');
+  function theme(){root.dataset.theme=store.get('theme')||(sys.matches?'dark':'light');q('#theme').setAttribute('aria-pressed',String(root.dataset.theme==='dark'))}
+  theme(); sys.addEventListener('change',theme);
+  q('#theme').onclick=()=>{store.set('theme',root.dataset.theme==='dark'?'light':'dark');theme()};
+  function txt(el){const clone=el.cloneNode(true);all(english?'.zh':'.en',clone).forEach(s=>s.remove());return clone.textContent.trim()}
+  const panel=()=>q('#panel-'+active);
+  function syncExpand(){const ds=all('details',panel()),open=ds.every(d=>d.open);
+    q('#expand-text').textContent=open?t('全部收起','Collapse all'):t('全部展开','Expand all')}
+  q('#expand').onclick=()=>{const ds=all('details',panel()),state=ds.some(d=>!d.open);ds.forEach(d=>d.open=state);syncExpand()};
+  document.addEventListener('toggle',e=>{if(e.target.matches('details'))syncExpand()},true);
+  function markTOC(){
+    const offset=q('.chrome').getBoundingClientRect().height+28;
+    const end=scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2;
+    const current=end?observed.at(-1):[...observed].reverse().find(n=>n.getBoundingClientRect().top<=offset)||observed[0];
+    for(const a of all('#toc a')){if(a.hash==='#'+current?.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}
+  }
+  addEventListener('scroll',()=>{if(!tick)tick=requestAnimationFrame(()=>{tick=0;markTOC()})},{passive:true});
+  function choose(id){
+    active=id;
+    tabs.forEach(tab=>{const selected=tab.id==='tab-'+id;tab.setAttribute('aria-selected',selected);tab.tabIndex=selected?0:-1;q('#'+tab.getAttribute('aria-controls')).hidden=!selected});
+    q('#scope-note').textContent=id==='android'?t('版本号对应源码基线；安装包以发布页为准。','Versions identify source baselines. See Releases for installable builds.'):t('以下改动尚未计入主分支。实时状态见对应 PR。','These changes are outside the recorded baseline. See each PR for live status.');
+    observed=all('.entry',panel());q('#toc').replaceChildren(...observed.map(n=>{const a=document.createElement('a');a.href='#'+n.id;a.textContent=q('h2 a',n).textContent;return a}));
+    markTOC();syncExpand();
+  }
+  function visit(id,focus=false){
+    const node=document.getElementById(id),entry=node?.closest('.entry');
+    if(!entry)return false;
+    choose(entry.dataset.tab);const d=node.closest('details');if(d)d.open=true;
+    node.scrollIntoView({block:'start'});if(focus)(node.matches('details')?q('summary',node):node).focus({preventScroll:true});markTOC();return true;
+  }
+  function go(id,focus=true){if(location.hash!=='#'+id)history.pushState(null,'','#'+id);visit(id,focus)}
+  tabs.forEach((tab,index)=>{
+    function activate(){choose(tab.id.slice(4));history.pushState(null,'','#'+tab.id);tab.focus()}
+    tab.onclick=activate;tab.onkeydown=e=>{const i=({ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1})[e.key];if(i!==undefined){e.preventDefault();tabs[i].click()}}
+  });
+  function readHash(){const id=location.hash.slice(1);if(id==='tab-review'||id==='tab-android')choose(id.slice(4));else if(!visit(id))choose('android')}
+  addEventListener('hashchange',readHash);addEventListener('popstate',readHash);
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.closest('.entry')){e.preventDefault();go(node.id)}});
+  function setLang(en){english=en;root.lang=en?'en':'zh-CN';document.title=t('更新记录','Changelog')+' | Weave Next';
+    for(const b of all('[data-label-en]')){const label=en?b.dataset.labelEn:b.dataset.labelZh;b.setAttribute('aria-label',label);b.title=label}
+    q('#query').placeholder=t('版本、PR 或关键词','Version, PR or keyword');q('.tabbar').setAttribute('aria-label',t('更新分类','Update category'));q('.rail').setAttribute('aria-label',t('本页目录','Page contents'));choose(active);
+  }
+  q('#language').onclick=()=>{store.set('lang',english?'zh':'en');setLang(!english)};
+  const isMac=/Mac|iPhone|iPad/.test(navigator.platform);q('kbd').textContent=isMac?'⌘ K':'Ctrl K';
+  q('#dismiss').onclick=()=>{q('#notice').hidden=true;store.set('notice-20261129','closed')};q('#notice').hidden=store.get('notice-20261129')==='closed';
+  function show(dialog,field){if(dialog.open)return;returnTo=document.activeElement;dialog.showModal();field.focus()}
+  function close(dialog){dialog.close()}
+  [md,search].forEach(d=>{d.addEventListener('close',()=>{if(returnTo?.isConnected)returnTo.focus({preventScroll:true});returnTo=null});
+    d.onclick=e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close(d)}});
+  const findInput=q('#query');
+  function searchRows(term){
+    const needle=term.trim().toLocaleLowerCase();const hits=[];
+    for(const entry of all('.entry')){
+      const label=q('h2 a',entry).textContent,date=q('time',entry).textContent;
+      const add=(node,title,body,context)=>{const text=[label,date,title,body,context].join(' ').toLocaleLowerCase();if(!needle||text.includes(needle))hits.push({id:node.id,title,meta:context})};
+      add(entry,label+' · '+txt(q('h3',entry)),txt(q('.card>p',entry)),date);
+      if(needle)for(const d of all('details',entry))for(const item of all('.item',d)){
+        const desc=q('p',item),title=txt(item).replace(desc?txt(desc):'','').trim();
+        add(item,title,desc?txt(desc):'',label+' · '+txt(q('summary',d)).replace(txt(q('.count',d)),''));}
+    }
+    return hits;
+  }
+  function drawResults(){const hits=searchRows(findInput.value),list=q('#results');q('#empty').hidden=hits.length!==0;
+    list.replaceChildren(...hits.map(hit=>{const a=document.createElement('a');a.className='result';a.href='#'+hit.id;
+      const title=document.createElement('span'),meta=document.createElement('small');title.textContent=hit.title;meta.textContent=hit.meta;a.append(title,meta);
+      a.onclick=e=>{e.preventDefault();e.stopPropagation();returnTo=null;close(search);go(hit.id)};return a}))}
+  function openSearch(){if(md.open)close(md);findInput.value='';drawResults();show(search,findInput)}
+  findInput.oninput=drawResults;q('#find').onclick=openSearch;q('#close-search').onclick=()=>close(search);
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(search.open)close(search);else openSearch()}});
+  search.addEventListener('keydown',e=>{const rs=all('.result',search);if(!rs.length)return;const n=rs.indexOf(document.activeElement);
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();rs[e.key==='ArrowDown'?(n+1)%rs.length:(n<0?rs.length-1:(n+rs.length-1)%rs.length)].focus()}else if(e.key==='Enter'&&document.activeElement===findInput){e.preventDefault();rs[0].click()}});
+  function markdown(){const out=['# '+txt(q('h1'))+' · '+(active==='android'?'Android':t('评审中','In review')),''];
+    for(const n of observed){out.push('## '+q('h2 a',n).textContent+' · '+q('time',n).dateTime,'',txt(q('h3',n)),txt(q('.card>p',n)),'');
+      const source=q('.card>p a',n);if(source)out.push('<'+source.href+'>','');
+      for(const d of all('details',n)){out.push('### '+txt(q('summary',d)).replace(txt(q('.count',d)),'').trim(),'');
+        for(const el of all('.item',d)){const a=q('a',el),p=q('p',el),title=txt(el).replace(p?txt(p):'','').trim();out.push('- '+(a?'['+title+']('+a.href+')':title)+(p?' · '+txt(p):''))}out.push('')}}return out.join('\n')}
+  q('#markdown').onclick=()=>{q('#copy-status').textContent='';q('#md-body').textContent=markdown();show(md,q('#copy-md'))};
+  q('#close-md').onclick=()=>close(md);
+  q('#copy-md').onclick=async()=>{try{await navigator.clipboard.writeText(q('#md-body').textContent);q('#copy-status').textContent=t('已复制','Copied')}catch{const range=document.createRange();range.selectNodeContents(q('#md-body'));getSelection().removeAllRanges();getSelection().addRange(range);q('#copy-status').textContent=t('已选中，可手动复制','Selected; copy with your keyboard')}};
+  q('#save-md').onclick=()=>{const url=URL.createObjectURL(new Blob([q('#md-body').textContent],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='weave-'+active+'-changelog.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+  setLang(store.get('lang')==='en');readHash();
+})();
+</script></body></html>
