@@ -72,6 +72,15 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
 @media(max-width:900px){:root{--top:92px}.topbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"brand search actions" "nav nav nav";grid-template-rows:53px 38px;height:auto;gap:0 6px;padding:0 15px}.brand{margin-right:0}.navlinks{border-top:1px solid var(--line);width:100%;gap:8px}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{padding-inline:7px}.actions .ghost{display:none}.search-open{width:36px;display:grid;place-items:center;padding:0;border:0;background:transparent}.search-open span,.search-open kbd{display:none}}
 @media(max-width:780px){.layout{padding-top:24px}.notice{margin-top:13px}.entry{grid-template-columns:100px minmax(0,1fr);gap:15px}}
 @media(max-width:560px){.brand{font-size:20px}.actions .pill{padding:5px 8px}.topbar{padding:0 12px}.navlinks{gap:3px}.navlinks a,.navlinks a:first-child,.navlinks a[aria-current]{padding-inline:6px}.layout{margin:0 16px}.entry{display:block;border-left:1px solid var(--axis);padding:0 0 24px 13px}.stamp{border:0;margin:0;padding:1px 0 5px;min-width:0}.stamp::after{left:-18px;right:auto;top:10px}.stamp h2{font-size:13px}.stamp time{margin-top:0}.card{padding:3px 0 0}.card h3{font-size:16px}h1{font-size:31px;margin-top:15px}.intro{font-size:15px}.notice{padding-left:21px}.notice::before{left:3px}.note{gap:6px}.flat{padding-inline:4px}}
+/* Quiet interaction states; the active destination stays legible during motion. */
+:root{--accent:#344f49;--ring:#58746b;--tile:#edf3f0;--spot:#e8eeeb;--active:#e7efeb}
+:root[data-theme=dark]{--accent:#aec9bd;--ring:#9ebdb1;--tile:#293933;--spot:#2b3a35;--active:#30413a}
+.tabbar button,.rail a,.flat,.search-open,.actions a,.icon,.md{transition:color 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}
+.tabbar button:not([aria-selected=true]):hover{background:transparent}
+.rail a:hover{text-decoration:none}
+.rail a[aria-current]{background:var(--active)}
+.entry:focus-visible{outline:1px solid var(--ring);outline-offset:4px;border-radius:2px}
+@media(hover:hover){.tabbar button:not([aria-selected=true]):hover,.rail a:not([aria-current]):hover{color:var(--ink);background:var(--spot)}}
 </style><noscript><style>#panel-review[hidden]{display:block!important}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language{display:none}</style></noscript></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="index.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
@@ -172,12 +181,12 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
   'use strict';
   const q=(selector,root=document)=>root.querySelector(selector), all=(selector,root=document)=>[...root.querySelectorAll(selector)];
   const root=document.documentElement, tabs=all('[role=tab]'), search=q('#search-dialog'), md=q('#md-dialog');
-  let active='android', english=false, observed=[], tick=0, returnTo=null;
+  let active='android', english=false, observed=[], tick=0, returnTo=null, landing=null, motionFrame=0;
   const t=(zh,en)=>english?en:zh, store={
     get(k){try{return localStorage.getItem('weave-'+k)}catch{return null}},
     set(k,v){try{localStorage.setItem('weave-'+k,v)}catch{}}
   };
-  const sys=matchMedia('(prefers-color-scheme:dark)');
+  const sys=matchMedia('(prefers-color-scheme:dark)'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function theme(){root.dataset.theme=store.get('theme')||(sys.matches?'dark':'light');q('#theme').setAttribute('aria-pressed',String(root.dataset.theme==='dark'))}
   theme(); sys.addEventListener('change',theme);
   q('#theme').onclick=()=>{store.set('theme',root.dataset.theme==='dark'?'light':'dark');theme()};
@@ -190,7 +199,7 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
   function markTOC(){
     const offset=q('.chrome').getBoundingClientRect().height+28;
     const end=scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2;
-    const current=end?observed.at(-1):[...observed].reverse().find(n=>n.getBoundingClientRect().top<=offset)||observed[0];
+    const current=landing||(end?observed.at(-1):[...observed].reverse().find(n=>n.getBoundingClientRect().top<=offset)||observed[0]);
     for(const a of all('#toc a')){if(a.hash==='#'+current?.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}
   }
   addEventListener('scroll',()=>{if(!tick)tick=requestAnimationFrame(()=>{tick=0;markTOC()})},{passive:true});
@@ -201,20 +210,45 @@ h1{margin-top:20px;font-size:38px;font-weight:600;line-height:1.22;letter-spacin
     observed=all('.entry',panel());q('#toc').replaceChildren(...observed.map(n=>{const a=document.createElement('a');a.href='#'+n.id;a.textContent=q('h2 a',n).textContent;return a}));
     markTOC();syncExpand();
   }
-  function visit(id,focus=false){
+  function stopJump(){cancelAnimationFrame(motionFrame);motionFrame=0;if(landing){landing=null;markTOC()}}
+  function smoothTo(node,entry){
+    const top=q('.chrome').getBoundingClientRect().height+18;
+    const start=scrollY, max=Math.max(0,document.documentElement.scrollHeight-innerHeight);
+    const end=Math.min(max,Math.max(0,start+node.getBoundingClientRect().top-top));
+    if(Math.abs(end-start)<2){scrollTo({top:end,behavior:'instant'});return}
+    landing=entry;const duration=Math.min(520,Math.max(290,Math.sqrt(Math.abs(end-start))*10));
+    let elapsedFrom;
+    const frame=now=>{
+      elapsedFrom??=now;const t=Math.min(1,(now-elapsedFrom)/duration);
+      const pace=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+      scrollTo({top:start+(end-start)*pace,behavior:'instant'});
+      if(t<1)motionFrame=requestAnimationFrame(frame);
+      else{motionFrame=0;landing=null;markTOC()}
+    };
+    motionFrame=requestAnimationFrame(frame)
+  }
+  addEventListener('wheel',stopJump,{passive:true});
+  addEventListener('touchstart',stopJump,{passive:true});
+  addEventListener('keydown',e=>{if(landing&&['PageUp','PageDown','Home','End','ArrowUp','ArrowDown',' '].includes(e.key))stopJump()});
+  reduced.addEventListener('change',stopJump);
+  function visit(id,focus=false,animate=false){
     const node=document.getElementById(id),entry=node?.closest('.entry');
     if(!entry)return false;
-    choose(entry.dataset.tab);const d=node.closest('details');if(d)d.open=true;
-    node.scrollIntoView({block:'start'});if(focus)(node.matches('details')?q('summary',node):node).focus({preventScroll:true});markTOC();return true;
+    stopJump();if(entry.dataset.tab!==active||!observed.length)choose(entry.dataset.tab);
+    const d=node.closest('details');if(d)d.open=true;
+    if(animate&&!reduced.matches)smoothTo(node,entry);
+    else node.scrollIntoView({block:'start',behavior:'instant'});
+    if(focus)(node.matches('details')?q('summary',node):node).focus({preventScroll:true});
+    markTOC();return true;
   }
-  function go(id,focus=true){if(location.hash!=='#'+id)history.pushState(null,'','#'+id);visit(id,focus)}
+  function go(id,focus=true,animate=false){if(location.hash!=='#'+id)history.pushState(null,'','#'+id);visit(id,focus,animate)}
   tabs.forEach((tab,index)=>{
-    function activate(){choose(tab.id.slice(4));history.pushState(null,'','#'+tab.id);tab.focus()}
+    function activate(){stopJump();choose(tab.id.slice(4));history.pushState(null,'','#'+tab.id);tab.focus()}
     tab.onclick=activate;tab.onkeydown=e=>{const i=({ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1})[e.key];if(i!==undefined){e.preventDefault();tabs[i].click()}}
   });
   function readHash(){const id=location.hash.slice(1);if(id==='tab-review'||id==='tab-android')choose(id.slice(4));else if(!visit(id))choose('android')}
   addEventListener('hashchange',readHash);addEventListener('popstate',readHash);
-  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.closest('.entry')){e.preventDefault();go(node.id)}});
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.closest('.entry')){e.preventDefault();go(node.id,e.detail===0,Boolean(a.closest('#toc')))}});
   function setLang(en){english=en;root.lang=en?'en':'zh-CN';document.title=t('更新记录','Changelog')+' | Weave Next';
     for(const b of all('[data-label-en]')){const label=en?b.dataset.labelEn:b.dataset.labelZh;b.setAttribute('aria-label',label);b.title=label}
     q('#query').placeholder=t('版本、PR 或关键词','Version, PR or keyword');q('.tabbar').setAttribute('aria-label',t('更新分类','Update category'));q('.rail').setAttribute('aria-label',t('本页目录','Page contents'));choose(active);
