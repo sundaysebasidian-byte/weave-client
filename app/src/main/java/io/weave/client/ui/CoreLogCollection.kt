@@ -38,8 +38,14 @@ internal suspend fun <T : Any> Flow<T>.collectCurrentLogBatches(
                 break
             }
             if (!stillCurrent()) break
+            val next = incoming.tryReceive().getOrNull()
+            if (next == null) {
+                onBatch(listOf(row))
+                continue
+            }
             val batch = ArrayList<T>(32)
             batch.add(row)
+            batch.add(next)
             while (batch.size < 32) {
                 batch.add(incoming.tryReceive().getOrNull() ?: break)
             }

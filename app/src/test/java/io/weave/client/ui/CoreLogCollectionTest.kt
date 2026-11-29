@@ -4,7 +4,9 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -56,6 +58,21 @@ class CoreLogCollectionTest {
         assertEquals(0, stopped)
         watchCoreLogCollection(collect = {}, onStopped = { stopped++ })
         assertEquals(1, stopped)
+    }
+
+    @Test fun intermittentRowsReachTheScreenImmediatelyAndKeepTheirOrder() = runBlocking {
+        val consumed = Channel<Unit>()
+        val batches = mutableListOf<List<String>>()
+        flow {
+            for (name in listOf("first", "second", "last")) {
+                emit(name)
+                consumed.receive()
+            }
+        }.collectCurrentLogBatches({ true }) { batch ->
+            batches += batch
+            assertTrue(consumed.trySend(Unit).isSuccess)
+        }
+        assertEquals(listOf(listOf("first"), listOf("second"), listOf("last")), batches)
     }
 
     @Test fun bufferedOldRowsCannotAppendAfterLevelSwitchOrPause() = runBlocking {
