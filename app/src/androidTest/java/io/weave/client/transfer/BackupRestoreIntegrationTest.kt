@@ -300,13 +300,23 @@ class BackupRestoreIntegrationTest {
     @Test fun preRestoreSubscriptionPruneCannotDeleteRestoredDataButNewPruneCan() = isolated { f -> runBlocking {
         val editor = GroupProfileStore(f.context, f.repository)
         val original = editor.read()
+        val settings = RuntimeSettingsStore(f.context)
+        val survivor = f.store.save("Survivor", "local://file", payload(1082), SubscriptionPayloadParser().parse(payload(1082)))
+        val sharedNodeId = f.old.nodes.single().id
+        assertEquals(sharedNodeId, survivor.nodes.single().id) // IDs are only unique within a subscription.
+        val stale = (1..510).mapTo(linkedSetOf()) { "${f.old.id}/obsolete-$it" }
+        val removedKey = "${f.old.id}/$sharedNodeId"
+        val retainedKey = "${survivor.id}/$sharedNodeId"
+        settings.setFavoriteNodeIds(stale + removedKey + retainedKey)
         f.backup.restore(f.groupsAndRoutes(f.group))
         val restored = editor.read()
         val before = f.fingerprint()
         assertTrue(runCatching { editor.deleteSubscription(original.epoch, f.old.id) }.isFailure)
         assertEquals(before, f.fingerprint())
         assertNotNull(f.store.get(f.old.id))
+        assertEquals(512, settings.favoriteNodeIds().size)
         val (_, committed) = editor.deleteSubscription(restored.epoch, f.old.id)
+        assertEquals(setOf(retainedKey), RuntimeSettingsStore(f.context).favoriteNodeIds())
         assertTrue(committed.groups.isEmpty())
         assertNull(f.store.get(f.old.id))
         assertEquals(RouteKind.BLOCK, AppRouteStore(f.context).load().single().target.kind)

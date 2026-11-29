@@ -32,6 +32,12 @@ internal class GroupProfileStore(
         val defaultTarget: RouteTarget?,
     )
 
+    data class SubscriptionDeletion(
+        val name: String,
+        val profile: Snapshot,
+        val favorites: Set<String>,
+    )
+
     fun read(repairInvalidRoutes: Boolean = false): Snapshot = ProfileStorage.access(context) {
         val saved = routes.load()
         readLocked(saved, groups.list()).also {
@@ -119,8 +125,12 @@ internal class GroupProfileStore(
         if (reconciled.defaultTarget != defaultTarget) {
             reconciled.defaultTarget?.let(settings::setDefaultRouteTarget) ?: settings.clearDefaultRouteTarget()
         }
-        deleted to readLocked(reconciled.routes, pruned, catalog)
+        val favorites = settings.favoriteNodeIds()
+        val retainedFavorites = favorites.filterNot { it.startsWith("$id/") }.toSet()
+        if (retainedFavorites != favorites) settings.setFavoriteNodeIds(retainedFavorites)
+        val profile = readLocked(reconciled.routes, pruned, catalog)
             .also { if (it.routes != saved) routes.save(it.routes) }
+        SubscriptionDeletion(deleted.name, profile, retainedFavorites)
     }
 
     private fun readLocked(
