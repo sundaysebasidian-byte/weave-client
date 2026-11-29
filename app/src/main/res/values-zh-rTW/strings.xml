@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">顯示 Weave 的代理連線狀態</string>
     <string name="updates_channel_name">訂閱更新</string>
     <string name="updates_channel_description">定時重新整理訂閱的結果</string>
+    <string name="subscription_auto_update_schedule_failed">設定已保留，但 Android 未能安排訂閱自動更新。請重新開啟 Weave 再試一次。</string>
     <string name="action_disconnect">中斷</string>
     <string name="action_connect">連線</string>
     <string name="notification_speed">↑ %1$s/s · ↓ %2$s/s</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">「%1$s」需要預覽</string>
     <string name="update_review_body">本次更新會影響已固定的出口或未通過安全稽核，請開啟 Weave 預覽後再更新。</string>
     <string name="update_failed_title">訂閱重新整理失敗</string>
+    <string name="rule_set_url_too_long">規則集網址過長</string>
     <string name="notification_control_title">連線通知</string>
     <string name="notification_control_enabled">在通知列顯示連線狀態與中斷操作。</string>
     <string name="notification_control_disabled">通知已關閉。通道仍可執行，但通知列可能無法顯示狀態和中斷操作。</string>
@@ -48,4 +50,7 @@
     <string name="home_download_measured">下載取樣</string>
     <string name="home_measurement_starting">正在開始測量…</string>
     <string name="privacy_check_external_requests">檢測會向列出的服務傳送請求。</string>
+    <string name="backup_read_legacy_password">讀取舊版備份（僅使用密碼的前 128 位）</string>
+    <string name="group_editor_unlisted_members">已選但不在目前清單中的節點</string>
+    <string name="backup_picker_interrupted">備份操作已中斷。請重新輸入密碼並選擇檔案。</string>
 </resources>

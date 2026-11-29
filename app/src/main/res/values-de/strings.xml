@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">Zeigt den Status der Weave-Proxy-Verbindung</string>
     <string name="updates_channel_name">Abo-Aktualisierungen</string>
     <string name="updates_channel_description">Ergebnisse geplanter Abo-Aktualisierungen</string>
+    <string name="subscription_auto_update_schedule_failed">Einstellungen gespeichert, aber Android konnte keine Abo-Updates planen. Öffne Weave erneut, um es noch einmal zu versuchen.</string>
     <string name="action_disconnect">Trennen</string>
     <string name="action_connect">Verbinden</string>
     <string name="notification_speed">↑ %1$s/s · ↓ %2$s/s</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">„%1$s“ prüfen</string>
     <string name="update_review_body">Das Update betrifft festgelegte Ausgänge oder hat die Sicherheitsprüfung nicht bestanden. Öffne Weave für die Vorschau.</string>
     <string name="update_failed_title">Abo-Aktualisierung fehlgeschlagen</string>
+    <string name="rule_set_url_too_long">Die URL des Regelsatzes ist zu lang</string>
     <string name="notification_control_title">Verbindungsbenachrichtigung</string>
     <string name="notification_control_enabled">Zeigt den Status und eine Trennaktion in den Benachrichtigungen.</string>
     <string name="notification_control_disabled">Benachrichtigungen sind aus. Der Tunnel kann laufen, aber Status und Trennaktion werden möglicherweise nicht angezeigt.</string>
@@ -49,4 +51,7 @@
     <string name="home_download_measured">Download-Messwert</string>
     <string name="home_measurement_starting">Messung startet…</string>
     <string name="privacy_check_external_requests">Der Test sendet Anfragen an die aufgeführten Dienste.</string>
+    <string name="backup_read_legacy_password">Ältere Sicherung nur mit den ersten 128 Zeichen des Passworts lesen</string>
+    <string name="group_editor_unlisted_members">Ausgewählte Knoten, die in der aktuellen Liste fehlen</string>
+    <string name="backup_picker_interrupted">Sicherungsvorgang unterbrochen. Passwort erneut eingeben und die Datei erneut auswählen.</string>
 </resources>

@@ -270,9 +270,13 @@ internal fun LocalRouteRulesDialog(
                     Button(
                         onClick = {
                             val submitted = draft
+                            val submittedType = type
+                            val submittedAction = action
                             if (submitted.canAdd) {
-                                onAdd(type, submitted.value, action) { added ->
-                                    if (added && draft.value == submitted.value) draft = LocalRuleValueDraft()
+                                onAdd(submittedType, submitted.value, submittedAction) { added ->
+                                    if (added && draft === submitted && type == submittedType && action == submittedAction) {
+                                        draft = LocalRuleValueDraft()
+                                    }
                                 }
                             }
                         },
@@ -340,6 +344,8 @@ internal fun LocalRouteRulesDialog(
     )
 }
 
+private enum class RouteLensTransport { TCP, UDP }
+
 @Composable
 internal fun RouteLensDialog(
     routes: List<AppRoute>,
@@ -354,8 +360,11 @@ internal fun RouteLensDialog(
     var domain by remember { mutableStateOf("example.com") }
     var ip by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("443") }
-    var protocol by remember { mutableStateOf("TCP") }
-    var submission by remember { mutableStateOf<RouteLensSubmission?>(null) }
+    var protocol by remember { mutableStateOf(RouteLensTransport.TCP) }
+    // An explanation belongs to one query and one version of the rules being explained.
+    var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules) {
+        mutableStateOf<RouteLensSubmission?>(null)
+    }
     val error = (submission as? RouteLensSubmission.Invalid)?.message
     val result = (submission as? RouteLensSubmission.Explained)?.result
 
@@ -373,13 +382,12 @@ internal fun RouteLensDialog(
         },
         text = {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 560.dp),
+                modifier = Modifier.heightIn(max = 560.dp).testTag("route-lens-content"),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 item { ConnectionTracePanel(routes, mode, defaultTarget) { route ->
                     packageName = route.packageName
                     appName = route.appName
-                    submission = null
                 } }
                 item {
                     OutlinedTextField(
@@ -387,7 +395,7 @@ internal fun RouteLensDialog(
                         onValueChange = { ip = it.take(45) },
                         label = { Text("IP（可选，用于 CIDR 规则）") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("route-lens-ip"),
                     )
                 }
                 item {
@@ -427,13 +435,18 @@ internal fun RouteLensDialog(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
-                            value = protocol,
-                            onValueChange = { protocol = it.take(8).uppercase() },
-                            label = { Text("协议") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column {
+                            Text("协议", style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RouteLensTransport.entries.forEach { option ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = protocol == option,
+                                        onClick = { protocol = option },
+                                        label = { Text(option.name, translate = false) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 item {
@@ -447,7 +460,7 @@ internal fun RouteLensDialog(
                                         domain = domain.trim(),
                                         ip = ip.trim().ifBlank { null },
                                         port = parsedPort,
-                                        protocol = protocol.trim().ifBlank { "TCP" },
+                                        protocol = protocol.name,
                                     ),
                                     routes = routes,
                                     mode = mode,
@@ -476,6 +489,7 @@ internal fun RouteLensDialog(
                         WeaveToolSection(icon = Icons.Rounded.Route, title = "路由解释") {
                             Text(
                                 "${explanation.query.domain}:${explanation.query.port} · ${explanation.query.protocol}",
+                                modifier = Modifier.testTag("route-lens-result"),
                                 fontWeight = FontWeight.Bold,
                                 translate = false,
                             )

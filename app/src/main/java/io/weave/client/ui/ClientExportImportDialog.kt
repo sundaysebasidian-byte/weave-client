@@ -62,6 +62,7 @@ internal fun ClientExportImportDialog(
     onConfirmSourceSelection: (String) -> Unit = {},
     karingBackupSupported: Boolean = false,
     onQuickImportText: (String) -> Unit = { onPreviewText("", it) },
+    clientScanStatus: InstalledAppsStatus = InstalledAppsStatus.READY,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
@@ -76,7 +77,8 @@ internal fun ClientExportImportDialog(
     val catalogue = state.catalogue
     // Selection belongs to one catalogue token; a new listing starts empty.
     var selection by remember(catalogue?.token) { mutableStateOf(emptySet<String>()) }
-    val selected = clients.firstOrNull { it.packageName == selectedPackage }
+    val confirmedClients = clients.takeIf { clientScanStatus == InstalledAppsStatus.READY }.orEmpty()
+    val selected = confirmedClients.firstOrNull { it.packageName == selectedPackage }
     val karingInstalled = remember(clients) { clients.any { ClientSourceCapabilities.isKaring(it.packageName) } }
     val busy = state.running
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -164,7 +166,7 @@ internal fun ClientExportImportDialog(
                         if (clipboardError) Text(stringResource(R.string.migration_empty_clipboard),
                             translate = false, color = MaterialTheme.colorScheme.error)
                         KaringSourceCard(
-                            installed = karingInstalled,
+                            installed = clientScanStatus.detectionResult(karingInstalled),
                             supported = karingBackupSupported,
                             busy = busy,
                             onChooseBackup = {
@@ -172,6 +174,13 @@ internal fun ClientExportImportDialog(
                             },
                         )
                         X2raySourceCard()
+                        when (clientScanStatus) {
+                            InstalledAppsStatus.IDLE, InstalledAppsStatus.LOADING ->
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            InstalledAppsStatus.FAILED ->
+                                Text("无法读取应用列表", color = MaterialTheme.colorScheme.error)
+                            InstalledAppsStatus.READY -> Unit
+                        }
                         TextButton(onClick = onRescan, enabled = !busy) { Text("重新检测客户端") }
                         TextButton(
                             onClick = { manualExpanded = !manualExpanded },
@@ -188,9 +197,9 @@ internal fun ClientExportImportDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             Text("可用格式：Clash YAML、sing-box JSON、V2Ray JSON、节点 URI 与 Base64。完整应用备份、数据库和策略包不适用于此入口。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            if (clients.isNotEmpty()) {
+                            if (confirmedClients.isNotEmpty()) {
                                 Text("可见来源客户端", style = MaterialTheme.typography.labelLarge)
-                                clients.forEach { client ->
+                                confirmedClients.forEach { client ->
                                     // Selecting only chooses which client to open for its own export.
                                     WeaveChoiceRow(
                                         title = client.label,
@@ -209,7 +218,9 @@ internal fun ClientExportImportDialog(
                                         launcherError = intent == null || runCatching { context.startActivity(intent) }.isFailure
                                     }, enabled = !busy) { Text("打开所选客户端") }
                                 }
-                            } else Text("未检测到可见客户端，仍可直接导入文件、链接或二维码。")
+                            } else if (clientScanStatus == InstalledAppsStatus.READY) {
+                                Text("未检测到可见客户端，仍可直接导入文件、链接或二维码。")
+                            }
                             if (launcherError) Text("无法打开此客户端，请自行打开后导出或分享。", color = MaterialTheme.colorScheme.error)
                             OutlinedTextField(value = name, onValueChange = { name = it.take(80) },
                                 label = { Text("名称（可选）") }, singleLine = true,
@@ -322,14 +333,14 @@ private fun SourceNote(text: String) {
 }
 
 @Composable
-private fun KaringSourceCard(installed: Boolean, supported: Boolean, busy: Boolean, onChooseBackup: () -> Unit) {
+private fun KaringSourceCard(installed: Boolean?, supported: Boolean, busy: Boolean, onChooseBackup: () -> Unit) {
     WeaveToolSection(
         modifier = Modifier.testTag("client-source-karing"),
         title = "Karing",
         icon = Icons.Rounded.Archive,
         translateTitle = false,
     ) {
-        SourceStatus(installed = installed)
+        installed?.let { SourceStatus(installed = it) }
         if (supported) {
             SourceNote("先在 Karing 中导出一次官方备份，再选择该备份文件，即可在 Weave 内勾选要导入的订阅。")
             OutlinedButton(

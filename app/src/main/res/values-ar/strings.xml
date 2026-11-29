@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">يعرض حالة اتصال Weave بالوكيل</string>
     <string name="updates_channel_name">تحديثات الاشتراكات</string>
     <string name="updates_channel_description">نتائج تحديثات الاشتراكات المجدولة</string>
+    <string name="subscription_auto_update_schedule_failed">حُفظت التفضيلات، لكن تعذّر على Android جدولة تحديثات الاشتراكات. أعد فتح Weave للمحاولة مجددًا.</string>
     <string name="action_disconnect">قطع الاتصال</string>
     <string name="action_connect">اتصال</string>
     <string name="notification_speed">⁦↑ %1$s/s⁩ · ⁦↓ %2$s/s⁩</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">يحتاج الاشتراك ⁨%1$s⁩ إلى مراجعة</string>
     <string name="update_review_body">يغيّر التحديث عُقدًا تعتمد عليها قواعد التوجيه، أو لم يجتز فحص الأمان. افتح Weave لمراجعة التغييرات.</string>
     <string name="update_failed_title">تعذّر تحديث الاشتراكات</string>
+    <string name="rule_set_url_too_long">عنوان URL لمجموعة القواعد طويل جدًا</string>
     <string name="notification_control_title">إشعار الاتصال</string>
     <string name="notification_control_enabled">يظهر في لوحة الإشعارات ويتضمن زرًا لقطع الاتصال.</string>
     <string name="notification_control_disabled">الإشعارات متوقفة. يمكن للنفق أن يعمل، لكن قد لا تظهر حالة الاتصال أو زر قطع الاتصال.</string>
@@ -53,4 +55,7 @@
     <string name="home_download_measured">عينة سرعة التنزيل</string>
     <string name="home_measurement_starting">جارٍ بدء القياس…</string>
     <string name="privacy_check_external_requests">يرسل الاختبار طلبات إلى الخدمات الموضّحة.</string>
+    <string name="backup_read_legacy_password">قراءة نسخة احتياطية قديمة باستخدام أول 128 حرفًا فقط من كلمة المرور</string>
+    <string name="group_editor_unlisted_members">العُقد المحددة غير الموجودة في القائمة الحالية</string>
+    <string name="backup_picker_interrupted">توقفت عملية النسخ الاحتياطي. أدخل كلمة المرور واختر الملف مرة أخرى.</string>
 </resources>

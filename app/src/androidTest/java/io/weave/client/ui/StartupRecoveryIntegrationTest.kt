@@ -1,11 +1,15 @@
 package io.weave.client.ui
 
 import android.app.ActivityManager
+import android.app.LocaleManager
 import android.content.Intent
+import android.os.Build
+import android.os.LocaleList
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
@@ -71,16 +75,37 @@ class StartupRecoveryIntegrationTest {
             "io.weave.client.core.ipc.CoreControlService", "io.weave.client.core.vpn.WeaveVpnService") })
     }
 
-    @Test fun failedRecoverySurvivesRecreationAndNeverStartsConnection() = damagedProfile(MainActivity.ACTION_CONNECT) { scenario, journal, before ->
-        assertNoRuntimeService()
-        val original = File(journal, "manifest.json").readText()
-        scenario.recreate()
-        awaitRecovery()
-        compose.onNodeWithTag("profile-retry").performClick()
-        awaitRecovery()
-        assertNoRuntimeService()
-        retainFixture(journal, original)
-        assertEquals(before, ProfileStorage.fingerprint(InstrumentationRegistry.getInstrumentation().targetContext))
+    @Test fun failedRecoverySurvivesRecreationAndNeverStartsConnection() = withRecoveryLocale { title ->
+        damagedProfile(MainActivity.ACTION_CONNECT) { scenario, journal, before ->
+            if (title != null) compose.onNodeWithText(title).assertIsDisplayed()
+            assertNoRuntimeService()
+            val original = File(journal, "manifest.json").readText()
+            scenario.recreate()
+            awaitRecovery()
+            if (title != null) compose.onNodeWithText(title).assertIsDisplayed()
+            compose.onNodeWithTag("profile-retry").performClick()
+            awaitRecovery()
+            assertNoRuntimeService()
+            retainFixture(journal, original)
+            assertEquals(before, ProfileStorage.fingerprint(InstrumentationRegistry.getInstrumentation().targetContext))
+        }
+    }
+
+    private fun withRecoveryLocale(block: (String?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            block(null)
+            return
+        }
+        check(InstrumentationRegistry.getArguments().getString("weaveIsolatedEmulator") == "1")
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = checkNotNull(app.getSystemService(LocaleManager::class.java))
+        val previous = manager.applicationLocales
+        try {
+            manager.applicationLocales = LocaleList.forLanguageTags("ar-EG")
+            block("تعذّر فتح الإعدادات المحلية")
+        } finally {
+            manager.applicationLocales = previous
+        }
     }
 
     @Test fun retryOpensTheRetainedProfileAfterStorageIsRepaired() = damagedProfile(Intent.ACTION_MAIN) { scenario, journal, before ->

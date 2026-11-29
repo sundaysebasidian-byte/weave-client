@@ -936,7 +936,7 @@ class WeaveVpnService : VpnService() {
             connected = !shutdownRequested && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED,
             interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
             notificationVisible = manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE,
+                manager.getNotificationChannel(CONNECTION_NOTIFICATION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE,
             hasWidget = { WeaveStatusWidget.hasInstances(this) },
         )
     }
@@ -1078,7 +1078,7 @@ class WeaveVpnService : VpnService() {
 
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
-            CHANNEL_ID,
+            CONNECTION_NOTIFICATION_CHANNEL_ID,
             getString(R.string.vpn_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
@@ -1102,7 +1102,7 @@ class WeaveVpnService : VpnService() {
         private const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
-        private const val CHANNEL_ID = "proxy_connection"
+        internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
         private const val TUN_MTU = 9000
         private const val LOG_TAG = "WeaveVpnService"
@@ -1125,7 +1125,7 @@ class WeaveVpnService : VpnService() {
         ): Notification {
             val title = localizeWeaveText(status, language)
             val connected = connectedSince > 0L
-            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, CONNECTION_NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_weave)
                 .setColor(NOTIFICATION_ACCENT)
                 .setContentTitle(

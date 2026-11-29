@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Intent
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.LayoutDirection
@@ -87,6 +89,7 @@ class MainActivity : ComponentActivity() {
     private var readyProfile by mutableStateOf<ReadyProfile?>(null)
     private val readyModel get() = readyProfile?.model
     private var startupFailed by mutableStateOf(false)
+    private var startupRecoveryLocale by mutableStateOf<PackagedAppLocale?>(null)
     private var startupJob: Job? = null
     private var pendingRequest: ExternalRequest? = null
     private var coreAttached = false
@@ -121,8 +124,26 @@ class MainActivity : ComponentActivity() {
         setContent {
             val ready = readyProfile
             if (ready == null) {
-                WeaveTheme {
-                    CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.fromSystem()) {
+                val observed = LocalConfiguration.current.locales
+                val recoveryLanguage = remember(observed) {
+                    WeaveLocales.builtInSystemLanguage((0 until observed.size()).mapNotNull { observed[it] })
+                }
+                val recoveryLocale = startupRecoveryLocale
+                val recoveryResources = remember(recoveryLanguage, recoveryLocale) {
+                    (recoveryLocale?.wrap(this) ?: WeaveLocales.wrap(this, recoveryLanguage)).resources
+                }
+                val recoveryDirection = if (recoveryResources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                    LayoutDirection.Rtl
+                } else {
+                    LayoutDirection.Ltr
+                }
+                CompositionLocalProvider(
+                    LocalWeaveLanguage provides recoveryLanguage,
+                    LocalReleasedAppCopy provides recoveryLocale?.copy,
+                    LocalResources provides recoveryResources,
+                    LocalLayoutDirection provides recoveryDirection,
+                ) {
+                    WeaveTheme {
                         ProfileRecoveryScreen(startupFailed, ::loadProfile, ::openSystemVpnSettings, ::finish)
                     }
                 }
@@ -207,6 +228,10 @@ class MainActivity : ComponentActivity() {
                 // Never expose parser messages (which may contain profile content), nor turn
                 // a failed read into a fresh/default profile. Retry leaves the journal intact.
                 android.util.Log.e("WeaveStartup", "Profile startup failed: ${error.javaClass.simpleName}")
+                // Observe only the OS and packaged assets, never reenter the failed profile.
+                startupRecoveryLocale = withContext(Dispatchers.IO) {
+                    PackagedAppLocale.observeWithoutProfile(this@MainActivity)
+                }
                 startupFailed = true
                 return@launch
             }
@@ -318,27 +343,52 @@ class MainActivity : ComponentActivity() {
         startGrantedConnectionWhenReady()
     }
 
+    private fun connectionNotificationChannelBlocked(): Boolean =
+        getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(WeaveVpnService.CONNECTION_NOTIFICATION_CHANNEL_ID)
+            ?.importance == NotificationManager.IMPORTANCE_NONE
+
     private fun refreshNotificationStatus() {
-        val channel = getSystemService(NotificationManager::class.java).getNotificationChannel("proxy_connection")
         notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled() &&
-            (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
+            !connectionNotificationChannelBlocked()
     }
 
     private fun requestNotifications() {
         val requested = getSharedPreferences("notification_consent_v1", Context.MODE_PRIVATE)
         val required = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         val granted = !required || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        val action = notificationPermissionAction(required, granted, notificationsEnabled,
-            requested.getBoolean("requested", false), required && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+        val action = notificationPermissionAction(
+            runtimePermissionRequired = required,
+            runtimePermissionGranted = granted,
+            appNotificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+            connectionChannelBlocked = connectionNotificationChannelBlocked(),
+            requestedBefore = requested.getBoolean("requested", false),
+            showRationale = required && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS),
+        )
         when (action) {
             NotificationPermissionAction.REQUEST -> {
                 requested.edit().putBoolean("requested", true).commit()
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            NotificationPermissionAction.OPEN_SETTINGS -> startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-            NotificationPermissionAction.NONE -> Unit
+            NotificationPermissionAction.OPEN_APP_SETTINGS -> openNotificationSettings(forConnectionChannel = false)
+            NotificationPermissionAction.OPEN_CONNECTION_CHANNEL -> openNotificationSettings(forConnectionChannel = true)
+            NotificationPermissionAction.NONE -> refreshNotificationStatus()
         }
+    }
+
+    private fun openNotificationSettings(forConnectionChannel: Boolean) {
+        if (forConnectionChannel) {
+            val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, WeaveVpnService.CONNECTION_NOTIFICATION_CHANNEL_ID)
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Some Android builds only expose the app-wide page.
+            }
+        }
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
     override fun onStart() {

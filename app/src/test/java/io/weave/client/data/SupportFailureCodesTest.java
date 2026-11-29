@@ -9,6 +9,16 @@ public class SupportFailureCodesTest {
     private static final Set<String> RUNTIME_CODES = Set.of("dns_configuration_failed", "subscription_parse_failed");
 
     @Test
+    public void distinguishesDisabledSharingReloadWithoutCopyingExceptionText() {
+        assertEquals("disabled_sharing_reload_failed:dns_configuration_failed",
+                project("disabled_sharing_reload_failed:dns_configuration_failed"));
+        assertEquals("disabled_sharing_reload_failed",
+                project("disabled_sharing_reload_failed:IllegalStateException"));
+        assertEquals("disabled_sharing_reload_failed",
+                project("disabled_sharing_reload_failed:opaque-fixture-S01"));
+    }
+
+    @Test
     public void includesOnlyAnExactKnownValidationCode() {
         assertEquals("candidate_validation_failed:dns_configuration_failed",
                 project("candidate_validation_failed:dns_configuration_failed"));

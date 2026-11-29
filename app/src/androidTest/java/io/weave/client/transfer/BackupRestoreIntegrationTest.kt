@@ -88,7 +88,30 @@ class BackupRestoreIntegrationTest {
         val entries = f.entries().apply { put("routes.json", """[{"package":"example.app","name":"Example","target":{"kind":"UNKNOWN"}}]""") }
         assertTrue(runCatching { f.backup.restore(entries) }.isFailure)
         assertEquals(before, f.fingerprint())
+        checkCaseSensitiveRouteIdentity(f)
     } }
+
+    // Exercise both sides of the route-validation contract in the same disposable fixture.
+    private suspend fun checkCaseSensitiveRouteIdentity(f: Fixture) {
+        val routes = AppRouteStore(f.context)
+        val original = listOf(
+            io.weave.client.domain.AppRoute("example.app", "Example lower", "E", RouteTarget(RouteKind.DIRECT, "Direct"), 0L),
+            io.weave.client.domain.AppRoute("example.App", "Example upper", "E", RouteTarget(RouteKind.BLOCK, "Block"), 0L),
+        )
+        routes.save(original)
+        assertEquals(original, routes.load())
+        val password = "fixture backup password".toCharArray()
+        val entries = BackupCodec.decrypt(f.backup.export(password), password)
+        assertEquals(2, f.backup.preview(entries).routes)
+        routes.save(emptyList())
+        f.backup.restore(entries)
+        assertEquals(original, routes.load())
+
+        val encoded = JSONArray(entries.getValue("routes.json"))
+        encoded.put(encoded.getJSONObject(0))
+        val duplicate = entries + ("routes.json" to encoded.toString())
+        assertTrue(runCatching { f.backup.preview(duplicate) }.isFailure)
+    }
 
     @Test fun unsupportedVersionDoesNotChangeExistingData() = isolated { f -> runBlocking {
         val before = f.fingerprint()
@@ -363,6 +386,26 @@ class BackupRestoreIntegrationTest {
         assertEquals(f.group.name, written.defaultTarget?.label)
         assertEquals(f.group.id, RuntimeSettingsStore(f.context).defaultRouteTarget()?.groupId)
         assertEquals(written, editor.read())
+
+        // A transient filesystem read failure is not evidence that a saved group was deleted.
+        val groups = File(f.context.noBackupFilesDir, "custom-proxy-groups.enc")
+        val saved = File(f.context.noBackupFilesDir, "temporarily-moved-groups")
+        val routes = AppRouteStore(f.context)
+        val savedRoutes = routes.snapshot()
+        Files.move(groups.toPath(), saved.toPath())
+        try {
+            assertTrue(groups.mkdir())
+            assertTrue(runCatching { editor.read() }.isFailure)
+            assertEquals(savedRoutes, routes.snapshot())
+            assertTrue(groups.delete())
+            // A genuinely absent group is shown as unavailable, without erasing its stored identity.
+            assertEquals(RouteKind.BLOCK, editor.read().routes.single().target.kind)
+            assertEquals(savedRoutes, routes.snapshot())
+        } finally {
+            if (groups.isDirectory) groups.delete()
+            Files.move(saved.toPath(), groups.toPath())
+        }
+        assertEquals(RouteKind.GROUP, editor.read().routes.single().target.kind)
     } }
 
     companion object {

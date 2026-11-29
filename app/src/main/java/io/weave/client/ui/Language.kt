@@ -2542,6 +2542,13 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
         "Échec du démarrage du proxy. Le VPN n’est pas connecté ; consultez le dernier échec dans le centre de récupération",
         "Proxy-Start fehlgeschlagen. VPN ist nicht verbunden; prüfen Sie den letzten Fehler im Wiederherstellungszentrum",
     ),
+    "无法读取本地路由规则。请检查存储空间，或从备份恢复。" to SupplementalTranslation(
+        "Could not read local routing rules. Check device storage or restore a backup.",
+        "無法讀取本機路由規則。請檢查儲存空間，或從備份復原。",
+        "ローカルのルーティングルールを読み込めませんでした。端末のストレージを確認するか、バックアップから復元してください。",
+        "Impossible de lire les règles de routage locales. Vérifiez le stockage de l’appareil ou restaurez une sauvegarde.",
+        "Lokale Routingregeln konnten nicht gelesen werden. Prüfe den Gerätespeicher oder stelle eine Sicherung wieder her.",
+    ),
     "远程规则集无法校验，已停止应用配置；请重新下载、停用损坏规则或从备份恢复" to SupplementalTranslation(
         "Remote rule sets could not be validated; configuration was not applied. Download them again, disable damaged sets, or restore a backup",
         "遠端規則集無法驗證，已停止套用設定；請重新下載、停用損壞規則或從備份還原",

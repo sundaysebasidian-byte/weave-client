@@ -14,6 +14,15 @@ class InstalledAppsRefreshTest {
     private val initial = listOf(InstalledApp("fixture.first", "First", "F", 0))
     private val refreshed = listOf(InstalledApp("fixture.second", "New", "N", 0))
 
+    @Test fun onlyACompletedScanCanSayAClientWasOrWasNotDetected() {
+        for (status in listOf(InstalledAppsStatus.IDLE, InstalledAppsStatus.LOADING, InstalledAppsStatus.FAILED)) {
+            assertEquals(null, status.detectionResult(matched = false))
+            assertEquals(null, status.detectionResult(matched = true))
+        }
+        assertEquals(false, InstalledAppsStatus.READY.detectionResult(matched = false))
+        assertEquals(true, InstalledAppsStatus.READY.detectionResult(matched = true))
+    }
+
     @Test fun forcedRequestsDuringOnePassCoalesceIntoOneSerialFollowUp() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val returnInitial = CompletableDeferred<Unit>()

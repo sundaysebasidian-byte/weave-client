@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">Показывает состояние подключения прокси Weave</string>
     <string name="updates_channel_name">Обновление подписок</string>
     <string name="updates_channel_description">Результаты запланированных обновлений подписок</string>
+    <string name="subscription_auto_update_schedule_failed">Настройки сохранены, но Android не запланировал обновления подписок. Откройте Weave снова, чтобы повторить попытку.</string>
     <string name="action_disconnect">Отключить</string>
     <string name="action_connect">Подключиться</string>
     <string name="notification_speed">↑ %1$s/с · ↓ %2$s/с</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">Требуется проверка %1$s</string>
     <string name="update_review_body">Обновление меняет узлы, от которых зависят правила, или не прошло проверки безопасности. Откройте Weave, чтобы посмотреть изменения.</string>
     <string name="update_failed_title">Ошибка обновления подписки</string>
+    <string name="rule_set_url_too_long">URL набора правил слишком длинный</string>
     <string name="notification_control_title">Уведомление о подключении</string>
     <string name="notification_control_enabled">Показывается в уведомлениях с кнопкой отключения.</string>
     <string name="notification_control_disabled">Уведомления отключены. Туннель может работать, но его состояние и кнопка отключения могут быть скрыты.</string>
@@ -51,4 +53,7 @@
     <string name="home_download_measured">Пробная загрузка</string>
     <string name="home_measurement_starting">Начало измерения…</string>
     <string name="privacy_check_external_requests">Для проверки отправляются запросы перечисленным сервисам.</string>
+    <string name="backup_read_legacy_password">Прочитать старую резервную копию, используя только первые 128 символов пароля</string>
+    <string name="group_editor_unlisted_members">Выбранные узлы, которых нет в текущем списке</string>
+    <string name="backup_picker_interrupted">Операция прервана. Повторно введите пароль и выберите файл.</string>
 </resources>

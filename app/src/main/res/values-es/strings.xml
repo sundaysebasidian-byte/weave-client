@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">Muestra el estado de la conexión de Weave al proxy</string>
     <string name="updates_channel_name">Actualizaciones de suscripciones</string>
     <string name="updates_channel_description">Resultados de las actualizaciones programadas de suscripciones</string>
+    <string name="subscription_auto_update_schedule_failed">Se guardaron las preferencias, pero Android no pudo programar las actualizaciones de suscripciones. Vuelve a abrir Weave para intentarlo de nuevo.</string>
     <string name="action_disconnect">Desconectar</string>
     <string name="action_connect">Conectar</string>
     <string name="notification_speed">↑ %1$s/s · ↓ %2$s/s</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">Revisa la suscripción %1$s</string>
     <string name="update_review_body">La actualización cambia nodos que usan tus rutas o no ha superado la comprobación de seguridad. Abre Weave para revisar los cambios.</string>
     <string name="update_failed_title">No se pudieron actualizar las suscripciones</string>
+    <string name="rule_set_url_too_long">La URL del conjunto de reglas es demasiado larga</string>
     <string name="notification_control_title">Notificación de conexión</string>
     <string name="notification_control_enabled">Aparece en el panel de notificaciones e incluye un botón para desconectar.</string>
     <string name="notification_control_disabled">Las notificaciones están desactivadas. El túnel puede seguir funcionando, pero es posible que no veas su estado ni el botón para desconectar.</string>
@@ -50,4 +52,7 @@
     <string name="home_download_measured">Muestra de descarga</string>
     <string name="home_measurement_starting">Iniciando la medición…</string>
     <string name="privacy_check_external_requests">La prueba envía solicitudes a los servicios indicados.</string>
+    <string name="backup_read_legacy_password">Leer una copia anterior usando solo los primeros 128 caracteres de la contraseña</string>
+    <string name="group_editor_unlisted_members">Nodos seleccionados que no aparecen en la lista actual</string>
+    <string name="backup_picker_interrupted">Operación interrumpida. Vuelve a introducir la contraseña y a elegir el archivo.</string>
 </resources>

@@ -5,6 +5,7 @@
     <string name="vpn_channel_description">Shows Weave\'s proxy connection status</string>
     <string name="updates_channel_name">Subscription updates</string>
     <string name="updates_channel_description">Results of scheduled subscription refreshes</string>
+    <string name="subscription_auto_update_schedule_failed">Preferences saved, but Android could not schedule subscription updates. Reopen Weave to try again.</string>
     <string name="action_disconnect">Disconnect</string>
     <string name="action_connect">Connect</string>
     <string name="notification_speed">↑ %1$s/s · ↓ %2$s/s</string>
@@ -25,6 +26,7 @@
     <string name="update_review_title">%1$s needs review</string>
     <string name="update_review_body">The update changes nodes that routes depend on or failed the safety audit. Open Weave to preview it.</string>
     <string name="update_failed_title">Subscription refresh failed</string>
+    <string name="rule_set_url_too_long">The rule set URL is too long</string>
     <string name="notification_control_title">Connection notification</string>
     <string name="notification_control_enabled">Shown in the notification drawer, with a disconnect action.</string>
     <string name="notification_control_disabled">Notifications are off. The tunnel can run, but its status and disconnect action may be hidden.</string>
@@ -50,4 +52,7 @@
     <string name="home_download_measured">Download sample</string>
     <string name="home_measurement_starting">Starting the measurement…</string>
     <string name="privacy_check_external_requests">The test sends requests to the listed services.</string>
+    <string name="backup_read_legacy_password">Read an older backup using only the first 128 password characters</string>
+    <string name="group_editor_unlisted_members">Selected nodes not in the current list</string>
+    <string name="backup_picker_interrupted">Backup interrupted. Enter the password again and choose the file again.</string>
 </resources>

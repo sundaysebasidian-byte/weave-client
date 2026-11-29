@@ -9,6 +9,14 @@ public class SharedSubscriptionImportTest {
     private static final String DOCUMENT = "content://fixture/profile";
 
     @Test
+    public void acceptsOrdinaryFileNamesWithPunctuationAndEmojiWithoutLosingTheDocument() {
+        assertEquals(DOCUMENT, select("application/yaml", true, "Friday's list, v2.yaml", DOCUMENT));
+        assertEquals(DOCUMENT, select("application/json", true, "东京 🚇.JSON", DOCUMENT));
+        assertTextWithoutReadingStream("application/yaml", true, "https://example.test/config.yaml");
+        assertTextWithoutReadingStream("application/yaml", true, "title\nconfig.yaml");
+    }
+
+    @Test
     public void prefersGrantedDocumentOverMatchingFileName() {
         assertEquals(DOCUMENT, select("application/yaml", true, "校园配置.YAML", DOCUMENT));
         assertEquals(DOCUMENT, select("application/x-yaml", true, "Campus (copy).yml", DOCUMENT));

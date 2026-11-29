@@ -11,9 +11,11 @@ internal class BackupPickerRequest : AutoCloseable {
     private var pending: Pending? = null
     val active get() = pending != null
 
-    fun start(kind: Kind, password: String, launch: () -> Unit) {
+    fun start(kind: Kind, password: String, legacyImport: Boolean = false, launch: () -> Unit) {
         if (active) return
-        pending = Pending(kind, password.toCharArray())
+        // Older backup forms clipped both fields at this UTF-16 offset, even inside a surrogate pair.
+        val key = if (kind == Kind.IMPORT && legacyImport) password.take(LEGACY_PASSWORD_LIMIT) else password
+        pending = Pending(kind, key.toCharArray())
         try {
             launch()
         } catch (failure: Exception) {
@@ -29,6 +31,10 @@ internal class BackupPickerRequest : AutoCloseable {
         if (destinationChosen) return current.key // Ownership moves to the file operation.
         current.key.fill('\u0000')
         return null
+    }
+
+    companion object {
+        const val LEGACY_PASSWORD_LIMIT = 128
     }
 
     override fun close() {

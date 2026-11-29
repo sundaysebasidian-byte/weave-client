@@ -43,30 +43,27 @@ import kotlinx.coroutines.withContext
 object SubscriptionUpdateScheduler {
     private const val JOB_ID = 4107
 
-    @Synchronized fun sync(context: Context) {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+    @Synchronized fun sync(context: Context): Boolean {
         val (hours, unmeteredOnly) = RuntimeSettingsStore(context).subscriptionAutoUpdateSchedule()
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return hours <= 0
         val pending = scheduler.getPendingJob(JOB_ID)
-        if (hours <= 0) {
-            if (pending != null) scheduler.cancel(JOB_ID)
-            return
-        }
-        val job = JobInfo.Builder(JOB_ID, ComponentName(context, SubscriptionUpdateJobService::class.java))
-            .setPeriodic(TimeUnit.HOURS.toMillis(hours.toLong()))
-            .setRequiredNetworkType(
-                if (unmeteredOnly) JobInfo.NETWORK_TYPE_UNMETERED
-                else JobInfo.NETWORK_TYPE_ANY,
-            )
-            .setRequiresBatteryNotLow(true)
-            .setPersisted(true)
-            .build()
-        // Rescheduling restarts the period, so only replace the job when its settings changed.
         @Suppress("DEPRECATION")
-        if (pending == null || pending.intervalMillis != job.intervalMillis ||
-            pending.networkType != job.networkType
-        ) {
-            scheduler.schedule(job)
-        }
+        return synchronizeSubscriptionSchedule(
+            hours = hours,
+            unmeteredOnly = unmeteredOnly,
+            pendingIntervalMillis = pending?.intervalMillis,
+            pendingNetworkType = pending?.networkType,
+            cancel = { scheduler.cancel(JOB_ID) },
+            schedule = { interval, networkType ->
+                val job = JobInfo.Builder(JOB_ID, ComponentName(context, SubscriptionUpdateJobService::class.java))
+                    .setPeriodic(interval)
+                    .setRequiredNetworkType(networkType)
+                    .setRequiresBatteryNotLow(true)
+                    .setPersisted(true)
+                    .build()
+                scheduler.schedule(job)
+            },
+        )
     }
 }
 

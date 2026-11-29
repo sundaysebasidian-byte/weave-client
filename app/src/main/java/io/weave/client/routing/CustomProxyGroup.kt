@@ -82,7 +82,7 @@ class CustomProxyGroupStore(
     private val file = File(context.applicationContext.noBackupFilesDir, FILE_NAME)
 
     internal fun snapshot(): List<CustomProxyGroup> = io.weave.client.data.ProfileStorage.access(appContext) {
-        if (!file.exists()) return@access emptyList()
+        if (Files.notExists(file.toPath())) return@access emptyList()
         val array = JSONArray(secretBox.decrypt(file.readText(), AAD).toString(Charsets.UTF_8))
         require(array.length() <= CustomProxyGroupValidator.MAX_GROUPS)
         (0 until array.length()).map { CustomProxyGroupValidator.normalize(readCustomProxyGroup(array.getJSONObject(it))) }.also {

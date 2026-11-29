@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -88,7 +89,10 @@ class SecondaryDialogCallbackTest {
         var cleared = 0
         var refreshed = 0
         compose.setContent { WeaveTheme {
-            RecoveryCenterDialog(RecoveryState(safeMode = true, failureCount = 2, safeModeReason = "Fixture failure"), { cleared++ }, { refreshed++ }, {})
+            RecoveryCenterDialog(
+                RecoveryCenterState.Ready(RecoveryState(safeMode = true, failureCount = 2, safeModeReason = "Fixture failure")),
+                { cleared++ }, { refreshed++ }, {},
+            )
         } }
         assertEquals(0, cleared)
         assertEquals(0, refreshed)
@@ -97,6 +101,23 @@ class SecondaryDialogCallbackTest {
         assertEquals(1, refreshed)
         assertEquals(1, cleared)
         capture("recovery-safe-mode.png")
+    }
+    @Test fun unreadableRecoveryHidesPreviousFactsAndActionsUntilRefreshed() {
+        val observed = mutableStateOf<RecoveryCenterState>(
+            RecoveryCenterState.Ready(RecoveryState(safeMode = true, safeModeReason = "Fixture failure")),
+        )
+        compose.setContent { WeaveTheme {
+            RecoveryCenterDialog(observed.value, { error("Not requested") }, { observed.value = RecoveryCenterState.Loading }, {})
+        } }
+        compose.onNodeWithText("解除安全模式").assertIsDisplayed()
+        compose.onNodeWithText("刷新").performClick()
+        compose.onNodeWithText("正在刷新").assertIsDisplayed()
+        compose.onNodeWithText("解除安全模式").assertDoesNotExist()
+        compose.runOnIdle { observed.value = RecoveryCenterState.Unavailable }
+        compose.onNodeWithText("请求失败").assertIsDisplayed()
+        compose.onNodeWithText("Fixture failure", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("复制诊断摘要").assertDoesNotExist()
+        compose.onNodeWithText("刷新").assertIsEnabled()
     }
     @Test fun emptyPolicyPackShowsActualErrorWithoutStartingImport() {
         var imports = 0

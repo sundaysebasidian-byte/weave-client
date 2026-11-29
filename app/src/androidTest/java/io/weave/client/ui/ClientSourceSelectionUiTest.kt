@@ -77,6 +77,30 @@ class ClientSourceSelectionUiTest(private val width: Int, private val scale: Flo
         File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
+    @Test fun pendingOrFailedPackageScanDoesNotTellTheUserThatKaringIsAbsent() {
+        val scan = mutableStateOf(InstalledAppsStatus.LOADING)
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides language) {
+                WeaveTheme {
+                    ClientExportImportDialog(
+                        emptyList(), ClientImportState(), {}, {}, { _, _ -> }, { _, _ -> }, {}, {},
+                        { _, _ -> }, {}, clientScanStatus = scan.value,
+                    )
+                }
+            }
+        }
+        val absent = compose.onNodeWithText(localizeWeaveText("未检测到", language))
+        val failure = compose.onNodeWithText(localizeWeaveText("无法读取应用列表", language))
+        absent.assertDoesNotExist()
+        failure.assertDoesNotExist()
+        compose.runOnIdle { scan.value = InstalledAppsStatus.FAILED }
+        absent.assertDoesNotExist()
+        failure.assertExists()
+        compose.runOnIdle { scan.value = InstalledAppsStatus.READY }
+        absent.assertExists()
+        failure.assertDoesNotExist()
+    }
+
     @Test fun selectedIdsPreviewAndExplicitWholeBatchConfirmationAreExact() {
         val list = ClientSourceCatalogue("fixture-catalogue", "CMFA", listOf(
             ClientSourceEntry("one", "Synthetic subscription A"), ClientSourceEntry("two", "Synthetic subscription B"),
