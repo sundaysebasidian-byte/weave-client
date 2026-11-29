@@ -196,18 +196,13 @@ internal fun RollingText(
     color: Color = Color.Unspecified,
     softWrap: Boolean = false,
 ) {
-    val previous = remember { arrayOf(text) }
-    val rising = remember(text) {
-        val before = previous[0].leadingNumber()
-        val after = text.leadingNumber()
-        previous[0] = text
-        before == null || after == null || after >= before
-    }
     // An invisible copy of the whole reading sizes the slot and carries its semantics and text
     // layout, so accessibility and measurement see one ordinary line of text. A reading that has
     // to wrap, or one laid out right to left, shows that plain line instead of the rolling one.
     var wrapped by remember { androidx.compose.runtime.mutableStateOf(false) }
     val plain = wrapped || androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val direction = remember { RollingReadingDirection() }
+    val rising = remember(text, plain) { direction.update(text, rolling = !plain) }
     androidx.compose.foundation.layout.Box(modifier) {
         androidx.compose.material3.Text(
             text,
@@ -238,11 +233,6 @@ internal fun RollingText(
             }
         }
     }
-}
-
-private fun String.leadingNumber(): Double? {
-    val digits = takeWhile { it.isDigit() || it == '.' || it == ',' }.replace(",", "")
-    return digits.toDoubleOrNull()
 }
 
 /** The app's switch: the palette's own colors and a check in the thumb when it is on. */

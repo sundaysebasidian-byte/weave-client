@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -24,15 +26,18 @@ private val appIcons = LruCache<String, ImageBitmap>(96)
 internal fun rememberAppIcon(packageName: String, size: Dp): ImageBitmap? {
     val context = LocalContext.current.applicationContext
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceIn(1, 160)
-    val key = "$packageName@$px"
-    val icon by produceState(appIcons.get(key), key) {
-        val cached = appIcons.get(key)
-        value = cached
-        if (cached != null) return@produceState
-        value = withContext(Dispatchers.IO) { renderAppIcon(context, packageName, px) }
-            ?.also { appIcons.put(key, it) }
+    val cacheKey = remember(packageName, px) { "$packageName@$px" }
+    val cached = remember(cacheKey) { appIcons.get(cacheKey) }
+    if (cached != null) return cached
+    // A new package/size must not show the previous key's image while loading.
+    return key(cacheKey) {
+        val icon by produceState<ImageBitmap?>(null) {
+            // A sibling may have finished loading since the composition cache miss.
+            value = appIcons.get(cacheKey) ?: withContext(Dispatchers.IO) { renderAppIcon(context, packageName, px) }
+                ?.also { appIcons.put(cacheKey, it) }
+        }
+        icon
     }
-    return icon
 }
 
 private fun renderAppIcon(context: Context, packageName: String, px: Int): ImageBitmap? =

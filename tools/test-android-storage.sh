@@ -122,6 +122,12 @@ quality_cases=(
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup
   io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection
   io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun
+  io.weave.client.ui.AppIconCacheDeviceTest#warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap
+  io.weave.client.ui.CustomGroupLargeSearchUiTest#onlyLatestLargeCatalogQueryOwnsSelectableRows
+  io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges
+  io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
+  io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes
+  io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange
 )
 quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
 "${target[@]}" shell am instrument -w -r -e class "$quality_filter" \

@@ -54,6 +54,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -227,9 +228,7 @@ internal fun SubscriptionsScreen(
     val visible = remember(subscriptions, query, source) { filterSubscriptions(subscriptions, query, source) }
     val filtering = query.isNotBlank() || source != SubscriptionSourceFilter.ALL
     val hasRemote = remember(subscriptions) { subscriptions.any { it.remote } }
-    val hasTimeLabels = remember(visible) {
-        visible.any { it.updatedAtMillis != null || it.quota?.expireAtMillis != null }
-    }
+    val hasTimeLabels = remember(visible) { visible.any(Subscription::hasTimeLabel) }
     val now = rememberListClock(nowMillis, hasTimeLabels)
     val visibleNodes = remember(visible) { visible.sumOf { it.nodeCount.toLong() } }
     val refreshResultsById = remember(refreshState.results) {
@@ -330,7 +329,8 @@ internal fun SubscriptionsScreen(
                 SubscriptionCard(
                     modifier = Modifier.weaveEntrance("subscriptions/${subscription.id}", 5 + index, enabled = index < 6),
                     subscription = subscription,
-                    nowMillis = now,
+                    // Only time-dependent, composed rows subscribe to the minute tick.
+                    nowMillis = if (subscription.hasTimeLabel()) now.longValue else 0L,
                     refreshResult = refreshResultsById[subscription.id],
                     refreshing = refreshState.running && refreshState.currentId == subscription.id,
                     refreshEnabled = !refreshState.running,
@@ -896,14 +896,18 @@ private fun SubscriptionCard(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     if (quota != null && showUsage) {
+                        val used = remember(quota.usedBytes) { io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes) }
+                        val total = remember(hasBar, quota.totalBytes) {
+                            if (hasBar) io.weave.client.domain.TrafficFormat.bytes(quota.totalBytes) else null
+                        }
                         MaterialText(
                             androidx.compose.ui.text.buildAnnotatedString {
                                 withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                                    append(io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
+                                    append(used)
                                 }
-                                if (hasBar) {
+                                if (total != null) {
                                     withStyle(androidx.compose.ui.text.SpanStyle(color = scheme.onSurfaceVariant)) {
-                                        append(" / " + io.weave.client.domain.TrafficFormat.bytes(quota.totalBytes))
+                                        append(" / $total")
                                     }
                                 }
                             },
@@ -912,7 +916,7 @@ private fun SubscriptionCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("subscription-usage-${subscription.id}")
-                                .semantics { contentDescription = localizeWeaveText("已用", language) + " " + io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes) + if (hasBar) " / " + io.weave.client.domain.TrafficFormat.bytes(quota.totalBytes) else "" },
+                                .semantics { contentDescription = localizeWeaveText("已用", language) + " " + used + if (total != null) " / $total" else "" },
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -920,7 +924,10 @@ private fun SubscriptionCard(
                     if (showExpiry && expireAt != null) {
                         val staged = LocalStagedWeaveLocale.current
                         val released = LocalReleasedAppCopy.current
-                        val expiryText = subscriptionExpiryText(expireAt, expiry, language, staged, released)
+                        val zone = java.util.TimeZone.getDefault()
+                        val expiryText = remember(expireAt, expiry, language, staged, released, zone) {
+                            subscriptionExpiryText(expireAt, expiry, language, staged, released, zone)
+                        }
                         Text(
                             expiryText,
                             color = if (attention) scheme.tertiary else scheme.onSurfaceVariant,
@@ -1017,20 +1024,23 @@ private val SUBSCRIPTION_FILTERS = listOf(
  * and `repeatOnLifecycle` cancels the loop when the screen stops, so nothing polls in the background.
  */
 @Composable
-private fun rememberListClock(fixedMillis: Long?, hasTimeLabels: Boolean): Long {
+private fun rememberListClock(fixedMillis: Long?, hasTimeLabels: Boolean): LongState {
     val owner = LocalLifecycleOwner.current
-    var current by remember { mutableLongStateOf(fixedMillis ?: System.currentTimeMillis()) }
+    val current = remember { mutableLongStateOf(fixedMillis ?: System.currentTimeMillis()) }
     LaunchedEffect(owner, fixedMillis, hasTimeLabels) {
         if (fixedMillis != null || !hasTimeLabels) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                current = System.currentTimeMillis()
+                current.longValue = System.currentTimeMillis()
                 delay(CLOCK_TICK_MS)
             }
         }
     }
-    return fixedMillis ?: current
+    return if (fixedMillis == null) current else remember(fixedMillis) { mutableLongStateOf(fixedMillis) }
 }
+
+private fun Subscription.hasTimeLabel(): Boolean =
+    updatedAtMillis != null || (quota?.expireAtMillis ?: 0) > 0
 
 /** Provider names only, capped so a bulk failure cannot flood the notice. */
 private fun failedNameList(names: List<String>, language: WeaveLanguage): String {

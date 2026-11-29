@@ -28,4 +28,33 @@ class NodeChoiceFilterTest {
             }
         }
     }
+
+    @Test fun longChainReservationsExcludeOnlyExactScopedRefs() {
+        val rows = List(8192) { i ->
+            ProxyNode("n-${i % 800}", if (i % 4 == 0) "Archive" else "Example", "", "p-${i % 7}", "ss", null)
+        }
+        val excluded = listOf(NodeRef("p-0", "n-1"), NodeRef("p-1", "n-1"), NodeRef("p-6", "n-18"),
+            NodeRef("p-4", "n-22"), NodeRef("p-5", "n-14"), NodeRef("p-2", "n-1"), NodeRef("p-3", "n-1"))
+        for (term in listOf("", "example", "  archive  ", "none")) {
+            val expected = rows.filter { NodeRef(it.subscriptionId, it.id) !in excluded && it.name.contains(term.trim(), true) }
+            assertEquals(expected, filterNodeChoices(rows, term, excluded))
+        }
+    }
+
+    @Test fun replacedHopSearchStopsInAtMostOneMoreChunk() {
+        val growing = object : AbstractList<ProxyNode>() {
+            var reads = 0
+            override val size = 8192
+            override fun get(index: Int): ProxyNode { reads++; return nodes[index % nodes.size] }
+        }
+        assertSame(growing, filterNodeChoices(growing, "") { error("Unfiltered catalog should not be projected") })
+        var checks = 0
+        val failure = runCatching {
+            filterNodeChoices(growing, "first", listOf(NodeRef("a", "id"))) {
+                if (++checks == 2) throw java.util.concurrent.CancellationException("Replaced hop query")
+            }
+        }.exceptionOrNull()
+        assertEquals(java.util.concurrent.CancellationException::class.java, failure?.javaClass)
+        assertEquals(129, growing.reads)
+    }
 }

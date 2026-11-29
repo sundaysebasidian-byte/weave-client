@@ -34,7 +34,6 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     fun l(value: String) = localizeWeaveText(value, language)
     var capturing by remember { mutableStateOf(false) }
     var records by remember { mutableStateOf(emptyList<AppConnectionTrace.Entry>()) }
-    var names by remember { mutableStateOf(emptyMap<Int, String>()) }
     var routesByUid by remember { mutableStateOf(emptyMap<Int, AppRoute>()) }
     val scope = rememberCoroutineScope()
     val traceRequests = remember { TraceSnapshotRequests() }
@@ -49,15 +48,13 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     }
     LaunchedEffect(routes) {
         routesByUid = withContext(Dispatchers.IO) {
-            routes.mapNotNull { route ->
+            indexConnectionTraceRoutes(routes) { packageName ->
                 runCatching {
                     @Suppress("DEPRECATION")
-                    val uid = context.packageManager.getApplicationInfo(route.packageName, 0).uid
-                    uid to route
+                    context.packageManager.getApplicationInfo(packageName, 0).uid
                 }.getOrNull()
-            }.toMap()
+            }
         }
-        names = routesByUid.mapValues { it.value.appName }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -120,7 +117,7 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
                 (if (mode == RoutingMode.RULE) route?.target else null)?.label
                     ?: defaultTarget?.label ?: l("未指定应用")
             TextButton(enabled = route != null, onClick = { route?.let(onSelect) }) {
-                Text("${names[entry.uid] ?: "UID ${entry.uid}"} · $protocol :${entry.port}\n${l("配置出口")} · ${l(label)}", fontSize = 12.sp)
+                Text("${route?.appName ?: "UID ${entry.uid}"} · $protocol :${entry.port}\n${l("配置出口")} · ${l(label)}", fontSize = 12.sp)
             }
         }
         if (capturing && records.isEmpty()) Text(l("记录已开启；访问目标应用后返回并刷新"), fontSize = 12.sp)

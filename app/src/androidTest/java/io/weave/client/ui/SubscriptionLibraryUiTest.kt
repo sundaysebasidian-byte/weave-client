@@ -50,6 +50,7 @@ class SubscriptionLibraryUiTest {
     @get:Rule val compose = createComposeRule()
 
     private val now = mutableStateOf(LIB_NOW)
+    private val subscriptions = mutableStateOf(LIBRARY)
     private val language = mutableStateOf(WeaveLanguage.ENGLISH)
     private var regional: ReleasedAppCopy? = null
     private val refresh = mutableStateOf(SubscriptionRefreshState())
@@ -71,7 +72,7 @@ class SubscriptionLibraryUiTest {
         ) {
             WeaveTheme {
                 Box(Modifier.requiredWidth(widthDp.dp).fillMaxHeight().testTag("harness")) {
-                    SubscriptionsScreen(LIBRARY, emptyList(), {}, {}, {}, refresh.value, { bulk++ },
+                    SubscriptionsScreen(subscriptions.value, emptyList(), {}, {}, {}, refresh.value, { bulk++ },
                         { opened += it }, PaddingValues(0.dp), { rows += it }, { failedOnly++ }, now.value,
                         onCancelRefresh = {
                             stopped++
@@ -249,6 +250,27 @@ class SubscriptionLibraryUiTest {
         inCard("subscription-expiry", "a").assertTextContains(en("到期"), substring = true)
         assertTrue(textOf("subscription-usage-a").contains("/"))
         inCard("subscription-expiry", "b").assertDoesNotExist()
+    }
+
+    @Test fun quotaTextAndAccessibilityFollowChangedBytes() {
+        start()
+        val next = LIBRARY.first().copy(quota = checkNotNull(LIBRARY.first().quota).copy(usedBytes = 6_144, totalBytes = 16_384))
+        compose.runOnIdle { subscriptions.value = listOf(next) + LIBRARY.drop(1) }
+        val usage = inCard("subscription-usage", "a")
+        val visible = usage.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        val accessibility = usage.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
+        assertTrue(visible.contains("6.0 KB / 16.0 KB"))
+        assertTrue(accessibility.contains("6.0 KB / 16.0 KB"))
+    }
+
+    @Test fun cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange() {
+        fun expected(selected: WeaveLanguage): String =
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.forLanguageTag(selected.localeTag))
+                .format(java.util.Date(LIB_NOW + 3 * LIB_DAY))
+        start()
+        inCard("subscription-expiry", "d").assertTextContains(expected(WeaveLanguage.ENGLISH), substring = true)
+        compose.runOnIdle { now.value = LIB_NOW + 4 * LIB_DAY; language.value = WeaveLanguage.GERMAN }
+        inCard("subscription-expiry", "d").assertTextContains(expected(WeaveLanguage.GERMAN), substring = true)
     }
 
     @Test fun oneListClockDrivesEveryCardExpiry() {

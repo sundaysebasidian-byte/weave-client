@@ -62,6 +62,15 @@ public class QuickStartGroupReadinessTest {
         assertEquals(0, nodes.visits);
     }
 
+    @Test
+    public void unchainedSingleMemberCanStopAtItsFirstExactScopedNode() {
+        NodeRef member = new NodeRef("p", "same");
+        CountingNodes nodes = new CountingNodes(List.of(node("q", "same"), node("p", "same"), node("p", "other")));
+        assertTrue(QuickStartGroupReadiness.hasUsableTargets(nodes, List.of(member), List.of()));
+        assertEquals(2, nodes.visits);
+        assertFalse(QuickStartGroupReadiness.hasUsableTargets(List.of(node("P", "same")), List.of(member), List.of()));
+    }
+
     private static ProxyNode node(String subscription, String id) {
         return new ProxyNode(id, "Same display name", "", subscription, "ss", null, false);
     }

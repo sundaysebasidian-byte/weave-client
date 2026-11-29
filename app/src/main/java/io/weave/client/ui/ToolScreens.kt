@@ -327,10 +327,7 @@ private fun ConnectedSessionScreen(
                     }
                 },
                 publishLabels = { added ->
-                    if (added.isNotEmpty()) {
-                        labels = if (labels.size + added.size <= 512) labels + added
-                        else labels.filterKeys(connections.mapTo(HashSet()) { it.uid }::contains) + added
-                    }
+                    labels = mergeConnectionLabels(labels, added, connections)
                 },
                 markLoaded = { loaded = true },
             )
