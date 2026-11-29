@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>质量更新记录 | Weave Next</title>
+<meta name="description" content="Weave Android 的问题修复、性能优化和对应的 GitHub 验证记录。">
+<link rel="stylesheet" href="styles.css">
+<style>
+.quality-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:24px 0 0;padding:20px 0;border-block:1px solid var(--line)}.quality-meta dt{color:var(--muted);font-size:14px}.quality-meta dd{margin:0;font-size:28px;font-weight:600;line-height:1.4;letter-spacing:-.02em}.quality-meta small{font-size:14px;font-weight:400;color:var(--muted)}.quality-date{font-size:14px;color:var(--muted)}.quality-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}.quality-entry h3{margin:0 0 4px;font-size:16px}.quality-entry p{margin:0;max-width:55ch}.quality-link{align-self:start;white-space:nowrap}.quality-note{color:var(--muted);margin-top:16px}.quality-entry:last-child{margin-bottom:32px}
+@media(max-width:480px){.quality-entry{grid-template-columns:1fr}.quality-meta{gap:12px}.quality-meta dd{font-size:24px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">跳到正文</a><header class="mast"><div>Weave Next / Android</div></header>
+<div class="layout">
+<nav aria-label="页面导航"><a href="android-next-rc5.html">改动与迁移指南</a><a href="android-next-rc5-history-index.html">历史验证索引</a><a href="quality-log.html" aria-current="page">质量更新记录</a></nav>
+<main id="content">
+<h1>质量更新记录</h1>
+<p>记录本轮 Android 问题修复和性能优化。只计进主分支的变更；APK 下载和版本说明以 <a href="https://github.com/sundaysebasidian-byte/weave-client/releases">GitHub Releases</a> 为准。</p>
+<dl class="quality-meta" aria-label="本轮累计已合入">
+<div><dt>问题修复</dt><dd>22 <small>/ 50 已合入</small></dd></div>
+<div><dt>性能优化</dt><dd>26 <small>/ 50 已合入</small></dd></div>
+</dl>
+<p class="quality-note">截至 <time datetime="2026-11-29">2026 年 11 月 29 日</time>，对照<a href="https://github.com/sundaysebasidian-byte/weave-client/commit/e331c9f026bc88c43aa5f70620ba73f881c72a68">主分支快照</a>。</p>
+<section aria-labelledby="nov29">
+<h2 id="nov29">11 月 29 日</h2>
+<p class="quality-date">已合入 · 最近更新</p>
+<article class="quality-entry"><div><h3>语言切换和订阅到期日期</h3><p>系统较晚确认语言时不再重复写入；订阅卡片使用当前应用语言显示到期日期与标签。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/66" aria-label="语言切换和订阅到期日期，PR 66">PR #66</a></article>
+<article class="quality-entry"><div><h3>减少连接页、线路选择和日志列表的重复工作</h3><p>连接筛选跳过无用的编号转换；流量刷新不再驱动无关的线路选择重算；追加单条日志时少建一个临时列表。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/65" aria-label="连接页、线路选择和日志列表优化，PR 65">PR #65</a></article>
+<article class="quality-entry"><div><h3>粘贴 DNS 地址或端口时保留原输入</h3><p>无效输入会被提示，而不是悄悄截断成另一个可用地址或端口。</p></div><a class="quality-link" href="https://github.com/sundaysebasidian-byte/weave-client/pull/64" aria-label="输入粘贴修复，PR 64">PR #64</a></article>
+</section>
+</main>
+</div>
+</body>
+</html>
