@@ -427,8 +427,8 @@ private fun ConditionalTargetDialog(
     }
     var selectedSection by rememberSaveable(pickerKey) { mutableStateOf(ExitSection.SUBSCRIPTIONS) }
     val section = selectedSection.takeIf { it in sections } ?: ExitSection.SUBSCRIPTIONS
-    val selectedSubscription = subscriptions.firstOrNull {
-        it.id == selectedSubscriptionId && it.hasRuntimePayload
+    val selectedSubscription = remember(subscriptions, selectedSubscriptionId) {
+        selectedPickerSubscription(subscriptions, selectedSubscriptionId)
     }
     val subscriptionId = selectedSubscription?.id
     DisposableEffect(subscriptionId) {

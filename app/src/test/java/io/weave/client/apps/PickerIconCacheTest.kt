@@ -28,6 +28,31 @@ class PickerIconCacheTest {
         assertEquals(listOf("a", "gone", "b", "gone"), reads)
     }
 
+    @Test fun warmVisibleAndMissingIconsNeedOneLookupEach() = runBlocking {
+        class Key(val id: Int) {
+            var hashes = 0
+            override fun hashCode(): Int { hashes++; return id }
+        }
+        val found = Key(1)
+        val missing = Key(2)
+        var reads = 0
+        val cache = PickerIconCache(32, Dispatchers.Unconfined) { key: Key ->
+            reads++
+            key.id.takeIf { it == 1 }
+        }
+        assertEquals(1, cache.get(found))
+        assertNull(cache.get(missing))
+        found.hashes = 0
+        missing.hashes = 0
+        repeat(200) {
+            assertEquals(1, cache.get(found))
+            assertNull(cache.get(missing))
+        }
+        assertEquals(2, reads)
+        assertEquals(200, found.hashes)
+        assertEquals(200, missing.hashes)
+    }
+
     @Test fun simultaneousVisibleRowsRespectWorkerLimit() = runBlocking {
         val started = CountDownLatch(2)
         val active = AtomicInteger()
