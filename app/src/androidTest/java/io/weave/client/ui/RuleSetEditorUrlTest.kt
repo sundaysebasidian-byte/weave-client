@@ -1,6 +1,6 @@
 package io.weave.client.ui
 
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.weave.client.R
@@ -21,7 +21,7 @@ class RuleSetEditorUrlTest {
         val submitted = mutableListOf<RemoteRuleSet>()
         lateinit var overlongMessage: String
         compose.setContent { WeaveTheme {
-            overlongMessage = LocalContext.current.getString(R.string.rule_set_url_too_long)
+            overlongMessage = stringResource(R.string.rule_set_url_too_long)
             RuleSetEditorDialog(
                 initial = RemoteRuleSet(name = "Fixture", url = prefix,
                     behavior = RuleSetBehavior.DOMAIN, action = LocalRuleAction.DEFAULT),
