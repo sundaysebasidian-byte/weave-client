@@ -195,9 +195,6 @@ import io.weave.client.routing.LocalRouteRule
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleType
 import io.weave.client.subscription.SubscriptionAuditSeverity
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -921,14 +918,13 @@ private fun SubscriptionCard(
                         Spacer(Modifier.weight(1f))
                     }
                     if (showExpiry && expireAt != null) {
-                        val label = when (expiry) {
-                            SubscriptionExpiryStatus.EXPIRED -> "已到期"
-                            SubscriptionExpiryStatus.EXPIRING_SOON -> "即将到期"
-                            else -> "到期"
+                        val staged = LocalStagedWeaveLocale.current
+                        val released = LocalReleasedAppCopy.current
+                        val expiryText = remember(expireAt, expiry, language, staged, released) {
+                            subscriptionExpiryText(expireAt, expiry, language, staged, released)
                         }
                         Text(
-                            DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag(language.localeTag)).format(Date(expireAt)) +
-                                " " + localizeWeaveText(label, language),
+                            expiryText,
                             color = if (attention) scheme.tertiary else scheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                             fontSize = 12.sp,
