@@ -21,6 +21,17 @@ public final class AppPickerFilterCapacityTest {
         assertEquals(List.of("a", "b", "b", "C", "d"), apps);
     }
 
+    @Test public void emptySidesNeedNoPackageLookupsButReturnIndependentMutableResults() {
+        List<String> apps = new ArrayList<>(List.of("a", "b", "b"));
+        Function<String, String> unused = item -> { throw new AssertionError("unexpected lookup"); };
+        List<String> unfiltered = AppPickerFilter.unrouted(apps, List.<String>of(), unused, unused);
+        unfiltered.clear();
+        assertEquals(List.of("a", "b", "b"), apps);
+        List<String> empty = AppPickerFilter.unrouted(List.<String>of(), apps, unused, unused);
+        empty.add("x");
+        assertEquals(List.of("x"), empty);
+    }
+
     @Test public void handlesMostlyRoutedAndNoRoutes() {
         List<String> apps = new ArrayList<>();
         for (int i = 0; i < 500; i++) {

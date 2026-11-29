@@ -169,6 +169,13 @@ internal object ProxyClientDetector {
 
     fun matches(packageName: String, label: String): Boolean {
         if (packageName.trim().lowercase(java.util.Locale.ROOT) in knownPackages) return true
-        return label.trim().replace(labelWhitespace, " ").lowercase(java.util.Locale.ROOT) in knownLabels
+        val trimmed = label.trim()
+        // Plain launcher names already have canonical spacing. Fall back to the platform regex
+        // for non-ASCII, control characters and doubled spaces (Android and JVM differ here).
+        val needsFold = trimmed.indices.any { i ->
+            trimmed[i] !in ' '..'~' || (trimmed[i] == ' ' && i > 0 && trimmed[i - 1] == ' ')
+        }
+        val spaced = if (needsFold) trimmed.replace(labelWhitespace, " ") else trimmed
+        return spaced.lowercase(java.util.Locale.ROOT) in knownLabels
     }
 }

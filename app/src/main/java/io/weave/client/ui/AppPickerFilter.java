@@ -12,6 +12,9 @@ final class AppPickerFilter {
 
     static <A, R> List<A> unrouted(List<A> apps, List<R> routes,
             Function<A, String> appPackage, Function<R, String> routePackage) {
+        if (apps.isEmpty()) return new ArrayList<>();
+        // The picker owns its result even when every installed app should be shown.
+        if (routes.isEmpty()) return new ArrayList<>(apps);
         Set<String> routed = new HashSet<>();
         for (R route : routes) routed.add(routePackage.apply(route));
 

@@ -47,6 +47,18 @@ class ProxyClientDetectorTest {
     }
 
     @Test
+    fun `canonical fast path agrees with folding for every ASCII code point`() {
+        val folding = Regex("\\s+")
+        for (code in 0..127) {
+            for (gap in listOf("${code.toChar()}", " ${code.toChar()}", "${code.toChar()} ")) {
+                val name = "Clash${gap}Meta"
+                val normalized = name.trim().replace(folding, " ").lowercase(java.util.Locale.ROOT)
+                assertEquals("code=$code", normalized == "clash meta", ProxyClientDetector.matches("unlisted.app", name))
+            }
+        }
+    }
+
+    @Test
     fun `generic vpn labels and substring lookalikes are rejected`() {
         assertFalse(ProxyClientDetector.matches("example.vpn", "Fast VPN"))
         assertFalse(ProxyClientDetector.matches("example.fake", "Karing Premium Plus"))
