@@ -113,6 +113,7 @@ private class GuideState(
     val connecting: Boolean,
     val connectionError: Boolean,
     val reducedMotion: Boolean,
+    val directMode: Boolean,
 )
 
 /**
@@ -136,9 +137,10 @@ internal fun QuickStartDialog(
     onNext: () -> Unit,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
+    directMode: Boolean = false,
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val state = GuideState(hasNodes, hasProxyTarget, connected, connecting, connectionError, reducedMotion)
+    val state = GuideState(hasNodes, hasProxyTarget, connected, connecting, connectionError, reducedMotion, directMode)
 
     Dialog(
         // System back steps backwards; only the first stage closes the guide.
@@ -294,7 +296,7 @@ private fun StepPage(
             Spacer(Modifier.height(WeaveUiTokens.sectionGap))
             WeaveThread(
                 step = step.ordinal,
-                complete = step == QuickStartStep.CONNECT && state.connected,
+                complete = step == QuickStartStep.CONNECT && state.connected && !state.directMode,
             )
             Spacer(Modifier.height(24.dp))
             when (step) {
@@ -381,6 +383,10 @@ private fun NodeBody(state: GuideState) {
 
 @Composable
 private fun ConnectBody(state: GuideState) {
+    if (state.directMode) {
+        StepHeading(QuickStartStep.CONNECT, "全局直连模式", "全局直连已选择，代理不会接管流量")
+        return
+    }
     StepHeading(
         step = QuickStartStep.CONNECT,
         title = if (state.connected) "一切就绪" else "准备连接",
@@ -444,6 +450,8 @@ private fun GuideFooter(
             }
 
             QuickStartStep.CONNECT -> when {
+                state.directMode ->
+                    GuideButton("关闭", onDismiss, ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"))
                 state.connected ->
                     GuideButton("开始使用", onDismiss, ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"))
                 state.connecting ->

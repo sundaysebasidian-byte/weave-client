@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.weave.client.WeaveLocales
 import io.weave.client.data.RuntimeSettingsStore
@@ -33,6 +34,13 @@ internal class PackagedAppLocale private constructor(
         fun observe(context: Context): PackagedAppLocale? =
             PackagedReleaseCopyAsset.optionalObservation { readObservedLocale(context) }
 
+        /** Locale for the recovery screen without reopening the application's profile. */
+        fun observeWithoutProfile(context: Context): PackagedAppLocale? =
+            PackagedReleaseCopyAsset.optionalObservation {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) readPlatformChoice(context)
+                else readSystemChoice(context)
+            }
+
         private fun readObservedLocale(context: Context): PackagedAppLocale? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 val store = RuntimeSettingsStore(context)
@@ -43,6 +51,11 @@ internal class PackagedAppLocale private constructor(
                         if (store.explicitLanguage() == null) readSystemChoice(context) else null
                 }
             }
+            return readPlatformChoice(context)
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun readPlatformChoice(context: Context): PackagedAppLocale? {
             val manager = context.getSystemService(LocaleManager::class.java) ?: return null
             val explicit = manager.applicationLocales
             val candidate = if (explicit.isEmpty) readSystemChoice(context)

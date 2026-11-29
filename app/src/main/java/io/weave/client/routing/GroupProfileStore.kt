@@ -38,12 +38,9 @@ internal class GroupProfileStore(
         val favorites: Set<String>,
     )
 
-    fun read(repairInvalidRoutes: Boolean = false): Snapshot = ProfileStorage.access(context) {
-        val saved = routes.load()
-        readLocked(saved, groups.list()).also {
-            if (repairInvalidRoutes && it.routes != saved) routes.save(it.routes)
-        }
-    }
+    /** Startup and UI reads may present an unavailable exit, but never rewrite saved assignments
+     * from best-effort subscription/node metadata. Confirmed profile edits reconcile separately. */
+    fun read(): Snapshot = ProfileStorage.access(context) { readLocked() }
 
     fun change(epoch: String, id: String, previous: CustomProxyGroup?, replacement: CustomProxyGroup?): Snapshot =
         ProfileStorage.editGroupProfile(context, epoch) {
@@ -51,7 +48,7 @@ internal class GroupProfileStore(
             val current = groups.snapshot()
             check(current.firstOrNull { it.id == id } == previous) { "本机配置已变化，请关闭后重新编辑" }
             val prepared = replacement?.let(CustomProxyGroupValidator::normalize)
-            val changed = current.filterNot { it.id == id } + listOfNotNull(prepared)
+            val changed = applyGroupEdit(current, id, prepared)
             val catalog = subscriptions.loadSnapshot()
             if (prepared != null) {
                 val missing = prepared.nodeRefs
@@ -146,4 +143,15 @@ internal class GroupProfileStore(
             RouteReferenceSanitizer.defaultTarget(settings.defaultRouteTarget(), subscribers, nodes, names),
         )
     }
+}
+
+/** Edits keep their position in the settings list; only a new group goes at the end. */
+internal fun applyGroupEdit(
+    groups: List<CustomProxyGroup>,
+    id: String,
+    replacement: CustomProxyGroup?,
+): List<CustomProxyGroup> = when {
+    replacement == null -> groups.filterNot { it.id == id }
+    groups.none { it.id == id } -> groups + replacement
+    else -> groups.map { if (it.id == id) replacement else it }
 }

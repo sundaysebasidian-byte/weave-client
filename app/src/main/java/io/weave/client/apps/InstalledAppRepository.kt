@@ -59,8 +59,7 @@ class InstalledAppRepository(
             try {
                 @Suppress("DEPRECATION")
                 val info = context.packageManager.getApplicationInfo(packageName, 0)
-                val label = context.packageManager.getApplicationLabel(info).toString()
-                InstalledApp(packageName, label, label.monogram(), APP_TINTS[0], true)
+                describeKnownMigrationApp(packageName, context.packageManager.getApplicationLabel(info), APP_TINTS[0])
             } catch (_: PackageManager.NameNotFoundException) {
                 null
             } catch (_: SecurityException) {
@@ -81,6 +80,12 @@ class InstalledAppRepository(
             0xFFE1F4F5,
         )
     }
+}
+
+/** Hidden clients can have a blank Android label; keep them selectable and savable. */
+internal fun describeKnownMigrationApp(packageName: String, rawLabel: CharSequence, tint: Long): InstalledApp {
+    val label = rawLabel.toString().trim().ifEmpty { packageName.substringAfterLast('.') }
+    return InstalledApp(packageName, label, LauncherLabelMonogram.of(label), tint, migrationCandidate = true)
 }
 
 /** Sort once into an exact-size result, preserving launcher precedence and stable ties. */

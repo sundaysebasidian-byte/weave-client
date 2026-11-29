@@ -24,6 +24,7 @@ class QuickStartUiTest {
     private val hasProxy = mutableStateOf(false)
     private val connecting = mutableStateOf(false)
     private val connected = mutableStateOf(false)
+    private val direct = mutableStateOf(false)
     private val reduced = mutableStateOf(true)
     private val palette = mutableStateOf(WeavePalette.MINIMAL_LIGHT)
     private val language = mutableStateOf(WeaveLanguage.ENGLISH)
@@ -46,7 +47,7 @@ class QuickStartUiTest {
             WeaveTheme(palette = palette.value) {
                 QuickStartDialog(step.value, hasNodes.value, hasProxy.value, connected.value,
                     connecting.value, reduced.value, false, { reduced.value = it },
-                    { primary++ }, { next++ }, { back++ }, { dismissed++ })
+                    { primary++ }, { next++ }, { back++ }, { dismissed++ }, directMode = direct.value)
             }
         }
     }
@@ -76,6 +77,19 @@ class QuickStartUiTest {
         primary().performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, dismissed); assertEquals(0, primary) }
     }
+    @Test fun directModeDoesNotOfferOrCelebrateAProxyConnection() {
+        step.value = QuickStartStep.CONNECT
+        direct.value = true
+        language.value = WeaveLanguage.SIMPLIFIED_CHINESE
+        start()
+        compose.onNodeWithText("全局直连已选择，代理不会接管流量").assertIsDisplayed()
+        compose.onNodeWithText("连接").assertDoesNotExist()
+        compose.runOnIdle { connected.value = true }
+        compose.onNodeWithText("一切就绪").assertDoesNotExist()
+        primary().performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, dismissed); assertEquals(0, primary) }
+    }
+
     @Test fun nodeNextIsAvailableOnlyWithAProxyChoice() {
         step.value = QuickStartStep.NODE
         start()

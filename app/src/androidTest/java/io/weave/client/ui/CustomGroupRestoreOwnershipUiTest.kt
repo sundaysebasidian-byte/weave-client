@@ -4,15 +4,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import io.weave.client.data.StaleProfileEditor
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.Subscription
+import io.weave.client.routing.CustomGroupStrategy
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.NodeRef
 import io.weave.client.ui.theme.WeaveTheme
@@ -50,6 +54,7 @@ class CustomGroupRestoreOwnershipUiTest {
         compose.onNodeWithTag("save-custom-group").performClick()
         compose.onNodeWithTag("save-custom-group").assertIsNotEnabled()
         compose.onNodeWithTag("custom-group-name").assertIsDisplayed()
+        compose.onNodeWithText(CustomGroupStrategy.FAILOVER.label).assertIsNotEnabled()
         compose.runOnIdle {
             assertEquals("before" to "My draft", sent)
             result.complete(Result.failure(StaleProfileEditor()))
@@ -57,5 +62,30 @@ class CustomGroupRestoreOwnershipUiTest {
         compose.onNodeWithText("本机配置已变化，请关闭后重新编辑").assertIsDisplayed()
         compose.onNodeWithText("My draft").assertIsDisplayed()
         compose.onNodeWithTag("save-custom-group").assertIsDisplayed()
+        compose.onNodeWithText(CustomGroupStrategy.FAILOVER.label).assertIsEnabled()
     }
+    @Test fun explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup() {
+        val current = NodeRef("sub", "listed")
+        val unlisted = NodeRef("sub", "unlisted")
+        val group = CustomProxyGroup(name = "Two members", members = listOf(current, unlisted))
+        var saved: CustomProxyGroup? = null
+        compose.setContent {
+            WeaveTheme {
+                CustomGroupsScreen(
+                    groups = listOf(group), subscriptions = listOf(Subscription("sub", "Fixture", 1)),
+                    nodes = listOf(ProxyNode(current.nodeId, "Current", "", "sub", "test", null)),
+                    profileEpoch = "fixture",
+                    onSave = { _, draft, _ -> saved = draft; Result.success(Unit) },
+                    onDelete = { _, _ -> error("Unexpected deletion") }, onDismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Two members").performClick()
+        compose.onNodeWithTag("custom-group-draft-list").performScrollToNode(hasText("unlisted"))
+        compose.runOnIdle { assertEquals(null, saved) }
+        compose.onNodeWithText("unlisted").performClick()
+        compose.onNodeWithTag("save-custom-group").performClick()
+        compose.runOnIdle { assertEquals(group.copy(members = listOf(current)), saved) }
+    }
+
 }

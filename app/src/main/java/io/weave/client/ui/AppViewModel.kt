@@ -10,7 +10,6 @@ import io.weave.client.WeaveLocales
 import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
 import io.weave.client.data.AppRouteStore
-import io.weave.client.data.RecoveryState
 import io.weave.client.data.RecoveryVault
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.data.StaleProfileEditor
@@ -406,9 +405,17 @@ class AppViewModel internal constructor(application: Application, initialProfile
     private val mutableDnsProbeState = MutableStateFlow(DnsProbeState())
     val dnsProbeState = mutableDnsProbeState.asStateFlow()
 
-    private val mutableRecoveryState = MutableStateFlow(initialProfile.recovery)
-    val recoveryState = mutableRecoveryState.asStateFlow()
-    private var recoveryRead: Job? = null
+    private val recoveryCenter = RecoveryCenterOwner(
+        scope = viewModelScope,
+        initial = initialProfile.recovery,
+        read = { withContext(Dispatchers.IO) { recoveryVault.snapshot() } },
+        clear = { withContext(Dispatchers.IO) { WeaveVpnService.clearRecoverySafeMode(getApplication()) } },
+        onClearCompleted = { verified ->
+            val message = if (verified) "安全模式已解除，可以重新连接" else "请求失败"
+            mutableDashboard.update { it.copy(statusMessage = message) }
+        },
+    )
+    internal val recoveryState = recoveryCenter.state
     // The UI lifecycle explicitly enables this while the home screen is resumed. Starting
     // disabled prevents a connected service from being polled during ViewModel construction.
     private val mutableDashboardVisible = MutableStateFlow(false)
@@ -469,15 +476,15 @@ class AppViewModel internal constructor(application: Application, initialProfile
     private val mutableCustomGroups = MutableStateFlow<List<io.weave.client.routing.CustomProxyGroup>>(emptyList())
     val customGroups = mutableCustomGroups.asStateFlow()
 
+    private var subscriptionScheduleSync = 0L
+
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { io.weave.client.subscription.SubscriptionUpdateScheduler.sync(getApplication()) }
-        }
+        viewModelScope.launch { syncSubscriptionSchedule() }
         // The store constructor can repair encrypted indexes. Never do that on the UI thread,
         // and never sanitize references against an empty, still-loading node list.
         startupJob = viewModelScope.launch {
             profileOwner.withLock {
-                val loaded = withContext(Dispatchers.IO) { probeSafely { groupProfile.read(repairInvalidRoutes = true) } }
+                val loaded = withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }
                 loaded.onSuccess {
                     publishGroupProfile(it)
                     subscriptionsLoaded = true
@@ -667,30 +674,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
         )
     }
 
-    fun refreshRecoveryState() {
-        recoveryRead?.cancel()
-        recoveryRead = viewModelScope.launch {
-            withContext(Dispatchers.IO) { probeSafely { recoveryVault.snapshot() } }
-                .onSuccess { mutableRecoveryState.value = it }
-        }
-    }
+    fun refreshRecoveryState() = recoveryCenter.refresh()
 
-    fun clearRecoverySafeMode() {
-        recoveryRead?.cancel()
-        recoveryRead = viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                probeSafely {
-                    WeaveVpnService.clearRecoverySafeMode(getApplication())
-                    recoveryVault.snapshot()
-                }
-            }.onSuccess { snapshot ->
-                mutableRecoveryState.value = snapshot
-                mutableDashboard.update { it.copy(statusMessage = "安全模式已解除，可以重新连接") }
-            }.onFailure {
-                mutableDashboard.update { it.copy(statusMessage = "分流设置未能保存") }
-            }
-        }
-    }
+    fun clearRecoverySafeMode() = recoveryCenter.clearSafeMode()
 
     fun setRouteTarget(epoch: String, packageName: String, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
@@ -935,11 +921,26 @@ class AppViewModel internal constructor(application: Application, initialProfile
         update = { it.copy(subscriptionAutoUpdateHours = hours, subscriptionAutoUpdateUnmeteredOnly = unmeteredOnly) },
         write = { settingsStore.setSubscriptionAutoUpdate(hours, unmeteredOnly) },
         onComplete = { error ->
-            if (error == null) viewModelScope.launch(Dispatchers.IO) {
-                runCatching { io.weave.client.subscription.SubscriptionUpdateScheduler.sync(getApplication()) }
-            }
+            if (error == null) viewModelScope.launch { syncSubscriptionSchedule() }
         },
     )
+
+    private suspend fun syncSubscriptionSchedule() {
+        val request = ++subscriptionScheduleSync
+        val application = getApplication<Application>()
+        val warning = withContext(Dispatchers.IO) {
+            val accepted = probeSafely {
+                io.weave.client.subscription.SubscriptionUpdateScheduler.sync(application)
+            }.getOrDefault(false)
+            if (accepted) null else {
+                val context = probeSafely { WeaveLocales.wrap(application) }.getOrDefault(application)
+                context.getString(io.weave.client.R.string.subscription_auto_update_schedule_failed)
+            }
+        }
+        if (warning != null && request == subscriptionScheduleSync) {
+            mutableDashboard.update { it.copy(statusMessage = warning) }
+        }
+    }
 
     fun setBypassDirectApps(enabled: Boolean) = saveNetworkPreferences(
         "正在应用直连应用绕过设置", { it.copy(bypassDirectApps = enabled) },
@@ -2118,7 +2119,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         if (!settings.routing.network.lanSharing) mutableLanCredentials.value = null
         mutableFavoriteNodes.value = settings.favorites
         mutableDashboard.update { it.copy(routingMode = settings.routing.mode) }
-        withContext(Dispatchers.IO) { io.weave.client.subscription.SubscriptionUpdateScheduler.sync(getApplication()) }
+        syncSubscriptionSchedule()
     }
 
     override fun onCleared() {

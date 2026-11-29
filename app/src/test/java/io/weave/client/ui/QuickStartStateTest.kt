@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.Subscription
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.routing.CustomProxyGroup
@@ -11,7 +12,7 @@ import org.junit.Test
 class QuickStartStateTest {
     private fun offer(seen:Boolean=false,loaded:Boolean=true,upgraded:Boolean=false,subs:Boolean=false,
         routes:Boolean=false,target:Boolean=false,consent:Boolean=false,external:Boolean=false) =
-        QuickStartPolicy.shouldOfferAutomatically(seen,loaded,{ upgraded },subs,routes,target,consent,external)
+        QuickStartPolicy.startupDecision(seen,loaded,{ upgraded },subs,routes,target,consent,external) == QuickStartStartup.OFFER
     private val node = ProxyNode("n1", "Example", "", "s1", "ss", null)
     private val target = RouteTarget(RouteKind.FIXED, "Example", "s1", "n1")
 
@@ -19,7 +20,7 @@ class QuickStartStateTest {
         for (mask in 0 until 256) {
             val flags = BooleanArray(8) { bit -> mask and (1 shl bit) != 0 }
             var packageQueries = 0
-            val actual = QuickStartPolicy.shouldOfferAutomatically(
+            val actual = QuickStartPolicy.startupDecision(
                 seen = flags[0], dataLoaded = flags[1], upgradedInstall = {
                     packageQueries++
                     flags[2]
@@ -28,7 +29,7 @@ class QuickStartStateTest {
                 disclosureAccepted = flags[6], externalLaunch = flags[7],
             )
             // Only the data-loaded flag permits the guide; an upgrade additionally vetoes it.
-            assertEquals("offer for mask $mask", mask == 2, actual)
+            assertEquals("offer for mask $mask", mask == 2, actual == QuickStartStartup.OFFER)
             assertEquals("package query count for mask $mask", if (mask == 2 || mask == 6) 1 else 0, packageQueries)
         }
     }
@@ -50,6 +51,26 @@ class QuickStartStateTest {
         assertFalse(offer(seen=true));assertFalse(offer(upgraded=true));assertFalse(offer(subs=true))
         assertFalse(offer(routes=true));assertFalse(offer(target=true));assertFalse(offer(consent=true));assertFalse(offer(external=true))
     }
+    @Test fun `cancelled first launch share leaves onboarding eligible on the next normal launch`() {
+        val deferred = QuickStartPolicy.startupDecision(
+            false, true, { error("an external launch should not query install history") },
+            false, false, false, false, true,
+        )
+        assertEquals(QuickStartStartup.LEAVE_UNCHANGED, deferred)
+        val seen = deferred == QuickStartStartup.REMEMBER_SEEN
+        val next = QuickStartPolicy.startupDecision(seen, true, { false }, false, false, false, false, false)
+        assertEquals(QuickStartStartup.OFFER, next)
+    }
+
+    @Test fun `normal launch can retire the automatic guide for an existing profile`() {
+        assertEquals(QuickStartStartup.REMEMBER_SEEN,
+            QuickStartPolicy.startupDecision(false, true, { false }, true, false, false, false, false))
+        assertEquals(QuickStartStartup.REMEMBER_SEEN,
+            QuickStartPolicy.startupDecision(false, true, { true }, false, false, false, false, false))
+        assertEquals(QuickStartStartup.LEAVE_UNCHANGED,
+            QuickStartPolicy.startupDecision(false, false, { false }, false, false, false, false, false))
+    }
+
     @Test fun `loading or failed startup is not mistaken for an empty account`() { assertFalse(offer(loaded=false)) }
     @Test fun `cancelled import returns without advancing and permits retry`() {
         val started=QuickStartState().open().beginAction(QuickStartAction.IMPORT)
@@ -77,13 +98,25 @@ class QuickStartStateTest {
         assertFalse(QuickStartPolicy.hasProxyTarget(target.copy(nodeId="missing"),listOf(node)))
         assertFalse(QuickStartPolicy.hasProxyTarget(RouteTarget(RouteKind.AUTO,"",subscriptionId="other"),listOf(node)))
         assertFalse(QuickStartPolicy.hasProxyTarget(RouteTarget(RouteKind.AUTO,""),emptyList()))
+        assertFalse(QuickStartPolicy.hasProxyTarget(RouteTarget(RouteKind.AUTO,""),listOf(node)))
+        assertTrue(QuickStartPolicy.hasProxyTarget(RouteTarget(RouteKind.AUTO,"",subscriptionId="s1"),listOf(node)))
     }
+    @Test fun `node metadata without a runtime payload does not make the guide ready`() {
+        val indexed = Subscription("s1", "Imported nodes", 1)
+        val nodes = listOf(node)
+        assertEquals(nodes, QuickStartPolicy.usableNodes(listOf(indexed), nodes))
+        assertTrue(QuickStartPolicy.usableNodes(listOf(indexed.copy(hasRuntimePayload = false)), nodes).isEmpty())
+        assertTrue(QuickStartPolicy.usableNodes(listOf(indexed.copy(enabled = false)), nodes).isEmpty())
+    }
+
     @Test fun `custom groups require existing members and a valid optional entry`() {
         val target=RouteTarget(RouteKind.GROUP,"Group",groupId="g1")
         val group=CustomProxyGroup(id="g1",name="Example",members=listOf(NodeRef("s1","n1")))
         assertFalse(QuickStartPolicy.hasProxyTarget(target,listOf(node)))
         assertTrue(QuickStartPolicy.hasProxyTarget(target,listOf(node),listOf(group)))
         assertFalse(QuickStartPolicy.hasProxyTarget(target,listOf(node),listOf(group.copy(members=listOf(NodeRef("s1","missing"))))))
+        val partial = group.copy(members = group.members + NodeRef("s1","missing"))
+        assertFalse(QuickStartPolicy.hasProxyTarget(target, listOf(node), listOf(partial)))
         assertFalse(QuickStartPolicy.hasProxyTarget(target,listOf(node),listOf(group.copy(entry=NodeRef("s1","missing")))))
     }
     @Test fun `repeated clicks cannot launch a second child action`() {

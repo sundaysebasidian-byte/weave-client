@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.domain.Subscription
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.ProxyNode
@@ -56,18 +57,29 @@ internal data class QuickStartState(
     fun restored() = copy(action = QuickStartAction.NONE)
 }
 
+internal enum class QuickStartStartup { OFFER, REMEMBER_SEEN, LEAVE_UNCHANGED }
+
 internal object QuickStartPolicy {
-    fun shouldOfferAutomatically(
+    fun startupDecision(
         seen: Boolean, dataLoaded: Boolean, upgradedInstall: () -> Boolean, hasSubscriptions: Boolean,
         hasRoutes: Boolean, hasSavedTarget: Boolean, disclosureAccepted: Boolean, externalLaunch: Boolean,
-    ) = !seen && dataLoaded && !hasSubscriptions && !hasRoutes &&
-        !hasSavedTarget && !disclosureAccepted && !externalLaunch && !upgradedInstall()
+    ): QuickStartStartup = when {
+        seen || !dataLoaded || externalLaunch -> QuickStartStartup.LEAVE_UNCHANGED
+        hasSubscriptions || hasRoutes || hasSavedTarget || disclosureAccepted || upgradedInstall() ->
+            QuickStartStartup.REMEMBER_SEEN
+        else -> QuickStartStartup.OFFER
+    }
+
+    fun usableNodes(subscriptions: List<Subscription>, nodes: List<ProxyNode>): List<ProxyNode> {
+        val liveIds = subscriptions.filter { it.enabled && it.hasRuntimePayload }.map { it.id }.toSet()
+        return nodes.filter { it.subscriptionId in liveIds }
+    }
 
     /** Direct and reject choices are valid routes, but cannot complete a proxy-node guide step. */
     fun hasProxyTarget(target: RouteTarget?, nodes: List<ProxyNode>, groups: List<CustomProxyGroup> = emptyList()): Boolean {
         if (nodes.isEmpty() || target == null) return false
         return when (target.kind) {
-            RouteKind.AUTO -> target.subscriptionId == null || nodes.any { it.subscriptionId == target.subscriptionId }
+            RouteKind.AUTO -> target.subscriptionId != null && nodes.any { it.subscriptionId == target.subscriptionId }
             RouteKind.FIXED -> nodes.any { it.id == target.nodeId && it.subscriptionId == target.subscriptionId }
             RouteKind.GROUP -> groups.firstOrNull { it.id == target.groupId }?.let { group ->
                 QuickStartGroupReadiness.hasUsableTargets(nodes, group.members, group.forwardingHops)

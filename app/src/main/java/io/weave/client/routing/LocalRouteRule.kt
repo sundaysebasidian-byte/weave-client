@@ -320,7 +320,8 @@ class LocalRouteRuleStore(
     private val associatedData = "weave.local-route-rules.v1".toByteArray(Charsets.UTF_8)
 
     internal fun snapshot(): List<LocalRouteRule> = io.weave.client.data.ProfileStorage.access(appContext) {
-        if (!file.exists()) return@access emptyList()
+        // A known missing file is a new library; other read failures must propagate.
+        if (Files.notExists(file.toPath())) return@access emptyList()
         val array = JSONArray(secretBox.decrypt(file.readText(), associatedData).toString(Charsets.UTF_8))
         require(array.length() <= LocalRouteRuleValidator.MAX_RULES)
         (0 until array.length()).map { index ->

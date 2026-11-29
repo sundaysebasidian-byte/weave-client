@@ -80,3 +80,4 @@
 {"id":"检测并修复","en":"Check and repair"}
 {"id":"当前网络推荐","en":"Recommend for this network"}
 {"id":"暂无可用链路","en":"No usable chain found"}
+{"id":"无法读取本地路由规则。请检查存储空间，或从备份恢复。","en":"Could not read local routing rules. Check device storage or restore a backup."}

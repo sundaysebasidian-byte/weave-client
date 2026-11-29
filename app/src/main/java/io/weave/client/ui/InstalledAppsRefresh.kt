@@ -10,6 +10,10 @@ import kotlinx.coroutines.launch
 
 internal enum class InstalledAppsStatus { IDLE, LOADING, READY, FAILED }
 
+/** A failed, pending, or released scan is not evidence that a client is absent. */
+internal fun InstalledAppsStatus.detectionResult(matched: Boolean): Boolean? =
+    matched.takeIf { this == InstalledAppsStatus.READY }
+
 /** The picker and migration dialog share this Main-owned in-memory snapshot. */
 internal class InstalledAppsRefresh(
     private val scope: CoroutineScope,

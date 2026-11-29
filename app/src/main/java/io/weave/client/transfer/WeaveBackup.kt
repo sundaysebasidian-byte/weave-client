@@ -175,7 +175,8 @@ class WeaveBackup(
         unique(ruleSets.map { it.first.id })
         val routes = array(ROUTES).map(::decodeRoute)
         require(routes.all { PACKAGE_NAME.matches(it.packageName) && it.appName.isNotBlank() }) { "备份中的应用分流无效" }
-        unique(routes.map { it.packageName })
+        // PackageManager and AppRouteStore use exact Android application IDs.
+        require(routes.map { it.packageName }.distinct().size == routes.size) { "备份中存在重复记录" }
         val settings = JSONObject(entries.getValue(SETTINGS)).also(::validateSettings)
         val policies = if (version == 2) array(POLICIES).map { item ->
             PolicyPackCodec.decode(item.getString("payload")).copy(active = boolean(item, "active"))

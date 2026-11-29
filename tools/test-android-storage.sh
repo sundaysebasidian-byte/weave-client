@@ -115,3 +115,33 @@ awk '
   /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
   END { exit !(started == 2 && passed == 2 && unsuccessful == 0) }
 ' "$results/import-dispatch-instrumentation.txt"
+
+# Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
+quality_cases=(
+  io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess
+  io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup
+  io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection
+  io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun
+)
+quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
+"${target[@]}" shell am instrument -w -r -e class "$quality_filter" \
+  "$component" > "$results/quality-regressions.txt" 2>&1
+grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt"
+awk -v expected="$quality_filter" '
+  BEGIN { count = split(expected, cases, ","); for (i = 1; i <= count; i++) named[cases[i]] = 1 }
+  { sub(/\r$/, "") }
+  /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, index($0, "=") + 1) }
+  /^INSTRUMENTATION_STATUS: test=/ { method = substr($0, index($0, "=") + 1) }
+  /^INSTRUMENTATION_STATUS_CODE:/ {
+    id = cls "#" method
+    if (!(id in named)) bad++
+    else if ($2 == 1) starts[id]++
+    else if ($2 == 0) passes[id]++
+    else bad++
+    cls = method = ""
+  }
+  END {
+    for (id in named) if (starts[id] != 1 || passes[id] != 1) bad++
+    exit (bad != 0)
+  }
+' "$results/quality-regressions.txt"

@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">Weave のプロキシ接続状態を表示します</string>
     <string name="updates_channel_name">購読の更新</string>
     <string name="updates_channel_description">定期的な購読更新の結果</string>
+    <string name="subscription_auto_update_schedule_failed">設定は保存されましたが、Android が購読の更新をスケジュールできませんでした。Weave を開き直して再試行してください。</string>
     <string name="action_disconnect">切断</string>
     <string name="action_connect">接続</string>
     <string name="notification_speed">↑ %1$s/s · ↓ %2$s/s</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">「%1$s」の確認が必要です</string>
     <string name="update_review_body">この更新は固定された出口に影響するか、安全監査に通りませんでした。Weave でプレビューしてから更新してください。</string>
     <string name="update_failed_title">購読の更新に失敗しました</string>
+    <string name="rule_set_url_too_long">ルールセットの URL が長すぎます</string>
     <string name="notification_control_title">接続通知</string>
     <string name="notification_control_enabled">通知欄に接続状態と切断操作を表示します。</string>
     <string name="notification_control_disabled">通知はオフです。トンネルは動作できますが、状態と切断操作が通知欄に表示されない場合があります。</string>
@@ -48,4 +50,7 @@
     <string name="home_download_measured">ダウンロードの測定値</string>
     <string name="home_measurement_starting">測定を開始しています…</string>
     <string name="privacy_check_external_requests">テストでは、表示されたサービスにリクエストを送信します。</string>
+    <string name="backup_read_legacy_password">パスワードの先頭 128 文字だけで旧版のバックアップを読み込む</string>
+    <string name="group_editor_unlisted_members">現在の一覧にない選択済みノード</string>
+    <string name="backup_picker_interrupted">バックアップ操作が中断されました。パスワードを再入力し、ファイルを選び直してください。</string>
 </resources>

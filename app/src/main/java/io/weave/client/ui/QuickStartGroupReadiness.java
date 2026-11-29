@@ -8,33 +8,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** The guide needs a live exit candidate and every configured forwarding hop. */
+/** A saved group is ready only when every reference still resolves, just like runtime validation. */
 final class QuickStartGroupReadiness {
     private QuickStartGroupReadiness() {}
 
     static boolean hasUsableTargets(List<ProxyNode> nodes, List<NodeRef> members, List<NodeRef> hops) {
         if (members.isEmpty()) return false;
-        Map<String, Set<String>> membersBySubscription = new HashMap<>();
+        Map<String, Set<String>> missing = new HashMap<>();
+        int remaining = 0;
         for (NodeRef member : members) {
-            membersBySubscription.computeIfAbsent(member.getSubscriptionId(), key -> new HashSet<>())
-                    .add(member.getNodeId());
+            if (missing.computeIfAbsent(member.getSubscriptionId(), key -> new HashSet<>()).add(member.getNodeId())) {
+                remaining++;
+            }
+        }
+        for (NodeRef hop : hops) {
+            if (missing.computeIfAbsent(hop.getSubscriptionId(), key -> new HashSet<>()).add(hop.getNodeId())) {
+                remaining++;
+            }
         }
 
-        Map<String, Set<String>> missing = new HashMap<>();
-        int remaining = hops.size();
-        for (NodeRef hop : hops) {
-            missing.computeIfAbsent(hop.getSubscriptionId(), key -> new HashSet<>()).add(hop.getNodeId());
-        }
-        boolean memberFound = false;
         for (ProxyNode node : nodes) {
-            String subscription = node.getSubscriptionId();
-            if (!memberFound) {
-                Set<String> allowedIds = membersBySubscription.get(subscription);
-                memberFound = allowedIds != null && allowedIds.contains(node.getId());
-            }
-            Set<String> required = missing.get(subscription);
-            if (required != null && required.remove(node.getId())) remaining--;
-            if (memberFound && remaining == 0) return true;
+            Set<String> required = missing.get(node.getSubscriptionId());
+            if (required != null && required.remove(node.getId()) && --remaining == 0) return true;
         }
         return false;
     }

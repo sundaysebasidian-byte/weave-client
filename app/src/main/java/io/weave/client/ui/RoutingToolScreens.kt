@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.R
 import io.weave.client.domain.ConnectionState
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.NodeDisplayName
@@ -179,9 +181,11 @@ internal fun RuleSetsScreen(
     }
 }
 
+private const val RULE_SET_EDITOR_MAX_URL_LENGTH = 2_048
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleSetEditorDialog(
+internal fun RuleSetEditorDialog(
     initial: RemoteRuleSet?,
     running: Boolean,
     onDismiss: () -> Unit,
@@ -190,6 +194,8 @@ private fun RuleSetEditorDialog(
 ) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var url by remember { mutableStateOf(initial?.url.orEmpty()) }
+    val sourceUrl = url.trim()
+    val urlTooLong = sourceUrl.length > RULE_SET_EDITOR_MAX_URL_LENGTH
     var behavior by remember { mutableStateOf(initial?.behavior ?: RuleSetBehavior.DOMAIN) }
     var action by remember { mutableStateOf(initial?.action ?: LocalRuleAction.DEFAULT) }
     WeaveDialog(
@@ -199,8 +205,15 @@ private fun RuleSetEditorDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = url, onValueChange = { url = it.trim().take(2048) }, label = { Text("HTTPS 地址") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("HTTPS 地址") },
+                    singleLine = true,
+                    isError = urlTooLong,
+                    supportingText = if (urlTooLong) ({ Text(stringResource(R.string.rule_set_url_too_long), translate = false) }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text("格式", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RuleSetBehavior.entries.forEach { option ->
@@ -222,11 +235,11 @@ private fun RuleSetEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = !running && name.isNotBlank() && url.startsWith("https://", ignoreCase = true),
+                enabled = !running && name.isNotBlank() && !urlTooLong && sourceUrl.startsWith("https://", ignoreCase = true),
                 onClick = {
                     onSave(
-                        (initial ?: RemoteRuleSet(name = name, url = url, behavior = behavior, action = action))
-                            .copy(name = name, url = url, behavior = behavior, action = action),
+                        (initial ?: RemoteRuleSet(name = name, url = sourceUrl, behavior = behavior, action = action))
+                            .copy(name = name, url = sourceUrl, behavior = behavior, action = action),
                     )
                 },
             ) { Text("下载并保存") }
@@ -377,6 +390,8 @@ private fun CustomGroupEditor(
     var via by remember { mutableStateOf(initial?.via.orEmpty()) }
     var fallbackEntries by remember { mutableStateOf(initial?.entryFallbacks.orEmpty()) }
     val namesByRef = remember(nodes) { nodes.associate { NodeRef(it.subscriptionId, it.id) to it.name } }
+    // Compare with the full supplied catalog, never the search-filtered rows.
+    val unlistedMembers = remember(members, namesByRef) { unlistedCustomGroupMembers(members, namesByRef.keys) }
     val forwarding = listOfNotNull(entry) + fallbackEntries + via
     var confirmingDelete by remember { mutableStateOf(false) }
     var saveRejection by remember(initial?.id) { mutableStateOf<String?>(null) }
@@ -426,7 +441,7 @@ private fun CustomGroupEditor(
             )
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("custom-group-draft-list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -437,7 +452,7 @@ private fun CustomGroupEditor(
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CustomGroupStrategy.entries.forEach { option ->
-                        FilterChip(selected = strategy == option, onClick = { strategy = option }, label = { Text(option.label) })
+                        FilterChip(selected = strategy == option, enabled = !saving, onClick = { strategy = option }, label = { Text(option.label) })
                     }
                 }
             }
@@ -451,13 +466,13 @@ private fun CustomGroupEditor(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.width(12.dp))
-                            WeaveSwitch(checked = chained, onCheckedChange = { enabled ->
+                            WeaveSwitch(checked = chained, enabled = !saving, onCheckedChange = { enabled ->
                                 if (enabled) members = members - forwarding.toSet()
                                 chained = enabled
                             })
                         }
                         if (chained) {
-                            OutlinedButton(onClick = { pickingHop = HopPicker.ENTRY }, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(enabled = !saving, onClick = { pickingHop = HopPicker.ENTRY }, modifier = Modifier.fillMaxWidth()) {
                                 val language = LocalWeaveLanguage.current
                                 val packaged = LocalReleasedAppCopy.current
                                 Text(
@@ -469,20 +484,20 @@ private fun CustomGroupEditor(
                                 )
                             }
                             if (entry != null) {
-                                ChainHopRows(via, namesByRef, onReorder = { ref, step ->
+                                ChainHopRows(via, namesByRef, enabled = !saving, onReorder = { ref, step ->
                                     via = moveChainHop(via, ref, step)
                                 }, onRemove = { via = via - it })
                                 if (via.size < CustomProxyGroupValidator.MAX_VIA) {
-                                    TextButton(onClick = { pickingHop = HopPicker.VIA }) { Text("添加中转节点") }
+                                    TextButton(enabled = !saving, onClick = { pickingHop = HopPicker.VIA }) { Text("添加中转节点") }
                                 }
                                 if (fallbackEntries.isNotEmpty()) {
                                     Text("备用入口", fontWeight = FontWeight.SemiBold)
-                                    ChainHopRows(fallbackEntries, namesByRef, onReorder = { ref, step ->
+                                    ChainHopRows(fallbackEntries, namesByRef, enabled = !saving, onReorder = { ref, step ->
                                         fallbackEntries = moveChainHop(fallbackEntries, ref, step)
                                     }, onRemove = { fallbackEntries = fallbackEntries - it })
                                 }
                                 if (fallbackEntries.size < CustomProxyGroupValidator.MAX_ENTRY_FALLBACKS) {
-                                    TextButton(onClick = { pickingHop = HopPicker.BACKUP }) { Text("添加备用入口") }
+                                    TextButton(enabled = !saving, onClick = { pickingHop = HopPicker.BACKUP }) { Text("添加备用入口") }
                                 }
                             }
                         }
@@ -490,13 +505,31 @@ private fun CustomGroupEditor(
                 }
             }
             if (initial?.entry != null && chained && initial.entry == entry &&
-                initial.via == via && initial.entryFallbacks == fallbackEntries && initial.members.toSet() == members
+                initial.via == via && initial.entryFallbacks == fallbackEntries && initial.matchesDraftExitSelection(strategy, members)
             ) {
                 item { ChainDiagnostics(initial, namesByRef) }
             }
             item {
                 OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, label = { Text("搜索节点") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            if (unlistedMembers.isNotEmpty()) {
+                item(key = "unlisted-members") { TargetSectionLabel(stringResource(R.string.group_editor_unlisted_members)) }
+                items(unlistedMembers, key = { "unlisted/${it.subscriptionId}/${it.nodeId}" }) { ref ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !saving) { members = members - ref }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = true, onCheckedChange = null, enabled = !saving)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(subscriptionNames[ref.subscriptionId] ?: ref.subscriptionId, translate = false)
+                            Text(ref.nodeId, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
             groupedNodes.forEach { (subscriptionId, subscriptionNodes) ->
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
@@ -506,11 +539,11 @@ private fun CustomGroupEditor(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !reserved) { members = if (ref in members) members - ref else members + ref }
+                            .clickable(enabled = !saving && !reserved) { members = if (ref in members) members - ref else members + ref }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = ref in members, onCheckedChange = null, enabled = !reserved)
+                        Checkbox(checked = ref in members, onCheckedChange = null, enabled = !saving && !reserved)
                         Spacer(Modifier.width(8.dp))
                         Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
@@ -586,6 +619,7 @@ private fun CustomGroupEditor(
 private fun ChainHopRows(
     hops: List<NodeRef>,
     names: Map<NodeRef, String>,
+    enabled: Boolean,
     onReorder: (NodeRef, Int) -> Unit,
     onRemove: (NodeRef) -> Unit,
 ) {
@@ -593,7 +627,8 @@ private fun ChainHopRows(
     hops.forEachIndexed { index, ref ->
         key(ref) {
             Row(
-                Modifier.fillMaxWidth().pointerInput(ref) {
+                Modifier.fillMaxWidth().pointerInput(ref, enabled) {
+                    if (!enabled) return@pointerInput
                     var drag = 0f
                     detectDragGesturesAfterLongPress(
                         onDragStart = { drag = 0f },
@@ -610,13 +645,13 @@ private fun ChainHopRows(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(names[ref]?.let(NodeDisplayName::core).orEmpty().ifBlank { "—" }, modifier = Modifier.weight(1f), translate = false)
-                IconButton(onClick = { onReorder(ref, -1) }, enabled = index > 0) {
+                IconButton(onClick = { onReorder(ref, -1) }, enabled = enabled && index > 0) {
                     Icon(Icons.Rounded.KeyboardArrowUp, localizedContentDescription("上移"))
                 }
-                IconButton(onClick = { onReorder(ref, 1) }, enabled = index < hops.lastIndex) {
+                IconButton(onClick = { onReorder(ref, 1) }, enabled = enabled && index < hops.lastIndex) {
                     Icon(Icons.Rounded.KeyboardArrowDown, localizedContentDescription("下移"))
                 }
-                IconButton(onClick = { onRemove(ref) }) {
+                IconButton(onClick = { onRemove(ref) }, enabled = enabled) {
                     Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("删除"))
                 }
             }
@@ -646,6 +681,7 @@ internal fun BackupScreen(
     var confirmation by remember { mutableStateOf("") }
     var pickerPending by remember { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf(false) }
+    var pickerInterrupted by remember { mutableStateOf(false) }
     val picker = remember { BackupPickerRequest() }
     DisposableEffect(picker) { onDispose { picker.close() } }
     fun picked(kind: BackupPickerRequest.Kind, uri: Uri?, callback: (Uri, CharArray) -> Unit) {
@@ -655,6 +691,8 @@ internal fun BackupScreen(
             passphrase = ""
             confirmation = ""
             callback(uri, key)
+        } else if (uri != null && !pickerPending) {
+            pickerInterrupted = true
         }
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -663,10 +701,11 @@ internal fun BackupScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         picked(BackupPickerRequest.Kind.IMPORT, uri, onRead)
     }
-    fun launchPicker(kind: BackupPickerRequest.Kind, launch: () -> Unit) {
+    fun launchPicker(kind: BackupPickerRequest.Kind, legacyImport: Boolean = false, launch: () -> Unit) {
         pickerError = false
+        pickerInterrupted = false
         try {
-            picker.start(kind, passphrase, launch)
+            picker.start(kind, passphrase, legacyImport, launch)
         } catch (_: ActivityNotFoundException) {
             pickerError = true
         } catch (_: SecurityException) {
@@ -694,7 +733,7 @@ internal fun BackupScreen(
                     OutlinedTextField(
                         value = passphrase,
                         enabled = !busy,
-                        onValueChange = { passphrase = it.take(128) },
+                        onValueChange = { passphrase = it },
                         label = { Text("至少 8 个字符") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
@@ -703,7 +742,7 @@ internal fun BackupScreen(
                     OutlinedTextField(
                         value = confirmation,
                         enabled = !busy,
-                        onValueChange = { confirmation = it.take(128) },
+                        onValueChange = { confirmation = it },
                         label = { Text("再次输入（导出时）") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
@@ -727,6 +766,17 @@ internal fun BackupScreen(
                             modifier = Modifier.weight(1f),
                         ) { Text("读取备份") }
                     }
+                    if (passphrase.length > BackupPickerRequest.LEGACY_PASSWORD_LIMIT) {
+                        TextButton(
+                            enabled = !busy,
+                            modifier = Modifier.testTag("backup-legacy-password-read"),
+                            onClick = {
+                                launchPicker(BackupPickerRequest.Kind.IMPORT, legacyImport = true) {
+                                    importLauncher.launch(arrayOf("*/*"))
+                                }
+                            },
+                        ) { Text(stringResource(R.string.backup_read_legacy_password), translate = false) }
+                    }
             }
             Text(
                 "包含订阅、应用分流、默认出口、DNS 与路由设置、本地规则、远程规则集、自定义策略组和离线策略包。系统 HTTP 代理和局域网共享需要重新开启。",
@@ -739,6 +789,11 @@ internal fun BackupScreen(
                 message = "无法打开系统文件选择器。请安装或启用文件管理应用后重试。",
                 tone = WeaveStatusTone.CRITICAL,
             )
+            if (pickerInterrupted) WeaveNotice(
+                icon = Icons.Rounded.Warning,
+                message = stringResource(R.string.backup_picker_interrupted),
+                tone = WeaveStatusTone.CRITICAL,
+            )
             if (state.running) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             state.error?.let {
                 WeaveNotice(icon = Icons.Rounded.Warning, message = it, tone = WeaveStatusTone.CRITICAL)
@@ -747,21 +802,24 @@ internal fun BackupScreen(
                 WeaveNotice(icon = Icons.Rounded.CheckCircle, message = it, tone = WeaveStatusTone.POSITIVE)
             }
             state.preview?.let { preview ->
-                val language = LocalWeaveLanguage.current
+                val copy = rememberAppOwnedCopy()
+                val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
+                val formattedTime = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale)
+                    .format(Date(preview.createdAtMillis))
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("备份内容", fontWeight = FontWeight.SemiBold)
-                        Text(DateFormat.getDateTimeInstance().format(Date(preview.createdAtMillis)), fontSize = 12.sp,
+                        Text(formattedTime, fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                         Text(
                             listOf("${preview.subscriptions} 个订阅", "${preview.routes} 条应用分流")
-                                .joinToString(" · ") { localizeWeaveText(it, language) },
+                                .joinToString(" · ", transform = copy),
                             fontSize = 13.sp,
                             translate = false,
                         )
                         Text(
                             listOf("${preview.localRules} 条本地规则", "${preview.ruleSets} 个规则集", "${preview.groups} 个策略组", "${preview.policyPacks} 个策略包")
-                                .joinToString(" · ") { localizeWeaveText(it, language) },
+                                .joinToString(" · ", transform = copy),
                             fontSize = 13.sp,
                             translate = false,
                         )

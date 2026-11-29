@@ -27,7 +27,6 @@ import io.weave.client.data.LanShareGrantStore
 import io.weave.client.routing.LocalRouteRuleStore
 import io.weave.client.routing.RemoteRuleSetStore
 import io.weave.client.routing.RuleSetCompiler
-import io.weave.client.routing.LocalRuleCompiler
 
 internal fun mihomoProviderName(subscriptionId: String) =
     "provider_${subscriptionId.filter(Char::isLetterOrDigit)}"
@@ -219,7 +218,7 @@ class MihomoConfigAssembler(
         }
         val domesticDirectRules = MihomoFeatureCompiler.domesticDirectRules(networkPreferences)
         val offlinePolicyRules = PolicyPackCompiler.compile(policyPackStore.active())
-        val localRules = LocalRuleCompiler.compile(localRuleStore.list())
+        val localRules = compileRuntimeLocalRules(mode, localRuleStore::snapshot)
 
         val requiredNodeGroups = linkedSetOf<String>()
         val yaml = buildString {

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -145,7 +146,6 @@ import io.weave.client.core.diagnostics.PrivacyObservationReport
 import io.weave.client.core.diagnostics.RouteLens
 import io.weave.client.core.diagnostics.RouteLensQuery
 import io.weave.client.core.diagnostics.RouteLensResult
-import io.weave.client.data.RecoveryState
 import io.weave.client.core.engine.QualityMatrixBuilder
 import io.weave.client.core.engine.QualityMatrixRow
 import io.weave.client.core.ipquality.IpQualityCheck
@@ -293,17 +293,28 @@ private fun ObservatoryRow(observation: PrivacyObservation) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun RecoveryCenterDialog(
-    state: RecoveryState,
+    recovery: RecoveryCenterState,
     onClearSafeMode: () -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var copyStatus by remember { mutableStateOf<String?>(null) }
+    val state = (recovery as? RecoveryCenterState.Ready)?.snapshot
+    val reading = recovery == RecoveryCenterState.Loading
+    var copyStatus by remember(state) { mutableStateOf<String?>(null) }
     WeaveDialog(
         onDismissRequest = onDismiss,
         title = { Text("恢复中心", fontWeight = FontWeight.Bold) },
         text = {
+            if (state == null) {
+                if (reading) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text("正在刷新")
+                } else {
+                    WeaveNotice(icon = Icons.Rounded.Warning, message = "请求失败", tone = WeaveStatusTone.CRITICAL)
+                }
+                return@WeaveDialog
+            }
             // One bounded scroll: current state first, then the recorded facts, then the local
             // diagnostic copy. Every value shown comes from RecoveryState; nothing is estimated.
             Column(
@@ -369,8 +380,8 @@ internal fun RecoveryCenterDialog(
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             ) {
-                TextButton(onClick = onRefresh) { Text("刷新") }
-                if (state.safeMode) {
+                TextButton(onClick = onRefresh, enabled = !reading) { Text("刷新") }
+                if (state?.safeMode == true) {
                     TextButton(onClick = onClearSafeMode) { Text("解除安全模式") }
                 }
             }
@@ -387,6 +398,7 @@ internal fun PolicyPackDialog(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var pickerUnavailable by remember(state) { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(onImport) }
@@ -410,8 +422,16 @@ internal fun PolicyPackDialog(
                 item(key = "import", contentType = "policy-import") {
                     Button(
                         onClick = {
-                            filePicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                            pickerUnavailable = false
+                            try {
+                                filePicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                            } catch (_: ActivityNotFoundException) {
+                                pickerUnavailable = true
+                            } catch (_: SecurityException) {
+                                pickerUnavailable = true
+                            }
                         },
+                        enabled = !state.running,
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
                     ) {
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -421,12 +441,13 @@ internal fun PolicyPackDialog(
                 }
                 // Result of the last import/toggle/delete, shown above the list so it is seen
                 // without scrolling past every pack.
-                (state.message ?: state.error)?.let { message ->
+                val notice = if (pickerUnavailable) "无法打开系统文件选择器。请安装或启用文件管理应用后重试。" else state.error ?: state.message
+                notice?.let { message ->
                     item(key = "status", contentType = "policy-status") {
                         WeaveNotice(
-                            icon = if (state.error != null) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
+                            icon = if (pickerUnavailable || state.error != null) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
                             message = message,
-                            tone = if (state.error != null) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
+                            tone = if (pickerUnavailable || state.error != null) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
                         )
                     }
                 }
@@ -443,7 +464,7 @@ internal fun PolicyPackDialog(
                     key = { it.id },
                     contentType = { "policy-pack" },
                 ) { pack ->
-                    PolicyPackRow(pack, onToggle, onDelete)
+                    PolicyPackRow(pack, !state.running, onToggle, onDelete)
                 }
             }
         },
@@ -454,6 +475,7 @@ internal fun PolicyPackDialog(
 @Composable
 private fun PolicyPackRow(
     pack: PolicyPack,
+    enabled: Boolean,
     onToggle: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -486,7 +508,7 @@ private fun PolicyPackRow(
                         fontSize = 11.sp,
                     )
                 }
-                WeaveSwitch(checked = pack.active, onCheckedChange = { onToggle(pack.id, it) })
+                WeaveSwitch(checked = pack.active, enabled = enabled, onCheckedChange = { onToggle(pack.id, it) })
             }
             if (pack.description.isNotBlank()) {
                 Text(
@@ -508,6 +530,7 @@ private fun PolicyPackRow(
                 )
                 TextButton(
                     onClick = { onDelete(pack.id) },
+                    enabled = enabled,
                     modifier = Modifier.heightIn(min = WeaveUiTokens.minTouchTarget),
                 ) {
                     Text("删除", color = MaterialTheme.colorScheme.error)

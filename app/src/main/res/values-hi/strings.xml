@@ -4,6 +4,7 @@
     <string name="vpn_channel_description">Weave के प्रॉक्सी कनेक्शन की स्थिति दिखाता है</string>
     <string name="updates_channel_name">सदस्यता अपडेट</string>
     <string name="updates_channel_description">शेड्यूल किए गए सदस्यता अपडेट के नतीजे</string>
+    <string name="subscription_auto_update_schedule_failed">प्राथमिकताएँ सहेज ली गईं, लेकिन Android सदस्यता अपडेट शेड्यूल नहीं कर सका। दोबारा कोशिश करने के लिए Weave फिर से खोलें।</string>
     <string name="action_disconnect">डिस्कनेक्ट</string>
     <string name="action_connect">कनेक्ट</string>
     <string name="notification_speed">↑ %1$s/सेकंड · ↓ %2$s/सेकंड</string>
@@ -24,6 +25,7 @@
     <string name="update_review_title">%1$s की समीक्षा ज़रूरी है</string>
     <string name="update_review_body">अपडेट से नियमों वाले नोड बदलते हैं या सुरक्षा जाँच पूरी नहीं हुई। बदलाव देखने के लिए Weave खोलें।</string>
     <string name="update_failed_title">सब्सक्रिप्शन अपडेट फेल हो गया</string>
+    <string name="rule_set_url_too_long">नियम सेट का URL बहुत लंबा है</string>
     <string name="notification_control_title">कनेक्शन नोटिफिकेशन</string>
     <string name="notification_control_enabled">नोटिफ़िकेशन में डिस्कनेक्ट बटन के साथ दिखता है।</string>
     <string name="notification_control_disabled">नोटिफ़िकेशन बंद हैं। टनल काम कर सकती है, लेकिन उसकी स्थिति और डिस्कनेक्ट बटन नहीं दिख सकते।</string>
@@ -49,4 +51,7 @@
     <string name="home_download_measured">डाउनलोड नमूना</string>
     <string name="home_measurement_starting">मेंसुरमेंट शुरू हो रहा है…</string>
     <string name="privacy_check_external_requests">इस जाँच में सूची वाले सर्वर को अनुरोध भेजे जाते हैं।</string>
+    <string name="backup_read_legacy_password">पासवर्ड के सिर्फ़ पहले 128 अक्षरों से पुराना बैकअप पढ़ें</string>
+    <string name="group_editor_unlisted_members">चुने गए नोड जो मौजूदा सूची में नहीं हैं</string>
+    <string name="backup_picker_interrupted">बैकअप की प्रक्रिया रुक गई। पासवर्ड फिर से डालें और फ़ाइल दोबारा चुनें।</string>
 </resources>

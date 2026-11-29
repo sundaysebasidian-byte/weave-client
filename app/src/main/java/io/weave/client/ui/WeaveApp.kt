@@ -563,7 +563,7 @@ fun WeaveApp(
     var showLogs by remember { mutableStateOf(false) }
     var showRuleSets by remember { mutableStateOf(false) }
     var showCustomGroups by remember { mutableStateOf(false) }
-    var showBackup by remember { mutableStateOf(false) }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
     var externalImport by remember { mutableStateOf<OwnedExternalImport?>(null) }
     var resumeRevision by remember { mutableStateOf(0) }
     val quickStartStore = remember(LocalContext.current.applicationContext) {
@@ -586,10 +586,7 @@ fun WeaveApp(
     var quickStartConnectRevision by remember { mutableStateOf(0L) }
     var quickStartConnectResume by remember { mutableStateOf(0) }
 
-    fun usableGuideNodes(): List<ProxyNode> {
-        val enabledIds = viewModel.subscriptions.value.filter { it.enabled && it.hasRuntimePayload }.map { it.id }.toSet()
-        return viewModel.nodes.value.filter { it.subscriptionId in enabledIds }
-    }
+    fun usableGuideNodes() = QuickStartPolicy.usableNodes(viewModel.subscriptions.value, viewModel.nodes.value)
     fun closeQuickStart() {
         quickStart = quickStart.dismiss()
         quickStartStore.markSeen()
@@ -602,17 +599,21 @@ fun WeaveApp(
         if (!quickStartAutoChecked) {
             viewModel.awaitReady()
             val loaded = viewModel.hasLoadedLocalSubscriptions()
-            val shouldOffer = QuickStartPolicy.shouldOfferAutomatically(
+            val startup = QuickStartPolicy.startupDecision(
                 seen = quickStartStore.wasSeen(), dataLoaded = loaded,
                 upgradedInstall = quickStartStore::isUpgradedInstall,
                 hasSubscriptions = viewModel.subscriptions.value.isNotEmpty(),
                 hasRoutes = viewModel.routes.value.isNotEmpty(),
                 hasSavedTarget = viewModel.dashboard.value.defaultRouteTarget != null,
-                disclosureAccepted = vpnDisclosureAccepted, externalLaunch = quickStartExternalLaunch,
+                disclosureAccepted = vpnDisclosureAccepted,
+                externalLaunch = quickStartExternalLaunch || viewModel.externalRequest.value != null,
             )
             quickStartAutoChecked = true
-            if (shouldOffer) quickStart = quickStart.open()
-            else if (loaded) quickStartStore.markSeen()
+            when (startup) {
+                QuickStartStartup.OFFER -> quickStart = quickStart.open()
+                QuickStartStartup.REMEMBER_SEEN -> quickStartStore.markSeen()
+                QuickStartStartup.LEAVE_UNCHANGED -> Unit
+            }
         }
     }
 
@@ -652,7 +653,8 @@ fun WeaveApp(
         if (request == ExternalRequest.ChooseExit && routePickerSaving) return@LaunchedEffect
         if (!viewModel.claimExternalRequest(request) { request != ExternalRequest.ChooseExit || !routePickerSaving }) return@LaunchedEffect
         quickStartExternalLaunch = true
-        if (quickStart.visible) closeQuickStart()
+        // A newly arrived external flow can temporarily hide the guide, not opt out of it.
+        if (quickStart.visible) quickStart = quickStart.dismiss()
         when (request) {
             ExternalRequest.Connect, ExternalRequest.Disconnect -> {
                 destination = Destination.HOME
@@ -1051,8 +1053,7 @@ fun WeaveApp(
         val guideNodes by viewModel.nodes.collectAsStateWithLifecycle()
         val guideSubscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val usableNodes = remember(guideNodes, guideSubscriptions) {
-            val enabledGuideIds = guideSubscriptions.filter { it.enabled }.map { it.id }.toSet()
-            guideNodes.filter { it.subscriptionId in enabledGuideIds }
+            QuickStartPolicy.usableNodes(guideSubscriptions, guideNodes)
         }
         val guideGroups by viewModel.customGroups.collectAsStateWithLifecycle()
         val renderedGuideStep = quickStart.step
@@ -1071,6 +1072,7 @@ fun WeaveApp(
                 connecting = guideDashboard.connectionState == ConnectionState.CONNECTING ||
                     quickStart.action == QuickStartAction.CONNECT,
                 connectionError = guideDashboard.connectionState == ConnectionState.ERROR || !guideDashboard.coreAvailable,
+                directMode = guideDashboard.routingMode == RoutingMode.DIRECT,
                 reducedMotion = quickStartReducedMotion,
                 onReducedMotionChange = ::changeQuickStartMotion,
                 onDismiss = ::closeQuickStart,
@@ -1100,13 +1102,15 @@ fun WeaveApp(
                                 quickStart = quickStart.copy(step = QuickStartStep.IMPORT)
                             }
                             QuickStartStep.CONNECT -> {
-                                if (guideDashboard.connectionState == ConnectionState.CONNECTED) closeQuickStart()
-                                else if (guideDashboard.connectionState != ConnectionState.CONNECTING && hasProxyTarget) {
+                                val current = viewModel.dashboard.value
+                                if (current.routingMode == RoutingMode.DIRECT) return@QuickStartDialog
+                                if (current.connectionState == ConnectionState.CONNECTED) closeQuickStart()
+                                else if (current.connectionState != ConnectionState.CONNECTING && hasProxyTarget) {
                                     quickStartConnectRevision = io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision
                                     quickStartConnectResume = resumeRevision
                                     quickStart = quickStart.beginAction(QuickStartAction.CONNECT)
                                     destination = Destination.HOME
-                                    if (guideDashboard.coreAvailable) requestConnect()
+                                    if (current.coreAvailable) requestConnect(allowDisconnect = false)
                                     else {
                                         quickStart = quickStart.cancelAction()
                                         viewModel.connect()
@@ -1290,7 +1294,7 @@ fun WeaveApp(
     if (showRecoveryCenter) {
         val recoveryState by viewModel.recoveryState.collectAsStateWithLifecycle()
         RecoveryCenterDialog(
-            state = recoveryState,
+            recovery = recoveryState,
             onClearSafeMode = viewModel::clearRecoverySafeMode,
             onRefresh = viewModel::refreshRecoveryState,
             onDismiss = { showRecoveryCenter = false },
@@ -1361,10 +1365,12 @@ fun WeaveApp(
 
     if (showProxyMigration) {
         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+        val clientScanStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
         val importState by viewModel.clientImportState.collectAsStateWithLifecycle()
         ClientExportImportDialog(
             onRescan = { viewModel.ensureInstalledAppsLoaded(forceRefresh = true) },
             clients = installedApps.filter(InstalledApp::migrationCandidate),
+            clientScanStatus = clientScanStatus,
             state = importState,
             onDismiss = {
                 if (!importState.running) {

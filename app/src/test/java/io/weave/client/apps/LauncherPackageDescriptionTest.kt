@@ -2,6 +2,7 @@ package io.weave.client.apps
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -11,6 +12,18 @@ class LauncherPackageDescriptionTest {
     private fun mergeFixtures(launchable: List<InstalledApp>, known: List<InstalledApp>): List<InstalledApp> {
         val byName = known.associateBy { it.packageName }
         return sortDistinctLauncherAndKnownApps(launchable, byName.keys, byName::get)
+    }
+
+    @Test fun aHiddenClientWithABlankAndroidLabelStillHasAPersistableDisplayName() {
+        val known = "com.nebula.karing"
+        for (raw in listOf("", " ", "\t\n\u3000")) {
+            val app = describeKnownMigrationApp(known, raw, 0L)
+            assertEquals(known, app.packageName)
+            assertEquals("karing", app.label)
+            assertEquals("KA", app.monogram)
+            assertTrue(app.migrationCandidate)
+        }
+        assertEquals("海图 Net", describeKnownMigrationApp(known, "  海图 Net  ", 0L).label)
     }
 
     @Test fun onlyKnownPackagesWithoutLauncherRowsGetAnExactLookup() {

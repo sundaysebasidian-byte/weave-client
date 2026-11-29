@@ -75,7 +75,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     fun importPolicyPack(uri: Uri) {
         if (mutablePolicyPackState.value.running) return
         policyPackReload.mutationStarted()
-        mutablePolicyPackState.value = mutablePolicyPackState.value.copy(running = true, error = null)
+        mutablePolicyPackState.update { it.copy(running = true, error = null, message = null) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 probeSafely {

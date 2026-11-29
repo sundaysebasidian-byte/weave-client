@@ -28,7 +28,7 @@ public class QuickStartGroupReadinessTest {
     public void entryAndMemberAreIndependentAndUseExactPairsInEitherOrder() {
         NodeRef member = new NodeRef("source-a", "member");
         NodeRef entry = new NodeRef("source-b", "entry");
-        List<NodeRef> members = List.of(new NodeRef("source-b", "member"), member, member);
+        List<NodeRef> members = List.of(member, member);
         ProxyNode liveMember = node("source-a", "member");
         ProxyNode liveEntry = node("source-b", "entry");
 
@@ -41,6 +41,16 @@ public class QuickStartGroupReadinessTest {
                 List.of(liveEntry, node("Source-a", "member"), node("source-a", "Member")), members, List.of(entry)));
         assertFalse(QuickStartGroupReadiness.hasUsableTargets(
                 List.of(liveMember, node("source-a", "entry"), node("source-b", "Entry")), members, List.of(entry)));
+    }
+
+    @Test
+    public void oneRemainingExitDoesNotHideAStaleMemberFromAnotherSubscription() {
+        NodeRef first = new NodeRef("source-a", "member");
+        NodeRef second = new NodeRef("source-b", "member");
+        List<NodeRef> members = List.of(first, second);
+        assertFalse(QuickStartGroupReadiness.hasUsableTargets(List.of(node("source-a", "member")), members, List.of()));
+        assertTrue(QuickStartGroupReadiness.hasUsableTargets(
+                List.of(node("source-b", "member"), node("source-a", "member")), members, List.of()));
     }
 
     @Test
