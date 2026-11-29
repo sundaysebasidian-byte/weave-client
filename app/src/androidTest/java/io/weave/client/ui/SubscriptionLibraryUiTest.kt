@@ -18,8 +18,12 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.*
 import io.weave.client.ui.theme.WeaveTheme
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,6 +51,7 @@ class SubscriptionLibraryUiTest {
 
     private val now = mutableStateOf(LIB_NOW)
     private val language = mutableStateOf(WeaveLanguage.ENGLISH)
+    private var regional: ReleasedAppCopy? = null
     private val refresh = mutableStateOf(SubscriptionRefreshState())
     private var bulk = 0
     private var stopped = 0
@@ -61,6 +66,7 @@ class SubscriptionLibraryUiTest {
         density = LocalDensity.current.density
         CompositionLocalProvider(
             LocalWeaveLanguage provides language.value,
+            LocalReleasedAppCopy provides regional,
             LocalDensity provides Density(density, fontScale),
         ) {
             WeaveTheme {
@@ -78,6 +84,16 @@ class SubscriptionLibraryUiTest {
     }
 
     private fun start() = compose.setContent { Harness() }
+
+    @Test fun quotaDateAndStatusUseVerifiedRegionalCopy() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        regional = checkNotNull(PackagedAppLocale.readChoice(target, PackagedLocaleChoice("es-MX", "Español"))).copy
+        start()
+        scrollTo("subscription-card-a")
+        val date = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("es-MX"))
+            .format(Date(LIB_NOW + 30 * LIB_DAY))
+        assertEquals("$date Vencimiento", textOf("subscription-expiry-a"))
+    }
 
     @Test fun bulkRefreshCanStopWithoutClearingCommittedRows() {
         refresh.value = SubscriptionRefreshState(running = true, total = 2, completed = 1,
