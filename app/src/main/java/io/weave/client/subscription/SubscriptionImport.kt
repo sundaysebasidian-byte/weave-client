@@ -41,11 +41,7 @@ class SubscriptionPayloadParser {
         if (payload.isEmpty()) {
             throw SubscriptionImportException("订阅内容为空")
         }
-        if (looksLikeHtml(payload)) {
-            throw SubscriptionImportException(
-                "订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接",
-            )
-        }
+        rejectHtml(payload)
 
         detectStructured(payload)?.let { return it }
 
@@ -57,6 +53,7 @@ class SubscriptionPayloadParser {
             payload
         } else {
             decodeBase64(payload).also { decoded ->
+                rejectHtml(decoded)
                 detectStructured(decoded)?.let { return it }
             }
         }
@@ -783,13 +780,8 @@ class SubscriptionPayloadParser {
         return "'${safe.replace("'", "''")}'"
     }
 
-    private fun queryMap(rawQuery: String?): Map<String, String> = rawQuery.orEmpty()
-        .split('&')
-        .mapNotNull { field ->
-            val index = field.indexOf('=')
-            if (index <= 0) null else decodePart(field.substring(0, index), form = true) to decodePart(field.substring(index + 1), form = true)
-        }
-        .toMap()
+    private fun queryMap(rawQuery: String?): Map<String, String> =
+        readSubscriptionQuery(rawQuery, { decodePart(it, form = true) }, { decodePart(it, form = true) })
 
     // URI user-info, fragment and query values are optional Java platform types. Do not let
     // Kotlin insert a null assertion before decoding anonymous HTTP/SOCKS or unnamed nodes.
@@ -801,6 +793,12 @@ class SubscriptionPayloadParser {
     }
 
     private fun looksLikeProxyUri(line: String): Boolean = proxyScheme(line.trim()) != null
+
+    private fun rejectHtml(payload: String) {
+        if (looksLikeHtml(payload)) {
+            throw SubscriptionImportException("订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接")
+        }
+    }
 
     private fun looksLikeHtml(payload: String): Boolean {
         if (!payload.startsWith('<')) return false
@@ -905,6 +903,7 @@ private class BoundedJsonReader private constructor(private val input: String) {
             skipWhitespace()
             if (index >= input.length || input[index] != ':') fail()
             index++
+            if (key in result) fail()
             result[key] = readValue(depth)
             skipWhitespace()
             if (index >= input.length) fail()

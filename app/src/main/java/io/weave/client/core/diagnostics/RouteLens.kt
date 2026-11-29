@@ -9,6 +9,7 @@ import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.routing.LocalRouteRule
+import io.weave.client.routing.LocalRouteRuleValidator
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleMatcher
 import io.weave.client.routing.LocalRuleType
@@ -60,11 +61,12 @@ object RouteLens {
         localRules: List<LocalRouteRule> = emptyList(),
     ): RouteLensResult {
         val rulesActive = mode == RoutingMode.RULE
-        val safetyRule = leadingMatch(query, preferences)
+        val ip = query.ip?.takeIf(String::isNotBlank) ?: numericHost(query.domain)
+        val safetyRule = leadingMatch(query, ip, preferences)
         val appRoute = if (rulesActive) routes.firstOrNull { it.packageName == query.packageName } else null
         val localRule = if (appRoute != null || safetyRule != null) null else LocalRuleMatcher.firstMatch(
             host = query.domain,
-            ip = query.ip,
+            ip = ip,
             rules = localRules.takeIf { rulesActive }.orEmpty(),
         )
         val selected = when {
@@ -152,8 +154,16 @@ object RouteLens {
         )
     }
 
-    private fun leadingMatch(query: RouteLensQuery, preferences: NetworkPreferences): String? {
-        val transportRule = Regex("AND,\\(\\(NETWORK,(TCP|UDP)\\),\\(DST-PORT,(\\d+)(?:-(\\d+))?\\)\\),REJECT")
+    private fun numericHost(rawHost: String): String? {
+        val host = rawHost.trim().removeSurrounding("[", "]")
+        val isAddress = if (':' in host) LocalRouteRuleValidator.parseIpv6Address(host) != null
+            else LocalRouteRuleValidator.parseIpv4Address(host, host.length) != null
+        return host.takeIf { isAddress }
+    }
+
+    private val transportRule = Regex("AND,\\(\\(NETWORK,(TCP|UDP)\\),\\(DST-PORT,(\\d+)(?:-(\\d+))?\\)\\),REJECT")
+
+    private fun leadingMatch(query: RouteLensQuery, ip: String?, preferences: NetworkPreferences): String? {
         return MihomoFeatureCompiler.leadingRules(preferences).firstOrNull { rule ->
             val transport = transportRule.matchEntire(rule)
             if (transport != null) {
@@ -168,7 +178,7 @@ object RouteLens {
                     "IP-CIDR6" -> LocalRuleType.IP_CIDR6
                     else -> null
                 }
-                type != null && parts.size >= 3 && LocalRuleMatcher.firstMatch(query.domain, query.ip,
+                type != null && parts.size >= 3 && LocalRuleMatcher.firstMatch(query.domain, ip,
                     listOf(LocalRouteRule(type = type, value = parts[1], action = LocalRuleAction.REJECT))) != null
             }
         }

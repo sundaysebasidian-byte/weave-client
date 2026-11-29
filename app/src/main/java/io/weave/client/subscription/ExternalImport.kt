@@ -40,6 +40,7 @@ object ExternalImportParser {
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
             "https" -> remote(value, null)
             in LINK_SCHEMES -> {
+                if (scheme == "weave" && uri.host.equals("lan", true)) return null
                 // In a literal path wrapper, the query belongs to the provider, even if it
                 // contains keys named "url" or "name". Encoded paths may have outer metadata.
                 val path = if ((scheme == "hiddify" || scheme == "weave") && uri.host.equals("import", true))
@@ -62,14 +63,14 @@ object ExternalImportParser {
         val value = text.trim()
         if (value.isEmpty() || value.length > MAX_TEXT_LENGTH) return null
         if (!value.contains('\n')) fromLink(value)?.let { return it }
-        // Share sheets often prepend a title. Indented URLs inside a provider document are
-        // YAML values (for example a group's status URL), not the subscription itself.
+        // Share sheets often prepend a title. Keep a complete provider document together,
+        // even when its other URL lines start at column zero.
         for (raw in value.lineSequence()) {
             val line = raw.trim()
             if (!line.startsWith("https://", ignoreCase = true) &&
                 LINK_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
             val remote = fromLink(line) ?: continue
-            if (raw.first().isWhitespace() && ClashSubscriptionDocument.hasNodeSectionLine(value)) break
+            if (ClashSubscriptionDocument.hasNodeSectionLine(value)) break
             return remote
         }
         return ExternalImport.Inline(value)
@@ -87,11 +88,7 @@ object ExternalImportParser {
     private fun fragmentName(uri: URI): String? = uri.rawFragment?.let(::decodeUriComponent)
 
     private fun queryParameters(rawQuery: String?): Map<String, String> =
-        rawQuery.orEmpty().split('&').mapNotNull { field ->
-            val separator = field.indexOf('=')
-            if (separator <= 0) return@mapNotNull null
-            decode(field.substring(0, separator)).lowercase(Locale.ROOT) to decode(field.substring(separator + 1))
-        }.toMap()
+        readSubscriptionQuery(rawQuery, { decode(it).lowercase(Locale.ROOT) }, ::decode)
 
     private fun decode(value: String): String =
         runCatching { URLDecoder.decode(value, StandardCharsets.UTF_8.name()) }.getOrDefault(value)

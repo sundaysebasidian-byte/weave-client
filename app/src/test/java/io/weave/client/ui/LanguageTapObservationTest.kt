@@ -1,46 +1,56 @@
 package io.weave.client.ui
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class LanguageTapObservationTest {
     @Test
-    fun `confirmation arriving after the first read is observed without a second write`() = runTest {
+    fun `confirmation arriving after the first read is observed without a second write`() = runBlocking {
         var reads = 0
-        assertTrue(observeLanguageTap { ++reads == 3 })
+        var waited = 0L
+        assertTrue(observeLanguageTap(wait = { waited += it }) { ++reads == 3 })
         assertEquals(3, reads)
-        assertEquals(600L, currentTime)
+        assertEquals(600L, waited)
     }
 
     @Test
-    fun `permanently unavailable confirmation finishes instead of holding the picker open forever`() = runTest {
+    fun `permanently unavailable confirmation finishes instead of holding the picker open forever`() = runBlocking {
         var reads = 0
-        assertFalse(observeLanguageTap { reads++; false })
+        var waited = 0L
+        assertFalse(observeLanguageTap(wait = { waited += it }) { reads++; false })
         assertEquals(5, reads)
-        assertEquals(1_000L, currentTime)
+        assertEquals(1_000L, waited)
     }
 
     @Test
-    fun `leaving the dialog stops confirmation reads`() = runTest {
+    fun `leaving the dialog stops confirmation reads`() = runBlocking {
         var reads = 0
-        val observer = launch { observeLanguageTap { reads++; false } }
-        advanceTimeBy(250)
+        var waits = 0
+        val secondWait = CompletableDeferred<Unit>()
+        val observer = launch {
+            observeLanguageTap(wait = {
+                if (++waits == 2) {
+                    secondWait.complete(Unit)
+                    awaitCancellation()
+                }
+            }) { reads++; false }
+        }
+        secondWait.await()
         observer.cancelAndJoin()
         assertEquals(1, reads)
     }
 
     @Test
-    fun `a prompt confirmation returns at the first read`() = runTest {
-        assertTrue(observeLanguageTap { true })
-        assertEquals(200L, currentTime)
+    fun `a prompt confirmation returns at the first read`() = runBlocking {
+        var waited = 0L
+        assertTrue(observeLanguageTap(wait = { waited += it }) { true })
+        assertEquals(200L, waited)
     }
 }

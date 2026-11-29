@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import io.weave.client.WeaveProcess
-import io.weave.client.lowerHex
 import io.weave.client.data.crossProcessPreferences
 import io.weave.client.data.ProfileStorage
 import io.weave.client.security.AndroidKeystoreSecretBox
@@ -13,7 +12,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.UUID
 import io.weave.client.transfer.TransferSubscription
 import io.weave.client.transfer.SubscriptionShareSelection
@@ -256,11 +254,12 @@ class SubscriptionSecretStore(
             reusable.getOrPut(nodeKey(node.name, node.protocol)) { ArrayDeque() }.addLast(node)
         }
         val occurrences = mutableMapOf<String, Int>()
+        val ids by lazy(LazyThreadSafetyMode.NONE) { MessageDigest.getInstance("SHA-256") }
         val nodes = entry.parsed.nodes.map { node ->
             val fingerprint = nodeKey(node.name, node.protocol)
             val occurrence = occurrences.getOrDefault(fingerprint, 0)
             occurrences[fingerprint] = occurrence + 1
-            StoredNode(reusable[fingerprint]?.removeFirstOrNull()?.id ?: nodeId(node.name, node.protocol, occurrence),
+            StoredNode(reusable[fingerprint]?.removeFirstOrNull()?.id ?: subscriptionNodeId(ids, fingerprint, occurrence),
                 node.name, node.protocol)
         }
         val encryptedNodes = encryptNodeMetadata(entry.id, nodes)
@@ -333,7 +332,7 @@ class SubscriptionSecretStore(
 
     internal inner class RuntimeSnapshot(private val values: SharedPreferences) {
         fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false)
-        fun nodes(id: String): List<StoredNode> = readNodeMetadata(id, values).sortedByFoldedName { it.name }
+        fun nodesById(id: String): Map<String, StoredNode> = indexRuntimeSubscriptionNodes(readNodeMetadata(id, values))
         fun payload(id: String): String = readPayload(id, values)
     }
 
@@ -486,7 +485,7 @@ class SubscriptionSecretStore(
 
     private fun encryptNodeMetadata(id: String, nodes: List<StoredNode>): String =
         secretBox.encrypt(
-            plaintext = nodes.joinToString("\n", transform = ::encodeNode)
+            plaintext = nodes.joinToString("\n", transform = ::encodeStoredSubscriptionNode)
                 .toByteArray(Charsets.UTF_8),
             associatedData = "$id:nodes".toByteArray(Charsets.UTF_8),
         )
@@ -501,14 +500,14 @@ class SubscriptionSecretStore(
                 ).toString(Charsets.UTF_8)
                     .lineSequence()
                     .filter(String::isNotBlank)
-                    .mapNotNull(::decodeNode)
+                    .mapNotNull(::decodeStoredSubscriptionNode)
                     .toList()
             }.getOrDefault(emptyList())
         }
         // Read the legacy plaintext field only long enough to migrate an older install.
         return snapshot.getStringSet(key(id, "node_metadata"), emptySet())
             .orEmpty()
-            .mapNotNull(::decodeNode)
+            .mapNotNull(::decodeStoredSubscriptionNode)
     }
 
     private fun migrateLegacyNodeMetadata() {
@@ -517,7 +516,7 @@ class SubscriptionSecretStore(
             if (snapshot.contains(key(id, "node_metadata_encrypted"))) return@forEach
             val legacy = snapshot.getStringSet(key(id, "node_metadata"), emptySet())
                 .orEmpty()
-                .mapNotNull(::decodeNode)
+                .mapNotNull(::decodeStoredSubscriptionNode)
             if (legacy.isEmpty()) return@forEach
             runCatching {
                 snapshot.edit()
@@ -543,12 +542,13 @@ class SubscriptionSecretStore(
                 val remaining = LegacyNodeIdIndex(YamlNodeName::legacyEquivalent)
                 previous.forEach { remaining.add(it.id, it.name, it.protocol) }
                 val occurrences = mutableMapOf<String, Int>()
+                val ids by lazy(LazyThreadSafetyMode.NONE) { MessageDigest.getInstance("SHA-256") }
                 val nodes = parsed.nodes.map { node ->
                     val fingerprint = nodeKey(node.name, node.protocol)
                     val occurrence = occurrences.getOrDefault(fingerprint, 0)
                     occurrences[fingerprint] = occurrence + 1
                     val oldId = remaining.take(node.name, node.protocol)
-                    StoredNode(oldId ?: nodeId(node.name, node.protocol, occurrence), node.name, node.protocol)
+                    StoredNode(oldId ?: subscriptionNodeId(ids, fingerprint, occurrence), node.name, node.protocol)
                 }
                 check(snapshot.edit()
                     .putString(key(id, "node_metadata_encrypted"), encryptNodeMetadata(id, nodes))
@@ -590,34 +590,6 @@ class SubscriptionSecretStore(
             current.getString(key(id, "payload_generation"), null)?.let { payloadFileName(id, it) } ?: "$id.enc"
         }
     }
-
-    private fun encodeNode(node: StoredNode): String = listOf(
-        node.id,
-        encode(node.name),
-        encode(node.protocol),
-    ).joinToString(".")
-
-    private fun decodeNode(encoded: String): StoredNode? {
-        val fields = encoded.split(".", limit = 3)
-        if (fields.size != 3) return null
-        return runCatching {
-            StoredNode(fields[0], decode(fields[1]), decode(fields[2]))
-        }.getOrNull()
-    }
-
-    private fun encode(value: String): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
-
-    private fun decode(value: String): String =
-        Base64.getUrlDecoder().decode(value).toString(Charsets.UTF_8)
-
-    private fun nodeId(name: String, protocol: String, occurrence: Int): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(
-                "${protocol.lowercase()}\u0000$name\u0000$occurrence"
-                    .toByteArray(Charsets.UTF_8),
-            )
-            .lowerHex(8)
 
     private fun nodeKey(name: String, protocol: String) =
         "${protocol.lowercase()}\u0000$name"

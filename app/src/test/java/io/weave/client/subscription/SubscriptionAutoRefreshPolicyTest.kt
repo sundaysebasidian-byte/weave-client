@@ -26,4 +26,9 @@ class SubscriptionAutoRefreshPolicyTest {
             app.copy(subscriptionId = "c", nodeId = "default"), listOf(group))
         assertEquals(mapOf("a" to setOf("fixed", "member"), "b" to setOf("entry"), "c" to setOf("default")), result)
     }
+
+    @Test fun addsFixedExitsStillInUseByTemporarySharingGrants() {
+        val sharedExits = listOf(NodeRef("shared", "entry"), NodeRef("shared", "entry"))
+        assertEquals(mapOf("shared" to setOf("entry")), scheduledRefreshPins(emptyList(), null, emptyList(), sharedExits))
+    }
 }

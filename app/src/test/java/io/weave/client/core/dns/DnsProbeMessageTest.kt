@@ -41,6 +41,15 @@ class DnsProbeMessageTest {
         assertFalse(query.readHttp(ByteArray(4097).inputStream()))
     }
 
+    @Test fun largerValidAnswersCanGrowTheBufferAndStillStopAtTheLimit() {
+        val query = DnsProbeMessage(false, 778)
+        val single = response(query, 1, 4)
+        val record = single.copyOfRange(query.bytes.size, single.size)
+        val larger = single.copyOf().also { it[7] = 45 } + ByteArray(44 * record.size) { record[it % record.size] }
+        assertTrue(query.readHttp(larger.inputStream()))
+        assertFalse(query.readHttp(larger.copyOf(4097).inputStream()))
+    }
+
     private fun response(query: DnsProbeMessage, type: Int, size: Int): ByteArray =
         query.bytes.copyOf().apply {
             this[2] = 0x81.toByte()
@@ -48,4 +57,12 @@ class DnsProbeMessageTest {
             this[7] = 1
         } + byteArrayOf(0xc0.toByte(), 12, 0, type.toByte(), 0, 1, 0, 0, 0, 60, 0, size.toByte()) +
             ByteArray(size).apply { this[lastIndex] = 1 }
+
+    @Test fun firstAddressCannotHideATruncatedSecondAnswer() {
+        val query = DnsProbeMessage(false, 149)
+        val oneAnswer = response(query, 1, 4)
+        val second = oneAnswer.copyOfRange(query.bytes.size, oneAnswer.size)
+        assertFalse(query.readHttp(oneAnswer.copyOf().also { it[7] = 2 }.inputStream()))
+        assertTrue(query.readHttp((oneAnswer.copyOf().also { it[7] = 2 } + second).inputStream()))
+    }
 }

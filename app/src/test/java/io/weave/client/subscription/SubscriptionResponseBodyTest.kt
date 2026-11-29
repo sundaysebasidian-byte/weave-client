@@ -63,4 +63,41 @@ class SubscriptionResponseBodyTest {
         }
         assertTrue("deflate wire bytes should be capped, read=$deflateWireRead", deflateWireRead <= maxBytes + 1)
     }
+
+    @Test fun inputIsClosedOnceEvenWhenEncodingOrGzipHeaderIsRejected() {
+        for (encoding in listOf("br", "gzip", "identity")) {
+            var closed = 0
+            val input = object : ByteArrayInputStream("test".toByteArray()) {
+                override fun close() { closed++ }
+            }
+            when (encoding) {
+                "br" -> assertThrows(SubscriptionImportException::class.java) {
+                    SubscriptionResponseBody.read(input, encoding, 8)
+                }
+                "gzip" -> assertThrows(java.io.IOException::class.java) {
+                    SubscriptionResponseBody.read(input, encoding, 8)
+                }
+                else -> assertEquals("test", SubscriptionResponseBody.read(input, encoding, 8))
+            }
+            assertEquals(1, closed)
+        }
+    }
+
+    @Test fun zeroLengthWireReadMakesBoundedProgressForIdentityAndGzip() {
+        for ((bytes, encoding) in listOf("test".toByteArray() to null, gzip("test") to "gzip")) {
+            val input = object : ByteArrayInputStream(bytes) {
+                private var needsSingleByte = false
+                override fun read(): Int {
+                    needsSingleByte = false
+                    return super.read()
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    check(!needsSingleByte) { "Retrying the bulk read cannot make progress" }
+                    needsSingleByte = true
+                    return 0
+                }
+            }
+            assertEquals("test", SubscriptionResponseBody.read(input, encoding, bytes.size))
+        }
+    }
 }

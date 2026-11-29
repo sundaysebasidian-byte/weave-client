@@ -1,5 +1,6 @@
 package io.weave.client.core.diagnostics
 
+import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.RouteKind
@@ -88,5 +89,17 @@ class RouteLensTest {
         assertEquals("本地规则 · 域名后缀 example.com", result.matchedRule)
         assertEquals(RouteKind.BLOCK, result.targetKind)
         assertEquals(rule, result.localRule)
+    }
+
+    @Test fun literalAddressInTheHostFieldHitsIpFamilyAndLocalNetworkRules() {
+        fun evaluate(host: String, mode: Ipv6Mode, ip: String? = null) = RouteLens.evaluate(
+            RouteLensQuery(domain = host, ip = ip, port = 443), emptyList(), RoutingMode.RULE,
+            RouteTarget(RouteKind.AUTO, "Auto"), NetworkPreferences(ipv6Mode = mode),
+            listOf(LocalRouteRule(type = LocalRuleType.IP_CIDR, value = "192.0.2.0/24", action = LocalRuleAction.REJECT)),
+        )
+        assertEquals(RouteKind.BLOCK, evaluate("192.0.2.15", Ipv6Mode.DUAL_STACK).targetKind)
+        assertEquals(RouteKind.BLOCK, evaluate("[2001:db8::1]", Ipv6Mode.IPV4_ONLY).targetKind)
+        assertEquals(RouteKind.AUTO, evaluate("example.invalid", Ipv6Mode.DUAL_STACK).targetKind)
+        assertEquals(RouteKind.AUTO, evaluate("192.0.2.15", Ipv6Mode.DUAL_STACK, "198.51.100.15").targetKind)
     }
 }

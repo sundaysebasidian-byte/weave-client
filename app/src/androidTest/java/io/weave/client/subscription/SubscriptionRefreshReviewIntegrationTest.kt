@@ -3,6 +3,8 @@ package io.weave.client.subscription
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.data.LanShareGrantStore
+import io.weave.client.routing.NodeRef
 import java.io.File
 import java.net.InetAddress
 import java.nio.file.Files
@@ -25,6 +27,7 @@ import org.junit.Test
 /** Encrypted real repository, isolated synthetic data, fake HTTPS. No phone data or VPN. */
 class SubscriptionRefreshReviewIntegrationTest {
     private class Fixture(context: Context) {
+        val grants = LanShareGrantStore(context, now = { 1000 }, boot = { 1 })
         val store = SubscriptionSecretStore(context)
         var body = payload()
         var status = 200
@@ -214,6 +217,24 @@ class SubscriptionRefreshReviewIntegrationTest {
         assertTrue(f.store.readPayload(f.old.id).contains("1082"))
         assertEquals(SubscriptionUsage.parse(f.userInfo), f.store.get(f.old.id)!!.usage)
     } }
+    @Test fun grantCreatedDuringDownloadKeepsItsExitUntilReview() = isolated { f -> runBlocking {
+        val oldPayload = f.store.readPayload(f.old.id)
+        val exit = f.old.nodes.single { it.name == "fixture-72" }
+        f.body = payload(renameLast = true)
+        val outcome = f.pausedRequest({
+            f.repo.autoRefreshRemote(f.old.id) {
+                scheduledRefreshPins(emptyList(), null, emptyList(), f.grants.active().mapNotNull { it.node })
+                    .get(f.old.id).orEmpty()
+            }
+        }) {
+            f.grants.create(NodeRef(f.old.id, exit.id), durationMs = 60_000, bytesPerSec = 1024)
+        }.getOrThrow()
+
+        assertTrue(outcome is AutoRefreshOutcome.NeedsReview)
+        assertEquals(oldPayload, f.store.readPayload(f.old.id))
+        assertTrue(f.repo.loadNodes().any { it.id == exit.id })
+    } }
+
     private suspend fun Fixture.pausedRefresh(mutate: () -> Unit): Result<AutoRefreshOutcome> =
         pausedRequest({ repo.autoRefreshRemote(old.id, emptySet()) }, mutate)
 
