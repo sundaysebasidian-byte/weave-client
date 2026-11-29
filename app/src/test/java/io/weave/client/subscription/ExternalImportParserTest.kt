@@ -1,5 +1,6 @@
 package io.weave.client.subscription
 
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -114,5 +115,16 @@ class ExternalImportParserTest {
         val inline = ExternalImportParser.fromSharedText("vless://uuid@host:443?type=tcp#node")
         assertTrue(inline is ExternalImport.Inline)
         assertNull(ExternalImportParser.fromSharedText("   "))
+    }
+
+    @Test fun sharedClashDocumentTakesPrecedenceOverIncidentalUnindentedLink() {
+        val text = "proxies:\n- {name: Home, type: http, server: example.invalid, port: 8080}\nhttps://example.invalid/status"
+        assertEquals(ExternalImport.Inline(text), ExternalImportParser.fromSharedText(text))
+    }
+
+    @Test fun shareReceiverActionsCannotBeReinterpretedAsSubscriptionLinks() {
+        val link = "weave://lan/v1/fixture?url=https%3A%2F%2Fexample.invalid%2Fdemo"
+        assertNull(ExternalImportParser.fromLink(link))
+        assertNotNull(ExternalImportParser.fromLink("weave://import?url=https%3A%2F%2Fexample.invalid%2Fdemo"))
     }
 }

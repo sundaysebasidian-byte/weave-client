@@ -1,5 +1,6 @@
 package io.weave.client.subscription
 
+import org.junit.Assert.assertTrue
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -49,5 +50,17 @@ class SubscriptionPayloadEdgeTest {
         val yaml = "proxies: [{name: 'Learn <html>', type: http, server: example.invalid, port: 80}]"
         assertEquals("Learn <html>", nodes(yaml).single()["name"])
         assertThrows(SubscriptionImportException::class.java) { parser.parse("<!-- portal --><html><body>Home</body></html>") }
+    }
+
+    @Test fun encodedLandingPageIsRejectedBeforeExaminingNodeLookingText() {
+        val portal = envelope("<!doctype html><html>\nhttp://example.invalid:8080#Decoy\n</html>")
+        val error = assertThrows(SubscriptionImportException::class.java) { parser.parse(portal) }
+        assertTrue(error.message.orEmpty().contains("网页"))
+    }
+
+    @Test fun structuredProfilesRejectDuplicateKeysAtAnyDepth() {
+        val input = """{"outbounds":[{"type":"http","type":"socks","server":"example.invalid","server_port":80}]}"""
+        assertThrows(SubscriptionImportException::class.java) { parser.parse(input) }
+        assertThrows(SubscriptionImportException::class.java) { parser.normalizeForMihomo(envelope(input)) }
     }
 }

@@ -108,6 +108,17 @@ class ConnectionAppLabelsTest {
         assertEquals(rows.size, lookups)
     }
 
+    @Test
+    fun uidFallbackKeepsSignedDecimalAndUnicodeCaseInsensitiveMatches() {
+        val rows = listOf(0, -1, Int.MIN_VALUE, Int.MAX_VALUE, 918).map { row("$it", it, process = "\u00a0") }
+        val queries = listOf("UID ", "uıd", "uİ", "d -", "18", "-", ":", "1 8", "Ｕ", "https", "é") +
+            (0..127).map { it.toChar().toString() }
+        for (query in queries) {
+            val expected = rows.filter { ("UID ${it.uid}").contains(query.trim(), ignoreCase = true) }
+            assertEquals(query, expected, filterConnectionRows(rows, query, emptyMap()))
+        }
+    }
+
     private fun row(id: String, uid: Int, process: String = "", destination: String = "", rule: String = "") =
         CoreConnection(id, uid, process, "tcp", destination, rule, emptyList(), 0L, 0L, "")
 }

@@ -18,9 +18,17 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
     }
 
     fun readHttp(input: InputStream): Boolean {
-        val buffer = ByteArray(MAX_REPLY_BYTES + 1)
+        var buffer = ByteArray(512)
         var size = 0
-        while (size < buffer.size) {
+        while (true) {
+            if (size == buffer.size) {
+                val next = input.read()
+                if (next < 0) break
+                if (size == MAX_REPLY_BYTES) return false
+                buffer = buffer.copyOf(minOf(MAX_REPLY_BYTES, buffer.size * 2))
+                buffer[size++] = next.toByte()
+                continue
+            }
             val count = input.read(buffer, size, buffer.size - size)
             if (count < 0) break
             if (count > 0) {
@@ -31,7 +39,7 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
                 buffer[size++] = value.toByte()
             }
         }
-        return size <= MAX_REPLY_BYTES && provesResolution(buffer.copyOf(size))
+        return provesResolution(buffer, size)
     }
 
     fun readTls(input: InputStream): Boolean {
@@ -41,8 +49,10 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
         return provesResolution(ByteArray(length).also(stream::readFully))
     }
 
-    fun provesResolution(reply: ByteArray): Boolean {
-        if (reply.size !in bytes.size..MAX_REPLY_BYTES ||
+    fun provesResolution(reply: ByteArray): Boolean = provesResolution(reply, reply.size)
+
+    private fun provesResolution(reply: ByteArray, size: Int): Boolean {
+        if (size !in bytes.size..MAX_REPLY_BYTES ||
             reply[0] != bytes[0] || reply[1] != bytes[1] ||
             reply.u8(2) and 0xfa != 0x80 || reply.u8(3) and 0x0f != 0 ||
             reply.u16(4) != 1 || reply.u16(6) == 0
@@ -55,34 +65,35 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
         }
 
         var offset = bytes.size
+        var hasAddress = false
+        val addressSize = if (type == 28) 16 else 4
         repeat(reply.u16(6)) {
-            offset = endOfName(reply, offset) ?: return false
-            if (offset + RECORD_HEADER_BYTES > reply.size) return false
+            offset = endOfName(reply, size, offset) ?: return false
+            if (offset + RECORD_HEADER_BYTES > size) return false
             val answerType = reply.u16(offset)
             val recordClass = reply.u16(offset + 2)
             val length = reply.u16(offset + 8)
             offset += RECORD_HEADER_BYTES
-            if (offset + length > reply.size) return false
-            val addressSize = if (type == 28) 16 else 4
-            if (answerType == type && recordClass == 1 && length == addressSize) {
-                for (index in offset until offset + length) if (reply[index] != 0.toByte()) return true
+            if (offset + length > size) return false
+            if (!hasAddress && answerType == type && recordClass == 1 && length == addressSize) {
+                hasAddress = (offset until offset + length).any { reply[it] != 0.toByte() }
             }
             offset += length
         }
-        return false
+        return hasAddress
     }
 
-    private fun endOfName(reply: ByteArray, start: Int): Int? {
+    private fun endOfName(reply: ByteArray, size: Int, start: Int): Int? {
         var offset = start
-        while (offset < reply.size && offset - start <= 254) {
+        while (offset < size && offset - start <= 254) {
             val label = reply.u8(offset++)
             if (label == 0) return offset
             if (label >= 0xc0) {
                 return (offset + 1).takeIf {
-                    offset < reply.size && (((label and 0x3f) shl 8) or reply.u8(offset)) in HEADER_BYTES until start
+                    offset < size && (((label and 0x3f) shl 8) or reply.u8(offset)) in HEADER_BYTES until start
                 }
             }
-            if (label > 63 || offset + label > reply.size) return null
+            if (label > 63 || offset + label > size) return null
             offset += label
         }
         return null

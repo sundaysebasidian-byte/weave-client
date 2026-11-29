@@ -100,7 +100,7 @@ class MihomoConfigAssembler(
             else customGroupStore.list().associateBy(CustomProxyGroup::id)
         val nodesById = HashMap<String, Map<String, StoredNode>>()
         fun nodesOf(subscription: StoredSubscription) = nodesById.getOrPut(subscription.id) {
-            buildMap { catalog.nodes(subscription.id).forEach { putIfAbsent(it.id, it) } }
+            catalog.nodesById(subscription.id)
         }
         val checkedRoutes = if (mode != RoutingMode.RULE) emptyList() else routes.map { route ->
             try {

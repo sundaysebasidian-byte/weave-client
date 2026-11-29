@@ -570,22 +570,28 @@ internal fun SettingsScreen(
             }
         }
         var failed by remember { mutableStateOf(false) }
+        var unconfirmed by remember { mutableStateOf(false) }
         var pending by remember { mutableStateOf<PackagedLanguageTap?>(null) }
         var loadingChoice by remember { mutableStateOf(false) }
         val choiceScope = rememberCoroutineScope()
         fun submit(tap: PackagedLanguageTap) {
             if (!showLanguage || pending != null || picker == null) return
             failed = false
+            unconfirmed = false
             when (picker.applyTap(tap)) {
                 PackagedLanguageTapResult.APPLIED -> showLanguage = false
                 PackagedLanguageTapResult.NOT_APPLIED -> failed = true
-                PackagedLanguageTapResult.UNCONFIRMED -> pending = tap
+                PackagedLanguageTapResult.UNCONFIRMED -> {
+                    unconfirmed = true
+                    pending = tap
+                }
             }
         }
         fun loadAndSubmit(load: suspend () -> PackagedLanguageTap?) {
             if (!showLanguage || pending != null || loadingChoice || picker == null) return
             loadingChoice = true
             failed = false
+            unconfirmed = false
             choiceScope.launch {
                 try {
                     val tap = load()
@@ -597,9 +603,10 @@ internal fun SettingsScreen(
         }
         LaunchedEffect(pending, picker) {
             val tap = pending ?: return@LaunchedEffect
-            delay(200)
-            // Read only. Never send a second platform write for an unconfirmed tap.
-            if (picker?.reconcile?.invoke(tap) == true) showLanguage = false
+            // Reconcile without sending another Android locale write. If the result stays
+            // unknown, keep the warning but make the picker usable for the next deliberate tap.
+            if (picker != null && observeLanguageTap { picker.reconcile(tap) }) showLanguage = false
+            pending = null
         }
         SettingChoiceDialog<WeaveLanguage?>(
             title = "语言",
@@ -635,7 +642,7 @@ internal fun SettingsScreen(
                     )
                 }
                 when {
-                    pending != null -> Text("未知", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    unconfirmed -> Text("未知", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     failed -> Text("请求失败", color = MaterialTheme.colorScheme.error)
                 }
             },

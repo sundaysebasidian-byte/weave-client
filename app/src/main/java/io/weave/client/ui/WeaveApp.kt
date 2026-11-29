@@ -1456,7 +1456,7 @@ fun WeaveApp(
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
-        val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+        val pickerStatus = viewModel.exitPickerStatus()
         val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
         RouteTargetDialog(
             favorites = favorites,
@@ -1468,7 +1468,7 @@ fun WeaveApp(
             subscriptions = subscriptions,
             nodes = nodes,
             health = subscriptionHealth,
-            vpnConnected = dashboard.connectionState == ConnectionState.CONNECTED,
+            vpnConnected = pickerStatus.vpnConnected,
             onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
             onDismiss = {
                 if (!routePickerSaving) {
@@ -1507,7 +1507,7 @@ fun WeaveApp(
     defaultRoutePickerEpoch?.let { epoch ->
         val healthOwner = remember { Any() }
         val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
-        val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+        val pickerStatus = viewModel.exitPickerStatus()
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
@@ -1516,11 +1516,11 @@ fun WeaveApp(
             favorites = favorites,
             onFavorite = viewModel::toggleFavoriteNode,
             onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
-            selectedTarget = dashboard.defaultRouteTarget,
+            selectedTarget = pickerStatus.defaultTarget,
             subscriptions = subscriptions,
             nodes = nodes,
             health = subscriptionHealth,
-            vpnConnected = dashboard.connectionState == ConnectionState.CONNECTED,
+            vpnConnected = pickerStatus.vpnConnected,
             onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
             onDismiss = {
                 if (!routePickerSaving) {
@@ -1815,4 +1815,13 @@ private class DashboardScrollGate(private val sink: (Boolean) -> Unit) {
             field = value
             sink(list || field)
         }
+}
+
+
+@Composable
+private fun AppViewModel.exitPickerStatus(): ExitPickerStatus {
+    val source = dashboard
+    val state = remember(source) { source.exitPickerStatuses() }
+    val initial = remember(source) { source.value.exitPickerStatus() }
+    return state.collectAsStateWithLifecycle(initialValue = initial).value
 }

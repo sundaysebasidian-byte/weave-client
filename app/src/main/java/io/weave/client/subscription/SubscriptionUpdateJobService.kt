@@ -18,6 +18,7 @@ import io.weave.client.WeaveLocales
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.data.AppRouteStore
+import io.weave.client.data.LanShareGrantStore
 import io.weave.client.data.ProfileStorage
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.RouteKind
@@ -161,14 +162,13 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
 
     private suspend fun refreshDue(due: List<io.weave.client.domain.Subscription>) {
 
-        val pinned = pinnedNodeIds()
         var failed = 0
         var applied = false
         try {
             due.forEach { subscription ->
                 currentCoroutineContext().ensureActive()
                 val outcome = runCatching {
-                    repository.autoRefreshRemote(subscription.id, pinned[subscription.id].orEmpty())
+                    repository.autoRefreshRemote(subscription.id) { pinnedNodeIds()[subscription.id].orEmpty() }
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 when (outcome) {
                     is AutoRefreshOutcome.Updated -> {
@@ -210,6 +210,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         scheduledRefreshPins(
             AppRouteStore(context).snapshot().map { it.target }, settings.defaultRouteTarget(),
             CustomProxyGroupStore(context).snapshot(),
+            LanShareGrantStore(context).active().mapNotNull { it.node },
         )
     }
 
@@ -247,6 +248,7 @@ internal fun scheduledRefreshPins(
     appTargets: List<RouteTarget>,
     defaultTarget: RouteTarget?,
     groups: List<CustomProxyGroup>,
+    sharedExits: List<NodeRef> = emptyList(),
 ): Map<String, Set<String>> {
     val pins = LinkedHashMap<String, MutableSet<String>>()
     fun add(subscriptionId: String, nodeId: String) {
@@ -260,6 +262,7 @@ internal fun scheduledRefreshPins(
     fun addRef(ref: NodeRef) = add(ref.subscriptionId, ref.nodeId)
     appTargets.forEach(::addFixed)
     defaultTarget?.let(::addFixed)
+    sharedExits.forEach(::addRef)
     for (group in groups) {
         group.nodeRefs.forEach(::addRef)
     }

@@ -594,7 +594,9 @@ internal fun LogsScreen(
                     }
                 }.buffer(64).collectCurrentLogBatches(stillCurrent) { batch ->
                     Snapshot.withMutableSnapshot {
-                        lines.addAll(batch.map { VisibleLogLine(nextLineId++, it) })
+                        // A singleton already has its row; don't allocate a mapped batch for it.
+                        if (batch.size == 1) lines.add(VisibleLogLine(nextLineId++, batch[0]))
+                        else lines.addAll(batch.map { VisibleLogLine(nextLineId++, it) })
                         if (lines.size > MAX_LOG_LINES) lines.removeRange(0, lines.size - MAX_LOG_LINES)
                     }
                 }

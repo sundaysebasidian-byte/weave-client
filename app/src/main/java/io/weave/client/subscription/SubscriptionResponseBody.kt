@@ -8,8 +8,10 @@ import java.util.zip.InflaterInputStream
 
 /** Bound decompressed bytes as well as wire bytes; compression must not bypass import limits. */
 internal object SubscriptionResponseBody {
-    fun read(input: InputStream, encoding: String?, maxBytes: Int): String {
-        val wire = BoundedWireInputStream(input, maxBytes)
+    fun read(input: InputStream, encoding: String?, maxBytes: Int): String =
+        BoundedWireInputStream(input, maxBytes).use { wire -> readDecoded(wire, encoding, maxBytes) }
+
+    private fun readDecoded(wire: InputStream, encoding: String?, maxBytes: Int): String {
         val decoded = when (encoding?.lowercase()?.trim()) {
             null, "", "identity" -> wire
             "gzip", "x-gzip" -> GZIPInputStream(wire)
@@ -44,6 +46,13 @@ internal object SubscriptionResponseBody {
         private val maxBytes: Int,
     ) : FilterInputStream(input) {
         private var seen = 0L
+        private var closed = false
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            super.close()
+        }
 
         private fun account(count: Long) {
             if (count <= 0L) return
@@ -63,6 +72,12 @@ internal object SubscriptionResponseBody {
             if (len == 0) return 0
             val allowed = (maxBytes.toLong() - seen + 1L).coerceAtMost(len.toLong()).toInt()
             val count = `in`.read(b, off, allowed.coerceAtLeast(1))
+            if (count == 0) {
+                val next = read()
+                if (next < 0) return -1
+                b[off] = next.toByte()
+                return 1
+            }
             if (count > 0) account(count.toLong())
             return count
         }

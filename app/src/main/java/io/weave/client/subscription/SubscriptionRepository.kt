@@ -3,6 +3,7 @@ package io.weave.client.subscription
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import io.weave.client.data.ProfileStorage
 import io.weave.client.data.utf8SizeUpTo
 import io.weave.client.domain.EditableSubscription
 import io.weave.client.domain.ProxyNode
@@ -35,7 +36,8 @@ class SubscriptionRepository(
         fetch = { safeFetcher.fetch(it, adaptMainSubscription = false) },
     )
     private val preparation = SubscriptionPreparation(providerResolver, parser)
-    private val contentResolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val contentResolver = appContext.contentResolver
     private data class PendingUpdate(val preview: SubscriptionUpdatePreview, val revision: String,
         val name: String, val source: String, val prepared: PreparedSubscription, val diff: SubscriptionDiff,
         val expiresAtNanos: Long, val fetched: SubscriptionFetchResult? = null)
@@ -328,9 +330,12 @@ class SubscriptionRepository(
      * the guard would block, or that removes a node an app/default route pins, is left for the
      * user to review so a background update can never silently change or break routing.
      */
-    suspend fun autoRefreshRemote(
+    suspend fun autoRefreshRemote(subscriptionId: String, pinnedNodeIds: Set<String>): AutoRefreshOutcome =
+        autoRefreshRemote(subscriptionId) { pinnedNodeIds }
+
+    internal suspend fun autoRefreshRemote(
         subscriptionId: String,
-        pinnedNodeIds: Set<String>,
+        pinnedNodeIds: () -> Set<String>,
     ): AutoRefreshOutcome = withContext(Dispatchers.IO) {
         val snapshot = store.readForUpdate(subscriptionId)
         val record = snapshot.record
@@ -342,17 +347,24 @@ class SubscriptionRepository(
         if (parsed.nodeCount == 0) throw SubscriptionImportException("订阅中没有可用节点")
         val diff = SubscriptionDiffer.compare(record.nodes, parsed.nodes)
         val audit = SubscriptionGuard.audit(record, parsed, source, source, diff, fetched.finalUri.toString())
-        if (audit.blocked || pinnedNodeIds.isNotEmpty() && unmatchedOccurrences(
-                record.nodes, parsed.nodes, { it.name to it.protocol }, { it.name to it.protocol },
-            ).any { it.id in pinnedNodeIds }
-        ) {
-            store.recordRemoteMetadata(subscriptionId, fetched.usage, fetched.updateIntervalHours,
-                snapshot.revision, currentCoroutineContext())
-            return@withContext AutoRefreshOutcome.NeedsReview(record.name)
+        val coroutine = currentCoroutineContext()
+        ProfileStorage.access(appContext) {
+            coroutine.ensureActive()
+            // A device can receive a new sharing grant while the provider is being fetched.
+            val pins = if (audit.blocked) emptySet() else pinnedNodeIds()
+            if (audit.blocked || pins.isNotEmpty() && unmatchedOccurrences(
+                    record.nodes, parsed.nodes, { it.name to it.protocol }, { it.name to it.protocol },
+                ).any { it.id in pins }
+            ) {
+                store.recordRemoteMetadata(subscriptionId, fetched.usage, fetched.updateIntervalHours,
+                    snapshot.revision, coroutine)
+                AutoRefreshOutcome.NeedsReview(record.name)
+            } else {
+                store.saveReviewed(subscriptionId, snapshot.revision, record.name, source, runtimePayload, parsed,
+                    prepared.counts, fetched.remoteMetadata, coroutine)
+                AutoRefreshOutcome.Updated(record.name, diff)
+            }
         }
-        store.saveReviewed(subscriptionId, snapshot.revision, record.name, source, runtimePayload, parsed,
-            prepared.counts, fetched.remoteMetadata, currentCoroutineContext())
-        AutoRefreshOutcome.Updated(record.name, diff)
     }
 
     /** Refreshes an existing HTTPS subscription without exposing its decrypted URL to UI state. */

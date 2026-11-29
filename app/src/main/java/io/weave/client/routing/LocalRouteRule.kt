@@ -281,11 +281,12 @@ object LocalRuleMatcher {
 }
 
 object LocalRuleCompiler {
-    fun compile(rules: List<LocalRouteRule>): List<String> = rules
-        .filter(LocalRouteRule::enabled)
-        .map(LocalRouteRuleValidator::normalize)
-        .distinctBy { it.id }
-        .map { rule ->
+    fun compile(rules: List<LocalRouteRule>): List<String> = buildList {
+        val seen = HashSet<String>()
+        for (raw in rules) {
+            if (!raw.enabled) continue
+            val rule = LocalRouteRuleValidator.normalize(raw)
+            if (!seen.add(rule.id)) continue
             val type = when (rule.type) {
                 LocalRuleType.DOMAIN -> "DOMAIN"
                 LocalRuleType.DOMAIN_SUFFIX -> "DOMAIN-SUFFIX"
@@ -303,8 +304,9 @@ object LocalRuleCompiler {
             } else {
                 ""
             }
-            "$type,${escape(rule.value)},$action$suffix"
+            add("$type,${escape(rule.value)},$action$suffix")
         }
+    }
 
     private fun escape(value: String): String = value.replace("\\", "\\\\").replace(",", "\\,")
 }
