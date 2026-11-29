@@ -39,6 +39,20 @@ class RouteLensSubmissionTest {
         assertEquals(1, firstPort.result.query.port)
     }
 
+    @Test
+    fun `paste never evaluates a shortened or digit-filtered port`() {
+        for (input in listOf("443000", "443.0", "-443", "44a3", "443   000")) {
+            assertEquals(
+                RouteLensSubmission.Invalid("端口必须为 1–65535"),
+                submitRouteLens("example.com", capRouteLensPortDraft(input)) { throw AssertionError("invalid paste: $input") },
+            )
+        }
+        val valid = submitRouteLens("example.com", capRouteLensPortDraft(" \t443 \n")) {
+            evaluate("example.com", it)
+        } as RouteLensSubmission.Explained
+        assertEquals(443, valid.result.query.port)
+    }
+
     private fun evaluate(domain: String, port: Int) = RouteLens.evaluate(
         query = RouteLensQuery(domain = domain, port = port),
         routes = emptyList(),

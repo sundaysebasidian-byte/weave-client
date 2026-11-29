@@ -422,7 +422,7 @@ internal fun RouteLensDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = port,
-                            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                            onValueChange = { port = capRouteLensPortDraft(it) },
                             label = { Text("端口") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
