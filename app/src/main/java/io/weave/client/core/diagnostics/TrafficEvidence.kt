@@ -44,6 +44,8 @@ internal data class ObservedCounter(
 /** In-memory comparison for a single resumed connection screen. Absolute counters are not exported. */
 internal class TrafficCounter {
     private var previous = emptyMap<String, ObservedCounter>()
+    private val routeKeys = EvidenceRoute.entries.map { TrafficKey(EvidenceAxis.ROUTE, it.name) }
+    private val ruleKeys = EvidenceRule.entries.map { TrafficKey(EvidenceAxis.RULE, it.name) }
     private var timestamp: Long? = null
 
     fun reset() {
@@ -51,10 +53,12 @@ internal class TrafficCounter {
         timestamp = null
     }
 
-    fun sample(rows: List<ObservedCounter>, elapsed: Long): Map<TrafficKey, TrafficCount> {
+    fun sample(rows: Iterable<ObservedCounter>, elapsed: Long): Map<TrafficKey, TrafficCount> {
         val before = previous
         val gap = timestamp?.let { elapsed - it }
-        previous = rows.filter { it.id.isNotBlank() && it.lifetime.isNotBlank() && it.up >= 0 && it.down >= 0 }.associateBy { it.id }
+        previous = buildMap {
+            for (row in rows) if (row.id.isNotBlank() && row.lifetime.isNotBlank() && row.up >= 0 && row.down >= 0) put(row.id, row)
+        }
         timestamp = elapsed
         if (gap == null || gap !in 1..6_000) return emptyMap()
         val result = mutableMapOf<TrafficKey, TrafficCount>()
@@ -64,12 +68,13 @@ internal class TrafficCounter {
                 old == null -> TrafficCount(appearances = 1)
                 old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
                     current.up < old.up || current.down < old.down -> continue
+                current.up == old.up && current.down == old.down -> continue
                 else -> TrafficCount(current.up - old.up, current.down - old.down)
             }
-            if (delta == TrafficCount()) continue
-            for (key in listOf(TrafficKey(EvidenceAxis.ROUTE, current.route.name), TrafficKey(EvidenceAxis.RULE, current.rule.name))) {
-                result[key] = (result[key] ?: TrafficCount()) + delta
-            }
+            val route = routeKeys[current.route.ordinal]
+            val rule = ruleKeys[current.rule.ordinal]
+            result[route] = result[route]?.plus(delta) ?: delta
+            result[rule] = result[rule]?.plus(delta) ?: delta
         }
         return result
     }
@@ -78,8 +83,11 @@ internal class TrafficCounter {
 internal data class TrafficDay(val epochDay: Long, val key: TrafficKey, val count: TrafficCount)
 internal data class TrafficConsent(val token: UUID, val keepDays: Int)
 internal data class TrafficHistory(val consent: TrafficConsent?, val days: List<TrafficDay> = emptyList()) {
-    fun totals(): Map<Long, TrafficCount> = days.asSequence().filter { it.key.axis == EvidenceAxis.ROUTE }
-        .groupBy { it.epochDay }.mapValues { (_, rows) -> rows.fold(TrafficCount()) { acc, row -> acc + row.count } }
+    fun totals(): Map<Long, TrafficCount> = buildMap {
+        for ((day, key, count) in days) if (key.axis == EvidenceAxis.ROUTE) {
+            put(day, get(day)?.plus(count) ?: count)
+        }
+    }
 }
 
 internal object TrafficHistoryCodec {

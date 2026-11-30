@@ -54,4 +54,5 @@
     <string name="backup_read_legacy_password">पासवर्ड के सिर्फ़ पहले 128 अक्षरों से पुराना बैकअप पढ़ें</string>
     <string name="group_editor_unlisted_members">चुने गए नोड जो मौजूदा सूची में नहीं हैं</string>
     <string name="backup_picker_interrupted">बैकअप की प्रक्रिया रुक गई। पासवर्ड फिर से डालें और फ़ाइल दोबारा चुनें।</string>
+    <string name="chain_repair_failed">प्रवेश बिंदु की मरम्मत पूरी नहीं हुई। नीचे दिए गए माप मरम्मत की पुष्टि नहीं करते।</string>
 </resources>

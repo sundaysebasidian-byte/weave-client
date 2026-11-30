@@ -57,8 +57,21 @@ internal class GroupMemberGraph(groups: List<CustomProxyGroup>, private val cata
 
 /** Metadata-only index: runtime payloads, secrets and user destinations never enter a filter. */
 internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.client.domain.ProxyNode>,
-    usable: Set<String>? = null): GroupMemberGraph {
-    val table = nodes.asSequence().filter { usable == null || it.subscriptionId in usable }
-        .groupBy { it.subscriptionId }.mapValues { (_, group) -> group.associate { it.id to GroupNode(it.id,it.name,it.protocol) } }
+    usable: Set<String>? = null, checkActive: () -> Unit = {}): GroupMemberGraph {
+    val providers = buildSet {
+        for (group in groups) {
+            group.memberFilter?.let { add(it.subscriptionId) }
+            for (ref in group.nodeRefs) add(ref.subscriptionId)
+        }
+    }
+    val required = if (usable == null) providers else providers intersect usable
+    if (required.isEmpty()) return GroupMemberGraph(groups) { emptyMap() }
+    val table = HashMap<String, MutableMap<String, GroupNode>>(required.size)
+    for ((index, node) in nodes.withIndex()) {
+        if (index % 128 == 0) checkActive()
+        if (node.subscriptionId !in required) continue
+        table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
+            GroupNode(node.id, node.name, node.protocol)
+    }
     return GroupMemberGraph(groups) { table[it].orEmpty() }
 }

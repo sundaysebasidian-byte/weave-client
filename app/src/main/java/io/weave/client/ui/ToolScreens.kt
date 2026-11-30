@@ -319,6 +319,7 @@ private fun ConnectedSessionScreen(
     // Until the first core answer arrives the list is unknown, not empty.
     var loaded by remember { mutableStateOf(false) }
     var labels by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var uninspected by remember { mutableIntStateOf(0) }
     val displayReads = remember { ConnectionDisplayReads() }
     val listState = rememberLazyListState()
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
@@ -335,6 +336,7 @@ private fun ConnectedSessionScreen(
                 val succeeded = if (id == null) closeAll() else close(id)
                 closeFailed = !succeeded
                 displayReads.disconnected(succeeded) {
+                    if (id == null) uninspected = 0
                     connections = if (id == null) emptyList() else connections.filterNot { it.id == id }
                     loaded = true
                     error = false
@@ -354,6 +356,7 @@ private fun ConnectedSessionScreen(
                     publishSnapshot = { result ->
                         result.onSuccess { snapshot ->
                             connections = snapshot.connections
+                            uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
                         }.onFailure { error = true; gap = true }
@@ -385,9 +388,15 @@ private fun ConnectedSessionScreen(
             }
         }
     }
-    val visible = remember(connections, query, labels) { filterConnectionRows(connections, query, labels) }
-    val subtitle = remember(totals, connections.size, visible.size) {
-        val count = if (visible.size == connections.size) "${connections.size}" else "${visible.size}/${connections.size}"
+    val term = query.trim()
+    val filtered = if (term.isEmpty()) connections else {
+        val owner = remember(connections, labels, term) { Any() }
+        val project = remember(owner) { { check: () -> Unit -> filterConnectionRows(connections, term, labels, check) } }
+        rememberNodeProjection(connections.size, owner, project, asyncAbove = 128)
+    }
+    val visible = filtered.orEmpty()
+    val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
+        val count = connectionCountText(connections.size, uninspected, filtered?.size)
         "↑ ${TrafficFormat.bytes(totals.first)} · ↓ ${TrafficFormat.bytes(totals.second)} · $count"
     }
     WeaveToolScreen(
@@ -456,6 +465,7 @@ private fun ConnectedSessionScreen(
                             actionLabel = "继续".takeIf { paused },
                             onAction = ::refresh,
                         )
+                        filtered == null -> WeaveStateBlock(title = "正在读取内核连接…", loading = true)
                         connections.isNotEmpty() -> WeaveStateBlock(
                             title = "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
@@ -487,6 +497,16 @@ private fun ConnectedSessionScreen(
             }) { Text("断开全部") } },
             dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("取消") } },
         )
+    }
+}
+
+/** The controller may return more rows than we inspect. Never call a filtered prefix the whole list. */
+internal fun connectionCountText(inspected: Int, uninspected: Int, matches: Int?): String {
+    val population = inspected.toLong() + uninspected
+    return when {
+        matches == null -> "…/$population"
+        uninspected == 0 && matches == inspected -> "$inspected"
+        else -> "$matches/$population"
     }
 }
 
@@ -689,7 +709,13 @@ internal fun LogsScreen(
             }, enabled = lines.isNotEmpty() && !copying) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
-            IconButton(onClick = { lines.clear() }, enabled = lines.isNotEmpty()) { Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除")) }
+            IconButton(onClick = {
+                collectionEpoch++
+                lines.clear()
+                followsTail = true
+            }, enabled = lines.isNotEmpty()) {
+                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"))
+            }
         },
     ) {
         // Level chips wrap instead of overflowing at narrow widths or large font scales.

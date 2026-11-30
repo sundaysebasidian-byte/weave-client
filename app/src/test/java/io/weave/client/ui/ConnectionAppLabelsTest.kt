@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectionAppLabelsTest {
@@ -117,6 +118,30 @@ class ConnectionAppLabelsTest {
             val expected = rows.filter { ("UID ${it.uid}").contains(query.trim(), ignoreCase = true) }
             assertEquals(query, expected, filterConnectionRows(rows, query, emptyMap()))
         }
+    }
+
+    @Test fun replacedLargeConnectionQueryStopsBeforeScanningTheWholeSnapshot() {
+        var read = 0
+        val rows = object : AbstractList<CoreConnection>() {
+            override val size = 500
+            override fun get(index: Int): CoreConnection { read++; return row("$index", index) }
+        }
+        var checks = 0
+        val failure = runCatching {
+            filterConnectionRows(rows, "fixture", emptyMap()) {
+                if (++checks == 2) throw java.util.concurrent.CancellationException()
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is java.util.concurrent.CancellationException)
+        assertEquals(129, read)
+    }
+
+    @Test fun cappedConnectionCountsNeverDescribeTheFirstPageAsTheWholePopulation() {
+        assertEquals("500/700", connectionCountText(500, 200, 500))
+        assertEquals("10/700", connectionCountText(500, 200, 10))
+        assertEquals("…/700", connectionCountText(500, 200, null))
+        assertEquals("23", connectionCountText(23, 0, 23))
+        assertEquals("0/23", connectionCountText(23, 0, 0))
     }
 
     private fun row(id: String, uid: Int, process: String = "", destination: String = "", rule: String = "") =

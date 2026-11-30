@@ -54,4 +54,5 @@
     <string name="backup_read_legacy_password">Ältere Sicherung nur mit den ersten 128 Zeichen des Passworts lesen</string>
     <string name="group_editor_unlisted_members">Ausgewählte Knoten, die in der aktuellen Liste fehlen</string>
     <string name="backup_picker_interrupted">Sicherungsvorgang unterbrochen. Passwort erneut eingeben und die Datei erneut auswählen.</string>
+    <string name="chain_repair_failed">Die Reparatur des Einstiegsknotens ist fehlgeschlagen. Die Messwerte bestätigen keine Reparatur.</string>
 </resources>

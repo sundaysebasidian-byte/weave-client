@@ -58,4 +58,5 @@
     <string name="backup_read_legacy_password">قراءة نسخة احتياطية قديمة باستخدام أول 128 حرفًا فقط من كلمة المرور</string>
     <string name="group_editor_unlisted_members">العُقد المحددة غير الموجودة في القائمة الحالية</string>
     <string name="backup_picker_interrupted">توقفت عملية النسخ الاحتياطي. أدخل كلمة المرور واختر الملف مرة أخرى.</string>
+    <string name="chain_repair_failed">تعذّر إكمال إصلاح نقطة الدخول. لا تؤكد القياسات أدناه نجاح الإصلاح.</string>
 </resources>

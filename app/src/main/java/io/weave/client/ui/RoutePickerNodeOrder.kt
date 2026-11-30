@@ -25,14 +25,13 @@ internal fun rememberRankedPickerNodes(
     val providerRows = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId) }
     val rank = remember(providerRows, health, favorites, favoritesOnly) {
         { checkActive: () -> Unit ->
-            val candidates = Iterable {
-                providerRows.get(checkActive).asSequence().filterIndexed { index, _ ->
-                    if (index % 128 == 0) checkActive()
-                    true
-                }.iterator()
-            }
             val score: ((String) -> Int?)? = if (health.isEmpty) null else { name -> health[name]?.qualityScoreMs }
-            orderRoutePickerNodes(candidates, favorites, favoritesOnly, "", score)
+            if (favoritesOnly && favorites.isEmpty()) emptyList()
+            else {
+                val candidates = providerRows.get(checkActive)
+                orderRoutePickerNodes(candidates, favorites, favoritesOnly, "",
+                    checkActive.takeIf { candidates.size > 512 }, score)
+            }
         }
     }
     val ranked = rememberNodeProjection(nodes.size, scope, rank)
@@ -62,8 +61,9 @@ internal fun <T> rememberNodeProjection(
     scope: Any,
     project: (() -> Unit) -> T,
     debounceMillis: Long = 0,
+    asyncAbove: Int = 512,
 ): T? {
-    if (size <= 512) return remember(project) { project {} }
+    if (size <= asyncAbove) return remember(project) { project {} }
     val result = produceState<Pair<Any, T>?>(null, scope, project) {
         if (debounceMillis > 0) delay(debounceMillis)
         val projected = withContext(Dispatchers.Default) { project { ensureActive() } }
@@ -78,22 +78,44 @@ internal fun orderRoutePickerNodes(
     favorites: Set<String>,
     favoritesOnly: Boolean,
     query: String,
+    checkActive: (() -> Unit)? = null,
     scoreFor: ((rawName: String) -> Int?)?,
 ): List<ProxyNode> {
     if (favoritesOnly && favorites.isEmpty()) return emptyList()
     val hasQuery = query.isNotBlank()
     // Before a health run (with no favorites), the only ordering key is the name.
-    if (scoreFor == null && favorites.isEmpty() && !hasQuery) return nodes.sortedBy { it.name }
+    if (scoreFor == null && favorites.isEmpty() && !hasQuery) {
+        if (checkActive == null) return nodes.sortedBy { it.name }
+        val ordered = ArrayList<ProxyNode>()
+        for ((index, node) in nodes.withIndex()) {
+            if (index % 128 == 0) checkActive()
+            ordered.add(node)
+        }
+        ordered.sortWith(checkingOrder(compareBy { it.name }, checkActive))
+        checkActive()
+        return ordered
+    }
     val isFavorite = favoritePickerKeys(favorites)
     val ranked = ArrayList<RankedPickerNode>()
-    for (node in nodes) {
+    for ((index, node) in nodes.withIndex()) {
+        if (checkActive != null && index % 128 == 0) checkActive()
         if (hasQuery && !node.name.contains(query, ignoreCase = true)) continue
         val favorite = isFavorite(node)
         if (favoritesOnly && !favorite) continue
         ranked.add(RankedPickerNode(node, favorite, scoreFor?.invoke(node.name)))
     }
-    ranked.sortWith(ROUTE_PICKER_ORDER)
+    ranked.sortWith(if (checkActive == null) ROUTE_PICKER_ORDER else checkingOrder(ROUTE_PICKER_ORDER, checkActive))
+    checkActive?.invoke()
     return ranked.map { it.node }
+}
+
+/** Abandon an obsolete sort before it can consume a full worker time slice. */
+private fun <T> checkingOrder(order: Comparator<T>, checkActive: () -> Unit): Comparator<T> {
+    var compared = 0
+    return Comparator { first, second ->
+        if (compared++ % 128 == 0) checkActive()
+        order.compare(first, second)
+    }
 }
 
 private fun favoritePickerKeys(favorites: Set<String>): (ProxyNode) -> Boolean {

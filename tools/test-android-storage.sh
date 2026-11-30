@@ -124,6 +124,9 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
+  io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
+  io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal
   io.weave.client.ui.LocalEvidenceJourneyTest#resolverHistorySavesOnlyAfterAnExplicitClickAndClears
   io.weave.client.ui.LocalEvidenceJourneyTest#linkRefreshChangesOnlyLocalEvidence
@@ -150,6 +153,7 @@ quality_cases=(
   io.weave.client.policy.PolicyModuleImportIntegrationTest#higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack
   io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
+  io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows
   io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes
   io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange
   io.weave.client.data.LocalNetworkEvidenceStoreTest#renamingDoesNotChangeAuthorityOrReviveExpiredOrRevokedGrants

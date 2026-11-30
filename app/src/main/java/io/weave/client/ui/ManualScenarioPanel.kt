@@ -42,13 +42,29 @@ internal fun ManualScenarioPanel(subscription: Subscription, nodes: List<ProxyNo
         health.subscriptionId == subscription.id && !health.running && health.error == null &&
         (subscription.updatedAtMillis ?: 0L) <= (checked ?: 0L) &&
         !(quota != null && quota.totalBytes > 0 && quota.usedBytes >= quota.totalBytes)
-    val names = remember(nodes, subscription.id) {
-        nodes.filter { it.subscriptionId == subscription.id }.groupingBy { it.name }.eachCount().filterValues { it == 1 }.keys
-    }
-    val result = remember(available, names, selected, health.nodes) {
-        if (available) selected.candidate(health.nodes, names) else null
+    val result = if (!available || selected == ManualScenario.VIDEO || selected == ManualScenario.DOWNLOAD) null else {
+        val scope = remember(nodes, subscription.id, selected, health.nodes) { Any() }
+        val project = remember(scope) { { check: () -> Unit ->
+            val unique = uniqueScenarioNodeNames(nodes, subscription.id, check)
+            selected.candidate(health.nodes, unique)
+        } }
+        rememberNodeProjection(maxOf(nodes.size, health.nodes.size), scope, project)
     }
     Text(result?.let { "${it.name} · ${it.successfulSamples}/${it.samples} · p50 ${it.latencyMs} ms · p95 ${it.p95LatencyMs} ms" +
         (if (selected == ManualScenario.GAMING) " · Δ ${it.jitterMs} ms" else "") } ?: copy("缺少实测依据"), translate = false)
     Text("仅参考探测延迟；服务可用性、UDP 和带宽未验证。", style = MaterialTheme.typography.bodySmall)
+}
+
+/** A third matching name is still ambiguous. Names from another provider do not affect this one. */
+internal fun uniqueScenarioNodeNames(nodes: List<ProxyNode>, provider: String, check: () -> Unit): Set<String> {
+    val unique = HashSet<String>()
+    val duplicates = HashSet<String>()
+    for ((index, node) in nodes.withIndex()) {
+        if (index % 128 == 0) check()
+        if (node.subscriptionId == provider && node.name !in duplicates && !unique.add(node.name)) {
+            duplicates.add(node.name)
+            unique.remove(node.name)
+        }
+    }
+    return unique
 }

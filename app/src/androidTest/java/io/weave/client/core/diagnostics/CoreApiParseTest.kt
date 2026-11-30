@@ -49,4 +49,17 @@ class CoreApiParseTest {
         assertEquals(10123, connection.uid)
         assertEquals(listOf("weave:abc:Tokyo", "DEFAULT"), connection.chain)
     }
+
+    @Test fun reportsTruncationWithoutParsingPastTheDisplayedLimit() {
+        fun snapshot(n: Int): CoreConnectionsSnapshot {
+            val items = org.json.JSONArray()
+            repeat(n) { items.put(JSONObject().put("id", "row-$it")) }
+            return CoreApi.parseConnections(JSONObject().put("connections", items))
+        }
+        assertEquals(0, snapshot(500).uninspected)
+        val big = snapshot(620)
+        assertEquals(500, big.connections.size)
+        assertEquals("row-499", big.connections.last().id)
+        assertEquals(120, big.uninspected)
+    }
 }

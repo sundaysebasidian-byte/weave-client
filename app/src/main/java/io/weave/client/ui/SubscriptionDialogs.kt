@@ -827,7 +827,7 @@ private fun LanExportActiveSection(
 }
 
 /** Marks one-time transfer keys as sensitive and removes our copy after a short grace period. */
-private fun copySensitiveText(context: Context, label: String, value: String) {
+internal fun copySensitiveText(context: Context, label: String, value: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val copy = SensitiveClipboardCopy()
     val clip = ClipData.newPlainText(label, value).apply {

@@ -8,6 +8,11 @@ class RouteTargetAvailabilityTest {
     private val usable = Subscription("b", "B", 1)
     private val node = ProxyNode("still-available", "Fixture", "", usable.id, "http", null)
 
+    @Test fun aRemovedLastGroupIsNotAnAvailableExit() {
+        val target = RouteTarget(RouteKind.GROUP, "Removed", groupId = "removed")
+        assertFalse(target.hasLiveSubscriptionExit(emptyList(), emptyList(), emptyList()))
+    }
+
     @Test fun checksNodeWithinSelectedLiveSubscriptionBeforeWriting() {
         val subscriptions = listOf(metadataOnly, usable)
         assertTrue(RouteTarget(RouteKind.FIXED, "", usable.id, node.id).hasLiveSubscriptionExit(subscriptions, listOf(node)))

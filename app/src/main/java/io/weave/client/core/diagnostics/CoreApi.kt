@@ -44,6 +44,7 @@ data class CoreConnectionsSnapshot(
     val connections: List<CoreConnection>,
     val uploadTotal: Long,
     val downloadTotal: Long,
+    val uninspected: Int = 0,
 )
 
 internal fun List<CoreConnection>.latestFirst(): List<CoreConnection> {
@@ -394,7 +395,7 @@ class CoreApi(private val context: Context) {
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
-                json.optLong("downloadTotal").coerceAtLeast(0))
+                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
         }
 
         private const val MAX_CONNECTIONS = 500

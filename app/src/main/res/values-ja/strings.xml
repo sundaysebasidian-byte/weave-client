@@ -53,4 +53,5 @@
     <string name="backup_read_legacy_password">パスワードの先頭 128 文字だけで旧版のバックアップを読み込む</string>
     <string name="group_editor_unlisted_members">現在の一覧にない選択済みノード</string>
     <string name="backup_picker_interrupted">バックアップ操作が中断されました。パスワードを再入力し、ファイルを選び直してください。</string>
+    <string name="chain_repair_failed">入口の修復は完了しませんでした。以下の測定結果は修復の成功を示すものではありません。</string>
 </resources>

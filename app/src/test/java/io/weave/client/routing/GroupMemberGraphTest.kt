@@ -1,5 +1,6 @@
 package io.weave.client.routing
 
+import io.weave.client.domain.ProxyNode
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,6 +13,28 @@ class GroupMemberGraphTest {
     private val a = listOf(GroupNode("one","Asia Fast","SS"),GroupNode("two","Asia slow","ss"),
         GroupNode("three","Asia Fast","VMESS")).associateBy { it.id }
     private val b = mapOf("one" to GroupNode("one", "Asia Fast","ss"))
+
+    @Test fun selectiveIndexKeepsProviderOrderAndDoesNotShareDuplicateNodeIds() {
+        val rows = listOf(
+            ProxyNode("other", "Before", "", "ignored", "ss", null),
+            ProxyNode("one", "Initial", "", "a", "ss", null),
+            ProxyNode("two", "Second", "", "a", "ss", null),
+            ProxyNode("one", "Changed", "", "a", "ss", null),
+            ProxyNode("one", "Changed", "", "offline", "ss", null),
+        )
+        val selected = filtered("live", MemberFilter("a"))
+        val offline = filtered("unavailable", MemberFilter("offline"))
+        val graph = groupGraph(listOf(selected, offline), rows, setOf("a"))
+        assertEquals(listOf(NodeRef("a", "one"), NodeRef("a", "two")), graph.resolve("live")!!.group.members)
+        assertNull(graph.resolve("unavailable"))
+        val superseded = filtered("old-name", MemberFilter("a", include = "Initial"))
+        assertNull(groupGraph(listOf(superseded), rows).resolve("old-name"))
+        val unopened = object : AbstractList<ProxyNode>() {
+            override val size = 10_000
+            override fun get(index: Int): ProxyNode = error("No group needs this catalog")
+        }
+        assertNull(groupGraph(listOf(offline), unopened, setOf("a")).resolve("unavailable"))
+    }
 
     @Test fun filtersExactProviderProtocolLiteralIncludesAndExcludesAndUpdatesOnNextCatalog() {
         val filter = filtered("filter",MemberFilter("a","ASIA","slow","sS"))

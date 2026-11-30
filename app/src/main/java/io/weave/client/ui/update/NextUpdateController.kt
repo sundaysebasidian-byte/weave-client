@@ -123,7 +123,8 @@ internal class NextUpdateController(
         release = candidate
         prefs.edit().putString("release", candidate?.let(::serialize)).apply()
         status = if (candidate != null) "AVAILABLE" else if (compatible) "CURRENT" else "NO_COMPATIBLE"
-        if (!manual) notice = candidate
+        // A newer manual result supersedes any unconsumed automatic notice.
+        notice = if (manual) null else candidate
     }
 
     fun dismissNotice(shown: NextRelease) {

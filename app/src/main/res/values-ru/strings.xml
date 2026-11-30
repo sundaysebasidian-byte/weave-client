@@ -56,4 +56,5 @@
     <string name="backup_read_legacy_password">Прочитать старую резервную копию, используя только первые 128 символов пароля</string>
     <string name="group_editor_unlisted_members">Выбранные узлы, которых нет в текущем списке</string>
     <string name="backup_picker_interrupted">Операция прервана. Повторно введите пароль и выберите файл.</string>
+    <string name="chain_repair_failed">Не удалось восстановить входной узел. Измерения ниже не подтверждают восстановление.</string>
 </resources>

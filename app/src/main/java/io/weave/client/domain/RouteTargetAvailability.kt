@@ -12,7 +12,7 @@ internal fun RouteTarget.hasLiveSubscriptionExit(
         subscriptions.any { it.id == subscriptionId && it.hasRuntimePayload } &&
         (kind == RouteKind.AUTO || nodeId != null && nodes.any { it.subscriptionId == subscriptionId && it.id == nodeId })
     RouteKind.GROUP -> groupId != null &&
-        (groups.isEmpty() || groupId in liveGroupNames(groups, subscriptions, nodes))
+        groupId in liveGroupNames(groups, subscriptions, nodes)
     RouteKind.DIRECT, RouteKind.BLOCK -> true
 }
 
@@ -30,12 +30,25 @@ internal fun liveGroupNames(
         val graph = io.weave.client.routing.groupGraph(groups,nodes,usableSubscriptions)
         return groups.filter { graph.resolve(it.id) != null }.associate { it.id to it.name }
     }
-    val liveNodes = nodes.asSequence()
-        .filter { it.subscriptionId in usableSubscriptions }
-        .mapTo(hashSetOf()) { io.weave.client.routing.NodeRef(it.subscriptionId, it.id) }
-    return buildMap(groups.size) {
-        for (group in groups) {
-            if (group.members.isNotEmpty() && group.nodeRefs.all { it in liveNodes }) put(group.id, group.name)
+    val candidates = groups.mapNotNull { group ->
+        if (group.members.isEmpty()) return@mapNotNull null
+        val refs = group.nodeRefs
+        if (refs.any { it.subscriptionId !in usableSubscriptions }) null else group to refs
+    }
+    if (candidates.isEmpty()) return emptyMap()
+
+    val pending = HashMap<String, MutableSet<String>>()
+    var remaining = 0
+    for ((_, refs) in candidates) for ((provider, id) in refs) {
+        if (pending.getOrPut(provider) { HashSet() }.add(id)) remaining++
+    }
+    // Only group references are needed; avoid one NodeRef allocation per catalog entry.
+    for (node in nodes) {
+        if (pending[node.subscriptionId]?.remove(node.id) == true && --remaining == 0) break
+    }
+    return buildMap(candidates.size) {
+        for ((group, refs) in candidates) {
+            if (refs.none { it.nodeId in pending.getValue(it.subscriptionId) }) put(group.id, group.name)
         }
     }
 }
