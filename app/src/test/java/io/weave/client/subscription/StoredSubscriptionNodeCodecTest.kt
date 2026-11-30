@@ -3,6 +3,7 @@ package io.weave.client.subscription
 import io.weave.client.lowerHex
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -18,6 +19,25 @@ class StoredSubscriptionNodeCodecTest {
             assertEquals(MessageDigest.getInstance("SHA-256").digest("$fingerprint\u0000$number".toByteArray()).lowerHex(8),
                 subscriptionNodeId(digest, fingerprint, number))
         }
+    }
+
+    @Test fun materializedIndexesShareOnlyCanonicalProtocolsAndRoundTripUnfamiliarOnes() {
+        val same = (1..3000).map { i -> decodeStoredSubscriptionNode(encodeStoredSubscriptionNode(StoredNode("id-$i", "東京", "vless")))!! }
+        same.forEach { assertSame(same[0].protocol, it.protocol) }
+        for (protocol in listOf("VLESS", "外部", "extended-abc", "http", "")) {
+            val node = StoredNode("id", "节点", protocol)
+            assertEquals(node, decodeStoredSubscriptionNode(encodeStoredSubscriptionNode(node)))
+        }
+        assertEquals("ss", decodeStoredSubscriptionNode("id.Tg.c3M=")?.protocol)
+    }
+
+    @Test fun unreadableStoredTextCannotPretendToBeALiteralReplacementCharacter() {
+        // A valid stored label may contain U+FFFD. Truncated UTF-8 in either field is not that label.
+        val literal = StoredNode("id", "東京�", "custom�")
+        assertEquals(literal, decodeStoredSubscriptionNode(encodeStoredSubscriptionNode(literal)))
+        val bytes = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0xe2.toByte(), 0x82.toByte()))
+        assertNull(decodeStoredSubscriptionNode("id.$bytes.c3M"))
+        assertNull(decodeStoredSubscriptionNode("id.Tg.$bytes"))
     }
 
     @Test fun duplicateLegacyIdsSelectTheSameNodeAsStableNameSorting() {

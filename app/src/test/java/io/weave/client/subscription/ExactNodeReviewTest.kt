@@ -19,6 +19,17 @@ class ExactNodeReviewTest {
         assertFalse(r.toString().contains("not-a-secret"))
         assertFalse(r.toString().contains("fixture.invalid"))
     }
+    @Test fun distinctKeysStaySeparateAfterARejectedPartialRow() {
+        val scan = ExactNodeReview()
+        repeat(1000) { scan.add("first","one",a + ("port" to it)) }
+        scan.add("skipped","two",a + ("password" to "x".repeat(3000)))
+        repeat(1000) { scan.add("second","two",a + ("port" to it)) }
+        val result = scan.report(false)
+        assertEquals(1000,result.groups.size)
+        assertTrue(result.groups.all { it.size == 2 })
+        assertEquals(1,result.skipped)
+    }
+
     @Test fun unknownFieldsAndReferencesAlwaysRemainSeparateAndLimitsHold() {
         val scan = ExactNodeReview()
         for (id in listOf("1","2")) {

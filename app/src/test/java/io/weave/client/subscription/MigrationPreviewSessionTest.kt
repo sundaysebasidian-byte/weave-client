@@ -5,6 +5,26 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class MigrationPreviewSessionTest {
+    @Test fun delayedImportCannotReplaceNewerPreviewOrResurrectDismissedCatalogue() {
+        val gate = MigrationRequestGate()
+        val session = ClientSourceSession()
+        val old = gate.begin { session.clear() }.first
+        val fresh = gate.begin { session.clear() }.first
+        val record = ClientSourceRecord(ClientSourceEntry("selected", "selected"), "local://fixture") { "only selected" }
+        val current = gate.publish(fresh) { session.prepare("current", listOf(record)) }
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            gate.publish(old) { session.prepare("obsolete", emptyList()) }
+        }
+        gate.ifCurrent(old) { session.clear() }
+        assertEquals(listOf(record), session.select(current.token, setOf("selected")))
+        assertThrows(IllegalArgumentException::class.java) { gate.begin { session.select("stale", setOf("selected")) } }
+        gate.publish(fresh) { assertEquals(listOf(record), session.select(current.token, setOf("selected"))) }
+        gate.begin { session.clear() }
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            gate.publish(fresh) { session.prepare("resurrected", emptyList()) }
+        }
+    }
+
     private val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = { error("Offline fixture must not fetch") }), SubscriptionPayloadParser())
     private val clash = "proxies: [{name: fixture, type: http, server: example.test, port: 8080}]\nexternal-controller: 0.0.0.0:9090\n"
     private suspend fun prepared(body: String = clash) = pipeline.prepare(body, "local://fixture")

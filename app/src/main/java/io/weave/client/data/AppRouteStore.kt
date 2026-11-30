@@ -2,7 +2,6 @@ package io.weave.client.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -29,17 +28,15 @@ class AppRouteStore(context: Context) {
             val packages = preferences.getStringSet(KEY_PACKAGES, emptySet()).orEmpty()
             val ranked = ArrayList<NamedRoute>(packages.size)
             for (packageName in packages) {
-                val route = read(preferences, packageName) ?: continue
+                val route = read(preferences, packageName)
+                if (route == null) {
+                    check(!strict) { "应用分流无法完整读取，已停止备份" }
+                    continue
+                }
                 ranked.add(NamedRoute(route.appName.lowercase(), route))
             }
             ranked.sortBy { it.name }
-            val records = ranked.map { it.route }
-            if (strict) {
-                check(records.mapTo(linkedSetOf()) { it.packageName } == packages) {
-                    "应用分流无法完整读取，已停止备份"
-                }
-            }
-            return records
+            return ranked.map { it.route }
         }
 
         private data class NamedRoute(val name: String, val route: AppRoute)
@@ -76,7 +73,7 @@ class AppRouteStore(context: Context) {
             val packages = routes.mapTo(linkedSetOf()) { it.packageName }
             val preferences = acquire()
             val removedPackages = preferences.getStringSet(KEY_PACKAGES, emptySet()).orEmpty() - packages
-            preferences.edit(commit = true) {
+            val editor = preferences.edit().apply {
                 putStringSet(KEY_PACKAGES, packages)
                 removedPackages.forEach { packageName ->
                     ROUTE_FIELDS.forEach { field ->
@@ -94,6 +91,7 @@ class AppRouteStore(context: Context) {
                     putString(key(route.packageName, "group"), route.target.groupId)
                 }
             }
+            check(editor.commit()) { "应用分流未能保存" }
         }
 
         private fun key(packageName: String, field: String) = "route.$packageName.$field"

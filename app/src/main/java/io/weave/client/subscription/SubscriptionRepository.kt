@@ -44,29 +44,36 @@ class SubscriptionRepository(
     @Volatile private var pendingUpdate: PendingUpdate? = null
     private val reviewGate = Any()
     private var reviewGeneration = 0L
+    private val migrationGate = MigrationRequestGate()
     private val migrationPreview = MigrationPreviewSession()
     private val clientSources = ClientSourceSession()
     private val migrationBatch = MigrationBatchSession()
     private val cmfaSource = CmfaDocumentsSource(contentResolver, localReader)
 
     suspend fun listCmfaSubscriptions(tree: Uri): ClientSourceCatalogue = withContext(Dispatchers.IO) {
-        discardClientSources()
-        try { clientSources.prepare("CMFA", cmfaSource.catalogue(tree)) }
+        val ticket = beginMigration()
+        try {
+            val records = cmfaSource.catalogue(tree)
+            migrationGate.publish(ticket) { clientSources.prepare("CMFA", records) }
+        }
         catch (error: SecurityException) { throw SubscriptionImportException("无法读取所选订阅文件") }
     }
 
     suspend fun listKaringSubscriptions(uri: Uri): ClientSourceCatalogue = withContext(Dispatchers.IO) {
-        discardClientSources()
+        val ticket = beginMigration()
         try {
             val records = contentResolver.openInputStream(uri)?.use { KaringBackupSource().catalogue(it) }
                 ?: throw SubscriptionImportException("无法读取所选订阅文件")
-            clientSources.prepare("Karing", records)
+            migrationGate.publish(ticket) { clientSources.prepare("Karing", records) }
         } catch (error: SecurityException) { throw SubscriptionImportException("无法读取所选订阅文件") }
     }
 
     suspend fun previewClientSourceSelection(token: String, selected: Set<String>): MigrationBatchPreview = withContext(Dispatchers.IO) {
-        migrationBatch.clear()
-        val records = clientSources.select(token, selected)
+        val (ticket, records) = migrationGate.begin {
+            val records = clientSources.select(token, selected)
+            migrationBatch.clear()
+            records
+        }
         var remaining = 20 * 1024 * 1024
         val prepared = records.map { record ->
             val payload = record.read()
@@ -76,49 +83,57 @@ class SubscriptionRepository(
             require(record.expectedNodes == null || record.expectedNodes == normalized.counts.imported) { "订阅规范化前后节点不一致，已停止保存" }
             PreparedSourceMigration(record.entry.name, record.source, normalized)
         }
-        migrationBatch.prepare(prepared)
+        migrationGate.publish(ticket) { migrationBatch.prepare(prepared) }
     }
 
     suspend fun applyClientSourceSelection(token: String): List<Subscription> = withContext(Dispatchers.IO) {
-        val records = migrationBatch.consume(token)
+        val (ticket, records) = migrationGate.begin { migrationBatch.consume(token) }
         val saved = store.saveNewBatch(records.map { NewSubscriptionBatchEntry(it.name, it.source,
             it.prepared.first, it.prepared.second, it.prepared.counts) }, currentCoroutineContext())
-        clientSources.clear()
+        migrationGate.ifCurrent(ticket) { clientSources.clear() }
         saved.map { toDomain(it) }
     }
 
-    fun discardClientSources() { clientSources.clear(); migrationBatch.clear(); migrationPreview.clear() }
+    private fun beginMigration() = migrationGate.begin {
+        clientSources.clear(); migrationBatch.clear(); migrationPreview.clear()
+    }.first
+
+    fun discardClientSources() { beginMigration() }
 
     suspend fun previewMigrationFile(name: String, uri: Uri): MigrationPreview = withContext(Dispatchers.IO) {
-        discardClientSources()
+        val ticket = beginMigration()
         val payload = contentResolver.openInputStream(uri)?.use(localReader::read)
             ?: throw SubscriptionImportException("无法读取所选订阅文件")
-        migrationPreview.prepare(importedSubscriptionName(name, displayName(uri)), LOCAL_IMPORT_SOURCE,
-            prepareRuntimePayload(payload, LOCAL_IMPORT_SOURCE))
+        val display = importedSubscriptionName(name, displayName(uri))
+        val prepared = prepareRuntimePayload(payload, LOCAL_IMPORT_SOURCE)
+        migrationGate.publish(ticket) { migrationPreview.prepare(display, LOCAL_IMPORT_SOURCE, prepared) }
     }
 
     suspend fun previewMigrationText(name: String, input: String): MigrationPreview = withContext(Dispatchers.IO) {
-        discardClientSources()
+        val ticket = beginMigration()
         val value = input.trim()
         require(utf8SizeUpTo(value, MAX_INLINE_BYTES) != null) { "粘贴内容超过 5 MiB 限制" }
         if (qrDecoder.isRemoteLink(value)) {
             val link = qrDecoder.decode(value) as QrSubscriptionInput.RemoteUrl
             val fetched = safeFetcher.fetch(link.url)
             val source = SubscriptionRequestCompatibility.adapt(java.net.URI(link.url)).toString()
-            migrationPreview.prepare(importedSubscriptionName(name, null), source,
-                prepareRuntimePayload(fetched.body, fetched.finalUri.toString()), fetched)
+            val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
+            migrationGate.publish(ticket) {
+                migrationPreview.prepare(importedSubscriptionName(name, null), source, prepared, fetched)
+            }
         } else {
-            migrationPreview.prepare(importedSubscriptionName(name, null), INLINE_IMPORT_SOURCE,
-                prepareRuntimePayload(value, INLINE_IMPORT_SOURCE))
+            val prepared = prepareRuntimePayload(value, INLINE_IMPORT_SOURCE)
+            migrationGate.publish(ticket) { migrationPreview.prepare(importedSubscriptionName(name, null), INLINE_IMPORT_SOURCE, prepared) }
         }
     }
 
     fun discardMigrationPreview() = discardClientSources()
 
     suspend fun applyMigrationPreview(token: String): Subscription = withContext(Dispatchers.IO) {
-        val pending = migrationPreview.consume(token)
+        val pending = migrationGate.begin { migrationPreview.consume(token) }.second
         val saved = store.save(pending.preview.name, pending.source, pending.prepared.first,
-            pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.fetched?.remoteMetadata)
+            pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.fetched?.remoteMetadata,
+            coroutine = currentCoroutineContext())
         toDomain(saved)
     }
 

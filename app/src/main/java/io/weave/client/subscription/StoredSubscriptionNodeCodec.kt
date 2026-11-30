@@ -6,11 +6,24 @@ import java.util.Base64
 
 private val nodeEncoder = Base64.getUrlEncoder().withoutPadding()
 private val nodeDecoder = Base64.getUrlDecoder()
+// Node indexes typically repeat the same protocol thousands of times. Only reuse fixed, public tokens.
+private val encodedProtocols = listOf("vless", "vmess", "trojan", "ss", "ssr", "http", "socks5", "hysteria",
+    "hysteria2", "tuic", "wireguard", "anytls").associateWith { nodeEncoder.encodeToString(it.toByteArray(Charsets.UTF_8)) }
+private val decodedProtocols = encodedProtocols.entries.associate { it.value to it.key }
 
 internal fun encodeStoredSubscriptionNode(node: StoredNode): String {
     val name = nodeEncoder.encodeToString(node.name.toByteArray(Charsets.UTF_8))
-    val protocol = nodeEncoder.encodeToString(node.protocol.toByteArray(Charsets.UTF_8))
+    val protocol = encodedProtocols[node.protocol] ?: nodeEncoder.encodeToString(node.protocol.toByteArray(Charsets.UTF_8))
     return "${node.id}.$name.$protocol"
+}
+
+/** Do not let malformed UTF-8 silently turn into a different node name or lookup key. */
+private fun decodeNodeText(value: String): String {
+    val bytes = nodeDecoder.decode(value)
+    val text = bytes.toString(Charsets.UTF_8)
+    // Valid, intentionally entered replacement characters must remain portable.
+    require('\uFFFD' !in text || text.toByteArray(Charsets.UTF_8).contentEquals(bytes))
+    return text
 }
 
 internal fun decodeStoredSubscriptionNode(encoded: String): StoredNode? {
@@ -21,8 +34,8 @@ internal fun decodeStoredSubscriptionNode(encoded: String): StoredNode? {
     return runCatching {
         StoredNode(
             encoded.substring(0, first),
-            nodeDecoder.decode(encoded.substring(first + 1, second)).toString(Charsets.UTF_8),
-            nodeDecoder.decode(encoded.substring(second + 1)).toString(Charsets.UTF_8),
+            decodeNodeText(encoded.substring(first + 1, second)),
+            encoded.substring(second + 1).let { decodedProtocols[it] ?: decodeNodeText(it) },
         )
     }.getOrNull()
 }

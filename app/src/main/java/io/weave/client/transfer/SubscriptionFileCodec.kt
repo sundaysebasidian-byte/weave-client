@@ -38,14 +38,54 @@ internal object SubscriptionFileCodec {
         return entries.map { (name, text) ->
             val id = requireNotNull(entryName.matchEntire(name)).groupValues[1]
             require(text.length in 3..7_100_000 && text.first() == '"' && text.last() == '"')
-            val data = Base64.getDecoder().decode(text.substring(1, text.lastIndex))
+            val data = decodeQuotedPacket(text, MAX_TOTAL - total)
             try {
                 total += data.size
-                require(total <= MAX_TOTAL)
                 LanTransferCodec.decode(data).single().copy(id = id).also {
                     validateItem(it, identities)
                 }
             } finally { data.fill(0) }
+        }
+    }
+
+    /** The archive already owns the JSON string. Avoid a second full string and encoded byte array. */
+    private fun decodeQuotedPacket(text: String, remaining: Int): ByteArray {
+        val end = text.lastIndex
+        val count = end - 1
+        var unpadded = count
+        if (text[end - 1] == '=') {
+            unpadded--
+            if (count > 1 && text[end - 2] == '=') unpadded--
+        }
+        val size = unpadded * 3 / 4
+        require(size <= remaining)
+        val decoder = Base64.getDecoder()
+        val block = 16 * 1024 // A multiple of four; no split Base64 quantum.
+        if (count <= block) return decoder.decode(text.substring(1, end))
+        val result = ByteArray(size)
+        val encoded = ByteArray(block)
+        val decoded = ByteArray(block / 4 * 3)
+        var pos = 1
+        var written = 0
+        try {
+            while (pos < end) {
+                val n = minOf(block, end - pos)
+                for (i in 0 until n) {
+                    val c = text[pos + i]
+                    require(c.code < 128 && (c != '=' || pos + i >= 1 + unpadded))
+                    encoded[i] = c.code.toByte()
+                }
+                val bytes = decoder.decode(if (n == block) encoded else encoded.copyOf(n), decoded)
+                require(bytes <= size - written)
+                decoded.copyInto(result, written, 0, bytes)
+                written += bytes
+                pos += n
+            }
+            require(written == size)
+            return result
+        } finally {
+            decoded.fill(0)
+            encoded.fill(0)
         }
     }
 

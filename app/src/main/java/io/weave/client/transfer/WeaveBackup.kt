@@ -26,7 +26,6 @@ import io.weave.client.routing.LocalRouteRule
 import io.weave.client.routing.LocalRouteRuleStore
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleType
-import io.weave.client.routing.NodeRef
 import io.weave.client.routing.CustomProxyGroupValidator
 import io.weave.client.routing.LocalRouteRuleValidator
 import io.weave.client.routing.RemoteRuleSet
@@ -143,8 +142,9 @@ class WeaveBackup(
             if (version == 2) setOf(POLICIES) else emptySet()
         require(entries.keys == required) { "备份内容缺失或包含未知数据" }
         val createdAt = manifest.getLong("createdAt").also { require(it > 0) { "备份时间无效" } }
-        fun array(name: String): List<JSONObject> {
+        fun array(name: String, limit: Int = Int.MAX_VALUE): List<JSONObject> {
             val array = JSONArray(entries.getValue(name))
+            require(array.length() <= limit) { "备份中的记录数超过上限" }
             return (0 until array.length()).map(array::getJSONObject)
         }
         fun unique(ids: List<String>) { require(ids.map(String::lowercase).distinct().size == ids.size) { "备份中存在重复记录" } }
@@ -154,17 +154,15 @@ class WeaveBackup(
             TransferSubscription(item.getString("name"), item.getString("source"), item.getString("payload"), id)
         }
         unique(subscriptions.map { it.id })
-        val groups = array(GROUPS).map { CustomProxyGroupValidator.normalize(readCustomProxyGroup(it)) }
-        require(groups.size <= CustomProxyGroupValidator.MAX_GROUPS)
+        val groups = array(GROUPS, CustomProxyGroupValidator.MAX_GROUPS).map { CustomProxyGroupValidator.normalize(readCustomProxyGroup(it)) }
         unique(groups.map { it.id })
-        val localRules = array(LOCAL_RULES).map { item ->
+        val localRules = array(LOCAL_RULES, LocalRouteRuleValidator.MAX_RULES).map { item ->
             LocalRouteRuleValidator.normalize(LocalRouteRule(item.getString("id"), LocalRuleType.valueOf(item.getString("type")),
                 item.getString("value"), LocalRuleAction.valueOf(item.getString("action")), boolean(item, "enabled"),
                 if (item.has("groupId")) item.getString("groupId") else null))
         }
-        require(localRules.size <= LocalRouteRuleValidator.MAX_RULES)
         unique(localRules.map { it.id })
-        val ruleSets = array(RULE_SETS).map { item ->
+        val ruleSets = array(RULE_SETS, RuleSetParser.MAX_SETS).map { item ->
             val set = RemoteRuleSet(id = item.getString("id"), name = item.getString("name"), url = item.getString("url"),
                 behavior = RuleSetBehavior.valueOf(item.getString("behavior")),
                 action = LocalRuleAction.valueOf(item.getString("action")), enabled = boolean(item, "enabled"))
@@ -172,8 +170,8 @@ class WeaveBackup(
             val list = item.getJSONArray("entries")
             set to RuleSetParser.parse((0 until list.length()).joinToString("\n") { list.getString(it) }, set.behavior)
         }
-        require(ruleSets.size <= RuleSetParser.MAX_SETS)
         unique(ruleSets.map { it.first.id })
+        requireBackupRuleCapacity(ruleSets.asSequence().filter { it.first.enabled }.map { it.second.size })
         val routes = array(ROUTES).map(::decodeRoute)
         require(routes.all { PACKAGE_NAME.matches(it.packageName) && it.appName.isNotBlank() }) { "备份中的应用分流无效" }
         // PackageManager and AppRouteStore use exact Android application IDs.
@@ -217,27 +215,14 @@ class WeaveBackup(
     }
 
     private fun validateReferences(content: Content) {
-        val subscriptions = repository.loadMetadata().mapTo(mutableSetOf()) { it.id }
-        val nodeRows = repository.loadNodes()
-        val nodes = nodeRows.mapTo(mutableSetOf()) { NodeRef(it.subscriptionId, it.id) }
-        val groupIds = content.groups.mapTo(mutableSetOf()) { it.id }
-        if (content.groups.any(CustomProxyGroup::advanced)) {
-            val graph = io.weave.client.routing.groupGraph(content.groups,nodeRows,subscriptions)
-            require(content.groups.all { graph.resolve(it.id) != null }) { context.getString(io.weave.client.R.string.advanced_group_invalid) }
-        }
-        content.groups.forEach { group ->
-            require(group.nodeRefs.all { it in nodes }) { "备份策略组引用的节点已不存在" }
-        }
-        fun validate(target: RouteTarget) {
-            require(when (target.kind) {
-                RouteKind.AUTO -> target.subscriptionId in subscriptions
-                RouteKind.FIXED -> NodeRef(target.subscriptionId.orEmpty(), target.nodeId.orEmpty()) in nodes
-                RouteKind.GROUP -> target.groupId in groupIds
-                RouteKind.DIRECT, RouteKind.BLOCK -> true
-            }) { "备份分流引用的订阅、节点或策略组已不存在" }
-        }
-        content.routes.forEach { validate(it.target) }
-        content.settings.optJSONObject("defaultTarget")?.let { validate(decodeTarget(it)) }
+        validateRestoreReferences(
+            groups = content.groups,
+            targets = content.routes.asSequence().map { it.target } +
+                listOfNotNull(content.settings.optJSONObject("defaultTarget")?.let(::decodeTarget)).asSequence(),
+            loadSubscriptions = { repository.loadMetadata().mapTo(hashSetOf()) { it.id } },
+            loadNodes = repository::loadNodes,
+            invalidGroup = { context.getString(io.weave.client.R.string.advanced_group_invalid) },
+        )
     }
 
     private fun encodeTarget(target: RouteTarget) = JSONObject()
@@ -372,5 +357,14 @@ class WeaveBackup(
         val SETTINGS_KEYS = setOf("routingMode", "defaultTarget", "automaticStrategy", "strategyScope", "dnsTransport", "dnsProfile",
             "dnsRoutingMode", "customDns", "fakeIp", "ipv6Mode", "blockUdpStun", "domesticDirect", "palette", "autoUpdateHours",
             "autoUpdateUnmetered", "bypassDirectApps", "bootstrapDns", "favorites")
+    }
+}
+
+/** Mirror the store's enabled-only capacity at preview, before any restore transaction starts. */
+internal fun requireBackupRuleCapacity(enabledEntryCounts: Sequence<Int>) {
+    var remaining = RuleSetParser.MAX_TOTAL_ENTRIES
+    for (count in enabledEntryCounts) {
+        require(count in 0..remaining) { "已启用规则集合计超过 ${RuleSetParser.MAX_TOTAL_ENTRIES} 条上限" }
+        remaining -= count
     }
 }

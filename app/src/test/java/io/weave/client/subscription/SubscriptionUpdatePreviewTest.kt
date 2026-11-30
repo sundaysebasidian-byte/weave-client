@@ -28,8 +28,8 @@ class SubscriptionUpdatePreviewTest {
             var nextReads = 0
             val removed = unmatchedOccurrences(old, next,
                 { oldReads++; it.name to it.protocol }, { nextReads++; it.name to it.protocol })
-            assertEquals(old.size, oldReads)
-            assertEquals(next.size, nextReads)
+            assertEquals(if (next.isEmpty()) 0 else old.size, oldReads)
+            assertEquals(if (old.isEmpty()) 0 else next.size, nextReads)
             assertEquals(previousUnmatchedOccurrences(old, next.map { it.name to it.protocol }) {
                 it.name to it.protocol
             }.map { it.id }, removed.map { it.id })
@@ -85,6 +85,37 @@ class SubscriptionUpdatePreviewTest {
         for ((payload, source) in cases) {
             assertEquals(previousRevision(record, payload, source), subscriptionRevision(record, payload, source))
         }
+    }
+
+    @Test fun multiMegabyteRevisionPreservesLegacyBytesAtEveryUtf8Boundary() {
+        val record = StoredSubscription("id", "名称", 0, SubscriptionFormat.CLASH_YAML, emptyList(), true)
+        val payload = ("ab云🧶\uD800x\uDC00").repeat(160000)
+        assertEquals(previousRevision(record, payload, "local"), subscriptionRevision(record, payload, "local"))
+    }
+
+    @Test fun addingOrRemovingAnEntireCatalogueDoesNotExtractAnyMatchKeys() {
+        val nodes = (1..8192).toMutableList()
+        val result = unmatchedOccurrences(nodes, emptyList<Int>(), { error("redundant") }, { error("redundant") })
+        assertEquals(nodes, result)
+        nodes.clear()
+        assertEquals(8192, result.size)
+        assertTrue(unmatchedOccurrences(nodes, result, { error("redundant") }, { error("redundant") }).isEmpty())
+    }
+
+    @Test fun transferMatchingDecryptsEachCandidateOnceEvenAcrossSameNameSelections() {
+        val groups = mapOf("shared" to (0..70).toList(), "unselected" to listOf(100))
+        var reads = 0
+        val index = TransferSourceLookup(groups) {
+            reads++
+            check(it != 100)
+            if (it < 2) "duplicate" else "source-$it"
+        }
+        assertNull(index.match("missing", "source-4"))
+        assertEquals(0, reads)
+        for (i in 2..70) assertEquals(i, index.match("shared", "source-$i"))
+        assertNull(index.match("shared", "unavailable"))
+        assertThrows(IllegalStateException::class.java) { index.match("shared", "duplicate") }
+        assertEquals(71, reads)
     }
 
     private fun previousRevision(record: StoredSubscription, payload: String, source: String): String =

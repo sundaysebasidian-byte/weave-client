@@ -1,5 +1,7 @@
 package io.weave.client.subscription
 
+import io.weave.client.data.utf8SizeUpTo
+
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -38,7 +40,11 @@ internal object CmfaProviderSnapshot {
     fun materialize(input: String, readProvider: (String) -> String): String {
         val plain = ClashSubscriptionDocument.unwrap(input)
         val parsedRoot = ClashSubscriptionDocument.readRootWithKey(plain, "proxy-providers") ?: return input
-        var readBytes = input.toByteArray(Charsets.UTF_8).size.toLong()
+        var remaining = 20 * 1024 * 1024
+        fun account(text: String) {
+            remaining -= requireNotNull(utf8SizeUpTo(text, remaining)) { "订阅内容超过大小限制" }
+        }
+        account(input)
         val root = parsedRoot.toMutableMap()
         val providers = root["proxy-providers"] as? Map<*, *> ?: throw SubscriptionImportException("订阅节点集合格式无效")
         require(providers.size <= 16) { "订阅引用的节点集合过多" }
@@ -48,8 +54,7 @@ internal object CmfaProviderSnapshot {
             if (provider["type"]?.toString()?.lowercase() == "file") {
                 val path = safeProviderPath(provider["path"] as? String ?: "")
                 val childRaw = readProvider(path)
-                readBytes += childRaw.toByteArray(Charsets.UTF_8).size
-                require(readBytes <= 20L * 1024 * 1024) { "订阅内容超过大小限制" }
+                account(childRaw)
                 val child = ClashYamlCodec.read(ClashSubscriptionDocument.unwrap(childRaw))
                 require(!child.containsKey("proxy-providers")) { "不支持循环或多层节点集合" }
                 val nodes = ClashYamlCodec.nodes(child)

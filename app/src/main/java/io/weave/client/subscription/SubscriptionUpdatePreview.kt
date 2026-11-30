@@ -2,6 +2,9 @@ package io.weave.client.subscription
 
 import io.weave.client.lowerHex
 import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 
 /** Only this safe summary crosses into UI; candidate credentials remain in repository memory. */
 data class SubscriptionUpdatePreview(
@@ -22,6 +25,8 @@ internal fun <T, U, K> unmatchedOccurrences(
     key: (T) -> K,
     otherKey: (U) -> K,
 ): List<T> {
+    if (items.isEmpty()) return emptyList()
+    if (other.isEmpty()) return items.toList()
     val remaining = HashMap<K, Int>()
     for (item in other) {
         val value = otherKey(item)
@@ -36,22 +41,34 @@ internal fun <T, U, K> unmatchedOccurrences(
 
 internal fun subscriptionRevision(record: StoredSubscription, payload: String, source: String): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    digest.updateRevisionUtf8(record.toString())
-    digest.update(0.toByte())
-    digest.updateRevisionUtf8(source)
-    digest.update(0.toByte())
-    digest.updateRevisionUtf8(payload)
-
-    return digest.digest().lowerHex()
-}
-
-private fun MessageDigest.updateRevisionUtf8(value: String) {
-    var start = 0
-    while (start < value.length) {
-        var end = start + minOf(1024, value.length - start)
-        // Keep a supplementary character together across chunks.
-        if (end < value.length && value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
-        update(value.substring(start, end).toByteArray(Charsets.UTF_8))
-        start = end
+    val metadata = record.toString()
+    if (metadata.length <= 1024 && source.length <= 1024 && payload.length <= 1024) {
+        digest.update(metadata.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        digest.update(source.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        return digest.digest(payload.toByteArray(Charsets.UTF_8)).lowerHex()
     }
+    // Keep the exact replacement behavior of String.toByteArray even for unpaired surrogates.
+    val encoder = Charsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    val bytes = ByteBuffer.allocate(4096)
+    fun field(value: String) {
+        val input = CharBuffer.wrap(value)
+        encoder.reset()
+        do {
+            val result = encoder.encode(input, bytes, true)
+            digest.update(bytes.array(), 0, bytes.position())
+            bytes.clear()
+        } while (result.isOverflow)
+        check(encoder.flush(bytes).isUnderflow)
+        digest.update(bytes.array(), 0, bytes.position())
+        bytes.clear()
+    }
+    field(metadata)
+    digest.update(0.toByte())
+    field(source)
+    digest.update(0.toByte())
+    field(payload)
+    return digest.digest().lowerHex()
 }

@@ -5,6 +5,15 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class SourceCadenceTest {
+    @Test fun doesNotReadEncryptedSourcePreferencesAfterReachingMinimum() {
+        val never = sequence<SourceCadence> { error("no override can shorten this interval") }
+        assertEquals(6, SourceCadence.schedulerHours(6, never))
+        assertEquals(2, SourceCadence.schedulerHours(2, never))
+        val partial = sequence { yield(SourceCadence.PAUSED); yield(SourceCadence.SIX); error("wasted read") }
+        assertEquals(6, SourceCadence.schedulerHours(168, partial))
+        assertEquals(24, SourceCadence.schedulerHours(168, sequenceOf(SourceCadence.DAILY)))
+    }
+
     @Test fun disablingAlwaysOverridesAProviderPreference() {
         for (c in SourceCadence.entries) assertFalse(c.due(100, null, 0))
         assertFalse(SourceCadence.PAUSED.due(100, null, 6))
@@ -93,6 +102,18 @@ class SourceCadenceTest {
         val delivered = lowAgain.deliver(pending) { assertEquals("LOW:SOON:9000", it.key); true }
         assertEquals("LOW:SOON:9000", delivered)
         assertEquals(delivered, lowAgain.deliver(delivered) { error("stable retry was replayed") })
+    }
+
+    @Test fun aShortRenewalAfterExpiryWarnsOnceEvenWithoutAnInterveningQuietPoll() {
+        val expired = "LOW:EXPIRED:1000"
+        val renewed = SubscriptionAlert.evaluate(95,100,5000,2000)
+        val pending = renewed.deliver(expired) { assertEquals("OK:SOON:5000",it.key); false }
+        assertEquals(expired,pending)
+        val saved = renewed.deliver(pending) { assertEquals("OK:SOON:5000",it.key); true }
+        assertEquals("LOW:SOON:5000",saved)
+        assertEquals(saved,renewed.deliver(saved) { error("duplicate warning") })
+        // Extending the same not-yet-expired plan by a minute does not spam its warning.
+        assertEquals("LOW:SOON:6000",SubscriptionAlert.evaluate(95,100,6000,2000).deliver(saved) { error("duplicate warning") })
     }
 
     @Test fun quotaUsesActualIntegerBytesEvenAtExtremeValues() {

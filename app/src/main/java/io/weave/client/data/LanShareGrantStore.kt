@@ -1,6 +1,7 @@
 package io.weave.client.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.provider.Settings
 import io.weave.client.routing.NodeRef
@@ -43,7 +44,7 @@ internal class LanShareGrantStore(
         require(bytesPerSec in 1024..20 * 1024 * 1024)
         val bootId = boot()
         check(bootId >= 0)
-        val current = load()
+        val current = load(bootId)
         check(current.size < MAX_GRANTS)
         val expiry = now() + durationMs
         val token = UUID.randomUUID().toString().replace("-", "")
@@ -59,7 +60,7 @@ internal class LanShareGrantStore(
         val name = requireNotNull(GrantDisplayName.normalize(label))
         val bootId = boot()
         if (bootId < 0) return@access false
-        val current = load()
+        val current = load(bootId)
         val grant = current.firstOrNull { it.user == user } ?: return@access false
         if (grant.label != name) save(bootId, current.map { if (it.user == user) it.copy(label = name) else it })
         true
@@ -69,15 +70,12 @@ internal class LanShareGrantStore(
 
     fun remove(user: String): Unit = ProfileStorage.access(app) {
         val bootId = boot()
-        if (bootId >= 0) save(bootId, load().filterNot { it.user == user })
+        if (bootId >= 0) save(bootId, load(bootId).filterNot { it.user == user })
     }
 
-    private fun load(): List<LanShareGrant> {
-        val version = boot()
-        if (version < 0 || preferences.getInt(BOOT_KEY, -1) != version ||
-            preferences.getString(EPOCH_KEY, null) != ProfileStorage.restoreEpoch(app)
-        ) return emptyList()
-        val ciphertext = preferences.getString(CREDENTIALS_KEY, null) ?: return emptyList()
+    private fun load(version: Int = boot()): List<LanShareGrant> {
+        val ciphertext = activeGrantPayload(version, { preferences }) { ProfileStorage.restoreEpoch(app) }
+            ?: return emptyList()
         val value = JSONArray(secrets.decrypt(ciphertext, AAD).toString(Charsets.UTF_8))
         require(value.length() <= MAX_GRANTS)
         val elapsed = now()
@@ -112,6 +110,13 @@ internal class LanShareGrantStore(
     }
 
     companion object {
+        internal fun activeGrantPayload(boot: Int, acquire: () -> SharedPreferences, epoch: () -> String): String? {
+            if (boot < 0) return null
+            val snapshot = acquire()
+            if (snapshot.getInt(BOOT_KEY, -1) != boot || snapshot.getString(EPOCH_KEY, null) != epoch()) return null
+            return snapshot.getString(CREDENTIALS_KEY, null)
+        }
+
         const val PREFERENCES = "lan_share_grants_v1"
         const val PORT = 7891
         const val MAX_GRANTS = 8

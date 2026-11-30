@@ -16,6 +16,28 @@ class KaringBackupSourceTest {
     private fun group(id: String = "one", options: String = "") = """{"groupid":"$id","remark":"Synthetic","servers":[{"type":"socks","tag":"Fixture","server":"127.0.0.1","server_port":1080$options}]}"""
     private fun backup(items: String): ByteArray = zip("karing_subscribe.json" to "{\"items\":[$items]}".toByteArray())
 
+    @Test fun archiveIndexAcceptsUtf8BomAndRejectsInvalidBytesWithoutReadingCopies() {
+        val text = "\uFEFF{\"items\":[${group()}]}"
+        val valid = zip("other.dat" to ByteArray(32000), "karing_subscribe.json" to text.toByteArray())
+        assertTrue(KaringBackupSource().catalogue(valid.inputStream()).single().entry.available)
+        val broken = zip("karing_subscribe.json" to (text.toByteArray() + 0xFF.toByte()))
+        assertThrows(SubscriptionImportException::class.java) { KaringBackupSource().catalogue(broken.inputStream()) }
+    }
+
+    @Test fun largeMixedSchemaKeepsUnsupportedRecordsUnavailable() {
+        val tls = ""","tls":{"enabled":true,"server_name":"fixture.test","insecure":false}"""
+        val rows = (0 until 100).joinToString(",") { group(it.toString(), if (it % 2 == 0) tls else ""","tls":{"insecure":"no"}""") }
+        val catalogue = KaringBackupSource().catalogue(backup(rows).inputStream())
+        assertEquals((0 until 100).map { it % 2 == 0 }, catalogue.map { it.entry.available })
+    }
+
+    @Test fun nestedJsonRoundTripsUnicodeControlsAndPreservesOrdering() {
+        val text = linkedMapOf("名字" to listOf("\u0000\u001f\t\n\r\\\"", "🪢"), "flags" to mapOf("x" to false))
+        assertEquals(text, ClashYamlCodec.read(KaringDataJson.encode(text)))
+        assertTrue(KaringDataJson.encode(text).startsWith("{\"名字\":"))
+        assertThrows(IllegalArgumentException::class.java) { KaringDataJson.encode(listOf(Double.NaN)) }
+    }
+
     @Test fun catalogueAgreesWithTheImportConverterOnRequiredServerDetails() = runBlocking<Unit> {
         val required = mapOf(
             "http" to emptyMap(), "socks" to emptyMap(),

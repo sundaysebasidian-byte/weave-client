@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackupCodecTest {
+    @Test fun unicodeCrossesWriterWindowsWithoutLeakingToNextEntry() {
+        val entries = linkedMapOf("a.json" to ("a".repeat(8191) + "🧶").repeat(8), "b.json" to "", "c.json" to "終")
+        val pass = "roundtrip fixture".toCharArray()
+        assertEquals(entries, BackupCodec.decrypt(BackupCodec.encrypt(entries, pass, iterations = 100000), pass))
+    }
+
     private val entries = mapOf("manifest.json" to "{\"format\":\"weave-backup\"}", "routes.json" to "[]")
     private val passphrase = "correct horse".toCharArray()
 

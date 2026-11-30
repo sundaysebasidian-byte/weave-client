@@ -47,3 +47,23 @@ internal class MigrationPreviewSession(private val clock: () -> Long = System::n
 
     @Synchronized fun clear() { pending = null }
 }
+
+/** A slow file, fetch, or provider parse cannot replace a later preview or resurrect a dismissed one. */
+internal class MigrationRequestGate {
+    private var revision = 0L
+
+    @Synchronized fun <T> begin(reset: () -> T): Pair<Long, T> {
+        val value = reset() // A stale selection token must not invalidate the current request.
+        return ++revision to value
+    }
+
+    @Synchronized fun <T> publish(ticket: Long, publish: () -> T): T {
+        if (ticket != revision) throw java.util.concurrent.CancellationException("订阅预览已取消或替换")
+        return publish()
+    }
+
+    /** A successful old save must not dismiss a newer catalogue while its write was in flight. */
+    @Synchronized fun ifCurrent(ticket: Long, action: () -> Unit) {
+        if (revision == ticket) action()
+    }
+}
