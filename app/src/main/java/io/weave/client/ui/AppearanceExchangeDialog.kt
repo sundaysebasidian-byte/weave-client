@@ -30,7 +30,14 @@ private const val PIN = "peer"
 private const val GENERATION = "epoch"
 
 @Composable
-internal fun AppearanceExchangeDialog(palette: WeavePalette, select: (WeavePalette) -> Unit, dismiss: () -> Unit) {
+internal fun AppearanceExchangeDialog(
+    palette: WeavePalette,
+    select: (WeavePalette) -> Unit,
+    writeClipboard: (Context, ClipData) -> Unit = { context, clip ->
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    },
+    dismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(TRUST_PREFS, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -64,7 +71,7 @@ internal fun AppearanceExchangeDialog(palette: WeavePalette, select: (WeavePalet
     fun copyOutput() {
         val clip = ClipData.newPlainText("Weave", outgoing)
         clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        writeClipboard(context, clip)
         copied = true
     }
 

@@ -1,6 +1,6 @@
 package io.weave.client.ui
 
-import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,10 +37,16 @@ class AppearanceExchangeUiTest {
         }
         val open = mutableStateOf(true)
         val palette = mutableStateOf(WeavePalette.MINIMAL_PAPER)
+        // A Compose semantics click does not guarantee focus for Android clipboard reads.
+        val copied = mutableListOf<ClipData>()
         compose.setContent {
             WeaveTheme {
                 CompositionLocalProvider(LocalContext provides isolated) {
-                    if (open.value) AppearanceExchangeDialog(palette.value, { palette.value = it }, { open.value = false })
+                    if (open.value) AppearanceExchangeDialog(
+                        palette.value,
+                        { palette.value = it },
+                        writeClipboard = { _, clip -> copied.add(clip) },
+                    ) { open.value = false }
                 }
             }
         }
@@ -48,7 +54,9 @@ class AppearanceExchangeUiTest {
         button(R.string.look_receive).performClick()
         button(R.string.look_copy_request).performClick()
         val request = compose.runOnIdle {
-            requireNotNull(base.getSystemService(ClipboardManager::class.java).primaryClip).getItemAt(0).text.toString()
+            val clip = copied.single()
+            assertTrue(clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+            clip.getItemAt(0).text.toString()
         }
         val sender = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val reply = AppearanceExchange.reply(request, WeavePalette.MINIMAL_DARK, sender)
