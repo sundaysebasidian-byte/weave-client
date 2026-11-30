@@ -369,7 +369,9 @@ internal fun CustomGroupsScreen(
         evaluated = true
         comparing = false
     }
-    var session by remember(profileEpoch) { mutableStateOf<GroupEditorSession?>(null) }
+    // An open editor retains its draft and opening epoch. Persistence rejects a stale
+    // write, while the recommendation above must never outlive the current profile.
+    var session by remember { mutableStateOf<GroupEditorSession?>(null) }
     val scope = remember(groups, nodes, subscriptions) { Any() }
     val project = remember(scope) { { check: () -> Unit ->
         val graph = if (groups.none(CustomProxyGroup::advanced)) null else io.weave.client.routing.groupGraph(
