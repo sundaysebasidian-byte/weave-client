@@ -8,16 +8,16 @@
 <p align="center">A beautiful, local-first Android proxy client.</p>
 
 <p align="center">
-  <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc14">下载 Weave Next 公开测试版</a> ·
+  <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/latest">下载 Weave Next 最新稳定版 / Download</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/quality-log.html">更新日志 / Changelog</a> ·
   <a href="docs/BUILD_ANDROID.md">构建指南</a> ·
   <a href="PRIVACY.zh-CN.md">隐私说明</a> ·
   <a href="https://github.com/sundaysebasidian-byte/weave-client/issues">反馈问题</a>
 </p>
 
-> **已发布：Weave Next 0.4.0-rc14（Build 120）· 预发布版。** 适用于 Android ARM64，采用生产签名。[查看各平台更新日志](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html)。
+> **已发布：Weave Next v0.4.0（Build 122）· 稳定版。** 适用于 Android ARM64，采用生产签名。[查看各平台更新日志](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-4-0)。
 >
-> 复现公开包请使用对应的 [RC14 标签](https://github.com/sundaysebasidian-byte/weave-client/tree/weave-next-v0.4.0-rc14)。源码分支上的新功能不代表已进入公开安装包。
+> 复现 v0.4.0 安装包请使用 [v0.4.0 标签](https://github.com/sundaysebasidian-byte/weave-client/tree/weave-next-v0.4.0)。源码分支上的新功能不代表已进入公开安装包。
 
 ![Weave 八种主题配色展示](docs/images/themes.png)
 
@@ -73,7 +73,7 @@ RC4 新增可跳过、可从设置重开的三步引导；手动更新单个订�
 
 ## 开始使用
 
-1. 从 [Weave Next RC14 Release](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc14) 下载生产签名的 **ARM64** APK，核对发布页的 SHA-256 后安装。
+1. 从 [最新稳定版发布页](https://github.com/sundaysebasidian-byte/weave-client/releases/latest) 下载生产签名的 **ARM64** APK，核对发布页的 SHA-256 后安装。
 2. 导入你已有的订阅，选择订阅与节点。
 3. 按需设置应用分流，确认系统 VPN 授权后连接。
 
