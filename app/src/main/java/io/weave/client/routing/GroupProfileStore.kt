@@ -95,9 +95,9 @@ internal class GroupProfileStore(
         ProfileStorage.withCurrentEpoch(context, epoch) {
             val current = readLocked()
             val liveGroups = liveGroupNames(current.groups, current.subscriptions, current.nodes)
-            require(target.hasLiveSubscriptionExit(current.subscriptions, current.nodes, current.groups) &&
-                (target.kind != RouteKind.GROUP || target.groupId in liveGroups)
-            ) {
+            val available = if (target.kind == RouteKind.GROUP) target.groupId in liveGroups
+            else target.hasLiveSubscriptionExit(current.subscriptions, current.nodes)
+            require(available) {
                 "本机配置已变化，请关闭后重新编辑"
             }
             val presented = RouteReferenceSanitizer.defaultTarget(

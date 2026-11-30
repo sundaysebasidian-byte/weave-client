@@ -685,9 +685,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun setRouteTarget(epoch: String, packageName: String, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
             if (profile.routes.none { it.packageName == packageName } ||
-                !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups) ||
-                (target.kind == RouteKind.GROUP &&
-                    target.groupId !in io.weave.client.domain.liveGroupNames(profile.groups, profile.subscriptions, profile.nodes))
+                !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             ) throw StaleProfileEditor()
             profile.routes.map { if (it.packageName == packageName) it.copy(target = target) else it }
         }
@@ -1025,9 +1023,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
             if (profile.routes.any { it.packageName == app.packageName } ||
-                !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups) ||
-                (target.kind == RouteKind.GROUP &&
-                    target.groupId !in io.weave.client.domain.liveGroupNames(profile.groups, profile.subscriptions, profile.nodes))
+                !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             ) throw StaleProfileEditor()
             profile.routes + AppRoute(
                 packageName = app.packageName,

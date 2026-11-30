@@ -12,7 +12,7 @@ internal fun RouteTarget.hasLiveSubscriptionExit(
         subscriptions.any { it.id == subscriptionId && it.hasRuntimePayload } &&
         (kind == RouteKind.AUTO || nodeId != null && nodes.any { it.subscriptionId == subscriptionId && it.id == nodeId })
     RouteKind.GROUP -> groupId != null &&
-        (groups.isEmpty() || groupId in liveGroupNames(groups, subscriptions, nodes))
+        groupId in liveGroupNames(groups, subscriptions, nodes)
     RouteKind.DIRECT, RouteKind.BLOCK -> true
 }
 
