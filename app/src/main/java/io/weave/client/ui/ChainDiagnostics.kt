@@ -1,11 +1,14 @@
 package io.weave.client.ui
 
 import android.content.Context
+import androidx.compose.ui.res.stringResource
+import io.weave.client.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,15 +40,19 @@ internal fun ChainDiagnostics(group: CustomProxyGroup, names: Map<NodeRef, Strin
     val app = LocalContext.current.applicationContext
     val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
     val copy = rememberAppOwnedCopy()
-    var requested by remember(group, runtime.revision) { mutableStateOf<CheckKind?>(null) }
-    var running by remember(group, runtime.revision) { mutableStateOf(false) }
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow
+        .collectAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    var repairFailed by remember(group, runtime.revision) { mutableStateOf(false) }
+    var requested by remember(group, runtime.revision, resumed) { mutableStateOf<CheckKind?>(null) }
+    var running by remember(group, runtime.revision, resumed) { mutableStateOf(false) }
     var results by remember(group, runtime.revision) { mutableStateOf<List<ChainProbeRow>>(emptyList()) }
-    LaunchedEffect(requested, group, runtime.revision) {
+    LaunchedEffect(requested, group, runtime.revision, resumed) {
         val kind = requested ?: return@LaunchedEffect
-        if (runtime.state != ConnectionState.CONNECTED) return@LaunchedEffect
+        if (!resumed || runtime.state != ConnectionState.CONNECTED) return@LaunchedEffect
         running = true
         try {
-            if (kind == CheckKind.REPAIR) CoreApi(app).repairChainIngress(MihomoChain.entryGroup(group))
+            results = emptyList()
+            repairFailed = kind == CheckKind.REPAIR && !CoreApi(app).repairChainIngress(MihomoChain.entryGroup(group))
             results = measureChain(app, group, names, kind)
         } finally {
             requested = null
@@ -54,19 +61,20 @@ internal fun ChainDiagnostics(group: CustomProxyGroup, names: Map<NodeRef, Strin
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(
-            enabled = !running && runtime.state == ConnectionState.CONNECTED,
+            enabled = resumed && !running && runtime.state == ConnectionState.CONNECTED,
             onClick = { requested = CheckKind.CHAIN },
         ) { Text(if (running) "检测中…" else "检测代理链") }
         TextButton(
-            enabled = !running && runtime.state == ConnectionState.CONNECTED,
+            enabled = resumed && !running && runtime.state == ConnectionState.CONNECTED,
             onClick = { requested = CheckKind.SINGLE },
         ) { Text("${copy("单跳检测")} · ${copy("直连")}", translate = false) }
         if (group.entryFallbacks.isNotEmpty()) {
             TextButton(
-                enabled = !running && runtime.state == ConnectionState.CONNECTED,
+                enabled = resumed && !running && runtime.state == ConnectionState.CONNECTED,
                 onClick = { requested = CheckKind.REPAIR },
             ) { Text("检测并修复") }
         }
+        if (repairFailed) Text(stringResource(R.string.chain_repair_failed), color = MaterialTheme.colorScheme.error, translate = false)
         if (results.isNotEmpty()) {
             results.forEach { row ->
                 val delay = row.probe?.roundTripMs?.let { "$it ms" }

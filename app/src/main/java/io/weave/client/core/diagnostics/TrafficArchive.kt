@@ -72,12 +72,12 @@ internal class ForegroundTraffic(private val archive: TrafficArchive) {
         }
         if (allowed == null) return
         val now = SystemClock.elapsedRealtime()
-        val rows = snapshot.connections.mapNotNull { row ->
+        val rows = snapshot.connections.asSequence().mapNotNull { row ->
             if (!row.hasMeasuredCounters || row.startedAtInstant == null) null else ObservedCounter(
                 row.id, row.startedAt, evidenceRoute(row.observedTerminal), evidenceRule(row.observedRule), row.uploadBytes, row.downloadBytes,
             )
         }
-        for ((key, bytes) in counter.sample(rows, now)) buffered[key] = (buffered[key] ?: TrafficCount()) + bytes
+        for ((key, bytes) in counter.sample(rows.asIterable(), now)) buffered[key] = (buffered[key] ?: TrafficCount()) + bytes
         if (now - lastWrite >= 15_000) { flush(); lastWrite = now }
     }
 

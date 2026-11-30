@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,6 +43,7 @@ object CoreClient {
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<Bundle>>()
     private val nextRequestId = AtomicInteger(1)
     private val connected = MutableStateFlow(false)
+    internal val connectionReady = connected.asStateFlow()
 
     @Volatile var lockdownEnabled: Boolean? = null
         private set
@@ -177,11 +179,10 @@ object CoreClient {
     fun stopTrace() = send(CoreIpc.MSG_TRACE_STOP)
     fun clearTrace() = send(CoreIpc.MSG_TRACE_CLEAR)
 
-    suspend fun traceSnapshot(): List<AppConnectionTrace.Entry> =
+    suspend fun traceSnapshot(): List<AppConnectionTrace.Entry>? =
         request(CoreIpc.MSG_TRACE_SNAPSHOT, timeoutMs = QUERY_TIMEOUT_MS)
             ?.getOrNull()
             ?.let(CoreIpc::decodeTrace)
-            .orEmpty()
 
     private fun subscriptionBundle(id: String) = Bundle().apply { putString(CoreIpc.KEY_SUBSCRIPTION_ID, id) }
 

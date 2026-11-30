@@ -57,4 +57,16 @@ class NodeChoiceFilterTest {
         assertEquals(java.util.concurrent.CancellationException::class.java, failure?.javaClass)
         assertEquals(129, growing.reads)
     }
+
+    @Test fun manualScenarioNamesRejectTriplesAndPreserveProviderScope() {
+        val rows = List(3) { nodes[0] } + nodes[1].copy(name = nodes[2].name) + nodes[2]
+        assertEquals(setOf("Last"), uniqueScenarioNodeNames(rows, "a") {})
+        var checks = 0
+        val stopped = runCatching {
+            uniqueScenarioNodeNames(List(2048) { nodes[0] }, "a") {
+                if (++checks == 3) throw java.util.concurrent.CancellationException()
+            }
+        }.exceptionOrNull()
+        assertEquals(java.util.concurrent.CancellationException::class.java, stopped?.javaClass)
+    }
 }

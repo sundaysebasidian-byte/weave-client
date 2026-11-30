@@ -53,4 +53,5 @@
     <string name="backup_read_legacy_password">讀取舊版備份（僅使用密碼的前 128 位）</string>
     <string name="group_editor_unlisted_members">已選但不在目前清單中的節點</string>
     <string name="backup_picker_interrupted">備份操作已中斷。請重新輸入密碼並選擇檔案。</string>
+    <string name="chain_repair_failed">入口修復未完成。下方檢測結果不代表修復成功。</string>
 </resources>

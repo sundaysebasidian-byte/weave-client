@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -357,30 +358,30 @@ internal fun CustomGroupsScreen(
 ) {
     val app = LocalContext.current.applicationContext
     val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
-    var comparing by remember(runtime.revision, groups) { mutableStateOf(false) }
-    var recommended by remember(runtime.revision, groups) { mutableStateOf<ChainRating?>(null) }
-    var evaluated by remember(runtime.revision, groups) { mutableStateOf(false) }
-    LaunchedEffect(comparing, runtime.revision, groups) {
-        if (!comparing || runtime.state != ConnectionState.CONNECTED) return@LaunchedEffect
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow
+        .collectAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    var comparing by remember(runtime.revision, groups, profileEpoch, resumed) { mutableStateOf(false) }
+    var recommended by remember(runtime.revision, groups, profileEpoch) { mutableStateOf<ChainRating?>(null) }
+    var evaluated by remember(runtime.revision, groups, profileEpoch) { mutableStateOf(false) }
+    LaunchedEffect(comparing, runtime.revision, groups, profileEpoch, resumed) {
+        if (!resumed || !comparing || runtime.state != ConnectionState.CONNECTED) return@LaunchedEffect
         recommended = recommendCurrentChains(app, groups)
         evaluated = true
         comparing = false
     }
-    var session by remember { mutableStateOf<GroupEditorSession?>(null) }
-    val resolvedGroups = remember(groups,nodes,subscriptions) {
-        if (groups.none(CustomProxyGroup::advanced)) null else io.weave.client.routing.groupGraph(
-            groups,nodes,subscriptions.filter(Subscription::hasRuntimePayload).mapTo(hashSetOf()) { it.id },
+    var session by remember(profileEpoch) { mutableStateOf<GroupEditorSession?>(null) }
+    val scope = remember(groups, nodes, subscriptions) { Any() }
+    val project = remember(scope) { { check: () -> Unit ->
+        val graph = if (groups.none(CustomProxyGroup::advanced)) null else io.weave.client.routing.groupGraph(
+            groups, nodes, subscriptions.filter(Subscription::hasRuntimePayload).mapTo(hashSetOf()) { it.id }, check,
         )
-    }
-    val nodeNames = remember(nodes, groups) {
-        val visible = groups.flatMapTo(hashSetOf()) { listOfNotNull(it.entry) + it.via }
-        buildMap {
-            if (visible.isNotEmpty()) for (node in nodes) {
-                val ref = NodeRef(node.subscriptionId, node.id)
-                if (ref in visible) put(ref, NodeDisplayName.core(node.name))
-            }
+        val counts = buildMap {
+            for (g in groups) if (g.advanced) { check(); put(g.id, graph?.resolve(g.id)?.leaves?.size) }
         }
-    }
+        val needed = groups.flatMap { listOfNotNull(it.entry) + it.via }
+        counts to routeNodeNames(nodes, needed, check)
+    } }
+    val overview = rememberNodeProjection(nodes.size, scope, project)
     WeaveToolScreen(
         title = "Weave Chain",
         subtitle = "跨订阅组合节点；设置入口节点后成为链式代理",
@@ -410,7 +411,7 @@ internal fun CustomGroupsScreen(
             }
             if (groups.any { it.entry != null }) item {
                 TextButton(
-                    enabled = !comparing && runtime.state == ConnectionState.CONNECTED,
+                    enabled = resumed && !comparing && runtime.state == ConnectionState.CONNECTED,
                     onClick = { comparing = true },
                 ) { Text(if (comparing) "检测中…" else "当前网络推荐") }
                 val best = recommended
@@ -427,8 +428,8 @@ internal fun CustomGroupsScreen(
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(group.name, fontWeight = FontWeight.SemiBold, translate = false)
-                        val count = if (group.advanced) resolvedGroups?.resolve(group.id)?.leaves?.size else group.members.size
-                        val memberLabel = if (count == null) stringResource(R.string.advanced_group_unavailable)
+                        val count = if (group.advanced) overview?.first?.get(group.id) else group.members.size
+                        val memberLabel = if (group.advanced && overview == null) "…" else if (count == null) stringResource(R.string.advanced_group_unavailable)
                             else resolveAppOwnedCopy("${count} 个节点", language, staged = null, released = packaged)
                         val strategyLabel = resolveAppOwnedCopy(group.strategy.label, language, staged = null, released = packaged)
                         Text(
@@ -440,7 +441,7 @@ internal fun CustomGroupsScreen(
                         group.entry?.let { entry ->
                             val label = resolveAppOwnedCopy("入口", language, staged = null, released = packaged)
                             Text(
-                                "$label · " + (listOf(entry) + group.via).joinToString(" → ") { nodeNames[it] ?: "?" },
+                                "$label · " + (listOf(entry) + group.via).joinToString(" → ") { overview?.second?.get(it)?.let(NodeDisplayName::core) ?: if (overview == null) "…" else "?" },
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontSize = 12.sp,
                                 translate = false,

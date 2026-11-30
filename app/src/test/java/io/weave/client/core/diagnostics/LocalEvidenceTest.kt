@@ -78,4 +78,24 @@ class LocalEvidenceTest {
         )))
         assertEquals("Weave foreground sample totals\n1970-01-01 up=1 down=2 observed_rows=3\n", raw)
     }
+
+    @Test fun samplingConsumesEachSnapshotOnceWithoutLosingLastDuplicateOrIdleRows() {
+        val sampling = TrafficCounter()
+        val base = List(500) { counter(4, 5, id = "row-$it") }
+        fun stream(rows: List<ObservedCounter>) = rows.asSequence().constrainOnce().asIterable()
+        sampling.sample(stream(base), 1)
+        val changed = base + counter(8, 6, id = "row-3") + counter(90, 50, id = "")
+        assertEquals(mapOf(direct to TrafficCount(4, 1), domain to TrafficCount(4, 1)),
+            sampling.sample(stream(changed), 100))
+        assertTrue(sampling.sample(stream(changed), 101).isEmpty())
+    }
+
+    @Test fun totalsPreserveDayOrderAndSaturateWithoutCountingRuleRowsTwice() {
+        val rows = listOf(TrafficDay(100, domain, TrafficCount(300)), TrafficDay(99, direct, TrafficCount(4)),
+            TrafficDay(100, direct, TrafficCount(Long.MAX_VALUE, 1)), TrafficDay(100,
+                TrafficKey(EvidenceAxis.ROUTE, "REJECT"), TrafficCount(7, 8)))
+        val totals = TrafficHistory(token, rows).totals()
+        assertEquals(listOf(99L, 100L), totals.keys.toList())
+        assertEquals(TrafficCount(Long.MAX_VALUE, 9), totals[100L])
+    }
 }

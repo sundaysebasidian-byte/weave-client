@@ -14,6 +14,7 @@ internal fun filterConnectionRows(
     connections: List<CoreConnection>,
     query: String,
     labels: Map<Int, String>,
+    checkActive: () -> Unit = {},
 ): List<CoreConnection> {
     val needle = query.trim()
     if (needle.isEmpty()) return connections
@@ -23,10 +24,11 @@ internal fun filterConnectionRows(
         c in '0'..'9' || c == '-' || c == ' ' ||
             c.equals('U', ignoreCase = true) || c.equals('I', ignoreCase = true) || c.equals('D', ignoreCase = true)
     }
-    return connections.filter { connection ->
+    return connections.filterIndexed { index, connection ->
+        if (index % 128 == 0) checkActive()
         if (connection.destination.contains(needle, ignoreCase = true) ||
             connection.rule.contains(needle, ignoreCase = true)
-        ) return@filter true
+        ) return@filterIndexed true
         val resolvedLabel = labels[connection.uid]
         if (resolvedLabel != null) {
             resolvedLabel.contains(needle, ignoreCase = true) || connection.process.contains(needle, ignoreCase = true)

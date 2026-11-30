@@ -61,8 +61,9 @@ internal fun <T> rememberNodeProjection(
     scope: Any,
     project: (() -> Unit) -> T,
     debounceMillis: Long = 0,
+    asyncAbove: Int = 512,
 ): T? {
-    if (size <= 512) return remember(project) { project {} }
+    if (size <= asyncAbove) return remember(project) { project {} }
     val result = produceState<Pair<Any, T>?>(null, scope, project) {
         if (debounceMillis > 0) delay(debounceMillis)
         val projected = withContext(Dispatchers.Default) { project { ensureActive() } }

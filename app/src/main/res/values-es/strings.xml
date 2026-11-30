@@ -55,4 +55,5 @@
     <string name="backup_read_legacy_password">Leer una copia anterior usando solo los primeros 128 caracteres de la contraseña</string>
     <string name="group_editor_unlisted_members">Nodos seleccionados que no aparecen en la lista actual</string>
     <string name="backup_picker_interrupted">Operación interrumpida. Vuelve a introducir la contraseña y a elegir el archivo.</string>
+    <string name="chain_repair_failed">No se pudo reparar la entrada. Las mediciones no confirman su reparación.</string>
 </resources>

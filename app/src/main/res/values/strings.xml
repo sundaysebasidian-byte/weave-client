@@ -55,4 +55,5 @@
     <string name="backup_read_legacy_password">Read an older backup using only the first 128 password characters</string>
     <string name="group_editor_unlisted_members">Selected nodes not in the current list</string>
     <string name="backup_picker_interrupted">Backup interrupted. Enter the password again and choose the file again.</string>
+    <string name="chain_repair_failed">The entry repair did not complete. Measurements below do not confirm a repair.</string>
 </resources>
