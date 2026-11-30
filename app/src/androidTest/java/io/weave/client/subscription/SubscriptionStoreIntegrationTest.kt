@@ -113,25 +113,26 @@ class SubscriptionStoreIntegrationTest {
         val second = first.dropLast(1) + ", {name: Two, type: socks5, server: 127.0.0.1, port: 1081}]"
         val url = "https://example.invalid/caption"
         val id = store.save("Local", url, first, parser.parse(first)).id
-        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        // Transactional preferences are point-in-time snapshots; store writes use another instance.
+        fun prefs() = context.crossProcessPreferences("encrypted_subscriptions_v1")
         val field = "subscription.$id.checkpoint_info"
         val before = System.currentTimeMillis()
         val pinned = store.changeCheckpoint(id, store.checkpointState(id), true)
         val info = requireNotNull(pinned.details)
         assertTrue(info.savedAtMillis in before..System.currentTimeMillis())
         assertEquals(1, info.nodeCount)
-        val oldBox = requireNotNull(prefs.getString(field, null))
+        val oldBox = requireNotNull(prefs().getString(field, null))
         store.save("Local", url, second, parser.parse(second), id)
         val reopened = SubscriptionSecretStore(context)
         assertEquals(info, reopened.checkpointState(id).details)
         val replacement = reopened.changeCheckpoint(id, reopened.checkpointState(id), true)
         assertEquals(2, replacement.details?.nodeCount)
         // Ciphertext from another generation must not label the new pin.
-        assertTrue(prefs.edit().putString(field, oldBox).commit())
+        assertTrue(prefs().edit().putString(field, oldBox).commit())
         assertNull(reopened.checkpointState(id).details)
         assertEquals(second, reopened.readCheckpoint(id).payload)
         // Existing pins predate the optional caption. They must still render and restore.
-        assertTrue(prefs.edit().remove(field).commit())
+        assertTrue(prefs().edit().remove(field).commit())
         assertNull(reopened.checkpointState(id).details)
         assertEquals(second, reopened.readCheckpoint(id).payload)
         reopened.changeCheckpoint(id, reopened.checkpointState(id), true)
@@ -139,10 +140,10 @@ class SubscriptionStoreIntegrationTest {
         assertEquals(info, remaining.details)
         val cleared = reopened.changeCheckpoint(id, remaining, false)
         assertNull(cleared.details)
-        assertFalse(prefs.contains(field))
+        assertFalse(prefs().contains(field))
         reopened.changeCheckpoint(id, cleared, true)
         reopened.save("Local", "https://example.invalid/other", first, parser.parse(first), id)
-        assertFalse(prefs.contains(field))
+        assertFalse(prefs().contains(field))
     }
 
     @Test fun unreadableLegacyPinCannotBeSilentlyEvictedDuringPromotion() = isolated { context ->
@@ -179,24 +180,24 @@ class SubscriptionStoreIntegrationTest {
         val id = first.id
         val v1 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
         // Exercise migration of old installations: their primary index used the active index envelope.
-        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
-        val legacyNodes = prefs.getString("subscription.$id.node_metadata_encrypted", null)
-        assertTrue(prefs.edit().putString("subscription.$id.checkpoint_nodes", legacyNodes).commit())
+        fun prefs() = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val legacyNodes = requireNotNull(prefs().getString("subscription.$id.node_metadata_encrypted", null))
+        assertTrue(prefs().edit().putString("subscription.$id.checkpoint_nodes", legacyNodes).commit())
         val second = store.save("Local", source, body("Second"), parser.parse(body("Second")), id)
         val v2 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
-        assertTrue(requireNotNull(prefs.getString("subscription.$id.checkpoint_older_nodes", null)).startsWith("v2:"))
+        assertTrue(requireNotNull(prefs().getString("subscription.$id.checkpoint_older_nodes", null)).startsWith("v2:"))
         store.save("Local", source, body("Third"), parser.parse(body("Third")), id)
 
         val reopened = SubscriptionSecretStore(context)
         val repo = SubscriptionRepository(context)
         assertEquals(listOf(v2, v1), reopened.checkpointState(id).history.map { it.generation })
         val primaryNodes = "subscription.$id.checkpoint_nodes"
-        val goodPrimary = requireNotNull(prefs.getString(primaryNodes, null))
-        assertTrue(prefs.edit().putString(primaryNodes, "broken").commit())
+        val goodPrimary = requireNotNull(prefs().getString(primaryNodes, null))
+        assertTrue(prefs().edit().putString(primaryNodes, "broken").commit())
         assertTrue(runCatching { repo.previewCheckpoint(id, v2) }.isFailure)
         val earlier = repo.previewCheckpoint(id, v1)
         assertEquals(listOf("First"), earlier.addedNames)
-        assertTrue(prefs.edit().putString(primaryNodes, goodPrimary).commit())
+        assertTrue(prefs().edit().putString(primaryNodes, goodPrimary).commit())
         // Fail publication after the restored payload is staged. Neither slot nor the live
         // subscription may change, and a successful retry must still preserve the saved ID.
         val beforeRestore = reopened.checkpointState(id)
