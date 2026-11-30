@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">Fixed nodes</string>
+  <string name="advanced_group_filter">Live filter</string>
+  <string name="advanced_group_nested">Nested groups</string>
+  <string name="advanced_group_includes">Name contains · optional</string>
+  <string name="advanced_group_excludes">Name excludes · optional</string>
+  <string name="advanced_group_protocol">Exact protocol · optional</string>
+  <string name="advanced_group_child_hint">Select up to eight child groups. Their own strategies and routes are preserved.</string>
+  <string name="advanced_group_groups">%1$d child groups</string>
+  <string name="advanced_group_in_use">This group is used by another group. Remove that reference first.</string>
+  <string name="advanced_group_invalid">No usable members, broken reference, loop, or group limit exceeded. Maximum 128 nodes and four levels.</string>
+  <string name="advanced_group_unavailable">Group unavailable</string>
+  <string name="advanced_group_filtering">Checking matches…</string>
+  <string name="advanced_group_overflow">Over %1$d matches · narrow the filter</string>
+</resources>

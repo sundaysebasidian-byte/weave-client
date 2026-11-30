@@ -190,7 +190,7 @@ class BackupRestoreIntegrationTest {
         val pack = PolicyPack("fixture-policy", "Offline", 1, "", "local://file",
             listOf(PolicyRule(PolicyRuleType.DOMAIN, "offline.example", PolicyRuleAction.REJECT)), "",
             PolicyPackIntegrity.UNSIGNED_REVIEW, active = true)
-        policies.save(pack)
+        policies.restore(pack)
         val passphrase = "fixture backup password".toCharArray()
         val output = java.io.ByteArrayOutputStream()
         f.backup.exportTo(output, passphrase)

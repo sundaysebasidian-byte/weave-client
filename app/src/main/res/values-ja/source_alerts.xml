@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">購読のお知らせ</string>
+    <string name="source_quota_empty" formatted="false">通信量を使い切りました</string>
+    <string name="source_quota_low" formatted="false">残量 10% 以下</string>
+    <string name="source_expired" formatted="false">期限切れ</string>
+    <string name="source_expiring" formatted="false">3 日以内に期限切れ</string>
+</resources>

@@ -550,6 +550,8 @@ fun WeaveApp(
         }
     }
     var managedSubscriptionId by remember { mutableStateOf<String?>(null) }
+    var showManualBatch by remember { mutableStateOf(false) }
+    var manualNodeAction by remember { mutableStateOf<String?>(null) }
     var disclosureMode by rememberSaveable { mutableStateOf<VpnDisclosureMode?>(null) }
     var showRouteLens by remember { mutableStateOf(false) }
     var showNetworkPrivacyCenter by remember { mutableStateOf(false) }
@@ -558,6 +560,7 @@ fun WeaveApp(
     var browserProbeRequest by remember { mutableStateOf<BrowserProbeRequest?>(null) }
     var showRecoveryCenter by remember { mutableStateOf(false) }
     var showPolicyPacks by remember { mutableStateOf(false) }
+    var showRoutingPresets by remember { mutableStateOf(false) }
     var showLocalRouteRules by remember { mutableStateOf(false) }
     var showConnections by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
@@ -721,7 +724,7 @@ fun WeaveApp(
         }
     }
 
-    val sensitiveSurfaceVisible = showImportDialog ||
+    val sensitiveSurfaceVisible = showManualBatch || manualNodeAction != null || showImportDialog ||
         externalImport != null ||
         showProxyMigration ||
         showLanTransferDialog ||
@@ -750,7 +753,7 @@ fun WeaveApp(
     val dashboardObscured = showImportDialog || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
-        showPolicyPacks || showLocalRouteRules || showConnections || showLogs || showRuleSets ||
+        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRuleSets ||
         showCustomGroups || showBackup || externalImport != null || quickStart.visible || showAppUpdates
     // Back from another tab returns to Home before it leaves the app. Overlays register their own
     // handlers later and keep priority while they are open.
@@ -944,6 +947,8 @@ fun WeaveApp(
                     subscriptions = subscriptions,
                     migrationClients = migrationClients,
                     onAdd = ::openImport,
+                    onCreateManual = { manualNodeAction = "" },
+                    onManageManual = { showManualBatch = true },
                     onAddFrom = { kind -> importStartWith = kind; showImportDialog = true },
                     onMigrate = { showProxyMigration = true },
                     onTransfer = { showLanTransferDialog = true },
@@ -996,6 +1001,7 @@ fun WeaveApp(
                         showRecoveryCenter = true
                     },
                     onOpenPolicyPacks = { showPolicyPacks = true },
+                    onOpenRoutingPresets = { showRoutingPresets = true },
                     onOpenLocalRouteRules = {
                         rulesViewModel.clearLocalRouteRuleError()
                         showLocalRouteRules = true
@@ -1301,15 +1307,33 @@ fun WeaveApp(
         )
     }
 
+    if (showRoutingPresets) {
+        RoutingPresetsDialog(
+            load = viewModel::routingPresetSnapshot,
+            save = viewModel::saveRoutingPresetSlot,
+            apply = viewModel::applyRoutingPresetSnapshot,
+            close = { showRoutingPresets = false },
+        )
+    }
+
     if (showPolicyPacks) {
         val policyPackState by rulesViewModel.policyPackState.collectAsStateWithLifecycle()
-        PolicyPackDialog(
-            state = policyPackState,
-            onImport = rulesViewModel::importPolicyPack,
-            onToggle = rulesViewModel::setPolicyPackActive,
-            onDelete = rulesViewModel::deletePolicyPack,
-            onDismiss = { showPolicyPacks = false },
-        )
+        val moduleReview by rulesViewModel.policyImportReview.collectAsStateWithLifecycle()
+        val review = moduleReview
+        if (review == null) {
+            PolicyPackDialog(
+                state = policyPackState,
+                onImport = rulesViewModel::importPolicyPack,
+                onToggle = rulesViewModel::setPolicyPackActive,
+                onDelete = rulesViewModel::deletePolicyPack,
+                onDismiss = {
+                    rulesViewModel.discardPolicyImport()
+                    showPolicyPacks = false
+                },
+            )
+        } else {
+            PolicyModulePreviewDialog(review, rulesViewModel::discardPolicyImport, rulesViewModel::confirmPolicyImport)
+        }
     }
 
     if (showLocalRouteRules) {
@@ -1613,6 +1637,9 @@ fun WeaveApp(
             state = ruleSetState,
             onSave = rulesViewModel::saveRuleSet,
             onRefreshAll = rulesViewModel::refreshAllRuleSets,
+            onAutoRefresh = rulesViewModel::setRuleSetAutoRefresh,
+            onRestore = rulesViewModel::restoreRuleSetHistory,
+            onRotate = rulesViewModel::rotateRuleSetSigner,
             onToggle = rulesViewModel::setRuleSetEnabled,
             onDelete = rulesViewModel::deleteRuleSet,
             onDismiss = { showRuleSets = false },
@@ -1648,7 +1675,20 @@ fun WeaveApp(
         )
     }
 
-    managedSubscriptionId?.let { subscriptionId ->
+    if (showManualBatch) ManualBatchDialog(viewModel::readManualBatch, viewModel::saveManualBatch) {
+        showManualBatch = false
+    }
+    manualNodeAction?.let { rawId ->
+        val id = rawId.takeIf(String::isNotEmpty)
+        ManualSocksNodeDialog(
+            id = id,
+            load = { viewModel.readManualSocks(checkNotNull(id)) },
+            save = { expected, draft -> viewModel.saveManualSocks(id, expected, draft) },
+            close = { manualNodeAction = null },
+        )
+    }
+
+    managedSubscriptionId?.takeIf { manualNodeAction == null }?.let { subscriptionId ->
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val editorState by viewModel.editorState.collectAsStateWithLifecycle()
@@ -1674,6 +1714,8 @@ fun WeaveApp(
                         managedSubscriptionId = null
                     }
                 },
+                onPreviewCheckpoint = { generation -> viewModel.previewSubscriptionCheckpoint(subscriptionId, generation) },
+                onEditManualNode = { manualNodeAction = subscriptionId },
                 onRename = { name ->
                     viewModel.renameSubscription(subscriptionId, name)
                 },

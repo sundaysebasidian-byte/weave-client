@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">Abo-Erinnerung</string>
+    <string name="source_quota_empty" formatted="false">Datenvolumen aufgebraucht</string>
+    <string name="source_quota_low" formatted="false">Höchstens 10 % Daten übrig</string>
+    <string name="source_expired" formatted="false">Abgelaufen</string>
+    <string name="source_expiring" formatted="false">Läuft innerhalb von 3 Tagen ab</string>
+</resources>

@@ -3,6 +3,9 @@ package io.weave.client.ui
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.ui.res.stringResource
+import io.weave.client.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -869,8 +872,13 @@ internal fun SubscriptionManagerDialog(
     affectedRouteCount: Int,
     isDefaultRoute: Boolean,
     onDelete: () -> Unit,
+    onPreviewCheckpoint: ((String) -> Unit)? = null,
+    onEditManualNode: (() -> Unit)? = null,
 ) {
     val editor = state.editor
+    var editCadence by remember(subscription.id) { mutableStateOf(false) }
+    var editCheckpoint by remember(subscription.id) { mutableStateOf(false) }
+    var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
     var name by remember(subscription.id, state.revision, editor?.name) {
         mutableStateOf(editor?.name ?: subscription.name)
     }
@@ -891,6 +899,16 @@ internal fun SubscriptionManagerDialog(
         uri?.let { onReplaceFile(name, it) }
     }
 
+    if (editCadence) {
+        SourceCadenceDialog(subscription.id) { editCadence = false }
+        return
+    }
+    if (editCheckpoint && onPreviewCheckpoint != null) {
+        SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
+            editCheckpoint = false; onPreviewCheckpoint(generation)
+        })
+        return
+    }
     if (confirmingDelete) {
         WeaveDialog(
             onDismissRequest = { confirmingDelete = false },
@@ -970,10 +988,16 @@ internal fun SubscriptionManagerDialog(
                             }
                         } else {
                             Text(
-                                "来源：${editor?.sourceKind?.label ?: "无法读取"}",
+                                if (subscription.manualNode) "手动 SOCKS5 节点" else "来源：${editor?.sourceKind?.label ?: "无法读取"}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
+                            if (onPreviewCheckpoint != null) TextButton(onClick = { editCheckpoint = true }, enabled = !state.running) {
+                                Text("本地恢复点")
+                            }
+                            if (subscription.remote) TextButton(onClick = { editCadence = true }, enabled = !state.running) {
+                                Text("此订阅的更新周期")
+                            }
                             editor?.importCounts?.let { counts ->
                                 val language = LocalWeaveLanguage.current
                                 Text(
@@ -996,84 +1020,91 @@ internal fun SubscriptionManagerDialog(
                             ) {
                                 Text("保存名称")
                             }
-                            OutlinedTextField(
-                                value = sourceUrl,
-                                onValueChange = { sourceUrl = it.take(4096) },
-                                label = {
-                                    Text(
-                                        if (editor?.sourceKind ==
-                                            io.weave.client.domain.SubscriptionSourceKind.REMOTE
-                                        ) {
-                                            "HTTPS 订阅地址"
-                                        } else {
-                                            "改为 HTTPS 订阅地址（可选）"
-                                        },
-                                    )
-                                },
-                                singleLine = true,
-                                enabled = !state.running,
-                                visualTransformation = if (revealSourceUrl) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
-                                trailingIcon = if (sourceUrl.isNotEmpty()) {
-                                    {
-                                        IconButton(
-                                            onClick = { revealSourceUrl = !revealSourceUrl },
-                                        ) {
-                                            Icon(
-                                                if (revealSourceUrl) {
-                                                    Icons.Rounded.VisibilityOff
-                                                } else {
-                                                    Icons.Rounded.Visibility
-                                                },
-                                                contentDescription = if (revealSourceUrl) {
-                                                    localizedContentDescription("隐藏订阅地址")
-                                                } else {
-                                                    localizedContentDescription("显示订阅地址")
-                                                },
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                TextButton(
-                                    onClick = {
-                                        filePicker.launch(
-                                            arrayOf(
-                                                "text/*",
-                                                "application/json",
-                                                "application/yaml",
-                                                "application/x-yaml",
-                                                "application/octet-stream",
-                                            ),
-                                        )
-                                    },
-                                    enabled = !state.running,
-                                ) {
-                                    Text("选择文件替换")
-                                }
-                                Button(
-                                    onClick = { onReplaceRemote(name, sourceUrl) },
-                                    enabled = !state.running && sourceUrl.isNotBlank(),
-                                ) {
-                                    Text("更新远程订阅")
+                            if (subscription.manualNode) {
+                                onEditManualNode?.let { edit ->
+                                    TextButton(onClick = edit, enabled = !state.running) { Text("编辑连接参数") }
                                 }
                             }
-                            state.error?.let { error ->
-                                Text(
-                                    error,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 12.sp,
+                            if (!subscription.manualNode) {
+                                OutlinedTextField(
+                                    value = sourceUrl,
+                                    onValueChange = { sourceUrl = it.take(4096) },
+                                    label = {
+                                        Text(
+                                            if (editor?.sourceKind ==
+                                                io.weave.client.domain.SubscriptionSourceKind.REMOTE
+                                            ) {
+                                                "HTTPS 订阅地址"
+                                            } else {
+                                                "改为 HTTPS 订阅地址（可选）"
+                                            },
+                                        )
+                                    },
+                                    singleLine = true,
+                                    enabled = !state.running,
+                                    visualTransformation = if (revealSourceUrl) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = if (sourceUrl.isNotEmpty()) {
+                                        {
+                                            IconButton(
+                                                onClick = { revealSourceUrl = !revealSourceUrl },
+                                            ) {
+                                                Icon(
+                                                    if (revealSourceUrl) {
+                                                        Icons.Rounded.VisibilityOff
+                                                    } else {
+                                                        Icons.Rounded.Visibility
+                                                    },
+                                                    contentDescription = if (revealSourceUrl) {
+                                                        localizedContentDescription("隐藏订阅地址")
+                                                    } else {
+                                                        localizedContentDescription("显示订阅地址")
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            filePicker.launch(
+                                                arrayOf(
+                                                    "text/*",
+                                                    "application/json",
+                                                    "application/yaml",
+                                                    "application/x-yaml",
+                                                    "application/octet-stream",
+                                                ),
+                                            )
+                                        },
+                                        enabled = !state.running,
+                                    ) {
+                                        Text("选择文件替换")
+                                    }
+                                    Button(
+                                        onClick = { onReplaceRemote(name, sourceUrl) },
+                                        enabled = !state.running && sourceUrl.isNotBlank(),
+                                    ) {
+                                        Text("更新远程订阅")
+                                    }
+                                }
+                                }
+                                state.error?.let { error ->
+                                    Text(
+                                        error,
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontSize = 12.sp,
+                                    )
                             }
                             if (state.running) {
                                 Row(
@@ -1254,6 +1285,7 @@ internal fun SubscriptionManagerDialog(
                                 node = node,
                                 health = healthByName[node.name],
                                 checked = health.checkedAtMillis != null,
+                                onHistory = { historyNode = node },
                             )
                         }
                     }
@@ -1281,6 +1313,9 @@ internal fun SubscriptionManagerDialog(
             }
         },
     )
+    historyNode?.let { node ->
+        NodeProbeHistoryDialog(subscription.id, node, health.checkedAtMillis) { historyNode = null }
+    }
 }
 
 @Composable
@@ -1288,30 +1323,34 @@ private fun SubscriptionNodeRow(
     node: ProxyNode,
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
+    onHistory: () -> Unit,
 ) {
     // Same structure as the route picker: full-width name, then one wrapping line with the
     // protocol and exact probe evidence. The old four-letter badge only repeated the protocol.
     // One root layout: a lazy item stacks multiple roots on top of each other.
     Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                NodeDisplayName.core(node.name),
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 19.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                translate = false,
-            )
-            NodeHealthEvidence(
-                protocol = node.protocol,
-                health = health,
-                checked = checked,
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    NodeDisplayName.core(node.name),
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 19.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    translate = false,
+                )
+                NodeHealthEvidence(
+                    protocol = node.protocol,
+                    health = health,
+                    checked = checked,
+                )
+            }
+            IconButton(onClick = onHistory, modifier = Modifier.testTag("probe-history-${node.id}")) {
+                Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.probe_history_node, node.name))
+            }
         }
         WeaveInsetDivider()
     }

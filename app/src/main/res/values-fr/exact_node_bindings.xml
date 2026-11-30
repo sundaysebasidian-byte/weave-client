@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">Sources et affectations enregistrées</string>
+    <string name="exact_bindings_favorite">Favori</string>
+    <string name="exact_bindings_default">Sortie fixe par défaut</string>
+    <string name="exact_bindings_app">Sortie fixe pour une appli</string>
+    <string name="exact_bindings_unknown">Affectations indisponibles</string>
+</resources>

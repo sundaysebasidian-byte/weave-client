@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">固定节点</string>
+  <string name="advanced_group_filter">动态筛选</string>
+  <string name="advanced_group_nested">嵌套策略组</string>
+  <string name="advanced_group_includes">名称包含（可选）</string>
+  <string name="advanced_group_excludes">名称排除（可选）</string>
+  <string name="advanced_group_protocol">协议完全匹配（可选）</string>
+  <string name="advanced_group_child_hint">最多选八个子组。每个子组保留自己的策略及链路。</string>
+  <string name="advanced_group_groups">%1$d 个子组</string>
+  <string name="advanced_group_in_use">有其他策略组引用此组，请先移除引用。</string>
+  <string name="advanced_group_invalid">没有可用成员、引用失效或存在循环，也可能超过了 128 个节点或四层的上限。</string>
+  <string name="advanced_group_unavailable">策略组不可用</string>
+  <string name="advanced_group_filtering">正在匹配节点…</string>
+  <string name="advanced_group_overflow">超过 %1$d 个匹配节点，请缩小范围</string>
+</resources>

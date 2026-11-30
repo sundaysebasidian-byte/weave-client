@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.domain.ConnectionState
+import io.weave.client.policy.PolicyModuleReview
 import io.weave.client.policy.PolicyPackCodec
 import io.weave.client.policy.PolicyPackStore
 import io.weave.client.routing.LocalRouteRule
@@ -38,6 +39,23 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
 
     private val mutablePolicyPackState = MutableStateFlow(PolicyPackState())
     val policyPackState = mutablePolicyPackState.asStateFlow()
+    private var policyImportEpoch = 0L
+    private val stagedPolicyImport = MutableStateFlow<PolicyModuleReview?>(null)
+    internal val policyImportReview = stagedPolicyImport.asStateFlow()
+
+    fun discardPolicyImport() {
+        policyImportEpoch++
+        stagedPolicyImport.value = null
+    }
+
+    fun confirmPolicyImport() {
+        val review = stagedPolicyImport.value ?: return
+        if (mutablePolicyPackState.value.running) return
+        discardPolicyImport()
+        mutatePolicyPack("策略包已导入", "策略包导入失败", "策略包状态已变更，正在安全更新运行配置") {
+            policyPackStore.applyImport(review)
+        }
+    }
     private val policyPackReload = PolicyPackReload(mutablePolicyPackState, viewModelScope) {
         withContext(Dispatchers.IO) { probeSafely { policyPackStore.list() }.getOrNull() }
     }
@@ -55,7 +73,8 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     init {
         reload()
         // A backup restore replaces these stores underneath us.
-        viewModelScope.launch { LocalDataEvents.revision.drop(1).collect { reload() } }
+        viewModelScope.launch { LocalDataEvents.revision.drop(1).collect { discardPolicyImport(); reload() } }
+        viewModelScope.launch { io.weave.client.routing.SignedRuleUpdateScheduler.revision.drop(1).collect { loadRuleSets() } }
     }
 
     private fun reload() {
@@ -74,6 +93,8 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
 
     fun importPolicyPack(uri: Uri) {
         if (mutablePolicyPackState.value.running) return
+        discardPolicyImport()
+        val ticket = policyImportEpoch
         policyPackReload.mutationStarted()
         mutablePolicyPackState.update { it.copy(running = true, error = null, message = null) }
         viewModelScope.launch {
@@ -82,21 +103,15 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     val raw = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
                         readBounded(it, MAX_POLICY_PACK_BYTES)
                     } ?: error("无法读取策略包")
-                    val pack = PolicyPackCodec.decode(raw.toString(Charsets.UTF_8), uri.toString())
-                    policyPackStore.save(pack)
-                    pack to policyPackStore.list()
+                    // Never persist or display a document provider URI as publisher identity.
+                    policyPackStore.previewImport(PolicyPackCodec.decode(Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(raw)).toString(), "local://policy-file"))
                 }
             }
-            result.onSuccess { (pack, packs) ->
-                mutablePolicyPackState.value = PolicyPackState(
-                    packs = packs,
-                    message = "已导入策略包「${pack.name}」",
-                )
-                reloadIfConnected("策略包已导入，正在安全更新运行配置")
-            }.onFailure { error ->
-                mutablePolicyPackState.update { it.copy(running = false, error = "策略包导入失败") }
-            }
-            policyPackReload.mutationFinished(result.isSuccess)
+            if (ticket == policyImportEpoch) {
+                result.onSuccess { stagedPolicyImport.value = it }
+                mutablePolicyPackState.update { it.copy(running = false, error = if (result.isFailure) "策略包格式、版本或签名不符合要求" else null) }
+            } else mutablePolicyPackState.update { it.copy(running = false) }
+            policyPackReload.mutationFinished(succeeded = false)
         }
     }
 
@@ -223,7 +238,11 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     fun loadRuleSets() {
         val request = ruleSetSnapshotOrder.beginRead()
         viewModelScope.launch {
-            val sets = withContext(Dispatchers.IO) { probeSafely { ruleSetStore.list() } }
+            val sets = withContext(Dispatchers.IO) { probeSafely {
+                // A crash between an opt-in write and JobScheduler.schedule is healed on next open.
+                io.weave.client.routing.SignedRuleUpdateScheduler.reconcile(getApplication(), ruleSetStore)
+                ruleSetStore.list()
+            } }
             if (!ruleSetSnapshotOrder.acceptRead(request)) return@launch
             sets.onSuccess { value -> mutableRuleSetState.update { it.copy(sets = value, error = null) } }
                 .onFailure { mutableRuleSetState.update { it.copy(error = "规则集读取失败，原数据已保留") } }
@@ -231,12 +250,20 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     }
 
     /** Adds a new set or re-downloads an existing one, then hot-reloads a running tunnel. */
-    fun saveRuleSet(candidate: io.weave.client.routing.RemoteRuleSet) {
+    fun saveRuleSet(candidate: io.weave.client.routing.RemoteRuleSet) = updateRuleSet(candidate, rotate = false)
+
+    fun rotateRuleSetSigner(candidate: io.weave.client.routing.RemoteRuleSet) = updateRuleSet(candidate, rotate = true)
+
+    private fun updateRuleSet(candidate: io.weave.client.routing.RemoteRuleSet, rotate: Boolean) {
         if (mutableRuleSetState.value.running) return
         mutableRuleSetState.update { it.copy(running = true, error = null) }
         viewModelScope.launch {
             ruleSetMutations.withLock {
-                withContext(Dispatchers.IO) { probeSafely { ruleSetStore.refresh(candidate); ruleSetStore.list() } }
+                withContext(Dispatchers.IO) { probeSafely {
+                    if (rotate) ruleSetStore.rotatePublisher(candidate) else ruleSetStore.refresh(candidate)
+                    io.weave.client.routing.SignedRuleUpdateScheduler.reconcile(getApplication(), ruleSetStore)
+                    ruleSetStore.list()
+                } }
                     .onSuccess { sets ->
                         ruleSetSnapshotOrder.localWritePublished()
                         mutableRuleSetState.value = RuleSetState(sets = sets)
@@ -279,18 +306,30 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
         mutateRuleSet { ruleSetStore.setEnabled(id, enabled) }
     }
 
+    fun setRuleSetAutoRefresh(id: String, enabled: Boolean) {
+        mutateRuleSet(reload = false) { ruleSetStore.setAutoRefresh(id, enabled) }
+    }
+
+    fun restoreRuleSetHistory(id: String, revision: String?) {
+        mutateRuleSet { ruleSetStore.restorePrevious(id, revision) }
+    }
+
     fun deleteRuleSet(id: String) {
         mutateRuleSet { ruleSetStore.delete(id) }
     }
 
-    private fun mutateRuleSet(mutation: () -> Unit) {
+    private fun mutateRuleSet(reload: Boolean = true, mutation: () -> Unit) {
         viewModelScope.launch {
             ruleSetMutations.withLock {
-                withContext(Dispatchers.IO) { probeSafely { mutation(); ruleSetStore.list() } }
+                withContext(Dispatchers.IO) { probeSafely {
+                    mutation()
+                    io.weave.client.routing.SignedRuleUpdateScheduler.reconcile(getApplication(), ruleSetStore)
+                    ruleSetStore.list()
+                } }
                     .onSuccess { sets ->
                         ruleSetSnapshotOrder.localWritePublished()
                         mutableRuleSetState.update { it.copy(sets = sets, error = null) }
-                        reloadIfConnected("正在应用远程规则集")
+                        if (reload) reloadIfConnected("正在应用远程规则集")
                     }.onFailure { error ->
                         mutableRuleSetState.update { it.copy(error = error.message ?: "规则集更新失败") }
                     }

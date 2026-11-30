@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">सदस्यता अनुस्मारक</string>
+    <string name="source_quota_empty" formatted="false">डेटा समाप्त</string>
+    <string name="source_quota_low" formatted="false">10% या कम डेटा शेष</string>
+    <string name="source_expired" formatted="false">अवधि समाप्त</string>
+    <string name="source_expiring" formatted="false">3 दिनों में अवधि समाप्त</string>
+</resources>

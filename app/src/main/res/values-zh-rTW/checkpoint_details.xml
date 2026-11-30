@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">儲存時間：%1$s · 節點數：%2$d</string>
+    <string name="subscription_checkpoint_retention">此裝置最多保留兩份加密版本，不隨訂閱匯出。更換來源或刪除訂閱會清除這些記錄。</string>
+    <string name="subscription_checkpoint_latest">最近儲存的版本</string>
+    <string name="subscription_checkpoint_earlier">較早儲存的版本</string>
+    <string name="subscription_checkpoint_replaces_oldest">儲存目前版本會取代最早儲存的版本。</string>
+</resources>

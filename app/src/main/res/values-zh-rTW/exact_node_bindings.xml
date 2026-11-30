@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">來源與已存綁定</string>
+    <string name="exact_bindings_favorite">已收藏</string>
+    <string name="exact_bindings_default">預設固定出口</string>
+    <string name="exact_bindings_app">應用程式固定出口</string>
+    <string name="exact_bindings_unknown">無法核實綁定</string>
+</resources>

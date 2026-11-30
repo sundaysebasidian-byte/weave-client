@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">تاريخ الحفظ: %1$s · عدد العُقد: %2$d</string>
+    <string name="subscription_checkpoint_retention">يمكن الاحتفاظ بنسختين مشفّرتين على هذا الجهاز. لا تُصدّران وتُحذفان عند تغيير المصدر أو حذف الاشتراك.</string>
+    <string name="subscription_checkpoint_latest">أحدث نسخة محفوظة</string>
+    <string name="subscription_checkpoint_earlier">النسخة المحفوظة السابقة</string>
+    <string name="subscription_checkpoint_replaces_oldest">سيحل حفظ هذه النسخة محل أقدم نسخة محفوظة.</string>
+</resources>

@@ -81,6 +81,9 @@ import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.NodeRef
 import io.weave.client.routing.RemoteRuleSet
 import io.weave.client.routing.RuleSetBehavior
+import io.weave.client.routing.SignedRuleFeed
+import io.weave.client.routing.SignedRuleTrust
+import io.weave.client.routing.supportsScheduledVerification
 import io.weave.client.transfer.BackupCodec
 import java.text.DateFormat
 import java.util.Date
@@ -93,6 +96,9 @@ internal fun RuleSetsScreen(
     state: RuleSetState,
     onSave: (RemoteRuleSet) -> Unit,
     onRefreshAll: () -> Unit,
+    onAutoRefresh: (String, Boolean) -> Unit,
+    onRestore: (String, String?) -> Unit,
+    onRotate: (RemoteRuleSet) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -101,7 +107,7 @@ internal fun RuleSetsScreen(
     var creating by remember { mutableStateOf(false) }
     WeaveToolScreen(
         title = "远程规则集",
-        subtitle = "规则只在你手动添加或刷新时下载；每条都会先校验",
+        subtitle = "仅为明确开启的签名集合自动刷新",
         onDismiss = onDismiss,
         actions = {
             IconButton(onClick = onRefreshAll, enabled = !state.running && state.sets.isNotEmpty()) {
@@ -155,6 +161,13 @@ internal fun RuleSetsScreen(
                                 fontSize = 12.sp,
                                 translate = packaged == null,
                             )
+                            set.signedTrust?.let { trust ->
+                                val copy = rememberAppOwnedCopy()
+                                Text(
+                                    "${copy("已验证发布者")} · v${set.activeVerifiedVersion ?: trust.version}",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
+                                )
+                            }
                             set.sha256?.let {
                                 Text("SHA-256 ${it.take(16)}…", fontFamily = FontFamily.Monospace, fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
@@ -170,13 +183,17 @@ internal fun RuleSetsScreen(
             }
         }
     }
-    if (creating || editing != null) {
+    val active = state.sets.firstOrNull { it.id == editing?.id }
+    if (creating || active != null) {
         RuleSetEditorDialog(
-            initial = editing,
+            initial = active,
+            onRotate = { onRotate(it); editing = null },
+            onAutoRefresh = active?.let { set -> { enabled -> onAutoRefresh(set.id, enabled) } },
+            onRestore = active?.let { set -> { onRestore(set.id, set.revision); editing = null } },
             running = state.running,
             onDismiss = { creating = false; editing = null },
             onSave = { onSave(it); creating = false; editing = null },
-            onDelete = editing?.let { set -> { onDelete(set.id); editing = null } },
+            onDelete = active?.let { set -> { onDelete(set.id); editing = null } },
         )
     }
 }
@@ -187,6 +204,9 @@ private const val RULE_SET_EDITOR_MAX_URL_LENGTH = 2_048
 @Composable
 internal fun RuleSetEditorDialog(
     initial: RemoteRuleSet?,
+    onAutoRefresh: ((Boolean) -> Unit)? = null,
+    onRestore: (() -> Unit)? = null,
+    onRotate: ((RemoteRuleSet) -> Unit)? = null,
     running: Boolean,
     onDismiss: () -> Unit,
     onSave: (RemoteRuleSet) -> Unit,
@@ -198,17 +218,29 @@ internal fun RuleSetEditorDialog(
     val urlTooLong = sourceUrl.length > RULE_SET_EDITOR_MAX_URL_LENGTH
     var behavior by remember { mutableStateOf(initial?.behavior ?: RuleSetBehavior.DOMAIN) }
     var action by remember { mutableStateOf(initial?.action ?: LocalRuleAction.DEFAULT) }
+    val pinned = initial?.signedTrust
+    var pin by remember { mutableStateOf(pinned?.publicKey.orEmpty()) }
+    val fingerprint = remember(pin) { SignedRuleFeed.fingerprint(pin.trim()) }
+    var includePin by remember { mutableStateOf(pinned != null) }
+    var confirmRestore by remember(initial?.revision) { mutableStateOf(false) }
+    var rotating by remember(initial?.revision) { mutableStateOf(false) }
+    var reviewPin by remember(pin, rotating) { mutableStateOf(false) }
+    val copy = rememberAppOwnedCopy()
     WeaveDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "添加规则集" else "编辑规则集", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("HTTPS 地址") },
+                    enabled = pinned == null,
                     singleLine = true,
                     isError = urlTooLong,
                     supportingText = if (urlTooLong) ({ Text(stringResource(R.string.rule_set_url_too_long), translate = false) }) else null,
@@ -217,7 +249,7 @@ internal fun RuleSetEditorDialog(
                 Text("格式", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RuleSetBehavior.entries.forEach { option ->
-                        FilterChip(selected = behavior == option, onClick = { behavior = option }, label = { Text(option.label) })
+                        FilterChip(selected = behavior == option, enabled = pinned == null, onClick = { behavior = option }, label = { Text(option.label) })
                     }
                 }
                 Text("命中后", style = MaterialTheme.typography.labelLarge)
@@ -226,8 +258,57 @@ internal fun RuleSetEditorDialog(
                         FilterChip(selected = action == option, onClick = { action = option }, label = { Text(option.label) })
                     }
                 }
+                if (pinned == null) {
+                    FilterChip(selected = includePin, onClick = { includePin = !includePin },
+                        label = { Text("验证发布者签名") })
+                }
+                if (includePin) {
+                    if (pinned != null && initial != null && onRotate != null) {
+                        TextButton(onClick = { rotating = !rotating; pin = if (rotating) "" else pinned.publicKey }, enabled = !running) {
+                            Text(if (rotating) "取消换钥" else "更换发布者公钥")
+                        }
+                    }
+                    if (pinned == null || rotating) {
+                        if (rotating && pinned != null) {
+                            Text("当前公钥指纹", style = MaterialTheme.typography.labelSmall)
+                            Text(SignedRuleFeed.fingerprint(pinned.publicKey).orEmpty(), fontSize = 10.sp, translate = false)
+                        }
+                        OutlinedTextField(
+                            value = pin, onValueChange = { pin = it.take(SignedRuleFeed.MAX_PIN + 1) },
+                            label = { Text("发布者公钥") }, placeholder = { Text("Base64 SPKI", translate = false) },
+                            isError = pin.isNotBlank() && fingerprint == null, singleLine = true,
+                            supportingText = { Text("从独立可信渠道核对公钥；不会随备份迁移。") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text("已验证发布者", style = MaterialTheme.typography.labelLarge)
+                        if (initial?.supportsScheduledVerification == true && onAutoRefresh != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("每天在非计费网络刷新", modifier = Modifier.weight(1f))
+                                WeaveSwitch(checked = initial.autoRefresh, enabled = !running, onCheckedChange = onAutoRefresh)
+                            }
+                        }
+                        val prior = initial?.previousVerifiedVersion
+                        if (prior != null && onRestore != null) {
+                            if (confirmRestore) {
+                                Text("恢复后会暂停此集合自动刷新。", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = onRestore, enabled = !running) { Text("确认恢复") }
+                                TextButton(onClick = { confirmRestore = false }) { Text("取消") }
+                            } else {
+                                TextButton(onClick = { confirmRestore = true }, enabled = !running) {
+                                    Text("${copy("恢复上个已验证版本")} · v$prior", translate = false)
+                                }
+                            }
+                        }
+                    }
+                    if (rotating && fingerprint != null) Text("新公钥指纹", style = MaterialTheme.typography.labelSmall)
+                    fingerprint?.let {
+                        Text(it, fontSize = 10.sp, fontFamily = FontFamily.Monospace, translate = false)
+                    }
+                }
                 Text(
-                    "支持每行一条的文本列表或 YAML payload；二进制 .mrs 格式不受支持。",
+                    if (includePin) "已固定的规则集不随备份迁移。"
+                    else "支持每行一条的文本列表或 YAML payload；二进制 .mrs 格式不受支持。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                 )
@@ -235,14 +316,19 @@ internal fun RuleSetEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = !running && name.isNotBlank() && !urlTooLong && sourceUrl.startsWith("https://", ignoreCase = true),
+                enabled = !running && (!rotating || pin.trim() != pinned?.publicKey) && name.isNotBlank() && !urlTooLong && sourceUrl.startsWith("https://", ignoreCase = true) &&
+                    (!includePin || fingerprint != null),
                 onClick = {
-                    onSave(
+                    if (rotating && initial != null && onRotate != null) {
+                        if (!reviewPin) reviewPin = true
+                        else onRotate(initial.copy(signedTrust = SignedRuleTrust(pin.trim())))
+                    } else onSave(
                         (initial ?: RemoteRuleSet(name = name, url = sourceUrl, behavior = behavior, action = action))
-                            .copy(name = name, url = sourceUrl, behavior = behavior, action = action),
+                            .copy(name = name, url = sourceUrl, behavior = behavior, action = action,
+                                signedTrust = pinned ?: pin.trim().takeIf { includePin }?.let { SignedRuleTrust(it) }),
                     )
                 },
-            ) { Text("下载并保存") }
+            ) { Text(if (!rotating) "下载并保存" else if (reviewPin) "确认指纹并换钥" else "核对新公钥") }
         },
         dismissButton = {
             Row {
@@ -281,6 +367,11 @@ internal fun CustomGroupsScreen(
         comparing = false
     }
     var session by remember { mutableStateOf<GroupEditorSession?>(null) }
+    val resolvedGroups = remember(groups,nodes,subscriptions) {
+        if (groups.none(CustomProxyGroup::advanced)) null else io.weave.client.routing.groupGraph(
+            groups,nodes,subscriptions.filter(Subscription::hasRuntimePayload).mapTo(hashSetOf()) { it.id },
+        )
+    }
     val nodeNames = remember(nodes, groups) {
         val visible = groups.flatMapTo(hashSetOf()) { listOfNotNull(it.entry) + it.via }
         buildMap {
@@ -336,13 +427,15 @@ internal fun CustomGroupsScreen(
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(group.name, fontWeight = FontWeight.SemiBold, translate = false)
+                        val count = if (group.advanced) resolvedGroups?.resolve(group.id)?.leaves?.size else group.members.size
+                        val memberLabel = if (count == null) stringResource(R.string.advanced_group_unavailable)
+                            else resolveAppOwnedCopy("${count} 个节点", language, staged = null, released = packaged)
+                        val strategyLabel = resolveAppOwnedCopy(group.strategy.label, language, staged = null, released = packaged)
                         Text(
-                            listOf(group.strategy.label, "${group.members.size} 个节点").joinToString(" · ") {
-                                resolveAppOwnedCopy(it, language, staged = null, released = packaged)
-                            },
+                            "$strategyLabel · $memberLabel",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
-                            translate = packaged == null,
+                            translate = false,
                         )
                         group.entry?.let { entry ->
                             val label = resolveAppOwnedCopy("入口", language, staged = null, released = packaged)
@@ -361,6 +454,7 @@ internal fun CustomGroupsScreen(
     session?.let { editor ->
         CustomGroupEditor(
             initial = editor.initial,
+            otherGroups = groups.filter { it.id != editor.initial?.id },
             subscriptions = subscriptions,
             nodes = nodes,
             onDismiss = { session = null },
@@ -374,12 +468,22 @@ internal fun CustomGroupsScreen(
 @Composable
 private fun CustomGroupEditor(
     initial: CustomProxyGroup?,
+    otherGroups: List<CustomProxyGroup>,
     subscriptions: List<Subscription>,
     nodes: List<ProxyNode>,
     onDismiss: () -> Unit,
     onSave: suspend (CustomProxyGroup) -> Result<Unit>,
     onDelete: (suspend () -> Result<Unit>)?,
 ) {
+    var mode by remember { mutableStateOf(when {
+        initial?.memberFilter != null -> GroupMode.FILTER
+        !initial?.childGroups.isNullOrEmpty() -> GroupMode.NESTED
+        else -> GroupMode.FIXED
+    }) }
+    var filter by remember { mutableStateOf(initial?.memberFilter ?: io.weave.client.routing.MemberFilter(
+        subscriptions.firstOrNull { it.hasRuntimePayload }?.id.orEmpty(),
+    )) }
+    var children by remember { mutableStateOf(initial?.childGroups.orEmpty()) }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var strategy by remember { mutableStateOf(initial?.strategy ?: CustomGroupStrategy.LOWEST_LATENCY) }
     var members by remember { mutableStateOf(initial?.members?.toSet().orEmpty()) }
@@ -421,13 +525,32 @@ private fun CustomGroupEditor(
     val subscriptionNames = remember(subscriptions) { subscriptions.associate { it.id to it.name } }
     val term = query.trim()
     val searchScope = remember(nodes, term) { Any() }
-    val groupNodes = remember(searchScope) {
-        { check: () -> Unit -> groupMatchingCustomGroupNodes(nodes, term, check) }
+    val groupedNodes = if (mode != GroupMode.FIXED) null else {
+        val project = remember(searchScope) { { check: () -> Unit -> groupMatchingCustomGroupNodes(nodes, term, check) } }
+        rememberNodeProjection(nodes.size, searchScope, project, debounceMillis = if (term.isEmpty()) 0 else 75)
     }
-    val groupedNodes = rememberNodeProjection(nodes.size, searchScope, groupNodes, debounceMillis = if (term.isEmpty()) 0 else 75)
+    val usableSource = mode == GroupMode.FILTER && subscriptions.any { it.id == filter.subscriptionId && it.hasRuntimePayload }
+    val preview = if (usableSource && filter.valid()) {
+        val draft = filter
+        val previewScope = remember(nodes, draft) { Any() }
+        val project = remember(previewScope) { { check: () -> Unit -> previewGroupFilter(nodes, draft, check) } }
+        rememberNodeProjection(nodes.size, previewScope, project, debounceMillis = 75)
+    } else null
+    val currentCount = when (mode) {
+        GroupMode.FIXED -> members.size
+        GroupMode.FILTER -> preview?.count ?: 0
+        GroupMode.NESTED -> children.size
+    }
     WeaveToolScreen(
         title = if (initial == null) "新建策略组" else "编辑策略组",
-        subtitle = "已选 ${members.size} 个节点",
+        subtitle = when {
+            mode == GroupMode.NESTED -> stringResource(R.string.advanced_group_groups, currentCount)
+            mode == GroupMode.FILTER && (!usableSource || !filter.valid()) -> stringResource(R.string.advanced_group_unavailable)
+            mode == GroupMode.FILTER && preview == null -> stringResource(R.string.advanced_group_filtering)
+            mode == GroupMode.FILTER && currentCount > CustomProxyGroupValidator.MAX_MEMBERS ->
+                stringResource(R.string.advanced_group_overflow, CustomProxyGroupValidator.MAX_MEMBERS)
+            else -> "已选 ${currentCount} 个节点"
+        },
         onDismiss = { if (!saving) onDismiss() },
         actions = {
             if (onDelete != null) {
@@ -436,13 +559,16 @@ private fun CustomGroupEditor(
                 }
             }
             TextButton(
-                enabled = !saving && name.isNotBlank() && members.isNotEmpty() && (!chained || entry != null),
+                enabled = !saving && name.isNotBlank() && currentCount in 1..CustomProxyGroupValidator.MAX_MEMBERS && (mode != GroupMode.FIXED || !chained || entry != null),
                 modifier = Modifier.testTag("save-custom-group"),
                 onClick = {
                     val draft = (initial ?: CustomProxyGroup(name = name, members = members.toList()))
-                        .copy(name = name, strategy = strategy, members = members.toList(), entry = entry.takeIf { chained },
-                            via = if (chained) via else emptyList(),
-                            entryFallbacks = if (chained) fallbackEntries else emptyList())
+                        .copy(name = name, strategy = strategy, members = if (mode == GroupMode.FIXED) members.toList() else emptyList(),
+                            memberFilter = filter.takeIf { mode == GroupMode.FILTER },
+                            childGroups = if (mode == GroupMode.NESTED) children else emptyList(),
+                            entry = entry.takeIf { mode == GroupMode.FIXED && chained },
+                            via = if (mode == GroupMode.FIXED && chained) via else emptyList(),
+                            entryFallbacks = if (mode == GroupMode.FIXED && chained) fallbackEntries else emptyList())
                     submit { onSave(draft) }
                 },
             ) { Text("保存") }
@@ -473,6 +599,17 @@ private fun CustomGroupEditor(
                     }
                 }
             }
+            item {
+                GroupMembershipEditor(!saving, mode, { mode = it }, subscriptions, filter, { filter = it }, otherGroups, children, { id ->
+                    children = if (id in children) children - id else children + id
+                })
+                if (preview != null && preview.examples.isNotEmpty()) {
+                    Text(preview.examples.joinToString(" · ") { NodeDisplayName.core(it) }, translate = false,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("group-filter-examples"))
+                }
+            }
+            if (mode == GroupMode.FIXED) {
             item {
                 LiquidGlassPanel(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -570,6 +707,7 @@ private fun CustomGroupEditor(
                         Text(node.protocol, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                     }
                 }
+            }
             }
         }
     }
@@ -812,6 +950,8 @@ internal fun BackupScreen(
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
             )
+            Text("已固定的规则集不随备份迁移。", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (pickerError) WeaveNotice(
                 icon = Icons.Rounded.Warning,
                 message = "无法打开系统文件选择器。请安装或启用文件管理应用后重试。",

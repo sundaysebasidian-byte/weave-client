@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">Nœuds fixes</string>
+  <string name="advanced_group_filter">Filtre dynamique</string>
+  <string name="advanced_group_nested">Sous-groupes</string>
+  <string name="advanced_group_includes">Nom contenant · facultatif</string>
+  <string name="advanced_group_excludes">Nom excluant · facultatif</string>
+  <string name="advanced_group_protocol">Protocole exact · facultatif</string>
+  <string name="advanced_group_child_hint">Jusqu’à huit sous-groupes. Chacun conserve sa stratégie et son itinéraire.</string>
+  <string name="advanced_group_groups">%1$d sous-groupes</string>
+  <string name="advanced_group_in_use">Un autre groupe utilise ce groupe. Retirez d’abord la référence.</string>
+  <string name="advanced_group_invalid">Aucun membre disponible, référence invalide, cycle ou limite dépassée (128 nœuds, quatre niveaux).</string>
+  <string name="advanced_group_unavailable">Groupe indisponible</string>
+  <string name="advanced_group_filtering">Recherche des correspondances…</string>
+  <string name="advanced_group_overflow">Plus de %1$d résultats · affinez le filtre</string>
+</resources>

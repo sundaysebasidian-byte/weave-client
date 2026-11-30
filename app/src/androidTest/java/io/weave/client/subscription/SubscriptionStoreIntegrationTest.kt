@@ -74,6 +74,460 @@ class SubscriptionStoreIntegrationTest {
         }
     }
 
+    @Test fun checkpointIsOptInBoundedOfflineAndNeverFollowsDifferentSource() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context)
+        val parser = SubscriptionPayloadParser()
+        val first = "proxies: [{name: First, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val second = first.replace("First", "Second")
+        val source = "https://example.invalid/test"
+        val record = store.save("Local", source, first, parser.parse(first))
+        val id = record.id
+        assertNull(store.checkpointState(id).checkpoint)
+        store.changeCheckpoint(id, store.checkpointState(id), true)
+        val pinned = store.checkpointState(id)
+        store.save("Local", source, second, parser.parse(second), id)
+        assertThrows(IllegalStateException::class.java) { store.changeCheckpoint(id, pinned, false) }
+        assertEquals(2, File(context.noBackupFilesDir, "subscriptions").listFiles()!!.count { it.extension == "enc" })
+        runBlocking {
+            val candidate = repo.previewCheckpoint(id)
+            assertEquals(listOf("First"), candidate.addedNames)
+            assertEquals(listOf("Second"), candidate.removedNames)
+            assertEquals(second, store.readPayload(id))
+            repo.applyReview(candidate.token, true)
+            assertEquals(listOf("First"), repo.loadNodes(id).map { it.name })
+            assertEquals(source, store.readUrl(id))
+        }
+        store.save("Local", "https://example.invalid/replacement", second, parser.parse(second), id)
+        assertNull(store.checkpointState(id).checkpoint)
+        assertEquals(1, File(context.noBackupFilesDir, "subscriptions").listFiles()!!.count { it.extension == "enc" })
+        store.changeCheckpoint(id, store.checkpointState(id), true)
+        store.delete(id)
+        assertTrue(File(context.noBackupFilesDir, "subscriptions").listFiles()!!.isEmpty())
+    }
+
+    @Test fun checkpointCaptionIsBoundToThePinAndOptionalForOlderVersions() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val parser = SubscriptionPayloadParser()
+        val first = "proxies: [{name: One, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val second = first.dropLast(1) + ", {name: Two, type: socks5, server: 127.0.0.1, port: 1081}]"
+        val url = "https://example.invalid/caption"
+        val id = store.save("Local", url, first, parser.parse(first)).id
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val field = "subscription.$id.checkpoint_info"
+        val before = System.currentTimeMillis()
+        val pinned = store.changeCheckpoint(id, store.checkpointState(id), true)
+        val info = requireNotNull(pinned.details)
+        assertTrue(info.savedAtMillis in before..System.currentTimeMillis())
+        assertEquals(1, info.nodeCount)
+        val oldBox = requireNotNull(prefs.getString(field, null))
+        store.save("Local", url, second, parser.parse(second), id)
+        val reopened = SubscriptionSecretStore(context)
+        assertEquals(info, reopened.checkpointState(id).details)
+        val replacement = reopened.changeCheckpoint(id, reopened.checkpointState(id), true)
+        assertEquals(2, replacement.details?.nodeCount)
+        // Ciphertext from another generation must not label the new pin.
+        assertTrue(prefs.edit().putString(field, oldBox).commit())
+        assertNull(reopened.checkpointState(id).details)
+        assertEquals(second, reopened.readCheckpoint(id).payload)
+        // Existing pins predate the optional caption. They must still render and restore.
+        assertTrue(prefs.edit().remove(field).commit())
+        assertNull(reopened.checkpointState(id).details)
+        assertEquals(second, reopened.readCheckpoint(id).payload)
+        reopened.changeCheckpoint(id, reopened.checkpointState(id), true)
+        val remaining = reopened.changeCheckpoint(id, reopened.checkpointState(id), false)
+        assertEquals(info, remaining.details)
+        val cleared = reopened.changeCheckpoint(id, remaining, false)
+        assertNull(cleared.details)
+        assertFalse(prefs.contains(field))
+        reopened.changeCheckpoint(id, cleared, true)
+        reopened.save("Local", "https://example.invalid/other", first, parser.parse(first), id)
+        assertFalse(prefs.contains(field))
+    }
+
+    @Test fun unreadableLegacyPinCannotBeSilentlyEvictedDuringPromotion() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val parser = SubscriptionPayloadParser()
+        val source = "https://example.invalid/promotion"
+        fun body(name: String) = "proxies: [{name: $name, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("Local", source, body("First"), parser.parse(body("First"))).id
+        val original = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val field = "subscription.$id.checkpoint_nodes"
+        val legacy = requireNotNull(prefs.getString("subscription.$id.node_metadata_encrypted", null))
+        store.save("Local", source, body("Second"), parser.parse(body("Second")), id)
+        val before = store.checkpointState(id)
+        for (broken in listOf(null, "broken")) {
+            assertTrue(prefs.edit().putString(field, broken).commit())
+            assertTrue(runCatching { store.changeCheckpoint(id, before, true) }.isFailure)
+            assertEquals(before, store.checkpointState(id))
+        }
+        assertTrue(prefs.edit().putString(field, legacy).commit())
+        assertEquals(body("First"), store.readCheckpoint(id, original).payload)
+        assertTrue(prefs.edit().putString(field, "broken").commit())
+        val cleared = store.changeCheckpoint(id, before, false, original)
+        assertTrue(cleared.history.isEmpty())
+        assertEquals(before.generation, store.changeCheckpoint(id, cleared, true).checkpoint)
+    }
+
+    @Test fun twoPinnedGenerationsRestoreIndependentlyAndEvictionInvalidatesOnlyTheSelectedPin() = isolated { context -> runBlocking {
+        val store = SubscriptionSecretStore(context)
+        val parser = SubscriptionPayloadParser()
+        val source = "https://example.invalid/two-pins"
+        fun body(name: String) = "proxies: [{name: $name, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val first = store.save("Local", source, body("First"), parser.parse(body("First")))
+        val id = first.id
+        val v1 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        // Exercise migration of old installations: their primary index used the active index envelope.
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val legacyNodes = prefs.getString("subscription.$id.node_metadata_encrypted", null)
+        assertTrue(prefs.edit().putString("subscription.$id.checkpoint_nodes", legacyNodes).commit())
+        val second = store.save("Local", source, body("Second"), parser.parse(body("Second")), id)
+        val v2 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        assertTrue(requireNotNull(prefs.getString("subscription.$id.checkpoint_older_nodes", null)).startsWith("v2:"))
+        store.save("Local", source, body("Third"), parser.parse(body("Third")), id)
+
+        val reopened = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context)
+        assertEquals(listOf(v2, v1), reopened.checkpointState(id).history.map { it.generation })
+        val primaryNodes = "subscription.$id.checkpoint_nodes"
+        val goodPrimary = requireNotNull(prefs.getString(primaryNodes, null))
+        assertTrue(prefs.edit().putString(primaryNodes, "broken").commit())
+        assertTrue(runCatching { repo.previewCheckpoint(id, v2) }.isFailure)
+        val earlier = repo.previewCheckpoint(id, v1)
+        assertEquals(listOf("First"), earlier.addedNames)
+        assertTrue(prefs.edit().putString(primaryNodes, goodPrimary).commit())
+        // Fail publication after the restored payload is staged. Neither slot nor the live
+        // subscription may change, and a successful retry must still preserve the saved ID.
+        val beforeRestore = reopened.checkpointState(id)
+        val files = File(context.noBackupFilesDir, "subscriptions")
+        val beforeFiles = files.listFiles().orEmpty().map(File::getName).toSet()
+        val failedRestoreIndex = File(context.applicationInfo.dataDir, "shared_prefs/encrypted_subscriptions_v1.xml.new")
+        assertTrue(failedRestoreIndex.mkdir())
+        val fault = File(failedRestoreIndex, "fixture").apply { writeText("block atomic publication") }
+        try {
+            assertTrue(runCatching { repo.applyReview(earlier.token, true) }.isFailure)
+            val fromDisk = SubscriptionSecretStore(context)
+            assertEquals(body("Third"), fromDisk.readPayload(id))
+            assertEquals(beforeRestore, fromDisk.checkpointState(id))
+            assertEquals(body("First"), fromDisk.readCheckpoint(id, v1).payload)
+            assertEquals(body("Second"), fromDisk.readCheckpoint(id, v2).payload)
+            assertEquals(beforeFiles, files.listFiles().orEmpty().map(File::getName).toSet())
+        } finally {
+            assertTrue(fault.delete())
+            assertTrue(failedRestoreIndex.delete())
+        }
+        val restored = repo.applyReview(earlier.token, true)
+        assertEquals(first.nodes.single().id, reopened.get(id)!!.nodes.single().id)
+        assertEquals(id, restored.subscription.id)
+        val latest = repo.previewCheckpoint(id, v2)
+        assertEquals(listOf("Second"), latest.addedNames)
+        repo.applyReview(latest.token, true)
+        assertEquals(second.nodes.single().id, reopened.get(id)!!.nodes.single().id)
+
+        val toEvict = repo.previewCheckpoint(id, v1)
+        val full = reopened.checkpointState(id)
+        // Force AtomicFile's staging write to fail without touching the live index.
+        val staging = File(context.applicationInfo.dataDir, "shared_prefs/encrypted_subscriptions_v1.xml.new")
+        assertTrue(staging.mkdir())
+        val blocker = File(staging, "non-empty")
+        blocker.writeText("fixture")
+        try {
+            assertTrue(runCatching { reopened.changeCheckpoint(id, full, true) }.isFailure)
+        } finally {
+            assertTrue(blocker.delete())
+            assertTrue(staging.delete())
+        }
+        assertEquals(full, reopened.checkpointState(id))
+        assertEquals(body("First"), reopened.readCheckpoint(id, v1).payload)
+        val nowPinned = reopened.changeCheckpoint(id, full, true)
+        assertEquals(2, nowPinned.history.size)
+        assertEquals(v2, nowPinned.history.last().generation)
+        assertTrue(runCatching { repo.applyReview(toEvict.token, true) }.isFailure)
+        assertTrue(runCatching { reopened.readCheckpoint(id, v1) }.isFailure)
+        val removed = reopened.changeCheckpoint(id, nowPinned, keep = false, removeGeneration = v2)
+        assertEquals(listOf(nowPinned.generation), removed.history.map { it.generation })
+        assertEquals(1, File(context.noBackupFilesDir, "subscriptions").listFiles()!!.count { it.extension == "enc" })
+        reopened.save("Local", "https://example.invalid/new-source", body("Third"), parser.parse(body("Third")), id)
+        assertTrue(reopened.checkpointState(id).history.isEmpty())
+        reopened.delete(id)
+        assertTrue(File(context.noBackupFilesDir, "subscriptions").listFiles()!!.isEmpty())
+    } }
+
+    @Test fun differentHistoricalCiphertextCannotReplaceTheVersionBeingReviewed() = isolated { context -> runBlocking {
+        val store = SubscriptionSecretStore(context)
+        val parser = SubscriptionPayloadParser()
+        val source = "https://example.invalid/bound-pins"
+        fun body(name: String) = "proxies: [{name: $name, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("Local", source, body("First"), parser.parse(body("First"))).id
+        val v1 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        store.save("Local", source, body("Second"), parser.parse(body("Second")), id)
+        val v2 = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        val live = body("Live")
+        store.save("Local", source, live, parser.parse(live), id)
+        val repo = SubscriptionRepository(context)
+        val reviewed = repo.previewCheckpoint(id, v1)
+        val dir = File(context.noBackupFilesDir, "subscriptions")
+        File(dir, "$id.$v1.enc").writeBytes(File(dir, "$id.$v2.enc").readBytes())
+        assertTrue(runCatching { repo.applyReview(reviewed.token, true) }.isFailure)
+        assertTrue(runCatching { store.readCheckpoint(id, v1) }.isFailure)
+        assertEquals(listOf("Second"), repo.previewCheckpoint(id, v2).addedNames)
+        assertEquals(live, store.readPayload(id))
+    } }
+
+    @Test fun ambiguousCheckpointCannotRetargetReferencesOrRevealProviderData() = isolated { context -> runBlocking {
+        val parser = SubscriptionPayloadParser()
+        val store = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context)
+        val source = "https://history.invalid/fixture-source-marker"
+        val ambiguous = """
+            proxies:
+              - {name: Shared, type: vmess, server: old.invalid, port: 443, uuid: fixture-old-secret, network: ws}
+              - {name: Shared, type: vmess, server: other.invalid, port: 8443, uuid: fixture-other-secret, network: grpc}
+        """.trimIndent()
+        val safe = "proxies: [{name: Safe, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("Local", source, ambiguous, parser.parse(ambiguous)).id
+        val older = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        store.save("Local", source, safe, parser.parse(safe), id)
+        val latest = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        val live = safe.replace("Safe", "Live")
+        store.save("Local", source, live, parser.parse(live), id)
+        val current = store.readForUpdate(id)
+        val error = "恢复点含同名节点，无法安全恢复节点引用"
+        assertEquals(error, runCatching { repo.previewCheckpoint(id, older) }.exceptionOrNull()?.message)
+        val prepared = PreparedSubscription(ambiguous, parser.parse(ambiguous),
+            SubscriptionImportCounts(2, 0, 0, 2), SubscriptionFormat.CLASH_YAML)
+        assertEquals(error, runCatching {
+            store.applyCheckpoint(id, current.revision, older, "Local", source, prepared, coroutineContext)
+        }.exceptionOrNull()?.message)
+        assertEquals(live, store.readPayload(id))
+        assertEquals(listOf(latest, older), store.checkpointState(id).history.map { it.generation })
+        repo.applyReview(repo.previewCheckpoint(id, latest).token, true)
+        assertEquals("127.0.0.1", parser.runtimeNodes(store.readPayload(id)).single()["server"])
+    } }
+
+    @Test fun aUniqueHistoricalReferenceReturnsToItsSavedEndpointAndReportsRemovedLiveId() = isolated { context -> runBlocking {
+        val parser = SubscriptionPayloadParser()
+        val store = SubscriptionSecretStore(context)
+        val source = "https://source.invalid/synthetic"
+        val historical = "proxies: [{name: Solo, type: vmess, server: old.invalid, port: 443, uuid: fixture-old-secret, network: ws}]"
+        val live = historical.replace("old.invalid", "current.invalid").replace("fixture-old-secret", "fixture-live-secret")
+            .replace("network: ws", "network: grpc")
+        val original = store.save("Local", source, historical, parser.parse(historical))
+        val id = original.id
+        val historicalId = original.nodes.single().id
+        val pin = requireNotNull(store.changeCheckpoint(id, store.checkpointState(id), true).checkpoint)
+        store.save("Local", source, live, parser.parse(live), id)
+        // Emulate an upgraded catalog where the current index has a different ID for the same name.
+        val differentId = "legacy-live-id"
+        val replacement = encodeStoredSubscriptionNode(StoredNode(differentId, "Solo", "vmess")).toByteArray(Charsets.UTF_8)
+        val contextData = "$id:nodes".toByteArray(Charsets.UTF_8)
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        assertTrue(prefs.edit().putString("subscription.$id.node_metadata_encrypted",
+            AndroidKeystoreSecretBox().encrypt(replacement, contextData)).commit())
+        val repo = SubscriptionRepository(context)
+        val preview = repo.previewCheckpoint(id, pin)
+        assertEquals(setOf(differentId), preview.removedNodeIds)
+        repo.applyReview(preview.token, true)
+        assertEquals(historicalId, store.get(id)?.nodes?.single()?.id)
+        val restored = parser.runtimeNodes(store.readPayload(id)).single()
+        assertEquals("old.invalid", restored["server"])
+        assertEquals("fixture-old-secret", restored["uuid"])
+        assertEquals("ws", restored["network"])
+    } }
+
+    @Test fun corruptOptionalCheckpointCannotBreakReopenOrOverwriteLiveContent() = isolated { context -> runBlocking {
+        val store = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context)
+        val parser = SubscriptionPayloadParser()
+        val source = "https://example.invalid/checkpoint-fixture"
+        val historical = "proxies: [{name: Historical, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val live = historical.replace("Historical", "Live").replace("1080", "1081")
+        val id = store.save("Fixture", source, historical, parser.parse(historical)).id
+        store.changeCheckpoint(id, store.checkpointState(id), true)
+        val active = store.save("Fixture", source, live, parser.parse(live), id)
+        val token = repo.previewCheckpoint(id).token
+        // A shape that looks path-like is never used as a path, even during startup cleanup.
+        val preferences = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val field = "subscription.$id.checkpoint_generation"
+        assertTrue(preferences.edit().putString(field, "../invalid-checkpoint").commit())
+        val stale = runCatching { repo.applyReview(token, true) }.exceptionOrNull()
+        assertEquals("恢复点已变化，请重新预览", stale?.message)
+
+        val reopened = SubscriptionSecretStore(context)
+        assertEquals(live, reopened.readPayload(id))
+        assertEquals(active.nodes, reopened.get(id)!!.nodes)
+        assertNull(reopened.checkpointState(id).checkpoint)
+        assertTrue(runCatching { SubscriptionRepository(context).previewCheckpoint(id) }.isFailure)
+
+        // An unexpected stored type is equally harmless, and a normal save clears that pointer.
+        assertTrue(preferences.edit().putInt(field, 42).commit())
+        val updated = live.replace("1081", "1082")
+        reopened.save("Fixture", source, updated, parser.parse(updated), id)
+        assertFalse(context.crossProcessPreferences("encrypted_subscriptions_v1").contains(field))
+        assertEquals(active.nodes, reopened.get(id)!!.nodes)
+        reopened.changeCheckpoint(id, reopened.checkpointState(id), true)
+        assertEquals(reopened.checkpointState(id).generation, reopened.checkpointState(id).checkpoint)
+        assertEquals(updated, SubscriptionSecretStore(context).readPayload(id))
+    } }
+
+    @Test fun alertsAreOptInDeduplicatedAndRetryWhenPostingIsUnavailable() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("test", "https://example.invalid/test", body, SubscriptionPayloadParser().parse(body)).id
+        store.recordRemoteMetadata(id, SubscriptionUsage(0, 95, 100, null), null)
+        store.deliverSourceAlerts(100) { _, _ -> error("disabled") }
+        val (epoch, cadence) = store.readCadence(id)
+        store.saveSourcePolicy(id, epoch, cadence, cadence, false, true)
+        var notices = 0
+        store.deliverSourceAlerts(100) { _, _ -> notices++; false }
+        store.deliverSourceAlerts(100) { _, _ -> notices++; true }
+        store.deliverSourceAlerts(101) { _, _ -> error("duplicate") }
+        store.recordRemoteMetadata(id, SubscriptionUsage(0, 1, 100, null), null)
+        store.deliverSourceAlerts(110) { _, _ -> error("reset") }
+        store.recordRemoteMetadata(id, SubscriptionUsage(0, 99, 100, null), null)
+        store.deliverSourceAlerts(110) { _, _ -> notices++; true }
+        assertEquals(3, notices)
+    }
+
+    @Test fun twoSourcesKeepSeparateThresholdsAcrossReopenAndProviderHeaderGaps() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"
+        fun create(name: String): String {
+            val id = store.save(name, "https://example.invalid/$name", body, SubscriptionPayloadParser().parse(body)).id
+            val (epoch, cadence) = store.readCadence(id)
+            store.saveSourcePolicy(id, epoch, cadence, cadence, false, true)
+            return id
+        }
+        val a = create("alpha")
+        val b = create("beta")
+        fun poll(at: Long): Map<String, String?> = buildMap {
+            SubscriptionSecretStore(context).deliverSourceAlerts(at) { id, alert -> put(id, alert.key); true }
+        }
+        store.recordRemoteMetadata(a, SubscriptionUsage(0, 95, 100, 500), null)
+        store.recordRemoteMetadata(b, SubscriptionUsage(0, 1, 100, 800), null)
+        assertEquals(mapOf(a to "LOW:SOON:500000", b to "OK:SOON:800000"), poll(1000))
+        store.recordRemoteMetadata(a, SubscriptionUsage(0, 0, 0, null), null)
+        store.recordRemoteMetadata(b, SubscriptionUsage(0, 95, 100, 800), null)
+        assertEquals(mapOf(b to "LOW:NONE:0"), poll(1000))
+        store.recordRemoteMetadata(a, SubscriptionUsage(0, 1, 100, 500), null)
+        assertTrue(poll(1000).isEmpty())
+        assertEquals(mapOf(a to "OK:EXPIRED:500000"), poll(500000))
+        store.recordRemoteMetadata(a, SubscriptionUsage(0, 95, 100, 500), null)
+        assertEquals(mapOf(a to "LOW:NONE:0", b to "OK:EXPIRED:800000"), poll(800000))
+        assertTrue(poll(800001).isEmpty())
+    }
+
+    @Test fun localCadenceDoesNotOverrideGlobalDisableOrSurviveDeletion() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val repository = SubscriptionRepository(context)
+        val body = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("Local", "https://example.invalid/test", body, SubscriptionPayloadParser().parse(body)).id
+        val (epoch, before) = store.readCadence(id)
+        assertEquals(SourceCadence.INHERIT, before)
+        store.saveSourcePolicy(id, epoch, before, SourceCadence.PAUSED, false, false)
+        assertThrows(IllegalStateException::class.java) { store.saveSourcePolicy(id, epoch, before, SourceCadence.DAILY, false, false) }
+        assertTrue(repository.loadScheduledMetadata(Long.MAX_VALUE, 6).isEmpty())
+        store.saveSourcePolicy(id, epoch, SourceCadence.PAUSED, SourceCadence.SIX, false, false)
+        assertTrue(repository.loadScheduledMetadata(Long.MAX_VALUE, 0).isEmpty())
+        assertEquals(listOf(id), repository.loadScheduledMetadata(Long.MAX_VALUE, 24).map { it.id })
+        store.delete(id)
+        assertThrows(IllegalStateException::class.java) { store.readCadence(id) }
+    }
+
+    @Test fun crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val parser = SubscriptionPayloadParser()
+        val repo = SubscriptionRepository(context)
+        val one = "proxies: [{name: First, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val two = one.replace("First", "Second")
+        val oneSource = "https://fixture-1.invalid/sub"
+        val twoSource = "https://fixture-2.invalid/sub"
+        val first = store.save("Source A", oneSource, one, parser.parse(one))
+        val second = store.save("Source B", twoSource, two, parser.parse(two))
+        fun group() = runBlocking { repo.exactNodeReview() }.groups.single()
+        fun tag(): Set<String?> = group().map { it.identity!!.label }.toSet()
+        val ids = group().map { it.identity!!.nodeId }.toSet()
+        val selection = group()
+        store.changeReviewTags(selection, "Work note")
+        assertEquals(setOf("Work note"), tag())
+        assertFalse(File(context.applicationInfo.dataDir, "shared_prefs/encrypted_subscriptions_v1.xml").readText().contains("Work note"))
+        assertEquals(one, store.readPayload(first.id))
+        assertEquals(two, store.readPayload(second.id))
+        assertFalse(store.exportForTransfer(setOf(first.id, second.id)).any { it.payload.contains("Work note") })
+        assertFalse(store.exportAllForBackup().any { it.payload.contains("Work note") })
+        assertEquals(ids, group().map { it.identity!!.nodeId }.toSet())
+        store.changeReviewTags(selection, "Work note", undo = true)
+        assertEquals(setOf(null), tag())
+        val stale = group()
+        store.changeReviewTags(stale, "Keep")
+        store.save("Source B", twoSource, two, parser.parse(two), second.id)
+        assertThrows(IllegalStateException::class.java) { store.changeReviewTags(stale, "Keep", undo = true) }
+        assertEquals(setOf("Keep"), tag())
+        val preRestore = group()
+        io.weave.client.data.ProfileStorage.restore(context, io.weave.client.data.ProfileStorage.fingerprint(context)) { Unit }
+        assertThrows(IllegalStateException::class.java) { store.changeReviewTags(preRestore, null) }
+        val reopened = runBlocking { SubscriptionRepository(context).exactNodeReview() }
+        assertEquals(listOf("Keep", "Keep"), reopened.groups.single().map { it.identity!!.label })
+        store.save("Source B", "https://fixture-3.invalid/sub", two, parser.parse(two), second.id)
+        assertEquals(setOf("Keep", null), tag())
+        store.delete(first.id)
+        assertTrue(runBlocking { repo.exactNodeReview() }.groups.isEmpty())
+    }
+
+    @Test fun staleBatchTagUndoCannotOverwriteALaterIdenticalLabel() = isolated { context ->
+        val parser = SubscriptionPayloadParser()
+        val writer = SubscriptionSecretStore(context)
+        val other = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context)
+        for (name in listOf("A", "B")) {
+            val body = "proxies: [{name: $name, type: socks5, server: 127.0.0.1, port: 1080}]"
+            writer.save(name, "https://fixture-$name.invalid/sub", body, parser.parse(body))
+        }
+        fun group() = runBlocking { repo.exactNodeReview() }.groups.single()
+        val initial = group()
+        writer.changeReviewTags(initial, "Keep")
+        other.changeReviewTags(group(), null)
+        // Even a pre-edit from the unlabelled state must not be reusable after a round trip.
+        assertThrows(IllegalStateException::class.java) { writer.changeReviewTags(initial, "Stale") }
+        val lastEdit = group()
+        other.changeReviewTags(lastEdit, "Keep")
+        assertThrows(IllegalStateException::class.java) { writer.changeReviewTags(initial, "Keep", undo = true) }
+        assertEquals(listOf("Keep", "Keep"), group().map { it.identity!!.label })
+        other.changeReviewTags(lastEdit, "Keep", undo = true)
+        assertTrue(group().all { it.identity!!.label == null })
+    }
+
+    @Test fun batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically() = isolated { ctx ->
+        val repo = SubscriptionRepository(ctx)
+        val store = SubscriptionSecretStore(ctx)
+        runBlocking {
+            val a = repo.createManualSocks(ManualSocksNode("A", "localhost", "1080", "local", "fixture-only"))
+            val b = repo.createManualSocks(ManualSocksNode("B", "localhost", "1081", "", ""))
+            val initial = repo.manualBatchRows()
+            val ids = initial.associate { it.sourceId to it.nodeId }
+            val before = listOf(a.id,b.id).associateWith { store.readPayload(it) }
+            repo.editManualBatch(initial, null, true, "Home")
+            assertEquals(before, listOf(a.id,b.id).associateWith { store.readPayload(it) })
+            assertTrue(runCatching { repo.editManualBatch(initial, "Stale", false, null) }.isFailure)
+            repo.editManualBatch(repo.manualBatchRows(), "Desk", true, "Work")
+            val changed = repo.manualBatchRows()
+            assertEquals(ids, changed.associate { it.sourceId to it.nodeId })
+            assertEquals(listOf("Desk 01","Desk 02"), changed.map { it.name })
+            assertEquals(listOf("Work","Work"), changed.map { it.label })
+            for (id in ids.keys) {
+                val original = ManualSocksNode.singleEntry(ClashYamlCodec.read(before.getValue(id)))
+                val result = ManualSocksNode.singleEntry(ClashYamlCodec.read(store.readPayload(id)))
+                assertEquals(original - "name", result - "name")
+                assertEquals(ids[id], repo.loadNodes(id).single().id)
+            }
+            repo.editManualBatch(changed.filter { it.sourceId == b.id }, null, true, "New")
+            assertTrue(runCatching { repo.editManualBatch(changed, "Race", true, null) }.isFailure)
+            assertEquals(listOf("Desk 01","Desk 02"), repo.manualBatchRows().map { it.name })
+            assertEquals(listOf("Work","New"), repo.manualBatchRows().map { it.label })
+        }
+    }
+
     @Test fun cancellationBeforeStoreCommitLeavesImportAndRenameUnchanged() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Fixture, type: socks5, server: 127.0.0.1, port: 1080}]"

@@ -40,7 +40,7 @@ class SubscriptionRepository(
     private val contentResolver = appContext.contentResolver
     private data class PendingUpdate(val preview: SubscriptionUpdatePreview, val revision: String,
         val name: String, val source: String, val prepared: PreparedSubscription, val diff: SubscriptionDiff,
-        val expiresAtNanos: Long, val fetched: SubscriptionFetchResult? = null)
+        val expiresAtNanos: Long, val fetched: SubscriptionFetchResult? = null, val localCheckpoint: String? = null)
     @Volatile private var pendingUpdate: PendingUpdate? = null
     private val reviewGate = Any()
     private var reviewGeneration = 0L
@@ -142,28 +142,44 @@ class SubscriptionRepository(
         prepareReview(snapshot, name, LOCAL_IMPORT_SOURCE, body, LOCAL_IMPORT_SOURCE, generation)
     }
 
+    internal suspend fun previewCheckpoint(id: String, checkpointGeneration: String? = null): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
+        val generation = beginReview()
+        val checkpoint = store.readCheckpoint(id, checkpointGeneration)
+        val snapshot = checkpoint.snapshot
+        prepareReview(snapshot, snapshot.record.name, snapshot.source, checkpoint.payload, snapshot.source, generation,
+            localCheckpoint = checkpoint)
+    }
+
     private suspend fun prepareReview(snapshot: StoredSubscriptionSnapshot, name: String, source: String,
-        payload: String, resolutionSource: String, generation: Long, fetched: SubscriptionFetchResult? = null): SubscriptionUpdatePreview {
+        payload: String, resolutionSource: String, generation: Long, fetched: SubscriptionFetchResult? = null,
+        localCheckpoint: SubscriptionSecretStore.CheckpointPreview? = null): SubscriptionUpdatePreview {
         val previous = snapshot.record
         val id = previous.id
-        val prepared = prepareRuntimePayload(payload, resolutionSource)
+        val prepared = if (localCheckpoint != null) preparation.prepareOffline(payload) else prepareRuntimePayload(payload, resolutionSource)
         require(prepared.second.nodeCount > 0) { "订阅中没有可用节点" }
-        val removed = unmatchedOccurrences(
+        val restoredNodes = localCheckpoint?.let { restoreCheckpointNodeIds(it.historicalNodes, prepared.second.nodes) }
+        val removed = if (restoredNodes != null) {
+            val restoredIds = restoredNodes.mapTo(hashSetOf(), StoredNode::id)
+            previous.nodes.filterNot { it.id in restoredIds }
+        } else unmatchedOccurrences(
             previous.nodes, prepared.second.nodes,
             { it.name to it.protocol }, { it.name to it.protocol },
         )
+        val added = if (restoredNodes != null) {
+            val currentIds = previous.nodes.mapTo(hashSetOf(), StoredNode::id)
+            restoredNodes.filterNot { it.id in currentIds }.map(StoredNode::name)
+        } else unmatchedOccurrences(
+            prepared.second.nodes, previous.nodes,
+            { it.name to it.protocol }, { it.name to it.protocol },
+        ).map(ParsedNode::name)
         val diff = SubscriptionDiffer.compare(previous.nodes, prepared.second.nodes)
         val audit = SubscriptionGuard.audit(previous, prepared.second, snapshot.source, source, diff, resolutionSource)
         check(store.readForUpdate(id).revision == snapshot.revision) { "订阅已变化，请重新预览" }
         val preview = SubscriptionUpdatePreview(java.util.UUID.randomUUID().toString(), id,
             previous.nodeCount, prepared.second.nodeCount,
-            unmatchedOccurrences(
-                prepared.second.nodes, previous.nodes,
-                { it.name to it.protocol }, { it.name to it.protocol },
-            ).map { it.name },
-            removed.map { it.name }, removed.mapTo(linkedSetOf()) { it.id }, audit)
+            added, removed.map { it.name }, removed.mapTo(linkedSetOf()) { it.id }, audit)
         val pending = PendingUpdate(preview, snapshot.revision, name, source, prepared,
-            diff, System.nanoTime() + REVIEW_LIFETIME_NANOS, fetched)
+            diff, System.nanoTime() + REVIEW_LIFETIME_NANOS, fetched, localCheckpoint?.generation)
         synchronized(reviewGate) {
             if (generation != reviewGeneration) throw CancellationException("订阅预览已取消或替换")
             pendingUpdate = pending
@@ -192,12 +208,52 @@ class SubscriptionRepository(
         require(pending.preview.audit.canApply(acceptCountChange)) {
             "请先核对异常节点数量变化"
         }
-        val saved = store.saveReviewed(pending.preview.subscriptionId, pending.revision, pending.name,
+        val saved = if (pending.localCheckpoint != null) {
+            store.applyCheckpoint(pending.preview.subscriptionId, pending.revision, pending.localCheckpoint,
+                pending.name, pending.source, pending.prepared, currentCoroutineContext())
+        } else store.saveReviewed(pending.preview.subscriptionId, pending.revision, pending.name,
             pending.source, pending.prepared.first, pending.prepared.second, pending.prepared.counts,
             pending.fetched?.remoteMetadata ?: SubscriptionRemoteMetadata(null, null), currentCoroutineContext())
         synchronized(reviewGate) { if (pendingUpdate === pending) pendingUpdate = null }
         SubscriptionUpdate(toDomain(saved), pending.diff, pending.preview.audit)
     }
+
+    internal suspend fun exactNodeReview(): ExactNodeReview.Report = withContext(Dispatchers.IO) {
+        val review = ExactNodeReview()
+        val sources = store.reviewSources()
+        var truncated = sources.size > 24
+        var remaining = 16L * 1024 * 1024
+        var examined = 0
+        for ((id, label) in sources.take(24)) {
+            currentCoroutineContext().ensureActive()
+            val body = store.reviewBody(id, remaining)
+            if (body == null) { truncated = true; continue }
+            remaining -= body.bytes
+            val nodes = try { ClashYamlCodec.read(body.text)["proxies"] as? List<*> }
+            catch (_: SubscriptionImportException) { null }
+            if (nodes == null) { truncated = true; continue }
+            val ids = ReviewNodeTags.orderedIdentities(body.nodes, nodes)
+            for ((index, node) in nodes.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                if (examined == ExactNodeReview.MAX_NODES) { truncated = true; break }
+                examined++
+                if (node is Map<*, *>) {
+                    val identity = ids?.get(index)?.let {
+                        ExactNodeReview.TagIdentity(it.id, body.epoch, body.generation, body.labels[it.id], body.tagRevision)
+                    }
+                    review.add(id, label, node, identity)
+                } else truncated = true
+            }
+            if (examined == ExactNodeReview.MAX_NODES) {
+                if (id != sources.last().first) truncated = true
+                break
+            }
+        }
+        review.report(truncated)
+    }
+
+    internal suspend fun changeExactNodeTags(group: List<ExactNodeReview.Origin>, label: String?, undo: Boolean = false) =
+        withContext(Dispatchers.IO) { store.changeReviewTags(group, label, undo) }
 
     fun loadMetadata(): List<Subscription> = store.listWithRemoteStatus(includeNodes = false)
         .map { (record, remote) -> toDomain(record, remote) }
@@ -205,6 +261,11 @@ class SubscriptionRepository(
     internal fun loadDueRemoteMetadata(now: Long, interval: Long): List<Subscription> =
         store.listWithRemoteStatus(includeNodes = false) { record ->
             isScheduledRefreshDue(now, record.updatedAtMillis, interval)
+        }.mapNotNull { (record, remote) -> if (remote) toDomain(record, remote = true) else null }
+
+    internal fun loadScheduledMetadata(now: Long, globalHours: Int): List<Subscription> =
+        store.listWithRemoteStatus(includeNodes = false) { record ->
+            SourceCadence.stored(record.localCadenceName).due(now, record.updatedAtMillis, globalHours)
         }.mapNotNull { (record, remote) -> if (remote) toDomain(record, remote = true) else null }
 
     /** One encrypted-index read for both UI lists; caller owns the IO dispatcher. */
@@ -244,6 +305,42 @@ class SubscriptionRepository(
                 }.orEmpty(),
                 importCounts = counts,
             )
+        }
+
+    internal suspend fun manualBatchRows() = withContext(Dispatchers.IO) { store.manualBatchRows() }
+    internal suspend fun editManualBatch(rows: List<ManualBatchRow>, prefix: String?, setTag: Boolean, tag: String?) =
+        withContext(Dispatchers.IO) { store.editManualBatch(rows, prefix, setTag, tag, currentCoroutineContext()) }
+
+    internal class ManualEditor(val node: ManualSocksNode, val version: String, val epoch: String)
+
+    internal suspend fun loadManualSocks(id: String): ManualEditor = withContext(Dispatchers.IO) {
+        val (epoch, current) = ProfileStorage.access(appContext) {
+            ProfileStorage.restoreEpoch(appContext) to store.manualNodeSnapshot(id)
+        }
+        val node = checkNotNull(ManualSocksNode.read(ManualSocksNode.singleEntry(ClashYamlCodec.read(current.first))))
+        ManualEditor(node, current.second.revision, epoch)
+    }
+
+    internal suspend fun createManualSocks(draft: ManualSocksNode): Subscription = withContext(Dispatchers.IO) {
+        val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(draft.materialize())))
+        val prepared = preparation.prepareOffline(payload)
+        toDomain(store.save(draft.name, MANUAL_SOCKS_SOURCE, prepared.first, prepared.second,
+            counts = prepared.counts, coroutine = currentCoroutineContext()), remote = false)
+    }
+
+    internal suspend fun editManualSocks(id: String, expected: ManualEditor, draft: ManualSocksNode): Subscription =
+        withContext(Dispatchers.IO) {
+            val (body, current) = store.manualNodeSnapshot(id)
+            check(current.revision == expected.version)
+            val compiled = draft.materialize(ManualSocksNode.singleEntry(ClashYamlCodec.read(body)))
+            val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(compiled)))
+            val prepared = preparation.prepareOffline(payload)
+            val job = currentCoroutineContext()
+            val saved = ProfileStorage.withCurrentEpoch(appContext, expected.epoch) {
+                store.saveReviewed(id, expected.version, current.record.name, MANUAL_SOCKS_SOURCE,
+                    prepared.first, prepared.second, prepared.counts, coroutine = job)
+            }
+            toDomain(saved, remote = false)
         }
 
     suspend fun rename(subscriptionId: String, name: String): Subscription =
@@ -536,6 +633,7 @@ class SubscriptionRepository(
     ) = Subscription(
         id = record.id,
         hasRuntimePayload = record.hasPayload,
+        manualNode = record.manualNode,
         name = record.name,
         nodeCount = record.nodeCount,
         quota = record.usage?.let { usage ->

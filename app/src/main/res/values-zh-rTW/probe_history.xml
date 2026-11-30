@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">查看%1$s的測速記錄</string>
+  <string name="probe_history_empty">保留期間沒有這個節點的手動測速記錄。</string>
+  <string name="probe_history_scope">最近最多 7 個本地日，僅列有實測的日期。延遲取各輪中位數的中位數。</string>
+  <string name="probe_history_counts">%1$d 輪 · 探測成功 %2$d/%3$d · %4$s ms</string>
+  <string name="probe_history_off">關閉記錄</string>
+  <string name="probe_history_day">保留 1 天</string>
+  <string name="probe_history_week">保留 7 天</string>
+  <string name="probe_history_off_detail">目前未儲存記錄。選擇保留時間後，日後的手動測速結果僅存於此裝置。</string>
+  <string name="probe_history_clear">清除全部記錄</string>
+  <string name="probe_history_delete_warning">將刪除此裝置上所有節點的測速記錄。</string>
+  <string name="probe_history_error">無法讀取或變更測速記錄。</string>
+</resources>

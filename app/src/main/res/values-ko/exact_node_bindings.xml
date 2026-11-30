@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">출처 및 저장된 연결 설정</string>
+    <string name="exact_bindings_favorite">즐겨찾기</string>
+    <string name="exact_bindings_default">기본 고정 출구</string>
+    <string name="exact_bindings_app">앱 고정 출구</string>
+    <string name="exact_bindings_unknown">연결 설정 확인 불가</string>
+</resources>

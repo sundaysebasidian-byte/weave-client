@@ -82,7 +82,8 @@ internal object QuickStartPolicy {
             RouteKind.AUTO -> target.subscriptionId != null && nodes.any { it.subscriptionId == target.subscriptionId }
             RouteKind.FIXED -> nodes.any { it.id == target.nodeId && it.subscriptionId == target.subscriptionId }
             RouteKind.GROUP -> groups.firstOrNull { it.id == target.groupId }?.let { group ->
-                QuickStartGroupReadiness.hasUsableTargets(nodes, group.members, group.forwardingHops)
+                if (group.advanced) io.weave.client.routing.groupGraph(groups,nodes).resolve(group.id) != null
+                else QuickStartGroupReadiness.hasUsableTargets(nodes, group.members, group.forwardingHops)
             } ?: false
             RouteKind.DIRECT, RouteKind.BLOCK -> false
         }

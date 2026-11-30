@@ -270,6 +270,7 @@ data class Subscription(
     val remote: Boolean = false,
     val enabled: Boolean = true,
     val hasRuntimePayload: Boolean = true,
+    val manualNode: Boolean = false,
 )
 
 @Immutable

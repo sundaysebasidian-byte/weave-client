@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">Aviso de suscripción</string>
+    <string name="source_quota_empty" formatted="false">Datos agotados</string>
+    <string name="source_quota_low" formatted="false">Queda un 10 % o menos</string>
+    <string name="source_expired" formatted="false">Ha caducado</string>
+    <string name="source_expiring" formatted="false">Caduca en 3 días</string>
+</resources>

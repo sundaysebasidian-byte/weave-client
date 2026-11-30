@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">जाँच का इतिहास: %1$s</string>
+  <string name="probe_history_empty">संग्रह अवधि में इस नोड की कोई मैन्युअल जाँच नहीं है।</string>
+  <string name="probe_history_scope">अधिकतम 7 स्थानीय दिनों की मैन्युअल जाँच। केवल माप वाले दिन दिखते हैं। विलंब हर दौर की माध्यिका की माध्यिका है।</string>
+  <string name="probe_history_counts">%1$d दौर · %2$d/%3$d जाँच सफल · %4$s ms</string>
+  <string name="probe_history_off">बंद</string>
+  <string name="probe_history_day">1 दिन</string>
+  <string name="probe_history_week">7 दिन</string>
+  <string name="probe_history_off_detail">इतिहास बंद है। आगे की मैन्युअल जाँच इस डिवाइस पर रखने के लिए समयावधि चुनें।</string>
+  <string name="probe_history_clear">पूरा इतिहास मिटाएँ</string>
+  <string name="probe_history_delete_warning">इस डिवाइस पर सभी नोड की सहेजी गई जाँच मिट जाएँगी।</string>
+  <string name="probe_history_error">जाँच का इतिहास पढ़ा या बदला नहीं जा सका।</string>
+</resources>

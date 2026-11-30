@@ -12,6 +12,9 @@ import io.weave.client.apps.InstalledAppRepository
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.RecoveryVault
 import io.weave.client.data.RuntimeSettingsStore
+import io.weave.client.data.RoutingPreset
+import io.weave.client.data.RoutingPresetSlot
+import io.weave.client.data.RoutingPresetSnapshot
 import io.weave.client.data.StaleProfileEditor
 import io.weave.client.core.diagnostics.PrivacyObservationReport
 import io.weave.client.core.diagnostics.PrivacyObservatory
@@ -803,6 +806,27 @@ class AppViewModel internal constructor(application: Application, initialProfile
         saveRouting(mode, domesticDirect, "正在安全应用新的运行模式")
     }
 
+    internal suspend fun routingPresetSnapshot(): RoutingPresetSnapshot = withContext(Dispatchers.IO) {
+        settingsStore.routingPresetSnapshot()
+    }
+
+    internal suspend fun saveRoutingPresetSlot(expected: RoutingPresetSnapshot, slot: RoutingPresetSlot, next: RoutingPreset) =
+        withContext(Dispatchers.IO) { settingsStore.saveRoutingPresetSlot(expected, slot, next) }
+
+    internal fun applyRoutingPresetSnapshot(expected: RoutingPresetSnapshot, next: RoutingPreset, onComplete: (String?) -> Unit) {
+        enqueueRoutingSave("正在安全应用新的运行模式", onComplete) {
+            SettingsChange(
+                write = { settingsStore.applyRoutingPresetSnapshot(expected, next) },
+                publish = {
+                    mutableDashboard.update { it.copy(routingMode = next.mode) }
+                    mutableNetworkPreferences.update {
+                        it.copy(domesticDirect = next.domesticDirect, automaticStrategy = next.strategy, strategyScope = next.scope)
+                    }
+                },
+            )
+        }
+    }
+
     private class SettingsChange(val write: () -> Unit, val publish: () -> Unit)
 
     private fun saveRouting(mode: RoutingMode?, domestic: Boolean?, message: String) {
@@ -1011,6 +1035,33 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 target = target,
                 tint = app.tint,
             )
+        }
+    }
+
+    internal suspend fun readManualBatch() = subscriptionRepository.manualBatchRows()
+    internal suspend fun saveManualBatch(rows: List<io.weave.client.subscription.ManualBatchRow>, prefix: String?,
+        setTag: Boolean, tag: String?) {
+        startupJob.join()
+        profileOwner.withLock {
+            subscriptionRepository.editManualBatch(rows, prefix, setTag, tag)
+            probeSafely { withContext(Dispatchers.IO) { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+            rows.forEach { healthCache.remove(it.sourceId) }
+        }
+    }
+
+    internal suspend fun readManualSocks(id: String) = subscriptionRepository.loadManualSocks(id)
+
+    internal suspend fun saveManualSocks(id: String?, expected: io.weave.client.subscription.SubscriptionRepository.ManualEditor?,
+        draft: io.weave.client.subscription.ManualSocksNode) {
+        startupJob.join()
+        profileOwner.withLock {
+            val saved = if (id == null) subscriptionRepository.createManualSocks(draft)
+                else subscriptionRepository.editManualSocks(id, checkNotNull(expected), draft)
+            // The node is persisted. A UI refresh failure must not invite an unsafe duplicate retry.
+            probeSafely { withContext(Dispatchers.IO) { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+                .onFailure { mutableSubscriptions.update { list -> list.filterNot { it.id == saved.id } + saved } }
+            healthCache.remove(saved.id)
+            mutableDashboard.update { it.copy(statusMessage = "手动节点已保存") }
         }
     }
 
@@ -1238,7 +1289,12 @@ class AppViewModel internal constructor(application: Application, initialProfile
             )
         }
         activeHealthSubscriptionId = subscriptionId
+        val measuredCatalog = mutableNodes.value
         subscriptionHealthJob = viewModelScope.launch {
+            val archive = io.weave.client.core.quality.AndroidProbeHistory.archive(getApplication())
+            val consent = withContext(Dispatchers.IO) {
+                try { archive.consent() } catch (_: java.io.IOException) { null }
+            }
             withContext(Dispatchers.IO) {
                 CoreClient.healthCheckSubscription(subscriptionId)
             }.onSuccess { nodes ->
@@ -1248,6 +1304,18 @@ class AppViewModel internal constructor(application: Application, initialProfile
                     nodes = nodes,
                     checkedAtMillis = System.currentTimeMillis(),
                 )
+                if (consent != null) withContext(Dispatchers.IO) {
+                    if (!VpnRuntimeState.acceptsEvidence(revision)) return@withContext
+                    val checkedAt = requireNotNull(result.checkedAtMillis)
+                    try {
+                        val day = io.weave.client.core.quality.AndroidProbeHistory.day(checkedAt)
+                        archive.record(consent.token, day, io.weave.client.core.quality.AndroidProbeHistory.today(),
+                            checkedAt, subscriptionId, nodes, measuredCatalog)
+                    } catch (_: java.io.IOException) {
+                        // A history write must not discard the live result.
+                    }
+                }
+                if (!VpnRuntimeState.acceptsEvidence(revision)) return@onSuccess
                 healthCache[subscriptionId] = result
                 if (canShowSubscriptionHealth(subscriptionId)) {
                     mutableSubscriptionHealth.value = result
@@ -1348,6 +1416,10 @@ class AppViewModel internal constructor(application: Application, initialProfile
         ) {
             subscriptionRepository.rename(subscriptionId, name)
         }
+    }
+
+    internal fun previewSubscriptionCheckpoint(id: String, generation: String) = prepareUpdatePreview(id) {
+        subscriptionRepository.previewCheckpoint(id, generation)
     }
 
     fun replaceSubscriptionRemote(subscriptionId: String, name: String, url: String) {

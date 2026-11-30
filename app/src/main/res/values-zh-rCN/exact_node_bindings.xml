@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">来源与已存绑定</string>
+    <string name="exact_bindings_favorite">已收藏</string>
+    <string name="exact_bindings_default">默认固定出口</string>
+    <string name="exact_bindings_app">应用固定出口</string>
+    <string name="exact_bindings_unknown">无法核实绑定</string>
+</resources>

@@ -60,6 +60,53 @@ class RuntimeSettingsStore(context: Context) {
         }
     }
 
+    internal fun routingPresetSnapshot(): RoutingPresetSnapshot = ProfileStorage.access(appContext) {
+        val snapshot = preferences
+        RoutingPresetSnapshot(
+            routingPreset(snapshot),
+            RoutingPresetSlot.entries.mapNotNull { slot -> readRoutingSlot(snapshot, slot)?.let { slot to it } }.toMap(),
+            snapshot.getString("routing_preset_previous_v1", null)?.let(RoutingPreset::decode),
+            ProfileStorage.restoreEpoch(appContext),
+        )
+    }
+
+    internal fun saveRoutingPresetSlot(expected: RoutingPresetSnapshot, slot: RoutingPresetSlot, next: RoutingPreset) =
+        ProfileStorage.withCurrentEpoch(appContext, expected.epoch) {
+            val snapshot = preferences
+            if (routingPreset(snapshot) != expected.active || readRoutingSlot(snapshot, slot) != expected.slots[slot]) {
+                throw StaleProfileEditor()
+            }
+            check(snapshot.edit().putString(routingSlotKey(slot), next.encode()).commit()) { "分流设置未能保存" }
+        }
+
+    internal fun applyRoutingPresetSnapshot(expected: RoutingPresetSnapshot, next: RoutingPreset) =
+        ProfileStorage.withCurrentEpoch(appContext, expected.epoch) {
+            val snapshot = preferences
+            val before = routingPreset(snapshot)
+            val slots = RoutingPresetSlot.entries.mapNotNull { slot -> readRoutingSlot(snapshot, slot)?.let { slot to it } }.toMap()
+            val previous = snapshot.getString("routing_preset_previous_v1", null)?.let(RoutingPreset::decode)
+            if (before != expected.active || slots != expected.slots || previous != expected.previous) throw StaleProfileEditor()
+            if (before != next) {
+                check(snapshot.edit().putString("routing_preset_previous_v1", before.encode())
+                    .putString(KEY_ROUTING_MODE, next.mode.name)
+                    .putBoolean(KEY_DOMESTIC_DIRECT, next.domesticDirect)
+                    .putString(KEY_AUTOMATIC_STRATEGY, next.strategy.name)
+                    .putString(KEY_STRATEGY_SCOPE, next.scope.name)
+                    .commit()) { "分流设置未能保存" }
+            }
+        }
+
+    private fun routingPreset(snapshot: SharedPreferences) = RoutingPreset(
+        routingMode(snapshot), snapshot.getBoolean(KEY_DOMESTIC_DIRECT, true),
+        enumPreference(snapshot, KEY_AUTOMATIC_STRATEGY, AutomaticStrategy.LOWEST_LATENCY),
+        enumPreference(snapshot, KEY_STRATEGY_SCOPE, StrategyScope.PER_SUBSCRIPTION),
+    )
+
+    private fun readRoutingSlot(snapshot: SharedPreferences, slot: RoutingPresetSlot): RoutingPreset? =
+        snapshot.getString(routingSlotKey(slot), null)?.let(RoutingPreset::decode)
+
+    private fun routingSlotKey(slot: RoutingPresetSlot) = "routing_preset_slot_v1_${slot.name}"
+
     // Opaque subscription/node IDs only; no node names, hosts or credentials.
     fun favoriteNodeIds(): Set<String> = favoriteNodeIds(preferences)
 

@@ -26,7 +26,6 @@ import io.weave.client.domain.RouteTarget
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.CustomProxyGroupStore
 import io.weave.client.routing.NodeRef
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +48,7 @@ object SubscriptionUpdateScheduler {
         val pending = scheduler.getPendingJob(JOB_ID)
         @Suppress("DEPRECATION")
         return synchronizeSubscriptionSchedule(
-            hours = hours,
+            hours = if (hours <= 0) 0 else SubscriptionSecretStore(context).schedulerHours(hours),
             unmeteredOnly = unmeteredOnly,
             pendingIntervalMillis = pending?.intervalMillis,
             pendingNetworkType = pending?.networkType,
@@ -142,9 +141,11 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         val (hours) = settings.subscriptionAutoUpdateSchedule()
         if (hours <= 0) return
         val now = System.currentTimeMillis()
-        val intervalMillis = TimeUnit.HOURS.toMillis(hours.toLong()) - EARLY_TOLERANCE_MS
-        val due = repository.loadDueRemoteMetadata(now, intervalMillis)
-        if (due.isEmpty()) return
+        val due = repository.loadScheduledMetadata(now, hours)
+        if (due.isEmpty()) {
+            deliverSourceAlerts()
+            return
+        }
 
         // A background-only UI process has no mirrored VPN state until it binds to :vpn.
         // Obtain that state before choosing the subscription DNS route.
@@ -154,6 +155,8 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
             refreshDue(due)
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) { CoreClient.detach() }
+            currentCoroutineContext().ensureActive()
+            deliverSourceAlerts()
         }
     }
 
@@ -211,11 +214,33 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         )
     }
 
-    private fun notify(id: Int, title: String, body: String) {
+    private fun deliverSourceAlerts() {
+        val manager = notificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        SubscriptionSecretStore(context).deliverSourceAlerts(System.currentTimeMillis()) { id, alert ->
+            val parts = listOfNotNull(
+                when (alert.quota) {
+                    QuotaPressure.EXHAUSTED -> R.string.source_quota_empty
+                    QuotaPressure.LOW -> R.string.source_quota_low
+                    else -> null
+                },
+                when (alert.expiry) {
+                    SubscriptionAlert.ExpiryAlert.EXPIRED -> R.string.source_expired
+                    SubscriptionAlert.ExpiryAlert.SOON -> R.string.source_expiring
+                    else -> null
+                },
+            )
+            // Tag rather than a provider-derived name. The notification contains no endpoint or account metadata.
+            notify(id.hashCode(), context.getString(R.string.source_alert_title), parts.joinToString(" · ") { context.getString(it) },
+                tag = "source-alert:$id")
+        }
+    }
+
+    private fun notify(id: Int, title: String, body: String, tag: String? = null): Boolean {
         try {
-            val manager = notificationManager ?: return
+            val manager = notificationManager ?: return false
             manager.notify(
-                id,
+                tag, id,
                 NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_weave)
                     .setContentTitle(title)
@@ -225,16 +250,16 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                     .setContentIntent(openAppIntent)
                     .build(),
             )
+            return true
         } catch (_: SecurityException) {
             // Notification permission can be revoked during a long refresh batch.
+            return false
         }
     }
 
     private companion object {
         const val CHANNEL_ID = "subscription_updates"
         const val FAILURE_NOTIFICATION_ID = 4108
-        // JobScheduler may run a periodic job slightly early inside its flex window.
-        val EARLY_TOLERANCE_MS = TimeUnit.MINUTES.toMillis(30)
     }
 }
 

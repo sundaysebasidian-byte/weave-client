@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">구독 알림</string>
+    <string name="source_quota_empty" formatted="false">데이터 소진</string>
+    <string name="source_quota_low" formatted="false">잔여 데이터 10% 이하</string>
+    <string name="source_expired" formatted="false">만료됨</string>
+    <string name="source_expiring" formatted="false">3일 이내 만료</string>
+</resources>

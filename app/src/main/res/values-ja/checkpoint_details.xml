@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">保存日時：%1$s · ノード数：%2$d</string>
+    <string name="subscription_checkpoint_retention">この端末に暗号化したバージョンを最大2件保存します。エクスポートには含まれず、ソースの変更やサブスクリプションの削除で消去されます。</string>
+    <string name="subscription_checkpoint_latest">最後に保存したバージョン</string>
+    <string name="subscription_checkpoint_earlier">以前に保存したバージョン</string>
+    <string name="subscription_checkpoint_replaces_oldest">保存すると、最も古い保存済みバージョンが置き換わります。</string>
+</resources>

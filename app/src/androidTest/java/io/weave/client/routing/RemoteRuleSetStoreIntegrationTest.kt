@@ -40,6 +40,9 @@ class RemoteRuleSetStoreIntegrationTest {
         var rejectIndex = false
         var beforeIndex: () -> Unit = {}
         var beforeResponse: () -> Unit = {}
+        var responseBody = "new.example\n"
+        var responseCode = 200
+        var requests = 0
         val store = RemoteRuleSetStore(context, object : SecretBox by cipher {
             override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): String {
                 if (associatedData.toString(Charsets.UTF_8) == "weave.rule-sets.index.v1") {
@@ -51,9 +54,11 @@ class RemoteRuleSetStoreIntegrationTest {
         }, SafeSubscriptionFetcher(
             resolver = { arrayOf(InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1))) },
             client = OkHttpClient.Builder().addInterceptor { chain ->
+                requests++
                 beforeResponse()
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                    .code(200).message("fixture").body("new.example\n".toResponseBody()).build()
+                    .code(responseCode).message("fixture").body(responseBody.toResponseBody())
+                    .addHeader("Location", "https://second.example/list").build()
             }.build(),
         ))
         val old = store.restore(candidate(), listOf("old.example"))
@@ -227,6 +232,119 @@ class RemoteRuleSetStoreIntegrationTest {
         val updated = f.store.refresh(old)
         assertEquals(listOf(updated to listOf("new.example")), f.otherStore().active())
         assertFalse(legacy.exists())
+    } }
+
+    @Test fun signedUpdateChecksRealEncryptedStorePrecedenceWatermarkAndRollback() = isolated { f -> runBlocking {
+        val owner = java.security.KeyPairGenerator.getInstance("EC").run {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+            generateKeyPair()
+        }
+        val trust = SignedRuleTrust(java.util.Base64.getEncoder().encodeToString(owner.public.encoded))
+        val start = f.old.copy(signedTrust = trust)
+        val now = System.currentTimeMillis() / 1000
+        fun body(version: Long, expiry: Long = now + 60, rules: String = "new.example\n", signer: java.security.KeyPair = owner): String {
+            val prefix = "WEAVE-SIGNED-RULES/1\n"
+            val message = "$prefix${start.url}\n${start.behavior.name}\n$version\n$expiry\n$rules"
+            val signature = java.security.Signature.getInstance("SHA256withECDSA").run {
+                initSign(signer.private)
+                update(message.toByteArray(Charsets.UTF_8))
+                java.util.Base64.getEncoder().encodeToString(sign())
+            }
+            return "$prefix$version\n$expiry\n$signature\n$rules"
+        }
+        f.responseBody = body(6)
+        val accepted = f.store.refresh(start)
+        assertEquals(6L, accepted.signedTrust?.version)
+        assertEquals(accepted to listOf("new.example"), f.otherStore().active().single())
+        val otherKey = java.security.KeyPairGenerator.getInstance("EC").run {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1")); generateKeyPair()
+        }
+        val replacement = java.util.Base64.getEncoder().encodeToString(otherKey.public.encoded)
+        val beforeOwnerChecks = f.requests
+        for (wrongOwner in listOf(accepted.copy(signedTrust = null),
+            accepted.copy(signedTrust = SignedRuleTrust(replacement)),
+            accepted.copy(url = "https://somewhere-else.example/list"),
+            accepted.copy(behavior = RuleSetBehavior.CLASSICAL))) {
+            assertTrue(runCatching { f.store.refresh(wrongOwner) }.isFailure)
+        }
+        assertEquals(beforeOwnerChecks, f.requests)
+        for (bad in listOf(body(5), body(6), body(7, expiry = now - 1), "unsigned.example", body(7, rules = "invalid,fragment,rule"),
+            body(7).replace("new.example", "tampered.example"))) {
+            f.responseBody = bad
+            assertTrue(runCatching { f.store.refresh(accepted) }.isFailure)
+            assertEquals(accepted to listOf("new.example"), f.otherStore().active().single())
+        }
+        f.responseCode = 302
+        val beforeRedirect = f.requests
+        assertTrue(runCatching { f.store.refresh(accepted) }.isFailure)
+        assertEquals(beforeRedirect + 1, f.requests)
+        f.responseCode = 200
+        assertTrue(runCatching { f.store.restore(f.old, listOf("rollback.example")) }.isFailure)
+        f.responseBody = body(8, rules = "advanced.example")
+        f.rejectIndex = true
+        assertTrue(runCatching { f.store.refresh(accepted) }.isFailure)
+        assertEquals(accepted to listOf("new.example"), f.otherStore().active().single())
+        f.rejectIndex = false
+        val advanced = f.store.refresh(accepted)
+        assertEquals(8L, advanced.signedTrust?.version)
+        val later = (advanced.updatedAtMillis ?: error("timestamp")) + 48 * 60 * 60 * 1000L
+        assertEquals(emptyList<RemoteRuleSet>(), f.store.scheduledSets(later))
+        assertTrue(runCatching { f.store.refreshScheduled(advanced, later) }.isFailure)
+        f.store.setAutoRefresh(start.id, true)
+        val scheduled = f.store.scheduledSets(later).single()
+        f.responseBody = body(9, rules = "overnight.example")
+        f.beforeResponse = { f.otherStore().setAutoRefresh(start.id, false) }
+        assertTrue(runCatching { f.store.refreshScheduled(scheduled, later) }.isFailure)
+        assertEquals(8L, f.otherStore().list().single().signedTrust?.version)
+        f.beforeResponse = {}
+        f.store.setAutoRefresh(start.id, true)
+        val queued = f.store.scheduledSets(later).single()
+        f.beforeResponse = {
+            f.otherStore().setEnabled(start.id, false)
+            f.otherStore().setEnabled(start.id, true)
+        }
+        assertTrue(runCatching { f.store.refreshScheduled(queued, later) }.isFailure)
+        assertFalse(f.otherStore().list().single().autoRefresh)
+        assertEquals(listOf("advanced.example"), f.otherStore().entries(start.id))
+        f.beforeResponse = {}
+        f.store.setAutoRefresh(start.id, true)
+        val beforeRestore = f.otherStore().list().single()
+        assertEquals(8L, beforeRestore.activeVerifiedVersion)
+        assertEquals(6L, beforeRestore.previousVerifiedVersion)
+        assertTrue(runCatching { f.store.restorePrevious(start.id, accepted.revision, now) }.isFailure)
+        assertTrue(runCatching { f.store.restorePrevious(start.id, beforeRestore.revision, now + 61) }.isFailure)
+        assertEquals(beforeRestore, f.otherStore().list().single())
+        f.store.restorePrevious(start.id, beforeRestore.revision, now)
+        val restored = f.otherStore().list().single()
+        assertEquals(6L, restored.activeVerifiedVersion)
+        assertEquals(8L, restored.signedTrust?.version)
+        assertFalse(restored.autoRefresh)
+        assertEquals(listOf("new.example"), f.otherStore().entries(start.id))
+        f.responseBody = body(7)
+        assertTrue(runCatching { f.store.refresh(restored) }.isFailure)
+        assertEquals(restored, f.otherStore().list().single())
+        f.responseBody = body(9, rules = "recovered.example")
+        val latest = f.store.refresh(restored)
+        assertEquals(9L, latest.signedTrust?.version)
+        assertEquals(listOf("recovered.example"), f.otherStore().entries(start.id))
+        val archive = JSONArray(f.cipher.decrypt(f.index.readText(), "weave.rule-sets.index.v1".toByteArray())
+            .toString(Charsets.UTF_8)).getJSONObject(0).getJSONObject("history").getString("generation")
+        File(f.index.parentFile, "${start.id}.$archive.enc").writeText("bad archive")
+        assertTrue(runCatching { f.store.restorePrevious(start.id, latest.revision, now) }.isFailure)
+        assertEquals(latest to listOf("recovered.example"), f.otherStore().active().single())
+        val rotated = latest.copy(signedTrust = SignedRuleTrust(replacement))
+        for (bad in listOf(body(9, signer = otherKey), body(10), body(10, expiry = now - 1, signer = otherKey))) {
+            f.responseBody = bad
+            assertTrue(runCatching { f.store.rotatePublisher(rotated) }.isFailure)
+            assertEquals(latest, f.otherStore().active().single().first)
+        }
+        f.responseBody = body(10, rules = "rotated.example", signer = otherKey)
+        val nextPublisher = f.store.rotatePublisher(rotated)
+        assertEquals(replacement, nextPublisher.signedTrust?.publicKey)
+        assertEquals(10L, nextPublisher.activeVerifiedVersion)
+        assertNull(nextPublisher.previousVerifiedVersion)
+        assertFalse(nextPublisher.autoRefresh)
+        assertEquals(listOf("rotated.example"), f.otherStore().active().single().second)
     } }
 
     private companion object {

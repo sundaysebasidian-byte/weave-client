@@ -1,0 +1,64 @@
+package io.weave.client.subscription
+
+internal object ReviewNodeTags {
+    const val MAX_PER_SOURCE = 512
+    private val separators = setOf(' '.code, '-'.code, '.'.code, '_'.code, '·'.code)
+    private val idPattern = Regex("[A-Za-z0-9_-]{1,96}")
+
+    /** A label only. No whitespace separators, directions, terminal controls, or markup syntax. */
+    fun normalize(raw: String): String? {
+        val value = raw.trim(' ')
+        if (value.isEmpty()) return null
+        require(value.codePointCount(0, value.length) <= 32)
+        var index = 0
+        var visible = false
+        while (index < value.length) {
+            val point = Character.codePointAt(value, index)
+            val letterOrDigit = Character.isLetterOrDigit(point)
+            visible = visible || letterOrDigit
+            require(letterOrDigit || Character.getType(point) == Character.NON_SPACING_MARK.toInt() ||
+                point in separators)
+            index += Character.charCount(point)
+        }
+        require(visible)
+        return value
+    }
+
+    /** Null labels count as a distinct state: opening a mixed batch must never suggest a shared tag. */
+    fun initialBatchDraft(labels: List<String?>): String = labels.distinct().singleOrNull().orEmpty()
+
+    fun batchChanges(labels: List<String?>, requested: String?, edited: Boolean): Boolean =
+        edited && labels.any { it != requested }
+
+    fun encode(tags: Map<String, String>): String {
+        require(tags.size <= MAX_PER_SOURCE)
+        return tags.toSortedMap().entries.joinToString("\n") { (id, label) ->
+            require(idPattern.matches(id) && normalize(label) == label)
+            "$id\t$label"
+        }
+    }
+
+    fun decode(encoded: String): Map<String, String> {
+        if (encoded.isEmpty()) return emptyMap()
+        require(encoded.length <= MAX_PER_SOURCE * 163)
+        val result = LinkedHashMap<String, String>()
+        encoded.lineSequence().forEach { row ->
+            val parts = row.split('\t', limit = 2)
+            require(parts.size == 2 && idPattern.matches(parts[0]) && normalize(parts[1]) == parts[1] &&
+                result.size < MAX_PER_SOURCE && result.put(parts[0], parts[1]) == null)
+        }
+        return result
+    }
+
+    /** Never guess which stored ID owns a raw provider entry. */
+    fun orderedIdentities(nodes: List<StoredNode>, body: List<*>): List<StoredNode>? {
+        if (nodes.size != body.size || nodes.map { it.id }.toSet().size != nodes.size ||
+            nodes.any { !idPattern.matches(it.id) }) return null
+        for ((index, item) in body.withIndex()) {
+            if (item !is Map<*, *> || nodes[index].name != item["name"] ||
+                !nodes[index].protocol.equals(item["type"] as? String, ignoreCase = true)
+            ) return null
+        }
+        return nodes
+    }
+}

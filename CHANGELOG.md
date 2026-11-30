@@ -5,6 +5,18 @@ configuration changes may still occur before 1.0.
 
 ## Unreleased
 
+### Android `0.4.0-rc15`（Build 121）
+
+- 路由新增 A/B 方案与四项设置差异预览，支持恢复上一步；增加有界组合条件与端口、协议限定。
+- 签名规则支持原签名检查、版本限制、失败保留和可核对换钥；声明式模块导入前显示规则类型和动作变化。
+- 策略组可动态筛选订阅节点并引用其他分组。节点测速历史仅在开启后保存在本机，可设保留期限和清空。
+- 查看精确重复节点的来源与绑定；手动 TCP SOCKS5 节点可编辑、批量改名和加标签。按订阅设置刷新及提醒，保留两个加密恢复点。
+
+### Android `0.4.0-rc14`（Build 120）
+
+- 修复订阅、连接恢复、路由编辑与界面状态问题。改动及回归范围见 [#68](https://github.com/sundaysebasidian-byte/weave-client/pull/68)。
+- 优化节点筛选和排序、策略组搜索及实时连接数据处理，减少重复计算。详见 [#69](https://github.com/sundaysebasidian-byte/weave-client/pull/69)。
+
 ### Android `0.4.0-rc9`（Build 115）
 
 - 首次导入立即更新首页，返回上一级分流选择时保留应用搜索。模式轮盘新增键盘和方向键控制。

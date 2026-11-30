@@ -95,12 +95,20 @@ class MihomoConfigAssembler(
         val shareGrants = if (shareAddresses.isEmpty()) emptyList() else {
             runCatching { LanShareGrantStore(appContext).active() }.getOrDefault(emptyList())
         }
-        val customGroups = if (mode == RoutingMode.DIRECT && shareGrants.none { it.groupId != null }) emptyMap()
-            else customGroupStore.list().associateBy(CustomProxyGroup::id)
+        val savedGroups = if (mode == RoutingMode.DIRECT && shareGrants.none { it.groupId != null }) emptyList()
+            else customGroupStore.list()
         val nodesById = HashMap<String, Map<String, StoredNode>>()
         fun nodesOf(subscription: StoredSubscription) = nodesById.getOrPut(subscription.id) {
             catalog.nodesById(subscription.id)
         }
+        val expanded = if (savedGroups.none(CustomProxyGroup::advanced)) null else {
+            val indexed = mutableMapOf<String, Map<String, io.weave.client.routing.GroupNode>>()
+            val graph = io.weave.client.routing.GroupMemberGraph(savedGroups) { id -> indexed.getOrPut(id) {
+                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id,n.name,n.protocol) } }.orEmpty()
+            } }
+            savedGroups.mapNotNull { g -> graph.resolve(g.id)?.let { g.id to it } }.toMap()
+        }
+        val customGroups = expanded?.mapValues { it.value.group } ?: savedGroups.associateBy(CustomProxyGroup::id)
         val checkedRoutes = if (mode != RoutingMode.RULE) emptyList() else routes.map { route ->
             try {
                 validateTarget(route.appName, route.target, byId, customGroups, ::nodesOf)
@@ -124,11 +132,14 @@ class MihomoConfigAssembler(
             defaultTarget = defaultTarget,
             usableSubscriptionIds = usable.map(StoredSubscription::id),
             additionalSubscriptionIds = additionalSubscriptionIds,
-            groupSubscriptions = customGroups.mapValues { it.value.subscriptionIds },
+            explicitOnlySubscriptionIds = usable.filter(StoredSubscription::manualNode).mapTo(mutableSetOf(), StoredSubscription::id),
+            groupSubscriptions = expanded?.mapValues { it.value.subscriptions } ?: customGroups.mapValues { it.value.subscriptionIds },
             strategyScope = networkPreferences.strategyScope,
             sharedTargets = shareTargets.values.filterNotNull(),
         )
-        val activeGroups = plan.activeGroupIds.mapNotNull(customGroups::get)
+        val neededGroups = expanded?.let { index -> plan.activeGroupIds.flatMapTo(linkedSetOf()) { index[it]?.groupIds.orEmpty() } }
+            ?: plan.activeGroupIds
+        val activeGroups = neededGroups.mapNotNull(customGroups::get)
         val effectiveDefaultTarget = plan.effectiveDefaultTarget
         val effectiveRoutes = plan.effectiveRoutes
 
@@ -383,7 +394,7 @@ class MihomoConfigAssembler(
             append(RuleSetCompiler.providers(ruleSets, ::yamlString))
 
             appendLine("proxy-groups:")
-            activeSubscriptions.forEach { subscription ->
+            activeSubscriptions.filterNot(StoredSubscription::manualNode).forEach { subscription ->
                 // A subscription referenced only by a fixed route still gets an automatic group
                 // in the profile (it keeps switching back to automatic cheap), but that group is
                 // not on the active data path.  Do not let a slow/unsupported URL-test group
@@ -419,7 +430,7 @@ class MihomoConfigAssembler(
                 appendLine("  - name: ${yamlString(CROSS_SUBSCRIPTION_GROUP)}")
                 appendLine("    type: ${automaticGroupConfig.type}")
                 appendLine("    use:")
-                activeSubscriptions.forEach { subscription ->
+                activeSubscriptions.filterNot(StoredSubscription::manualNode).forEach { subscription ->
                     appendLine("      - ${yamlString(mihomoProviderName(subscription.id))}")
                 }
                 appendLine("    url: $HEALTH_CHECK_URL")
@@ -468,18 +479,26 @@ class MihomoConfigAssembler(
                 }
                 appendLine("  - name: ${yamlString(CustomProxyGroupValidator.groupName(group.id))}")
                 appendLine("    type: ${config.type}")
-                appendLine("    use:")
-                if (group.entry != null) {
-                    appendLine("      - ${yamlString(chainProviderName(group))}")
-                } else {
-                    group.members.map { it.subscriptionId }.distinct().forEach { id ->
-                        appendLine("      - ${yamlString(mihomoProviderName(id))}")
+                when {
+                    group.childGroups.isNotEmpty() -> {
+                        appendLine("    proxies:")
+                        group.childGroups.forEach { id -> appendLine("      - ${yamlString(CustomProxyGroupValidator.groupName(id))}") }
                     }
-                    val names = group.members.map { ref ->
-                        val subscription = byId.getValue(ref.subscriptionId)
-                        exactBody(mihomoNodePrefix(subscription.id) + nodesOf(subscription).getValue(ref.nodeId).name)
+                    group.entry != null -> {
+                        appendLine("    use:")
+                        appendLine("      - ${yamlString(chainProviderName(group))}")
                     }
-                    appendLine("    filter: ${yamlString("^(?:" + names.joinToString("|") + ")$")}")
+                    else -> {
+                        appendLine("    use:")
+                        group.members.map { it.subscriptionId }.distinct().forEach { id ->
+                            appendLine("      - ${yamlString(mihomoProviderName(id))}")
+                        }
+                        val names = group.members.map { ref ->
+                            val subscription = byId.getValue(ref.subscriptionId)
+                            exactBody(mihomoNodePrefix(subscription.id) + nodesOf(subscription).getValue(ref.nodeId).name)
+                        }
+                        appendLine("    filter: ${yamlString("^(?:" + names.joinToString("|") + ")$")}")
+                    }
                 }
                 appendLine("    url: $HEALTH_CHECK_URL")
                 appendLine("    interval: ${config.intervalSeconds}")
@@ -514,7 +533,7 @@ class MihomoConfigAssembler(
                 ) {
                     CROSS_SUBSCRIPTION_GROUP.takeIf { activeSubscriptions.isNotEmpty() }
                 } else {
-                    activeSubscriptions.firstOrNull()?.let { autoGroup(it.id) }
+                    activeSubscriptions.firstOrNull { !it.manualNode }?.let { autoGroup(it.id) }
                 },
                 directProxy = EXPLICIT_DIRECT_PROXY,
             )
@@ -571,7 +590,7 @@ class MihomoConfigAssembler(
                 val id = requireNotNull(target.subscriptionId) {
                     "$owner 没有指定订阅"
                 }
-                require(subscriptions.containsKey(id)) {
+                require(subscriptions[id]?.manualNode == false) {
                     "$owner 指向的订阅不可用于 Mihomo；当前仅支持 Clash YAML"
                 }
             }

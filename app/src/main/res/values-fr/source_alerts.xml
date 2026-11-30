@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">Rappel d’abonnement</string>
+    <string name="source_quota_empty" formatted="false">Quota épuisé</string>
+    <string name="source_quota_low" formatted="false">Il reste au plus 10 %</string>
+    <string name="source_expired" formatted="false">Abonnement expiré</string>
+    <string name="source_expiring" formatted="false">Expire dans les 3 jours</string>
+</resources>

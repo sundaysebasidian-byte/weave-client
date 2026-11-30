@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">Quellen und gespeicherte Zuordnungen</string>
+    <string name="exact_bindings_favorite">Favorit</string>
+    <string name="exact_bindings_default">Fester Standardausgang</string>
+    <string name="exact_bindings_app">Fester App-Ausgang</string>
+    <string name="exact_bindings_unknown">Zuordnungen nicht verfügbar</string>
+</resources>

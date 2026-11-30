@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">%1$s 측정 기록</string>
+  <string name="probe_history_empty">보관 기간 중 이 노드의 수동 측정 기록이 없습니다.</string>
+  <string name="probe_history_scope">최대 7일간의 수동 측정입니다. 현지 날짜 기준으로 측정한 날만 표시하며 지연 시간은 각 회차 중앙값의 중앙값입니다.</string>
+  <string name="probe_history_counts">%1$d회 · 탐사 성공 %2$d/%3$d · %4$s ms</string>
+  <string name="probe_history_off">끔</string>
+  <string name="probe_history_day">1일</string>
+  <string name="probe_history_week">7일</string>
+  <string name="probe_history_off_detail">기록이 꺼져 있습니다. 보관 기간을 선택하면 앞으로 실행할 수동 측정이 이 기기에 저장됩니다.</string>
+  <string name="probe_history_clear">전체 기록 지우기</string>
+  <string name="probe_history_delete_warning">이 기기에 저장된 모든 노드의 측정 기록이 삭제됩니다.</string>
+  <string name="probe_history_error">측정 기록을 읽거나 변경하지 못했습니다.</string>
+</resources>

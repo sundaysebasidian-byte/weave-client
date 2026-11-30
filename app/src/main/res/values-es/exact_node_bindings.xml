@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">Fuentes y vínculos guardados</string>
+    <string name="exact_bindings_favorite">Favorito</string>
+    <string name="exact_bindings_default">Salida predeterminada fija</string>
+    <string name="exact_bindings_app">Salida fija de una app</string>
+    <string name="exact_bindings_unknown">Vínculos no disponibles</string>
+</resources>

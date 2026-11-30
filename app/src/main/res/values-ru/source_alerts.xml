@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">Напоминание о подписке</string>
+    <string name="source_quota_empty" formatted="false">Трафик исчерпан</string>
+    <string name="source_quota_low" formatted="false">Осталось не более 10%</string>
+    <string name="source_expired" formatted="false">Срок истёк</string>
+    <string name="source_expiring" formatted="false">Срок истечёт в течение 3 дней</string>
+</resources>

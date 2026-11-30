@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">عقد ثابتة</string>
+  <string name="advanced_group_filter">مرشح ديناميكي</string>
+  <string name="advanced_group_nested">مجموعات متداخلة</string>
+  <string name="advanced_group_includes">الاسم يتضمن · اختياري</string>
+  <string name="advanced_group_excludes">الاسم يستثني · اختياري</string>
+  <string name="advanced_group_protocol">البروتوكول المطابق · اختياري</string>
+  <string name="advanced_group_child_hint">اختر حتى ثماني مجموعات فرعية. تحتفظ كل مجموعة باستراتيجيتها ومسارها.</string>
+  <string name="advanced_group_groups">المجموعات الفرعية: %1$d</string>
+  <string name="advanced_group_in_use">تشير مجموعة أخرى إلى هذه المجموعة. أزل الإشارة أولاً.</string>
+  <string name="advanced_group_invalid">لا أعضاء متاحين، أو مرجع غير صالح، أو حلقة، أو تجاوز للحد الأقصى وهو 128 عقدة وأربعة مستويات.</string>
+  <string name="advanced_group_unavailable">المجموعة غير متاحة</string>
+  <string name="advanced_group_filtering">جارٍ البحث عن العُقد المطابقة…</string>
+  <string name="advanced_group_overflow">أكثر من %1$d نتيجة مطابقة · ضيّق نطاق التصفية</string>
+</resources>

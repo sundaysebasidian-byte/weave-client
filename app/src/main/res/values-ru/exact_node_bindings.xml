@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">Источники и сохранённые привязки</string>
+    <string name="exact_bindings_favorite">В избранном</string>
+    <string name="exact_bindings_default">Фиксированный выход по умолчанию</string>
+    <string name="exact_bindings_app">Фиксированный выход приложения</string>
+    <string name="exact_bindings_unknown">Не удалось проверить привязки</string>
+</resources>

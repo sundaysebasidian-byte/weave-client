@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">固定節點</string>
+  <string name="advanced_group_filter">動態篩選</string>
+  <string name="advanced_group_nested">巢狀策略群組</string>
+  <string name="advanced_group_includes">名稱包含（選填）</string>
+  <string name="advanced_group_excludes">名稱排除（選填）</string>
+  <string name="advanced_group_protocol">通訊協定完全相符（選填）</string>
+  <string name="advanced_group_child_hint">最多選擇八個子群組。各子群組保留自己的策略和路徑。</string>
+  <string name="advanced_group_groups">%1$d 個子群組</string>
+  <string name="advanced_group_in_use">其他群組正在引用此群組，請先移除引用。</string>
+  <string name="advanced_group_invalid">沒有可用成員、引用失效、存在循環，或超過 128 個節點或四層的上限。</string>
+  <string name="advanced_group_unavailable">策略群組無法使用</string>
+  <string name="advanced_group_filtering">正在比對節點…</string>
+  <string name="advanced_group_overflow">符合的節點超過 %1$d 個，請縮小範圍</string>
+</resources>

@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">سجل الفحوص: %1$s</string>
+  <string name="probe_history_empty">لا توجد فحوص يدوية لهذه العقدة في مدة الاحتفاظ.</string>
+  <string name="probe_history_scope">فحوص يدوية لما يصل إلى 7 أيام محلية. تظهر أيام القياس فقط؛ وزمن الاستجابة هو وسيط القيم الوسيطة للجولات.</string>
+  <string name="probe_history_counts">%1$d جولات · %2$d/%3$d محاولات ناجحة · %4$s مللي ثانية</string>
+  <string name="probe_history_off">إيقاف</string>
+  <string name="probe_history_day">يوم واحد</string>
+  <string name="probe_history_week">٧ أيام</string>
+  <string name="probe_history_off_detail">السجل متوقف. اختر مدة الاحتفاظ لحفظ الفحوص اليدوية القادمة على هذا الجهاز.</string>
+  <string name="probe_history_clear">مسح السجل بالكامل</string>
+  <string name="probe_history_delete_warning">سيؤدي هذا إلى حذف الفحوص المحفوظة لكل العقد على هذا الجهاز.</string>
+  <string name="probe_history_error">تعذرت قراءة سجل الفحوص أو تغييره.</string>
+</resources>

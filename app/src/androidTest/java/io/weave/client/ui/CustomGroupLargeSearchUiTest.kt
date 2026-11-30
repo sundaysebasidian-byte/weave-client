@@ -1,5 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -43,5 +46,27 @@ class CustomGroupLargeSearchUiTest {
         }
         compose.onNodeWithText("Rare Z").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("Rare A").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun liveFilterPreviewsOnlyCurrentMatchesBeforeAllowingSave() {
+        val nodes = List(1024) { i -> ProxyNode(i.toString(), if (i == 1023) "Only Z" else "Shared $i",
+            "", if (i == 0) "other" else "p", "ss", null) }
+        compose.setContent { WeaveTheme {
+            CustomGroupsScreen(emptyList(), listOf(Subscription("p", "Fixture", 1023)), nodes, "fixture",
+                onSave = { _, _, _ -> error("Preview must not save") },
+                onDelete = { _, _ -> error("Must not delete") }, onDismiss = {})
+        } }
+        compose.onNodeWithTag("add-custom-group").performClick()
+        compose.onNodeWithTag("custom-group-name").performTextReplacement("Preview")
+        val list = compose.onNodeWithTag("custom-group-draft-list")
+        list.performScrollToNode(hasTestTag("group-mode-FILTER"))
+        compose.onNodeWithTag("group-mode-FILTER").performClick()
+        val examples = compose.onNodeWithTag("group-filter-examples")
+        compose.waitUntil(5_000) { runCatching { examples.assertTextEquals("Shared 1 · Shared 2 · Shared 3"); true }.getOrDefault(false) }
+        compose.onNodeWithTag("save-custom-group").assertIsNotEnabled()
+        list.performScrollToNode(hasTestTag("group-filter-include"))
+        compose.onNodeWithTag("group-filter-include").performTextReplacement("Only Z")
+        compose.waitUntil(5_000) { runCatching { examples.assertTextEquals("Only Z"); true }.getOrDefault(false) }
+        compose.onNodeWithTag("save-custom-group").assertIsEnabled()
     }
 }

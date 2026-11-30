@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">Feste Knoten</string>
+  <string name="advanced_group_filter">Dynamischer Filter</string>
+  <string name="advanced_group_nested">Untergruppen</string>
+  <string name="advanced_group_includes">Name enthält · optional</string>
+  <string name="advanced_group_excludes">Name enthält nicht · optional</string>
+  <string name="advanced_group_protocol">Genaues Protokoll · optional</string>
+  <string name="advanced_group_child_hint">Bis zu acht Untergruppen. Ihre eigenen Strategien und Routen bleiben erhalten.</string>
+  <string name="advanced_group_groups">%1$d Untergruppen</string>
+  <string name="advanced_group_in_use">Eine andere Gruppe verweist auf diese Gruppe. Zuerst den Verweis entfernen.</string>
+  <string name="advanced_group_invalid">Keine nutzbaren Mitglieder, ungültiger Verweis, Zyklus oder Limit überschritten (128 Knoten, vier Ebenen).</string>
+  <string name="advanced_group_unavailable">Gruppe nicht verfügbar</string>
+  <string name="advanced_group_filtering">Treffer werden ermittelt…</string>
+  <string name="advanced_group_overflow">Mehr als %1$d Treffer · Filter eingrenzen</string>
+</resources>

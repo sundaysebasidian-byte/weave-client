@@ -517,7 +517,9 @@ private fun ConditionalTargetDialog(
                                         title = group.name,
                                         subtitle = listOfNotNull(
                                             group.strategy.label,
-                                            "${group.members.size} 个节点",
+                                            if (group.advanced) androidx.compose.ui.res.stringResource(
+                                                if (group.memberFilter == null) io.weave.client.R.string.advanced_group_nested else io.weave.client.R.string.advanced_group_filter)
+                                            else "${group.members.size} 个节点",
                                             "链式".takeIf { group.entry != null },
                                         ).joinToString(" · ") { localizeWeaveText(it, language) },
                                         selected = selectedTarget?.kind == RouteKind.GROUP && selectedTarget.groupId == group.id,
@@ -581,7 +583,7 @@ private fun ConditionalTargetDialog(
                             }
                         }
                         item { TargetSectionLabel("出口") }
-                        item {
+                        if (!selectedSubscription.manualNode) item {
                             TargetOptionRow(
                                 icon = Icons.Rounded.AutoAwesome,
                                 title = "自动选择",

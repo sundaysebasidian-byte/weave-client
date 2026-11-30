@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">配信元と保存済みの割り当て</string>
+    <string name="exact_bindings_favorite">お気に入り</string>
+    <string name="exact_bindings_default">既定の固定出口</string>
+    <string name="exact_bindings_app">アプリの固定出口</string>
+    <string name="exact_bindings_unknown">割り当てを確認できません</string>
+</resources>

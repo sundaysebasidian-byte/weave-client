@@ -40,3 +40,18 @@ internal fun indexRuntimeSubscriptionNodes(nodes: List<StoredNode>): Map<String,
             }
         }
     }
+
+/** Runtime and chained routing address provider nodes by name, not by storage ID. */
+internal fun restoreCheckpointNodeIds(saved: List<StoredNode>, restored: List<ParsedNode>): List<StoredNode> {
+    val byName = saved.associateBy(StoredNode::name)
+    check(byName.size == saved.size && restored.mapTo(hashSetOf(), ParsedNode::name).size == restored.size) {
+        "恢复点含同名节点，无法安全恢复节点引用"
+    }
+    check(saved.size == restored.size && saved.mapTo(hashSetOf(), StoredNode::id).size == saved.size &&
+        saved.none { it.id.isBlank() }) { "恢复点节点索引不完整" }
+    return restored.map { node ->
+        val historical = byName[node.name]
+        check(historical != null && historical.protocol.equals(node.protocol, ignoreCase = true)) { "恢复点节点索引不完整" }
+        StoredNode(historical.id, node.name, node.protocol)
+    }
+}

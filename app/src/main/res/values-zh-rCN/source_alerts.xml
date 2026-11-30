@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">订阅提醒</string>
+    <string name="source_quota_empty" formatted="false">流量已用完</string>
+    <string name="source_quota_low" formatted="false">剩余流量不超过 10%</string>
+    <string name="source_expired" formatted="false">已到期</string>
+    <string name="source_expiring" formatted="false">3 天内到期</string>
+</resources>

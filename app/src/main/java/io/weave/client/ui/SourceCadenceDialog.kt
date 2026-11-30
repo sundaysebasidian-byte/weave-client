@@ -1,0 +1,98 @@
+package io.weave.client.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import io.weave.client.subscription.SourceCadence
+import io.weave.client.subscription.SourceCadenceSubmission
+import io.weave.client.subscription.submitSourceCadence
+import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.subscription.SubscriptionUpdateScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var initial by remember(id) { mutableStateOf<Pair<String, SourceCadence>?>(null) }
+    var selected by remember(id) { mutableStateOf(SourceCadence.INHERIT) }
+    var alertsAtOpen by remember(id) { mutableStateOf(false) }
+    var alerts by remember(id) { mutableStateOf(false) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    var schedulingPending by remember(id) { mutableStateOf(false) }
+    var busy by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        try {
+            val (value, policy) = withContext(Dispatchers.IO) {
+                val store = SubscriptionSecretStore(context)
+                io.weave.client.data.ProfileStorage.access(context) { store.readCadence(id) to store.readAlerts(id) }
+            }
+            initial = value; selected = value.second; alertsAtOpen = policy.enabled; alerts = policy.enabled
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { error = "无法读取此订阅设置" }
+    }
+    val changed = initial?.second != selected || alerts != alertsAtOpen
+    WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("此订阅的更新周期") },
+        text = { Column {
+            Text("全局关闭时不会自动更新。服务商建议仅供参考，Android 可因网络或电量延后更新。")
+            SourceCadence.entries.forEach { item ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == item, enabled = initial != null && !busy,
+                    role = Role.RadioButton, onClick = { selected = item }), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected == item, onClick = null)
+                    Text(item.label)
+                }
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(alerts, enabled = initial != null && !busy,
+                role = Role.Checkbox, onValueChange = { alerts = it }), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(alerts, onCheckedChange = null)
+                Text("自动更新时提醒流量和到期")
+            }
+            val status = error ?: if (schedulingPending) "Android 未能应用已保存的更新计划。" else null
+            status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        } },
+        confirmButton = { TextButton(enabled = initial != null && (changed || schedulingPending) && !busy, onClick = {
+            val base = initial ?: return@TextButton
+            val next = selected
+            val nextAlerts = alerts
+            val oldAlerts = alertsAtOpen
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val save: (() -> Unit)? = if (!changed) null else {
+                            { SubscriptionSecretStore(context).saveSourcePolicy(id, base.first, base.second, next, oldAlerts, nextAlerts) }
+                        }
+                        submitSourceCadence(save) { SubscriptionUpdateScheduler.sync(context) }
+                    }
+                    when (result) {
+                        SourceCadenceSubmission.SAVE_FAILED -> error = "保存失败，请重新打开"
+                        SourceCadenceSubmission.SCHEDULE_PENDING -> {
+                            initial = base.first to next
+                            alertsAtOpen = nextAlerts
+                            schedulingPending = true
+                        }
+                        SourceCadenceSubmission.DONE -> close()
+                    }
+                } finally { busy = false }
+            }
+        }) { Text(if (schedulingPending && !changed) "重试安排" else "保存") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text(if (schedulingPending && !changed) "关闭" else "取消") } })
+}

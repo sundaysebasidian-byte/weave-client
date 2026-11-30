@@ -26,6 +26,10 @@ internal fun liveGroupNames(
     val usableSubscriptions = subscriptions.asSequence()
         .filter(Subscription::hasRuntimePayload)
         .mapTo(hashSetOf(), Subscription::id)
+    if (groups.any(CustomProxyGroup::advanced)) {
+        val graph = io.weave.client.routing.groupGraph(groups,nodes,usableSubscriptions)
+        return groups.filter { graph.resolve(it.id) != null }.associate { it.id to it.name }
+    }
     val liveNodes = nodes.asSequence()
         .filter { it.subscriptionId in usableSubscriptions }
         .mapTo(hashSetOf()) { io.weave.client.routing.NodeRef(it.subscriptionId, it.id) }

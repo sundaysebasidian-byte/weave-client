@@ -1,7 +1,6 @@
 package io.weave.client.policy
 
 import android.content.Context
-import androidx.core.content.edit
 import io.weave.client.data.crossProcessPreferences
 import androidx.compose.runtime.Immutable
 import io.weave.client.security.AndroidKeystoreSecretBox
@@ -12,8 +11,6 @@ import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,8 +78,14 @@ object PolicyPackCodec {
     fun decode(raw: String, source: String = "local://policy-file"): PolicyPack {
         val bytes = raw.toByteArray(Charsets.UTF_8)
         require(bytes.size in 1..MAX_BYTES) { "策略包必须为 1–512 KiB" }
-        val json = runCatching { JSONObject(raw) }
+        val json = runCatching { strictPolicyObject(raw) }
             .getOrElse { throw PolicyPackException("策略包不是有效 JSON") }
+        val topFields = setOf("format", "id", "name", "version", "description", "rules", "sha256", "signature")
+        require(json.keys().asSequence().all(topFields::contains))
+        require(listOf("format","id","name","sha256").all { json.opt(it) is String })
+        require(!json.has("description") || json.opt("description") is String)
+        require(json.opt("version") is Int)
+        require(!json.has("signature") || json.opt("signature") is JSONObject)
         if (json.optString("format") != FORMAT) {
             throw PolicyPackException("不支持的策略包格式")
         }
@@ -100,6 +103,8 @@ object PolicyPackCodec {
         val rules = (0 until rulesJson.length()).map { index ->
             val rule = rulesJson.optJSONObject(index)
                 ?: throw PolicyPackException("第 ${index + 1} 条规则不是对象")
+            require(rule.keys().asSequence().toSet() == setOf("type", "action", "value") &&
+                listOf("type", "action", "value").all { rule.opt(it) is String })
             val type = runCatching {
                 PolicyRuleType.valueOf(rule.optString("type").trim().uppercase())
             }.getOrElse { throw PolicyPackException("第 ${index + 1} 条规则类型不支持") }
@@ -118,6 +123,8 @@ object PolicyPackCodec {
             throw PolicyPackException("策略包 SHA-256 校验失败")
         }
         val signature = json.optJSONObject("signature")
+        if (signature != null) require(signature.keys().asSequence().toSet() == setOf("algorithm", "publicKey", "value") &&
+            listOf("algorithm", "publicKey", "value").all { signature.opt(it) is String })
         val signatureAlgorithm = signature?.optString("algorithm")?.trim()?.takeIf(String::isNotBlank)
         val integrity = when {
             signature == null -> PolicyPackIntegrity.UNSIGNED_REVIEW
@@ -138,6 +145,41 @@ object PolicyPackCodec {
             signaturePublicKey = signature?.optString("publicKey")?.takeIf(String::isNotBlank),
             signatureValue = signature?.optString("value")?.takeIf(String::isNotBlank),
         )
+    }
+
+    /** Android JSONObject alone accepts duplicate fields and non-JSON tokens. Build one strict tree. */
+    private fun strictPolicyObject(raw: String): JSONObject = android.util.JsonReader(raw.reader()).use { reader ->
+        reader.isLenient = false
+        fun read(depth: Int): Any {
+            require(depth <= 4)
+            return when (reader.peek()) {
+                android.util.JsonToken.BEGIN_OBJECT -> {
+                    val result = JSONObject(); reader.beginObject()
+                    while (reader.hasNext()) {
+                        val key = reader.nextName()
+                        require(!result.has(key) && result.length() < 8)
+                        result.put(key, read(depth + 1))
+                    }
+                    reader.endObject(); result
+                }
+                android.util.JsonToken.BEGIN_ARRAY -> {
+                    val result = JSONArray(); reader.beginArray()
+                    while (reader.hasNext()) {
+                        require(result.length() < MAX_RULES)
+                        result.put(read(depth + 1))
+                    }
+                    reader.endArray(); result
+                }
+                android.util.JsonToken.STRING -> reader.nextString()
+                android.util.JsonToken.NUMBER -> reader.nextString().let { literal ->
+                    checkNotNull(literal.toIntOrNull()?.takeIf { it.toString() == literal })
+                }
+                else -> throw PolicyPackException("策略包不是有效 JSON")
+            }
+        }
+        val result = read(0) as JSONObject
+        require(reader.peek() == android.util.JsonToken.END_DOCUMENT)
+        result
     }
 
     fun encode(pack: PolicyPack): String {
@@ -251,46 +293,77 @@ class PolicyPackStore(
         }
         .sortedWith(compareBy<PolicyPack> { !it.active }.thenBy { it.name.lowercase() }) }
 
-    fun save(pack: PolicyPack): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
-        val activeIds = activeIds().toMutableSet()
-        val file = File(directory, "${pack.id}.enc")
-        val encrypted = secretBox.encrypt(
-            PolicyPackCodec.encode(pack).toByteArray(Charsets.UTF_8),
-            pack.id.toByteArray(Charsets.UTF_8),
-        )
-        val pending = File(directory, "${pack.id}.pending")
-        pending.writeText(encrypted, Charsets.UTF_8)
-        runCatching {
-            Files.move(
-                pending.toPath(),
-                file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        }.recoverCatching {
-            Files.move(
-                pending.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        }.getOrElse {
-            // Some Android filesystems do not expose ATOMIC_MOVE. A replace operation is still
-            // safe here because the encrypted candidate has already been completely written.
-            require(pending.renameTo(file)) { "无法保存策略包" }
+    internal fun previewImport(candidate: PolicyPack): PolicyModuleReview = io.weave.client.data.ProfileStorage.access(appContext) {
+        PolicyModuleReview(indexed(candidate.id), candidate, io.weave.client.data.ProfileStorage.restoreEpoch(appContext))
+    }
+
+    internal fun applyImport(review: PolicyModuleReview): PolicyPack =
+        io.weave.client.data.ProfileStorage.withCurrentEpoch(appContext, review.epoch) {
+            check(review.matches(indexed(review.next.id))) { "策略包已变化，请重新预览" }
+            save(review.next.copy(active = false))
         }
-        val ids = preferences.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
-        ids += pack.id
-        preferences.edit(commit = true) {
-            putStringSet(KEY_IDS, ids)
-            putBoolean(key(pack.id, ACTIVE), pack.active)
+
+    private fun indexed(id: String): PolicyPack? =
+        if (id in preferences.getStringSet(KEY_IDS, emptySet()).orEmpty()) read(id) else null
+
+    // Backups may recover activation state or install new modules, but cannot replace
+    // a device's already pinned publisher or move its version watermark backwards.
+    internal fun restore(pack: PolicyPack): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
+        val previous = indexed(pack.id)
+        if (previous?.integrity == PolicyPackIntegrity.VERIFIED_SIGNATURE) {
+            require(pack.integrity == PolicyPackIntegrity.VERIFIED_SIGNATURE &&
+                previous.signaturePublicKey != null && pack.signaturePublicKey == previous.signaturePublicKey &&
+                (pack.version > previous.version ||
+                    (pack.version == previous.version && pack.sha256 == previous.sha256))) {
+                "备份不能更改已固定的策略包发布者或版本"
+            }
         }
-        if (pack.active) activeIds += pack.id else activeIds -= pack.id
-        return@access pack.copy(active = pack.id in activeIds)
+        save(pack)
+    }
+
+    private fun currentFile(id: String): File {
+        require(ID.matches(id))
+        val generation = preferences.getString(key(id, "generation"), null) ?: return File(directory, "$id.enc")
+        check(GENERATION.matches(generation))
+        return File(directory, "$id.$generation.pack")
+    }
+
+    private fun save(pack: PolicyPack): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
+        val previous = currentFile(pack.id)
+        val generation = java.util.UUID.randomUUID().toString()
+        val candidate = File(directory, "${pack.id}.$generation.pack")
+        val encrypted = secretBox.encrypt(PolicyPackCodec.encode(pack).toByteArray(Charsets.UTF_8), pack.id.toByteArray(Charsets.UTF_8))
+        // This file is private and unreachable until the generation, active bit and ID commit together.
+        java.io.FileOutputStream(candidate).use { out ->
+            out.write(encrypted.toByteArray(Charsets.UTF_8)); out.fd.sync()
+        }
+        val fd = android.system.Os.open(directory.absolutePath, android.system.OsConstants.O_RDONLY, 0)
+        try {
+            check(android.system.OsConstants.S_ISDIR(android.system.Os.fstat(fd).st_mode))
+            android.system.Os.fsync(fd)
+        } finally {
+            android.system.Os.close(fd)
+        }
+        val snapshot = preferences
+        val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() + pack.id
+        check(snapshot.edit().putStringSet(KEY_IDS, ids).putString(key(pack.id, "generation"), generation)
+            .putBoolean(key(pack.id, ACTIVE), pack.active).commit())
+        previous.delete()
+        cleanOrphans(pack.id, candidate)
+        pack
+    }
+
+    private fun cleanOrphans(id: String, active: File?) {
+        directory.listFiles().orEmpty().filter { file ->
+            file != active && file.name.startsWith("$id.") && file.name.endsWith(".pack") &&
+                GENERATION.matches(file.name.removePrefix("$id.").removeSuffix(".pack"))
+        }.forEach(File::delete)
     }
 
     fun read(id: String): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
         require(ID.matches(id)) { "策略包 id 无效" }
-        val encrypted = File(directory, "${id}.enc").takeIf(File::isFile)
+        require(id in preferences.getStringSet(KEY_IDS, emptySet()).orEmpty()) { "策略包不存在" }
+        val encrypted = currentFile(id).takeIf(File::isFile)
             ?: throw PolicyPackException("策略包不存在")
         val raw = secretBox.decrypt(
             encrypted.readText(Charsets.UTF_8),
@@ -303,29 +376,26 @@ class PolicyPackStore(
 
     fun setActive(id: String, active: Boolean): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
         val pack = read(id)
-        preferences.edit(commit = true) { putBoolean(key(id, ACTIVE), active) }
+        check(preferences.edit().putBoolean(key(id, ACTIVE), active).commit())
         return@access pack.copy(active = active)
     }
 
     fun delete(id: String) = io.weave.client.data.ProfileStorage.access(appContext) {
         read(id)
-        File(directory, "${id}.enc").delete()
-        val ids = preferences.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
-        ids -= id
-        preferences.edit(commit = true) {
-            putStringSet(KEY_IDS, ids)
-            remove(key(id, ACTIVE))
-        }
+        val file = currentFile(id)
+        val snapshot = preferences
+        val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() - id
+        check(snapshot.edit().putStringSet(KEY_IDS, ids).remove(key(id, ACTIVE)).remove(key(id, "generation")).commit())
+        file.delete()
+        cleanOrphans(id, null)
     }
 
     fun active(): List<PolicyPack> = list().filter(PolicyPack::active)
 
-    private fun activeIds(): Set<String> = preferences.getStringSet(KEY_IDS, emptySet()).orEmpty()
-        .filterTo(mutableSetOf()) { preferences.getBoolean(key(it, ACTIVE), false) }
-
     private fun key(id: String, field: String) = "policy.$id.$field"
 
     private companion object {
+        val GENERATION = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
         const val PREFERENCES_NAME = "offline_policy_packs_v1"
         const val DIRECTORY = "offline-policies"
         const val KEY_IDS = "policy.ids"

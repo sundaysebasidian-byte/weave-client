@@ -398,6 +398,7 @@ internal fun PolicyPackDialog(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val copy = rememberLaneACopy()
     var pickerUnavailable by remember(state) { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -446,7 +447,7 @@ internal fun PolicyPackDialog(
                     item(key = "status", contentType = "policy-status") {
                         WeaveNotice(
                             icon = if (pickerUnavailable || state.error != null) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
-                            message = message,
+                            message = copy(message),
                             tone = if (pickerUnavailable || state.error != null) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
                         )
                     }

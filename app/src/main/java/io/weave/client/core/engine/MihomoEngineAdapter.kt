@@ -42,7 +42,7 @@ data class NodeHealthSnapshot(
     val name: String,
     val protocol: String,
     val latencyMs: Int?,
-    /** Number of completed probe rounds included in this snapshot. */
+    /** Number of rounds with an observation for this node. */
     val samples: Int = 1,
     /** Number of rounds that returned a usable delay. */
     val successfulSamples: Int = latencyMs?.let { 1 } ?: 0,
@@ -65,13 +65,20 @@ internal object NodeHealthAggregator {
     fun aggregate(rounds: List<List<NodeHealthSnapshot>>): List<NodeHealthSnapshot> {
         if (rounds.isEmpty()) return emptyList()
         val byName = HashMap<String, ProbeSamples>()
-        val expected = rounds.size
+        val observedInRound = HashMap<String, NodeHealthSnapshot?>()
         for (round in rounds) {
+            observedInRound.clear()
             for (snapshot in round) {
-                val samples = byName.getOrPut(snapshot.name) { ProbeSamples(snapshot.protocol, minOf(3, expected)) }
-                // Keep the last protocol even if that row has no usable latency.
+                // The controller identifies rows by name. Two rows for one name in this
+                // round cannot establish which observation belongs to the catalog node.
+                observedInRound[snapshot.name] = if (snapshot.name in observedInRound) null else snapshot
+            }
+            for ((name, snapshot) in observedInRound) {
+                if (snapshot == null) continue
+                val samples = byName.getOrPut(name) { ProbeSamples(snapshot.protocol, minOf(3, rounds.size)) }
+                samples.observed++
                 samples.protocol = snapshot.protocol
-                LatencySamplePolicy.sanitize(snapshot.latencyMs)?.let { delay -> samples.add(delay) }
+                LatencySamplePolicy.sanitize(snapshot.latencyMs)?.let(samples::add)
             }
         }
         return byName.map { (name, samples) ->
@@ -81,16 +88,17 @@ internal object NodeHealthAggregator {
                 name = name,
                 protocol = samples.protocol,
                 latencyMs = if (successful == 0) null else samples[successful / 2],
-                samples = expected,
+                samples = samples.observed,
                 successfulSamples = successful,
                 jitterMs = if (successful < 2) null else (samples.jitterTotal.toDouble() / (successful - 1)).toInt(),
-                packetLossPercent = ((expected - successful) * 100 / expected).coerceIn(0, 100),
+                packetLossPercent = (samples.observed - successful) * 100 / samples.observed,
                 p95LatencyMs = if (successful == 0) null else samples[((successful - 1) * 95 + 99) / 100],
             )
         }.sortedBy { it.name }
     }
 
     private class ProbeSamples(var protocol: String, capacity: Int) {
+        var observed = 0
         private var delays = IntArray(capacity)
         var size = 0
             private set
@@ -424,6 +432,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
 
     private fun querySubscriptionHealthUnlocked(
         subscriptionId: String,
+        observedOnly: Boolean = false,
     ): List<NodeHealthSnapshot>? = runCatching {
         val prefix = nodePrefix(subscriptionId)
         val group = queryGroupJson(automaticGroup(subscriptionId))
@@ -440,10 +449,13 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             if (proxy?.optBoolean("isGroup") == true || !internalName.startsWith(prefix)) {
                 return@mapNotNull null
             }
+            val delay = proxy?.optInt("delay", Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE }
+            // A name-only row cannot say whether a probe failed. Explicit sentinels can.
+            if (observedOnly && delay == null) return@mapNotNull null
             NodeHealthSnapshot(
                 name = internalName.removePrefix(prefix),
                 protocol = proxy?.optString("type").orEmpty().ifBlank { "Mihomo" },
-                latencyMs = LatencySamplePolicy.sanitize(proxy?.optInt("delay", 0)),
+                latencyMs = LatencySamplePolicy.sanitize(delay),
             )
         }
     }.getOrNull()
@@ -497,11 +509,11 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
     private suspend fun awaitSettledSubscriptionHealthUnlocked(
         subscriptionId: String,
     ): List<NodeHealthSnapshot>? {
-        var latest = querySubscriptionHealthUnlocked(subscriptionId)
+        var latest = querySubscriptionHealthUnlocked(subscriptionId, observedOnly = true)
         repeat(HEALTH_RESULT_POLL_ATTEMPTS - 1) {
             if (latest?.any { it.latencyMs != null } == true) return latest
             delay(HEALTH_RESULT_POLL_GAP_MS)
-            latest = querySubscriptionHealthUnlocked(subscriptionId)
+            latest = querySubscriptionHealthUnlocked(subscriptionId, observedOnly = true)
         }
         return latest
     }

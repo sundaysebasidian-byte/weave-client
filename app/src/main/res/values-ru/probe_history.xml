@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">История проверок: %1$s</string>
+  <string name="probe_history_empty">За период хранения ручных проверок этого узла нет.</string>
+  <string name="probe_history_scope">Ручные проверки за период до 7 местных календарных дней. Показаны только дни измерений; задержка — медиана медиан отдельных серий.</string>
+  <string name="probe_history_counts">Серий: %1$d · успешных проб: %2$d/%3$d · %4$s мс</string>
+  <string name="probe_history_off">Выкл.</string>
+  <string name="probe_history_day">1 день</string>
+  <string name="probe_history_week">7 дней</string>
+  <string name="probe_history_off_detail">История отключена. Выберите срок, чтобы сохранять будущие ручные проверки на этом устройстве.</string>
+  <string name="probe_history_clear">Очистить всю историю</string>
+  <string name="probe_history_delete_warning">Все сохранённые проверки узлов на этом устройстве будут удалены.</string>
+  <string name="probe_history_error">Не удалось прочитать или изменить историю проверок.</string>
+</resources>

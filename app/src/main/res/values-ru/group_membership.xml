@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">Фиксированные узлы</string>
+  <string name="advanced_group_filter">Динамический фильтр</string>
+  <string name="advanced_group_nested">Вложенные группы</string>
+  <string name="advanced_group_includes">Имя содержит · необязательно</string>
+  <string name="advanced_group_excludes">Имя не содержит · необязательно</string>
+  <string name="advanced_group_protocol">Точный протокол · необязательно</string>
+  <string name="advanced_group_child_hint">До восьми дочерних групп. Их стратегии и маршруты сохраняются.</string>
+  <string name="advanced_group_groups">Дочерних групп: %1$d</string>
+  <string name="advanced_group_in_use">На эту группу ссылается другая. Сначала удалите ссылку.</string>
+  <string name="advanced_group_invalid">Нет доступных членов, ссылка недействительна, есть цикл или превышен предел: 128 узлов и четыре уровня.</string>
+  <string name="advanced_group_unavailable">Группа недоступна</string>
+  <string name="advanced_group_filtering">Поиск совпадений…</string>
+  <string name="advanced_group_overflow">Более %1$d совпадений · уточните фильтр</string>
+</resources>

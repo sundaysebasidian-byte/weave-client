@@ -1390,6 +1390,29 @@
 {"id":"当前网络推荐","text":"Recomendar para esta red"}
 {"id":"暂无可用链路","text":"No se encontró una cadena utilizable"}
 {"id":"无法读取本地路由规则。请检查存储空间，或从备份恢复。","text":"No se pudieron leer las reglas de enrutamiento locales. Revisa el almacenamiento del dispositivo o restaura una copia de seguridad."}
+{"id":"已验证发布者","text":"Editor verificado"}
+{"id":"验证发布者签名","text":"Verificar la firma del editor"}
+{"id":"发布者公钥","text":"Clave pública del editor"}
+{"id":"从独立可信渠道核对公钥；不会随备份迁移。","text":"Comprueba la clave por un canal independiente y confiable. No se incluye en el respaldo."}
+{"id":"不能更改已固定的规则集发布者","text":"No se puede cambiar el editor fijado de este conjunto de reglas"}
+{"id":"规则集发布者公钥无效","text":"La clave pública del editor no es válida"}
+{"id":"规则集下载或签名校验失败，已保留旧版本","text":"No se pudo verificar la actualización. Se conservó la versión anterior."}
+{"id":"已固定的规则集不随备份迁移。","text":"Los conjuntos de reglas fijados no se incluyen en el respaldo."}
+{"id":"仅为明确开启的签名集合自动刷新","text":"Solo se actualizan automáticamente los conjuntos firmados que elijas"}
+{"id":"每天在非计费网络刷新","text":"Actualizar a diario en redes sin límite de datos"}
+{"id":"恢复上个已验证版本","text":"Restaurar la última versión verificada"}
+{"id":"恢复后会暂停此集合自动刷新。","text":"La restauración pausa las actualizaciones automáticas de este conjunto."}
+{"id":"确认恢复","text":"Confirmar restauración"}
+{"id":"域名服务","text":"Servicio de dominio"}
+{"id":"域名、端口或网络协议无效","text":"Dominio, puerto o protocolo no válido"}
+{"id":"组合规则","text":"Regla compuesta"}
+{"id":"组合规则无效或过于复杂","text":"La expresión no es válida o es demasiado compleja"}
+{"id":"取消换钥","text":"Cancelar cambio de clave"}
+{"id":"更换发布者公钥","text":"Cambiar la clave del editor"}
+{"id":"当前公钥指纹","text":"Huella de la clave actual"}
+{"id":"新公钥指纹","text":"Huella de la clave nueva"}
+{"id":"确认指纹并换钥","text":"Confirmar la huella y cambiar la clave"}
+{"id":"核对新公钥","text":"Revisar la clave nueva"}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} [{code}]"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"Protección frente al tráfico DNS fuera del túnel"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">저장 일시: %1$s · 노드 수: %2$d</string>
+    <string name="subscription_checkpoint_retention">이 기기에 암호화된 버전을 최대 두 개 저장합니다. 내보내기에 포함되지 않으며 소스를 변경하거나 구독을 삭제하면 사라집니다.</string>
+    <string name="subscription_checkpoint_latest">가장 최근에 저장한 버전</string>
+    <string name="subscription_checkpoint_earlier">이전에 저장한 버전</string>
+    <string name="subscription_checkpoint_replaces_oldest">저장하면 가장 오래된 저장 버전이 교체됩니다.</string>
+</resources>

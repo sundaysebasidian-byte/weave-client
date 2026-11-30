@@ -32,6 +32,8 @@ and removed when the VPN stops. Application routing rules, DNS preferences, and
 the VPN disclosure acknowledgement are stored locally and excluded from Android
 backup.
 
+Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
+
 Live QR scanning requests the camera only after the user chooses Scan. Camera frames are
 decoded on the device, are not photographed or saved, and are not uploaded. Analysis stops
 when the scanner closes or the app leaves the foreground. After a code is accepted, a

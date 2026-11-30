@@ -18,6 +18,8 @@ enum class LocalRuleType(val label: String) {
     DOMAIN_KEYWORD("域名关键词"),
     IP_CIDR("IPv4 网段"),
     IP_CIDR6("IPv6 网段"),
+    DOMAIN_SERVICE("域名服务"),
+    EXPRESSION("组合规则"),
 }
 
 enum class LocalRuleAction(val label: String) {
@@ -45,6 +47,8 @@ object LocalRouteRuleValidator {
     fun normalize(rule: LocalRouteRule): LocalRouteRule {
         val id = rule.id.trim()
         require(UUID_REGEX.matches(id)) { "规则 ID 无效" }
+        if (rule.type == LocalRuleType.EXPRESSION) require(rule.value.length <= MAX_VALUE_LENGTH &&
+            rule.value.all { it in ' '..'~' }) { "组合规则无效或过于复杂" }
         val input = rule.value.trim().lowercase()
         // Older versions accepted signs, leading zeroes and Unicode decimal digits. Keep the
         // same numerical meaning for saved profiles but never pass those spellings to the core.
@@ -53,6 +57,10 @@ object LocalRouteRuleValidator {
         } else input
         val domain = rule.type == LocalRuleType.DOMAIN || rule.type == LocalRuleType.DOMAIN_SUFFIX
         val normalized = if (domain) value.removeSuffix(".") else value
+        if (rule.type == LocalRuleType.DOMAIN_SERVICE) {
+            val service = requireNotNull(DomainService.parse(normalized)) { "域名、端口或网络协议无效" }
+            return rule.copy(id = id, value = service.value)
+        }
         validate(rule.type, normalized)
         return rule.copy(id = id, value = if (domain) normalized.removePrefix(".") else normalized)
     }
@@ -63,9 +71,11 @@ object LocalRouteRuleValidator {
             "规则值不能包含换行或逗号"
         }
         when (type) {
+            LocalRuleType.EXPRESSION -> require(RouteExpression.parse(value) != null) { "组合规则无效或过于复杂" }
             LocalRuleType.DOMAIN,
             LocalRuleType.DOMAIN_SUFFIX,
             -> require(DOMAIN.matches(value.removePrefix("."))) { "域名无效" }
+            LocalRuleType.DOMAIN_SERVICE -> require(DomainService.parse(value) != null) { "域名、端口或网络协议无效" }
             LocalRuleType.DOMAIN_KEYWORD -> require(KEYWORD.matches(value)) { "域名关键词无效" }
             LocalRuleType.IP_CIDR -> require(parseIpv4Cidr(value) != null) { "IPv4 网段无效" }
             LocalRuleType.IP_CIDR6 -> require(parseIpv6Cidr(value) != null) { "IPv6 网段无效" }
@@ -221,6 +231,7 @@ object LocalRouteRuleValidator {
     }
 
     private val UUID_REGEX = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}")
+    internal fun isDomain(value: String) = DOMAIN.matches(value)
     private val DOMAIN = Regex("(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}")
     private val KEYWORD = Regex("(?i)[a-z0-9][a-z0-9._-]{0,63}")
 }
@@ -228,8 +239,14 @@ object LocalRouteRuleValidator {
 internal data class Ipv4Cidr(val network: Int, val mask: Int)
 internal data class Ipv6Cidr(val network: ByteArray, val mask: ByteArray)
 
+internal fun domainSuffixMatches(host: String, suffix: String): Boolean {
+    if (host == suffix) return true
+    val boundary = host.length - suffix.length - 1
+    return boundary >= 0 && host[boundary] == '.' && host.endsWith(suffix)
+}
+
 object LocalRuleMatcher {
-    fun firstMatch(host: String, ip: String?, rules: List<LocalRouteRule>): LocalRouteRule? {
+    fun firstMatch(host: String, ip: String?, rules: List<LocalRouteRule>, protocol: String? = null, port: Int? = null): LocalRouteRule? {
         val normalizedHost = host.trim().trimEnd('.').lowercase()
         val normalizedIp = ip?.trim().orEmpty()
         var ipv4Checked = false
@@ -239,6 +256,8 @@ object LocalRuleMatcher {
         for (rule in rules) {
             if (!rule.enabled) continue
             val matches = when (rule.type) {
+                LocalRuleType.EXPRESSION -> RouteExpression.parse(rule.value)?.matches(normalizedHost, protocol, port) == true
+                LocalRuleType.DOMAIN_SERVICE -> DomainService.parse(rule.value)?.matches(normalizedHost, protocol, port) == true
                 LocalRuleType.DOMAIN -> normalizedHost == rule.value
                 LocalRuleType.DOMAIN_SUFFIX -> domainSuffixMatches(normalizedHost, rule.value)
                 LocalRuleType.DOMAIN_KEYWORD -> normalizedHost.contains(rule.value)
@@ -265,12 +284,6 @@ object LocalRuleMatcher {
         return null
     }
 
-    private fun domainSuffixMatches(host: String, suffix: String): Boolean {
-        if (host == suffix) return true
-        val boundary = host.length - suffix.length - 1
-        return boundary >= 0 && host[boundary] == '.' && host.endsWith(suffix)
-    }
-
     private fun ipv6Matches(address: ByteArray, cidr: String): Boolean {
         val parsed = LocalRouteRuleValidator.parseIpv6Cidr(cidr) ?: return false
         return address.indices.all { index ->
@@ -287,17 +300,25 @@ object LocalRuleCompiler {
             if (!raw.enabled) continue
             val rule = LocalRouteRuleValidator.normalize(raw)
             if (!seen.add(rule.id)) continue
+            val action = when (rule.action) {
+                LocalRuleAction.DEFAULT -> "DEFAULT"
+                LocalRuleAction.DIRECT -> "DIRECT"
+                LocalRuleAction.REJECT -> "REJECT"
+            }
             val type = when (rule.type) {
+                LocalRuleType.EXPRESSION -> {
+                    add(requireNotNull(RouteExpression.parse(rule.value)).rule(action))
+                    continue
+                }
+                LocalRuleType.DOMAIN_SERVICE -> {
+                    add(requireNotNull(DomainService.parse(rule.value)).rule(action))
+                    continue
+                }
                 LocalRuleType.DOMAIN -> "DOMAIN"
                 LocalRuleType.DOMAIN_SUFFIX -> "DOMAIN-SUFFIX"
                 LocalRuleType.DOMAIN_KEYWORD -> "DOMAIN-KEYWORD"
                 LocalRuleType.IP_CIDR -> "IP-CIDR"
                 LocalRuleType.IP_CIDR6 -> "IP-CIDR6"
-            }
-            val action = when (rule.action) {
-                LocalRuleAction.DEFAULT -> "DEFAULT"
-                LocalRuleAction.DIRECT -> "DIRECT"
-                LocalRuleAction.REJECT -> "REJECT"
             }
             val suffix = if (rule.type == LocalRuleType.IP_CIDR || rule.type == LocalRuleType.IP_CIDR6) {
                 ",no-resolve"

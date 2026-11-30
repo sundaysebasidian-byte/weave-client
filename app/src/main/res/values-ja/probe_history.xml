@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">%1$s の測定履歴</string>
+  <string name="probe_history_empty">保存期間内にこのノードの手動測定はありません。</string>
+  <string name="probe_history_scope">最大 7 日分の手動測定。現地時間で測定した日のみ表示します。遅延は各回の中央値の中央値です。</string>
+  <string name="probe_history_counts">%1$d 回 · 成功 %2$d/%3$d · %4$s ms</string>
+  <string name="probe_history_off">オフ</string>
+  <string name="probe_history_day">1 日</string>
+  <string name="probe_history_week">7 日</string>
+  <string name="probe_history_off_detail">履歴はオフです。保存期間を選ぶと、今後の手動測定をこの端末に保存します。</string>
+  <string name="probe_history_clear">履歴をすべて消去</string>
+  <string name="probe_history_delete_warning">この端末に保存されたすべてのノードの測定履歴を削除します。</string>
+  <string name="probe_history_error">測定履歴を読み込み、または変更できませんでした。</string>
+</resources>

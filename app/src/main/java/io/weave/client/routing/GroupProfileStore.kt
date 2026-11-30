@@ -50,6 +50,17 @@ internal class GroupProfileStore(
             val prepared = replacement?.let(CustomProxyGroupValidator::normalize)
             val changed = applyGroupEdit(current, id, prepared)
             val catalog = subscriptions.loadSnapshot()
+            if (prepared == null && changed.any { id in it.childGroups }) {
+                throw IllegalArgumentException(context.getString(io.weave.client.R.string.advanced_group_in_use))
+            }
+            if (prepared != null && changed.any(CustomProxyGroup::advanced)) {
+                val graph = groupGraph(changed, catalog.second, catalog.first.filter { it.hasRuntimePayload }.mapTo(hashSetOf()) { it.id })
+                require(graph.resolve(prepared.id) != null) { context.getString(io.weave.client.R.string.advanced_group_invalid) }
+                // Editing a child may also push a previously valid parent beyond the depth/member limit.
+                val ancestors = mutableSetOf(prepared.id)
+                repeat(changed.size) { changed.filter { g -> g.childGroups.any(ancestors::contains) }.forEach { ancestors += it.id } }
+                require(ancestors.all { graph.resolve(it) != null }) { context.getString(io.weave.client.R.string.advanced_group_invalid) }
+            }
             if (prepared != null) {
                 val missing = prepared.nodeRefs
                     .groupBy({ it.subscriptionId }, { it.nodeId })
@@ -112,9 +123,16 @@ internal class GroupProfileStore(
         val pruned = current.mapNotNull { group ->
             // Do not silently bypass a configured hop or lower the chain's privacy guarantees.
             if (group.forwardingHops.any { it.subscriptionId == id }) return@mapNotNull null
+            if (group.advanced) return@mapNotNull group.takeUnless { it.memberFilter?.subscriptionId == id }
             group.copy(members = group.members.filterNot { it.subscriptionId == id }).takeIf { it.members.isNotEmpty() }
         }
-        if (pruned != current) groups.save(pruned)
+        // Remove parents with a now-deleted child rather than silently routing around that child.
+        var surviving = pruned
+        repeat(current.size) {
+            val ids = surviving.mapTo(hashSetOf()) { it.id }
+            surviving = surviving.filter { g -> g.childGroups.all(ids::contains) }
+        }
+        if (surviving != current) groups.save(surviving)
         val defaultTarget = settings.defaultRouteTarget()
         val catalog = subscriptions.loadSnapshot()
         val saved = routes.snapshot()
@@ -125,7 +143,7 @@ internal class GroupProfileStore(
         val favorites = settings.favoriteNodeIds()
         val retainedFavorites = favorites.filterNot { it.startsWith("$id/") }.toSet()
         if (retainedFavorites != favorites) settings.setFavoriteNodeIds(retainedFavorites)
-        val profile = readLocked(reconciled.routes, pruned, catalog)
+        val profile = readLocked(reconciled.routes, surviving, catalog)
             .also { if (it.routes != saved) routes.save(it.routes) }
         SubscriptionDeletion(deleted.name, profile, retainedFavorites)
     }

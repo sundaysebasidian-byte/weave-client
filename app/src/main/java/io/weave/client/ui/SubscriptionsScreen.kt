@@ -216,7 +216,11 @@ internal fun SubscriptionsScreen(
     nowMillis: Long? = null,
     onAddFrom: (io.weave.client.domain.SubscriptionSourceKind) -> Unit = { onAdd() },
     onCancelRefresh: (() -> Unit)? = null,
+    onCreateManual: (() -> Unit)? = null,
+    onManageManual: (() -> Unit)? = null,
 ) {
+    var showExactReview by remember { mutableStateOf(false) }
+    if (showExactReview) ExactNodeReviewDialog { showExactReview = false }
     val language = LocalWeaveLanguage.current
     val empty = subscriptions.isEmpty()
     // Search and source filter survive recreation; the chip is stored by name so the saved state
@@ -263,6 +267,7 @@ internal fun SubscriptionsScreen(
                 refreshing = refreshState.running,
                 onRefresh = onRefresh,
                 onAdd = onAdd,
+                onCreateManual = onCreateManual,
             )
         }
 
@@ -303,6 +308,12 @@ internal fun SubscriptionsScreen(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         translate = false,
                     )
+                    if (onManageManual != null && subscriptions.any { it.manualNode }) {
+                        TextButton(onClick = onManageManual) { Text("整理手动节点") }
+                    }
+                    if (subscriptions.size > 1) {
+                        androidx.compose.material3.TextButton(onClick = { showExactReview = true }) { Text("相同节点") }
+                    }
                 }
             }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
@@ -387,6 +398,7 @@ private fun SubscriptionsHeader(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
+    onCreateManual: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)) {
@@ -397,6 +409,9 @@ private fun SubscriptionsHeader(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onCreateManual != null) {
+                androidx.compose.material3.TextButton(onClick = onCreateManual) { Text("新建 SOCKS5 节点") }
+            }
             if (hasRemote || refreshing) {
                 IconButton(
                     onClick = onRefresh,

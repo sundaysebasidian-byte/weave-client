@@ -110,7 +110,7 @@ class WeaveBackup(
                 }
             }.toString(),
             RULE_SETS to JSONArray().apply {
-                ruleSets.snapshot().forEach { (set, entries) ->
+                ruleSets.snapshot().filter { (set, _) -> set.signedTrust == null }.forEach { (set, entries) ->
                     put(
                         JSONObject().put("id", set.id).put("name", set.name).put("url", set.url)
                             .put("behavior", set.behavior.name).put("action", set.action.name)
@@ -208,7 +208,7 @@ class WeaveBackup(
             groups.save(content.groups)
             localRules.save(content.localRules)
             content.ruleSets.forEach { (set, entries) -> coroutine.ensureActive(); ruleSets.restore(set, entries) }
-            content.policies.forEach { coroutine.ensureActive(); policies.save(it) }
+            content.policies.forEach { coroutine.ensureActive(); policies.restore(it) }
             routes.save(content.routes)
             restoreSettings(content.settings)
             coroutine.ensureActive()
@@ -217,8 +217,13 @@ class WeaveBackup(
 
     private fun validateReferences(content: Content) {
         val subscriptions = repository.loadMetadata().mapTo(mutableSetOf()) { it.id }
-        val nodes = repository.loadNodes().mapTo(mutableSetOf()) { NodeRef(it.subscriptionId, it.id) }
+        val nodeRows = repository.loadNodes()
+        val nodes = nodeRows.mapTo(mutableSetOf()) { NodeRef(it.subscriptionId, it.id) }
         val groupIds = content.groups.mapTo(mutableSetOf()) { it.id }
+        if (content.groups.any(CustomProxyGroup::advanced)) {
+            val graph = io.weave.client.routing.groupGraph(content.groups,nodeRows,subscriptions)
+            require(content.groups.all { graph.resolve(it.id) != null }) { context.getString(io.weave.client.R.string.advanced_group_invalid) }
+        }
         content.groups.forEach { group ->
             require(group.nodeRefs.all { it in nodes }) { "备份策略组引用的节点已不存在" }
         }

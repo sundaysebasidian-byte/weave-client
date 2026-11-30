@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">Messverlauf: %1$s</string>
+  <string name="probe_history_empty">Für diesen Knoten liegen im Speicherzeitraum keine manuellen Messungen vor.</string>
+  <string name="probe_history_scope">Manuelle Messungen an bis zu 7 lokalen Kalendertagen. Nur Messtage werden angezeigt. Die Latenz ist der Median der Laufmediane.</string>
+  <string name="probe_history_counts">%1$d Läufe · %2$d/%3$d Messversuche erfolgreich · %4$s ms</string>
+  <string name="probe_history_off">Aus</string>
+  <string name="probe_history_day">1 Tag</string>
+  <string name="probe_history_week">7 Tage</string>
+  <string name="probe_history_off_detail">Der Verlauf ist aus. Mit einer Speicherdauer bleiben künftige manuelle Messungen auf diesem Gerät.</string>
+  <string name="probe_history_clear">Gesamten Verlauf löschen</string>
+  <string name="probe_history_delete_warning">Dadurch werden alle gespeicherten Messungen für sämtliche Knoten auf diesem Gerät gelöscht.</string>
+  <string name="probe_history_error">Der Messverlauf konnte nicht gelesen oder geändert werden.</string>
+</resources>

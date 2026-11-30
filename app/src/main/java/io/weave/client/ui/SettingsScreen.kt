@@ -257,11 +257,13 @@ internal fun SettingsScreen(
     quickStartReducedMotion: Boolean = false,
     onQuickStartMotionChanged: (Boolean) -> Unit = {},
     onOpenAppUpdates: () -> Unit = {},
+    onOpenRoutingPresets: () -> Unit = {},
 ) {
     var showPalette by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
     val packagedLanguages = LocalPackagedLanguagePicker.current
     val copy = rememberAppOwnedCopy(language)
+    val routingPresetLabel = rememberLaneACopy()("路由方案")
     var showAutomaticStrategy by remember { mutableStateOf(false) }
     var showStrategyScope by remember { mutableStateOf(false) }
     var showDnsSettings by remember { mutableStateOf(false) }
@@ -397,6 +399,7 @@ internal fun SettingsScreen(
             onExpandedChange = { routingExpanded = it },
             entries = listOf(
                 LinkEntry(Icons.Rounded.Tune, "高级路由", null) { showRoutingDetails = true },
+                LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, onOpenRoutingPresets),
                 ToggleEntry(
                     Icons.Rounded.Language, "国内智能直连", "无应用规则时，国内流量直连",
                     preferences.domesticDirect, onDomesticDirectChanged,

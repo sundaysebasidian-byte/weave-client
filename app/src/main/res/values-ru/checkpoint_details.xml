@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">Сохранено: %1$s · Узлов: %2$d</string>
+    <string name="subscription_checkpoint_retention">На устройстве хранятся до двух зашифрованных версий. Они не экспортируются и удаляются при смене источника или удалении подписки.</string>
+    <string name="subscription_checkpoint_latest">Последняя сохранённая версия</string>
+    <string name="subscription_checkpoint_earlier">Предыдущая сохранённая версия</string>
+    <string name="subscription_checkpoint_replaces_oldest">При сохранении этой версии самая старая версия будет заменена.</string>
+</resources>

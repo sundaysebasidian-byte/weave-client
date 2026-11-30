@@ -78,6 +78,9 @@ private fun localizeWeaveText(text: String, language: WeaveLanguage, locale: Sta
     val depth = TRANSLATION_DEPTH.get() ?: 0
     if (depth >= MAX_TRANSLATION_DEPTH) return text
     locale?.lookupStatic(text)?.let { return it }
+    subscriptionPolicyCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
+    nodeReviewCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
+    laneALocalize(text, locale?.languageTag ?: language.localeTag).takeIf { it != text }?.let { return it }
     translationTable(language)[text]?.let { return locale?.static(text) ?: it }
 
     TRANSLATION_DEPTH.set(depth + 1)

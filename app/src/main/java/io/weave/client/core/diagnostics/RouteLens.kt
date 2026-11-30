@@ -68,6 +68,7 @@ object RouteLens {
             host = query.domain,
             ip = ip,
             rules = localRules.takeIf { rulesActive }.orEmpty(),
+            protocol = query.protocol, port = query.port,
         )
         val selected = when {
             safetyRule != null -> RouteTarget(RouteKind.BLOCK, "阻止")

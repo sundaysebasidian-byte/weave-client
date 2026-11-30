@@ -163,6 +163,10 @@
             android:name=".subscription.SubscriptionUpdateJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".routing.SignedRuleUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver
             android:name=".ui.update.NextInstallReceiver"
             android:exported="false" />

@@ -40,6 +40,10 @@ data class RemoteRuleSet(
     val entryCount: Int = 0,
     val updatedAtMillis: Long? = null,
     val revision: String? = null,
+    val signedTrust: SignedRuleTrust? = null,
+    val autoRefresh: Boolean = false,
+    val activeVerifiedVersion: Long? = null,
+    val previousVerifiedVersion: Long? = null,
 )
 
 class RuleSetException(message: String) : IllegalArgumentException(message)
@@ -182,7 +186,14 @@ class RemoteRuleSetStore(
     private val appContext = context.applicationContext
     private val directory = File(context.applicationContext.noBackupFilesDir, DIRECTORY)
     private val index = File(directory, INDEX_FILE)
-    private class Record(val set: RemoteRuleSet, val generation: String?)
+    private data class History(val generation: String, val version: Long, val expiry: Long, val digest: String, val count: Int)
+    private class Record(val set: RemoteRuleSet, val generation: String?, val history: History? = null,
+        val activeExpiry: Long? = set.signedTrust?.expiresAt) {
+        fun archive(): History? {
+            if (generation == null || set.activeVerifiedVersion == null || activeExpiry == null || set.sha256 == null) return null
+            return History(generation, set.activeVerifiedVersion, activeExpiry, set.sha256, set.entryCount)
+        }
+    }
 
     private fun <T> locked(block: () -> T): T = io.weave.client.data.ProfileStorage.access(appContext) { synchronized(STORE_LOCK) {
         try {
@@ -212,23 +223,55 @@ class RemoteRuleSetStore(
         readIndex().map { it.set to readEntries(it) }
     }
 
-    suspend fun refresh(candidate: RemoteRuleSet): RemoteRuleSet {
+    suspend fun refresh(candidate: RemoteRuleSet): RemoteRuleSet = refresh(candidate, null, rotate = false)
+
+    internal fun scheduledSets(now: Long): List<RemoteRuleSet> = list().filter { it.signedUpdateDue(now) }
+
+    internal suspend fun refreshScheduled(candidate: RemoteRuleSet, now: Long): RemoteRuleSet =
+        refresh(candidate, now, rotate = false)
+
+    /** Explicit UI-only rotation. Ordinary refresh and all scheduled paths cannot change trust. */
+    internal suspend fun rotatePublisher(candidate: RemoteRuleSet): RemoteRuleSet =
+        refresh(candidate, null, rotate = true)
+
+    private suspend fun refresh(candidate: RemoteRuleSet, scheduledAt: Long?, rotate: Boolean): RemoteRuleSet {
         val normalized = normalize(candidate)
         val original = locked {
             val records = readIndex()
             val original = records.find { it.set.id == candidate.id }
             if (original?.set?.revision != candidate.revision) throw stale()
+            if (scheduledAt != null && original?.set?.signedUpdateDue(scheduledAt) != true) throw stale()
+            if (rotate) {
+                val old = original?.set ?: throw stale()
+                if (old.signedTrust == null || normalized.signedTrust == null ||
+                    old.signedTrust.publicKey == normalized.signedTrust.publicKey ||
+                    old.url != normalized.url || old.behavior != normalized.behavior) throw stale()
+            } else original?.let { SignedRuleFeed.requireSamePublisher(it.set, normalized) }
             if (original == null && records.size >= RuleSetParser.MAX_SETS) throw tooMany()
             original
         }
-        val body = fetcher.fetch(normalized.url, adaptMainSubscription = false).body
-        val entries = RuleSetParser.parse(body, normalized.behavior)
+        val trust = if (rotate) checkNotNull(normalized.signedTrust).copy(
+            version = checkNotNull(original?.set?.signedTrust).version, expiresAt = 0,
+        ) else original?.set?.signedTrust ?: normalized.signedTrust?.copy(version = 0, expiresAt = 0)
+        val body = fetcher.fetch(normalized.url, adaptMainSubscription = false, allowRedirects = trust == null).body
+        val verified = trust?.let {
+            SignedRuleFeed.verify(body, it, normalized.url, normalized.behavior.name, System.currentTimeMillis() / 1000)
+        }
+        val entries = RuleSetParser.parse(verified?.body ?: body, normalized.behavior)
+        val next = normalized.copy(autoRefresh = !rotate && original?.set?.autoRefresh == true && normalized.enabled, signedTrust = verified?.let {
+            checkNotNull(trust).copy(version = it.version, expiresAt = it.expiresAt)
+        })
         val coroutine = currentCoroutineContext()
         return locked {
             coroutine.ensureActive()
             val records = readIndex()
             if (records.find { it.set.id == candidate.id }?.set?.revision != original?.set?.revision) throw stale()
-            commit(records, normalized, entries)
+            if (scheduledAt != null) {
+                val current = records.find { it.set.id == candidate.id }?.set ?: throw stale()
+                if (!current.signedUpdateDue(scheduledAt)) throw stale()
+            }
+            if (verified != null && verified.expiresAt <= System.currentTimeMillis() / 1000) throw stale()
+            commit(records, next, entries)
         }
     }
 
@@ -239,7 +282,14 @@ class RemoteRuleSetStore(
     fun restore(candidate: RemoteRuleSet, entries: List<String>): RemoteRuleSet {
         val normalized = normalize(candidate)
         val validated = RuleSetParser.parse(entries.joinToString("\n"), normalized.behavior)
-        return locked { commit(readIndex(), normalized, validated) }
+        return locked {
+            val records = readIndex()
+            // Portable backups cannot establish trust or lower an existing device's watermark.
+            if (normalized.autoRefresh || normalized.signedTrust != null || records.any { it.set.id.equals(normalized.id, true) && it.set.signedTrust != null }) {
+                throw RuleSetException("不能更改已固定的规则集发布者")
+            }
+            commit(records, normalized, validated)
+        }
     }
 
     fun setEnabled(id: String, enabled: Boolean) = locked {
@@ -248,9 +298,22 @@ class RemoteRuleSetStore(
         if (current.set.enabled == enabled) return@locked
         if (enabled) readEntries(current)
         val next = records.map {
-            if (it === current) Record(it.set.copy(enabled = enabled, revision = generation()), it.generation) else it
+            if (it === current) Record(it.set.copy(enabled = enabled, autoRefresh = enabled && it.set.autoRefresh,
+                revision = generation()), it.generation, it.history, it.activeExpiry) else it
         }
         validateLimits(next)
+        saveIndex(next)
+        finishCommit()
+    }
+
+    internal fun setAutoRefresh(id: String, enabled: Boolean) = locked {
+        val records = readIndex()
+        val current = records.find { it.set.id == id } ?: throw stale()
+        if (current.set.autoRefresh == enabled) return@locked
+        if (enabled && !current.set.supportsScheduledVerification) throw stale()
+        val next = records.map { if (it === current)
+            Record(it.set.copy(autoRefresh = enabled, revision = generation()), it.generation, it.history, it.activeExpiry)
+            else it }
         saveIndex(next)
         finishCommit()
     }
@@ -261,14 +324,37 @@ class RemoteRuleSetStore(
         saveIndex(records.filterNot { it === current })
         finishCommit()
         payloadFile(current).delete()
+        current.history?.let { payloadFile(id, it.generation).delete() }
         Unit
     }
 
+    /** Activate only the locally verified prior generation; never change the high-water mark. */
+    internal fun restorePrevious(id: String, expectedRevision: String?, now: Long = System.currentTimeMillis() / 1000) = locked {
+        val records = readIndex()
+        val current = records.firstOrNull { it.set.id == id && it.set.revision == expectedRevision } ?: throw stale()
+        val archived = current.history ?: throw stale()
+        if (archived.expiry <= now) throw RuleSetException("规则集下载或签名校验失败，已保留旧版本")
+        val prior = current.archive() ?: throw stale()
+        val selected = Record(current.set.copy(
+            sha256 = archived.digest, entryCount = archived.count, activeVerifiedVersion = archived.version,
+            previousVerifiedVersion = prior.version, autoRefresh = false, revision = generation(),
+            updatedAtMillis = System.currentTimeMillis(),
+        ), archived.generation, prior, archived.expiry)
+        // Read and authenticate the old payload before changing the single durable index pointer.
+        readEntries(selected)
+        val next = records.map { if (it === current) selected else it }
+        validateLimits(next)
+        saveIndex(next)
+        finishCommit()
+    }
+
     private fun commit(records: List<Record>, candidate: RemoteRuleSet, entries: List<String>): RemoteRuleSet {
+        val previous = records.find { it.set.id == candidate.id }
+        val history = if (candidate.signedTrust != null && previous?.set?.signedTrust?.publicKey == candidate.signedTrust.publicKey) previous.archive() else null
         val stored = candidate.copy(sha256 = RuleSetParser.sha256(entries), entryCount = entries.size,
-            updatedAtMillis = System.currentTimeMillis(), revision = generation())
-        val record = Record(stored, generation())
-        val previous = records.find { it.set.id == stored.id }
+            updatedAtMillis = System.currentTimeMillis(), revision = generation(),
+            activeVerifiedVersion = candidate.signedTrust?.version, previousVerifiedVersion = history?.version)
+        val record = Record(stored, generation(), history)
         // Updating a set must not change first-match rule precedence.
         val next = if (previous == null) records + record else records.map { if (it === previous) record else it }
         validateLimits(next)
@@ -284,7 +370,10 @@ class RemoteRuleSetStore(
         }
         // If durability cannot be confirmed after publication, retain both generations.
         finishCommit()
-        previous?.let { payloadFile(it).delete() }
+        previous?.let {
+            if (history == null || it.generation != history.generation) payloadFile(it).delete()
+            it.history?.let { old -> payloadFile(stored.id, old.generation).delete() }
+        }
         return stored
     }
 
@@ -310,9 +399,39 @@ class RemoteRuleSetStore(
                 sha256 = item.getString("sha256").also { require(HASH.matches(it)) },
                 entryCount = item.getInt("entries").also { require(it in 1..RuleSetParser.MAX_ENTRIES_PER_SET) },
                 updatedAtMillis = item.getLong("updated").takeIf { it > 0 }, revision = revision,
+                autoRefresh = if (item.has("autoRefresh")) item.get("autoRefresh").let { require(it is Boolean); it } else false,
+                signedTrust = if (!item.has("signer")) {
+                    require(!item.has("signedVersion") && !item.has("signedExpiry"))
+                    null
+                } else SignedRuleTrust(
+                    item.getString("signer"),
+                    item.getLong("signedVersion").also { require(it > 0) },
+                    item.getLong("signedExpiry").also { require(it in 1..253402300799) },
+                ),
             )
+            require(!set.autoRefresh || set.supportsScheduledVerification)
             normalize(set)
-            Record(set, generation)
+            val watermark = set.signedTrust
+            val activeVersion = if (item.has("activeVersion")) item.getLong("activeVersion") else watermark?.version
+            val activeExpiry = if (item.has("activeExpiry")) item.getLong("activeExpiry") else watermark?.expiresAt
+            require((activeVersion == null) == (watermark == null) && (activeExpiry == null) == (watermark == null))
+            if (watermark != null) {
+                require(generation != null && activeVersion != null && activeVersion in 1..watermark.version &&
+                    activeExpiry != null && activeExpiry in 1..253402300799)
+            }
+            val history = item.optJSONObject("history")?.let { archived ->
+                require(watermark != null)
+                History(
+                    generation = archived.getString("generation").also { require(GENERATION.matches(it) && it != generation) },
+                    version = archived.getLong("version").also { require(it in 1..watermark.version && it != activeVersion) },
+                    expiry = archived.getLong("expiry").also { require(it in 1..253402300799) },
+                    digest = archived.getString("digest").also { require(HASH.matches(it)) },
+                    count = archived.getInt("count").also { require(it in 1..RuleSetParser.MAX_ENTRIES_PER_SET) },
+                )
+            }
+            require(!item.has("history") || history != null)
+            Record(set.copy(activeVerifiedVersion = activeVersion, previousVerifiedVersion = history?.version),
+                generation, history, activeExpiry)
         }
         validateLimits(records)
         return records
@@ -331,7 +450,14 @@ class RemoteRuleSetStore(
         val name = candidate.name.trim().take(60).ifEmpty { throw RuleSetException("请填写规则集名称") }
         val url = candidate.url.trim()
         if (!url.startsWith("https://", ignoreCase = true)) throw RuleSetException("规则集地址必须使用 HTTPS")
-        return candidate.copy(name = name, url = url)
+        val trust = candidate.signedTrust?.let {
+            val pin = it.publicKey.trim()
+            if (SignedRuleFeed.fingerprint(pin) == null || url.any { c -> c.code !in 0x21..0x7e }) {
+                throw RuleSetException("规则集发布者公钥无效")
+            }
+            it.copy(publicKey = pin)
+        }
+        return candidate.copy(name = name, url = url, signedTrust = trust)
     }
 
     private fun validateLimits(records: List<Record>) {
@@ -349,6 +475,15 @@ class RemoteRuleSetStore(
             val item = JSONObject().put("id", set.id).put("name", set.name).put("url", set.url)
                 .put("behavior", set.behavior.name).put("action", set.action.name).put("enabled", set.enabled)
                 .put("sha256", set.sha256).put("entries", set.entryCount).put("updated", set.updatedAtMillis ?: 0L)
+            if (set.autoRefresh) item.put("autoRefresh", true)
+            set.signedTrust?.let { trust ->
+                item.put("signer", trust.publicKey).put("signedVersion", trust.version).put("signedExpiry", trust.expiresAt)
+                    .put("activeVersion", set.activeVerifiedVersion).put("activeExpiry", record.activeExpiry)
+                record.history?.let { archived ->
+                    item.put("history", JSONObject().put("generation", archived.generation).put("version", archived.version)
+                        .put("expiry", archived.expiry).put("digest", archived.digest).put("count", archived.count))
+                }
+            }
             // Legacy entries retain their old pointer until their own successful update.
             if (record.generation != null) item.put("generation", record.generation)
             if (set.revision?.startsWith("legacy:") != true) item.put("revision", set.revision)
@@ -357,8 +492,10 @@ class RemoteRuleSetStore(
         writeAtomic(index, secretBox.encrypt(array.toString().toByteArray(Charsets.UTF_8), INDEX_AAD))
     }
 
-    private fun payloadFile(record: Record): File = File(directory,
-        record.generation?.let { "${record.set.id}.$it.enc" } ?: "${record.set.id}.enc")
+    private fun payloadFile(record: Record): File = payloadFile(record.set.id, record.generation)
+
+    private fun payloadFile(id: String, generation: String?): File =
+        File(directory, generation?.let { "$id.$it.enc" } ?: "$id.enc")
 
     private fun payloadAad(id: String) = "weave.rule-set.$id.v1".toByteArray(Charsets.UTF_8)
 

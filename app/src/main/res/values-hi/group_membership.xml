@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">निश्चित नोड</string>
+  <string name="advanced_group_filter">डायनेमिक फ़िल्टर</string>
+  <string name="advanced_group_nested">नेस्टेड समूह</string>
+  <string name="advanced_group_includes">नाम में शामिल · वैकल्पिक</string>
+  <string name="advanced_group_excludes">नाम से बाहर · वैकल्पिक</string>
+  <string name="advanced_group_protocol">सटीक प्रोटोकॉल · वैकल्पिक</string>
+  <string name="advanced_group_child_hint">आठ तक उपसमूह चुनें। हर समूह की रणनीति और मार्ग बने रहते हैं।</string>
+  <string name="advanced_group_groups">%1$d उपसमूह</string>
+  <string name="advanced_group_in_use">यह समूह किसी अन्य समूह में है। पहले उसका संदर्भ हटाएँ।</string>
+  <string name="advanced_group_invalid">कोई उपयोगी सदस्य नहीं है, संदर्भ टूटा है, चक्र है या सीमा पार हुई है। अधिकतम 128 नोड और चार स्तर।</string>
+  <string name="advanced_group_unavailable">समूह उपलब्ध नहीं है</string>
+  <string name="advanced_group_filtering">मेल खाने वाले नोड खोजे जा रहे हैं…</string>
+  <string name="advanced_group_overflow">%1$d से अधिक नोड मिले · फ़िल्टर को और सीमित करें</string>
+</resources>

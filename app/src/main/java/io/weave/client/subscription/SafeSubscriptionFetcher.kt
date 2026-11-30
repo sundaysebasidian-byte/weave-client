@@ -101,7 +101,9 @@ class SafeSubscriptionFetcher(
         })
         .build()
 
-    suspend fun fetch(rawUrl: String, adaptMainSubscription: Boolean = true): SubscriptionFetchResult {
+    suspend fun fetch(
+        rawUrl: String, adaptMainSubscription: Boolean = true, allowRedirects: Boolean = true,
+    ): SubscriptionFetchResult {
         var current = urlPolicy.validate(rawUrl)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
 
@@ -138,7 +140,7 @@ class SafeSubscriptionFetcher(
                 307,
                 308,
                 -> {
-                    if (hop == maxRedirects) {
+                    if (!allowRedirects || hop == maxRedirects) {
                         throw SubscriptionImportException("订阅重定向次数过多")
                     }
                     val location = response.location

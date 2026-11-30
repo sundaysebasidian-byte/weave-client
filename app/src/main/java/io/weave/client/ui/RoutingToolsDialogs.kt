@@ -43,6 +43,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -252,6 +253,8 @@ internal fun LocalRouteRulesDialog(
                         label = {
                             Text(
                                 when (type) {
+                                    LocalRuleType.EXPRESSION -> "(*.example.test | api.test) & tcp & port:443"
+                                    LocalRuleType.DOMAIN_SERVICE -> "+.example.test:443/tcp+udp"
                                     LocalRuleType.DOMAIN -> "例如 example.com"
                                     LocalRuleType.DOMAIN_SUFFIX -> "例如 google.com"
                                     LocalRuleType.DOMAIN_KEYWORD -> "例如 ads"
@@ -301,11 +304,11 @@ internal fun LocalRouteRulesDialog(
                         )
                     }
                 }
-                items(
+                itemsIndexed(
                     items = state.rules,
-                    key = { it.id },
-                    contentType = { "local-route-rule" },
-                ) { rule ->
+                    key = { _, rule -> rule.id },
+                    contentType = { _, _ -> "local-route-rule" },
+                ) { position, rule ->
                     LiquidGlassPanel(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(15.dp),
@@ -314,6 +317,7 @@ internal fun LocalRouteRulesDialog(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Text("#${position + 1}", fontSize = 11.sp, translate = false, modifier = Modifier.padding(end = 8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     rule.value,

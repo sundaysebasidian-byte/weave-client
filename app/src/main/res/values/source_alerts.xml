@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">Subscription reminder</string>
+    <string name="source_quota_empty" formatted="false">Data depleted</string>
+    <string name="source_quota_low" formatted="false">10% data or less remaining</string>
+    <string name="source_expired" formatted="false">Expired</string>
+    <string name="source_expiring" formatted="false">Expires within 3 days</string>
+</resources>

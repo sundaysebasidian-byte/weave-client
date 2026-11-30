@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">Nodos fijos</string>
+  <string name="advanced_group_filter">Filtro dinámico</string>
+  <string name="advanced_group_nested">Grupos anidados</string>
+  <string name="advanced_group_includes">El nombre contiene · opcional</string>
+  <string name="advanced_group_excludes">El nombre excluye · opcional</string>
+  <string name="advanced_group_protocol">Protocolo exacto · opcional</string>
+  <string name="advanced_group_child_hint">Hasta ocho subgrupos. Cada uno conserva su propia estrategia y ruta.</string>
+  <string name="advanced_group_groups">%1$d subgrupos</string>
+  <string name="advanced_group_in_use">Otro grupo usa este grupo. Elimina primero esa referencia.</string>
+  <string name="advanced_group_invalid">Sin miembros aptos, referencia inválida, ciclo o límite superado (128 nodos, cuatro niveles).</string>
+  <string name="advanced_group_unavailable">Grupo no disponible</string>
+  <string name="advanced_group_filtering">Buscando coincidencias…</string>
+  <string name="advanced_group_overflow">Más de %1$d coincidencias · ajusta el filtro</string>
+</resources>

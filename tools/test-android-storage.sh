@@ -70,6 +70,12 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$resul
 fi
 grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
 
+for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
+  staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
+  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically; do
+  grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
+done
+
 # Run these separately so product flows and the storage/recovery tests each retain a receipt.
 # The stock Intel emulator can return no active accessibility window. Exercise the visible
 # chooser control here; the focused physical Back case is a separate opt-in device test.
@@ -120,17 +126,32 @@ awk '
 quality_cases=(
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup
+  io.weave.client.ui.ExactBindingPreviewUiTest#ninthSourceShowsItsOwnBindingsWithoutEditing
+  io.weave.client.ui.ManualBatchDialogTest#selectedRowsAndOnlyExplicitTagChangesReachSave
+  io.weave.client.core.engine.ManualSocksNodeIntegrationTest#encryptedCreateAndEditRouteTheSameStableNodeToTwoLocalTcpRelays
   io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection
   io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun
   io.weave.client.ui.AppIconCacheDeviceTest#warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap
   io.weave.client.ui.CustomGroupLargeSearchUiTest#onlyLatestLargeCatalogQueryOwnsSelectableRows
+  io.weave.client.ui.CustomGroupLargeSearchUiTest#liveFilterPreviewsOnlyCurrentMatchesBeforeAllowingSave
+  io.weave.client.core.engine.DynamicGroupConfigTest#savedNestedGroupFollowsProviderRefreshAndFailsClosedWhenLastMatchDisappears
+  io.weave.client.ui.ProbeHistoryJourneyTest#manualHistoryStartsOffAndClearsWithoutAcceptingLateWrites
+  io.weave.client.data.RoutingPresetsStoreIntegrationTest#twoLocalSlotsPersistAndPriorPresetCanRestoreTheFourActiveFields
+  io.weave.client.data.RoutingPresetsStoreIntegrationTest#manualSettingsChangeCannotBeReplacedByAnOlderReview
+  io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses
+  io.weave.client.policy.PolicyModuleImportIntegrationTest#previewCannotWriteOrReplaceANewerInstalledModule
+  io.weave.client.policy.PolicyModuleImportIntegrationTest#higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack
   io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
   io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes
   io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange
 )
+if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
+  echo "Android regression case names must be unique." >&2
+  exit 1
+fi
 quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
-"${target[@]}" shell am instrument -w -r -e class "$quality_filter" \
+"${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e class "$quality_filter" \
   "$component" > "$results/quality-regressions.txt" 2>&1
 grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt"
 awk -v expected="$quality_filter" '

@@ -1,0 +1,7 @@
+<resources>
+    <string name="source_alert_title" formatted="false">تذكير بالاشتراك</string>
+    <string name="source_quota_empty" formatted="false">نفدت البيانات</string>
+    <string name="source_quota_low" formatted="false">تبقى ١٠٪ أو أقل</string>
+    <string name="source_expired" formatted="false">انتهت الصلاحية</string>
+    <string name="source_expiring" formatted="false">تنتهي الصلاحية خلال ٣ أيام</string>
+</resources>

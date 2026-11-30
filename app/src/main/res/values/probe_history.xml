@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">Check history: %1$s</string>
+  <string name="probe_history_empty">No manual checks for this node in the retained period.</string>
+  <string name="probe_history_scope">Manual checks · up to 7 local days. Only measured days are shown; latency is the median of run medians.</string>
+  <string name="probe_history_counts">%1$d runs · %2$d/%3$d successful probes · %4$s ms</string>
+  <string name="probe_history_off">Off</string>
+  <string name="probe_history_day">1 day</string>
+  <string name="probe_history_week">7 days</string>
+  <string name="probe_history_off_detail">History is off. Choose a retention period to keep future manual checks on this device.</string>
+  <string name="probe_history_clear">Clear all history</string>
+  <string name="probe_history_delete_warning">This removes the saved checks for all nodes on this device.</string>
+  <string name="probe_history_error">Could not read or change probe history.</string>
+</resources>

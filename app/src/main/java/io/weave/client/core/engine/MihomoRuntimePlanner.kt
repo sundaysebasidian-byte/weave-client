@@ -33,10 +33,12 @@ object MihomoRuntimePlanner {
         groupSubscriptions: Map<String, Set<String>> = emptyMap(),
         strategyScope: StrategyScope = StrategyScope.PER_SUBSCRIPTION,
         sharedTargets: Collection<RouteTarget> = emptyList(),
+        explicitOnlySubscriptionIds: Set<String> = emptySet(),
     ): MihomoRuntimePlan {
         val effectiveRoutes = routes.takeIf { mode == RoutingMode.RULE }.orEmpty()
         val effectiveDefaultTarget = defaultTarget.takeUnless { mode == RoutingMode.DIRECT }
         val usableIds = usableSubscriptionIds.toSet()
+        val automaticCandidates = usableSubscriptionIds.filterNot(explicitOnlySubscriptionIds::contains)
         val fallsBackToAutomatic = mode != RoutingMode.DIRECT &&
             (effectiveDefaultTarget == null || effectiveDefaultTarget.kind == RouteKind.BLOCK)
         val groupIds = linkedSetOf<String>()
@@ -46,8 +48,8 @@ object MihomoRuntimePlanner {
         fun visit(target: RouteTarget) {
             when (target.kind) {
                 RouteKind.AUTO -> {
-                    automaticTarget = true
-                    target.subscriptionId?.let {
+                    target.subscriptionId?.takeUnless(explicitOnlySubscriptionIds::contains)?.let {
+                        automaticTarget = true
                         subscriptionIds.add(it)
                         automaticIds.add(it)
                     }
@@ -60,22 +62,24 @@ object MihomoRuntimePlanner {
         effectiveRoutes.forEach { visit(it.target) }
         effectiveDefaultTarget?.let(::visit)
         sharedTargets.forEach(::visit)
-        val usesCrossSubscriptionGroup = strategyScope == StrategyScope.CROSS_SUBSCRIPTION &&
+        val usesCrossSubscriptionGroup = automaticCandidates.isNotEmpty() && strategyScope == StrategyScope.CROSS_SUBSCRIPTION &&
             (fallsBackToAutomatic || automaticTarget)
         val activeIds = buildSet {
             groupIds.forEach { addAll(groupSubscriptions.getValue(it)) }
             addAll(subscriptionIds)
-            if (usesCrossSubscriptionGroup) addAll(usableIds)
+            if (usesCrossSubscriptionGroup) addAll(automaticCandidates)
             addAll(additionalSubscriptionIds)
             retainAll(usableIds)
-            if (isEmpty() && fallsBackToAutomatic) usableSubscriptionIds.firstOrNull()?.let(::add)
+            if (none { it !in explicitOnlySubscriptionIds } && fallsBackToAutomatic) {
+                automaticCandidates.firstOrNull()?.let(::add)
+            }
         }
         if (usesCrossSubscriptionGroup) {
             automaticIds.clear()
         } else {
             automaticIds.retainAll(activeIds)
             if (automaticIds.isEmpty() && fallsBackToAutomatic) {
-                usableSubscriptionIds.firstOrNull { it in activeIds }?.let(automaticIds::add)
+                automaticCandidates.firstOrNull { it in activeIds }?.let(automaticIds::add)
             }
         }
         return MihomoRuntimePlan(

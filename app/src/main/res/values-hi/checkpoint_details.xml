@@ -1,0 +1,7 @@
+<resources>
+    <string name="subscription_checkpoint_details">सहेजने का समय: %1$s · नोड: %2$d</string>
+    <string name="subscription_checkpoint_retention">इस डिवाइस पर दो तक एन्क्रिप्टेड संस्करण रखें। इन्हें निर्यात नहीं किया जाता और स्रोत बदलने या सदस्यता मिटाने पर ये हट जाते हैं।</string>
+    <string name="subscription_checkpoint_latest">सबसे नया सहेजा गया संस्करण</string>
+    <string name="subscription_checkpoint_earlier">पहले सहेजा गया संस्करण</string>
+    <string name="subscription_checkpoint_replaces_oldest">इसे सहेजने पर सबसे पुराना सहेजा गया संस्करण हट जाएगा।</string>
+</resources>

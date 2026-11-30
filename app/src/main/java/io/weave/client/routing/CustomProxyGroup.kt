@@ -33,7 +33,10 @@ data class CustomProxyGroup(
     val entry: NodeRef? = null,
     val via: List<NodeRef> = emptyList(),
     val entryFallbacks: List<NodeRef> = emptyList(),
+    val memberFilter: MemberFilter? = null,
+    val childGroups: List<String> = emptyList(),
 ) {
+    val advanced: Boolean get() = memberFilter != null || childGroups.isNotEmpty()
     val entryCandidates: List<NodeRef> get() = listOfNotNull(entry) + entryFallbacks
     val forwardingHops: List<NodeRef> get() = entryCandidates + via
     val nodeRefs: List<NodeRef> get() = forwardingHops + members
@@ -56,7 +59,12 @@ object CustomProxyGroupValidator {
         val name = if (clipped.lastOrNull()?.isHighSurrogate() == true) clipped.dropLast(1) else clipped
         require(name.isNotEmpty()) { "请填写策略组名称" }
         val members = group.members.distinct()
-        require(members.isNotEmpty()) { "请至少选择一个节点" }
+        require(group.memberFilter?.valid() != false && group.childGroups.size <= 8 &&
+            group.childGroups.distinct().size == group.childGroups.size && group.id !in group.childGroups &&
+            group.childGroups.all(UUID_REGEX::matches)) { "策略组 ID 无效" }
+        require(!group.advanced || (members.isEmpty() && group.forwardingHops.isEmpty() &&
+            (group.memberFilter == null || group.childGroups.isEmpty()))) { "链路中不能重复使用节点" }
+        require(group.advanced || members.isNotEmpty()) { "请至少选择一个节点" }
         require(members.size <= MAX_MEMBERS) { "每个策略组最多 $MAX_MEMBERS 个节点" }
         require(group.entry == null || group.entry !in members) { "入口节点不能同时作为出口成员" }
         require(group.entry != null || group.via.isEmpty() && group.entryFallbacks.isEmpty()) {
@@ -125,6 +133,9 @@ internal fun CustomProxyGroup.toJson(): JSONObject = JSONObject()
     .put("members", refsJson(members))
     .put("entry", entry?.let(::refJson) ?: JSONObject.NULL)
     .apply {
+        memberFilter?.let { put("memberFilter", JSONObject().put("subscription",it.subscriptionId)
+            .put("include",it.include).put("exclude",it.exclude).put("protocol",it.protocol)) }
+        if (childGroups.isNotEmpty()) put("childGroups", JSONArray(childGroups))
         if (via.isNotEmpty()) put("via", refsJson(via))
         if (entryFallbacks.isNotEmpty()) put("entryFallbacks", refsJson(entryFallbacks))
     }
@@ -141,6 +152,13 @@ internal fun readCustomProxyGroup(item: JSONObject): CustomProxyGroup {
         name = item.getString("name"),
         strategy = CustomGroupStrategy.valueOf(item.getString("strategy")),
         members = refs("members", CustomProxyGroupValidator.MAX_MEMBERS),
+        memberFilter = if (!item.has("memberFilter")) null else item.getJSONObject("memberFilter").let {
+            MemberFilter(it.getString("subscription"),it.getString("include"),it.getString("exclude"),it.getString("protocol"))
+        },
+        childGroups = if (!item.has("childGroups")) emptyList() else item.getJSONArray("childGroups").let {
+            require(it.length() in 1..8)
+            List(it.length()) { i -> it.getString(i) }
+        },
         entry = if (item.isNull("entry")) null else readNodeRef(item.getJSONObject("entry")),
         via = refs("via", CustomProxyGroupValidator.MAX_VIA),
         entryFallbacks = refs("entryFallbacks", CustomProxyGroupValidator.MAX_ENTRY_FALLBACKS),

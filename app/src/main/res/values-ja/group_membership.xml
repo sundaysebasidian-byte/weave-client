@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="advanced_group_fixed">固定ノード</string>
+  <string name="advanced_group_filter">動的フィルター</string>
+  <string name="advanced_group_nested">入れ子のグループ</string>
+  <string name="advanced_group_includes">名前に含む文字 · 任意</string>
+  <string name="advanced_group_excludes">名前から除外 · 任意</string>
+  <string name="advanced_group_protocol">プロトコルの完全一致 · 任意</string>
+  <string name="advanced_group_child_hint">子グループは最大 8 個です。それぞれの方式と経路が維持されます。</string>
+  <string name="advanced_group_groups">子グループ %1$d 個</string>
+  <string name="advanced_group_in_use">他のグループが参照しています。先に参照を削除してください。</string>
+  <string name="advanced_group_invalid">利用できるメンバーがない、参照切れ、循環、または上限超過です（最大 128 ノード、4 階層）。</string>
+  <string name="advanced_group_unavailable">グループを利用できません</string>
+  <string name="advanced_group_filtering">候補を確認中…</string>
+  <string name="advanced_group_overflow">一致するノードが %1$d 件を超えています。条件を絞ってください</string>
+</resources>

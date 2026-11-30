@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">स्रोत और सहेजे गए असाइनमेंट</string>
+    <string name="exact_bindings_favorite">पसंदीदा</string>
+    <string name="exact_bindings_default">तय डिफ़ॉल्ट निकास</string>
+    <string name="exact_bindings_app">ऐप का तय निकास</string>
+    <string name="exact_bindings_unknown">असाइनमेंट की पुष्टि नहीं हो सकी</string>
+</resources>

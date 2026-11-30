@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">Sources and saved bindings</string>
+    <string name="exact_bindings_favorite">Favorite</string>
+    <string name="exact_bindings_default">Fixed default exit</string>
+    <string name="exact_bindings_app">Fixed app exit</string>
+    <string name="exact_bindings_unknown">Bindings unavailable</string>
+</resources>

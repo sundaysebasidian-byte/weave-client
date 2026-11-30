@@ -1,0 +1,13 @@
+<resources>
+  <string name="probe_history_node">Historique des tests : %1$s</string>
+  <string name="probe_history_empty">Aucun test manuel de ce nœud sur la période conservée.</string>
+  <string name="probe_history_scope">Tests manuels sur 7 jours locaux maximum. Seuls les jours mesurés sont affichés ; la latence est la médiane des médianes de chaque série.</string>
+  <string name="probe_history_counts">%1$d séries · %2$d/%3$d essais réussis · %4$s ms</string>
+  <string name="probe_history_off">Désactivé</string>
+  <string name="probe_history_day">1 jour</string>
+  <string name="probe_history_week">7 jours</string>
+  <string name="probe_history_off_detail">Historique désactivé. Choisissez une durée pour conserver les prochains tests manuels sur cet appareil.</string>
+  <string name="probe_history_clear">Effacer tout l’historique</string>
+  <string name="probe_history_delete_warning">Les tests enregistrés de tous les nœuds seront supprimés de cet appareil.</string>
+  <string name="probe_history_error">Impossible de lire ou de modifier l’historique des tests.</string>
+</resources>

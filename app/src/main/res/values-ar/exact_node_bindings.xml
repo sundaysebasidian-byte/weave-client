@@ -1,0 +1,7 @@
+<resources>
+    <string name="exact_bindings_title">المصادر والارتباطات المحفوظة</string>
+    <string name="exact_bindings_favorite">مفضلة</string>
+    <string name="exact_bindings_default">مخرج افتراضي ثابت</string>
+    <string name="exact_bindings_app">مخرج ثابت لتطبيق</string>
+    <string name="exact_bindings_unknown">تعذّر التحقق من الارتباطات</string>
+</resources>
