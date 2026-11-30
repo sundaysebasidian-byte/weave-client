@@ -80,17 +80,18 @@ class PolicyModuleImportIntegrationTest {
 
     private fun decodedUnsigned(version: Int): PolicyPack = PolicyPackCodec.decode(PolicyPackCodec.encode(module(version)))
 
-    // Public Ed25519 vectors for the exact canonical module above. The test exercises
-    // the real verifier and store, without asking AndroidKeyStore to generate a test key.
+    // Public Ed25519 vectors for Android's canonical JSON: JSONStringer escapes the
+    // slash in weave-policy/v1. Test the real verifier and store without generating
+    // a key through AndroidKeyStore.
     private fun signed(version: Int, alternateSigner: Boolean = false): PolicyPack {
         val publicKey = if (alternateSigner)
-            "MCowBQYDK2VwAyEAskF/5o8WnxsbvjMsAr7qgnfQVB1It296s/a5NVqgyNc="
-        else "MCowBQYDK2VwAyEAxmjKpH9r4RoD0VTOaTwqA3TdUrDra6iGr3XmVMfNCUE="
+            "MCowBQYDK2VwAyEAgz911OmrIafewA4v+cOCF40XvtCipHAlObFpwuxU3JM="
+        else "MCowBQYDK2VwAyEA8eSDvSLtLfjXFYd5sa15hZKAEyvv732wP4qwd0eP+RA="
         val signature = when (version to alternateSigner) {
-            (1 to false) -> "sIvsm8mt4t6J9NvQ5hOfZf9eF9wq0pV1RisFjZ35YB2dIkeDNIhZByzj82rQsOeLlcGi1B6kXamvKlbSYwWfDw=="
-            (2 to false) -> "/HMY+kI8AEGa2rl1NziXfiaytvF2Ui+7zgd//iaLjCcYLer+Dw4Q0neu82Bq32e4fslLbJIxk4Swhkc88E34Cg=="
-            (2 to true) -> "HFve2elh/VFlgT7JekrFs8GvZ0jLcIiwQnQRMaD7w7rWhQh99hS9Nm6OQd7Bk+0qX3p6gs2cGP0+bPp14zkWAA=="
-            (3 to true) -> "V6s/KMk1vj4T5we5okcTDCsqgI32DmRHBtUQGg8GEKxjh2ZvkeLByxzoP5uqkxlN+7/ztMYUnflxsD8MsSnXCA=="
+            (1 to false) -> "+BYpE0Qcm50l0pooE3fBA3Ghzo5chpW6KlWoHJYCkSF5qwuToQq7JC47bks0nxKtM0PxS58cTodtM8Ap/rrRCQ=="
+            (2 to false) -> "uduv4bWcTzzqmfXk3PYz3TA6GQVIYVIeTaWFTRO0akJL2//7In57gVjGJJWNoIbySgUyobu9/Aqf7QA8cbO2Dw=="
+            (2 to true) -> "iaGGWU1lgWu9vJ1DoF4mHhSvNuWF9qZgvd/kaGSdTRju5KA5LLodZj1DoZpm0U1r0Va4dsRrE2J/fUG8O7dECQ=="
+            (3 to true) -> "14nLpKrFVsZMDq/19o8Vq7k8ZiNJ4bxF/AuUREKc/toZ1SGJf6KlSy5GgCGQZLpi5XDkZgV1FCbupBcA1aDLCg=="
             else -> error("Missing fixture for version and signer")
         }
         val pack = module(version).copy(signatureAlgorithm = "Ed25519", signaturePublicKey = publicKey,
