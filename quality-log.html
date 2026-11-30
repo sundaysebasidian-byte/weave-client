@@ -115,6 +115,10 @@ h1,.card h3{text-wrap:balance}
 @media(max-width:780px){.tabbar{gap:20px}.tabbar button{min-height:44px}}
 @media(max-width:560px){.tabbar{gap:16px}}
 @media print{.tabbar,.rail,.chrome,.notice,.note,.md{display:none!important}}
+/* Overview is the page-level destination; releases form a separate subordinate list. */
+#toc .toc-overview,#toc-mobile-links .toc-overview{font-weight:600}
+.toc-versions{list-style:none;margin:6px 0 0;padding:5px 0 0 12px;border-top:1px solid var(--line)}
+.toc-versions li{margin:0;padding:0}
 </style><noscript><style>[role=tabpanel][hidden]{display:block!important}.noscript-platform{display:block;font-size:20px;margin:32px 0 12px}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language,.toc-mobile{display:none}</style></noscript></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="index.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
@@ -177,8 +181,18 @@ h1,.card h3{text-wrap:balance}
     q('#scope-note').textContent=observed.length?t(observed.length+' 个已发布版本',observed.length+' published releases'):'';
     q('.note').hidden=!observed.length;q('.rail').hidden=!observed.length;mobileTOC.open=false;
     const overview=q('#overview');
-    for(const toc of [q('#toc'),q('#toc-mobile-links')])
-      toc.replaceChildren(...[overview,...observed].map(n=>{const a=document.createElement('a');a.href='#'+n.id;a.textContent=n===overview?t('概览','Overview'):q('h2 a',n).textContent;return a}));
+    const tocLink=(target,label)=>{
+      const a=document.createElement('a');a.href='#'+target.id;a.textContent=label;return a;
+    };
+    for(const toc of [q('#toc'),q('#toc-mobile-links')]){
+      const top=tocLink(overview,t('概览','Overview'));top.className='toc-overview';
+      const versions=document.createElement('ul');versions.className='toc-versions';versions.setAttribute('role','list');
+      for(const entry of observed){
+        const item=document.createElement('li');
+        item.append(tocLink(entry,q('h2 a',entry).textContent));versions.append(item);
+      }
+      toc.replaceChildren(top,versions);
+    }
     markTOC();syncExpand();
   }
   function stopJump(){cancelAnimationFrame(motionFrame);motionFrame=0;if(landing){landing=null;markTOC()}}
