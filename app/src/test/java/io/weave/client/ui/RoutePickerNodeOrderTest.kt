@@ -4,6 +4,8 @@ import io.weave.client.domain.ProxyNode
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import java.util.concurrent.CancellationException
 import org.junit.Test
 
 class RoutePickerNodeOrderTest {
@@ -23,19 +25,19 @@ class RoutePickerNodeOrderTest {
         )
         val scores = mapOf("Known" to Int.MAX_VALUE, "Same" to 34, "same" to -1)
         val favorites = setOf("fixture/favorite", "fixture/second")
-        val ranked = orderRoutePickerNodes(nodes, favorites, false, "", scores::get)
+        val ranked = orderRoutePickerNodes(nodes, favorites, false, "", scoreFor = scores::get)
         assertEquals(listOf("second", "favorite", "case", "first", "known-max", "spaced", "unknown", "other"),
             ranked.map { it.id })
         assertEquals(listOf("first", "second"), orderRoutePickerNodes(
-            nodes.filter { it.name == "Same" }, emptySet(), false, "", scores::get
+            nodes.filter { it.name == "Same" }, emptySet(), false, "", scoreFor = scores::get
         ).map { it.id }) // stable equal-key rows preserve their input order
 
         for (only in listOf(false, true)) {
             for (query in listOf("", "  ", "same", " Same ", "missing")) {
                 val expected = previous(nodes, favorites, only, query, scores::get)
-                assertEquals(expected, orderRoutePickerNodes(nodes, favorites, only, query, scores::get))
+                assertEquals(expected, orderRoutePickerNodes(nodes, favorites, only, query, scoreFor = scores::get))
                 assertEquals(previous(nodes, emptySet(), only, query, scores::get),
-                    orderRoutePickerNodes(nodes, emptySet(), only, query, scores::get))
+                    orderRoutePickerNodes(nodes, emptySet(), only, query, scoreFor = scores::get))
             }
         }
     }
@@ -45,7 +47,7 @@ class RoutePickerNodeOrderTest {
         for (query in listOf("", " ", "a")) for (only in listOf(true, false)) {
             for (favorites in listOf(emptySet(), setOf("fixture/3"))) {
                 assertEquals(previous(rows, favorites, only, query) { null },
-                    orderRoutePickerNodes(rows.asSequence().asIterable(), favorites, only, query, null))
+                    orderRoutePickerNodes(rows.asSequence().asIterable(), favorites, only, query, scoreFor = null))
             }
         }
     }
@@ -72,7 +74,7 @@ class RoutePickerNodeOrderTest {
 
     @Test fun noFavoritesNeverReadsCandidateRows() {
         val mustNotRead = Iterable<ProxyNode> { error("No favorite can match") }
-        assertEquals(emptyList<ProxyNode>(), orderRoutePickerNodes(mustNotRead, emptySet(), true, "", null))
+        assertEquals(emptyList<ProxyNode>(), orderRoutePickerNodes(mustNotRead, emptySet(), true, "", scoreFor = null))
     }
 
     @Test fun manyScoredNodesPreserveOrderAtTheIntegerAndMissingBoundaries() {
@@ -82,7 +84,7 @@ class RoutePickerNodeOrderTest {
             val n = raw.substringAfter(' ').toInt()
             when (n % 7) { 0 -> null; 1 -> Int.MAX_VALUE; 2 -> Int.MIN_VALUE; else -> 128 + n * 13 }
         }
-        assertEquals(previous(rows, favorites, false, "", score), orderRoutePickerNodes(rows, favorites, false, "", score))
+        assertEquals(previous(rows, favorites, false, "", score), orderRoutePickerNodes(rows, favorites, false, "", scoreFor = score))
     }
 
     @Test fun favoritesKeepCompositeKeysWithLegacySeparatorsAndEmptyComponents() {
@@ -91,7 +93,25 @@ class RoutePickerNodeOrderTest {
         val cases = listOf(setOf("p/abc", "/"), setOf("a/b/c", "/abc"), setOf("broken"), emptySet())
         for (favorites in cases) for (only in listOf(true, false)) {
             assertEquals(previous(rows, favorites, only, "") { null },
-                orderRoutePickerNodes(rows, favorites, only, "", null))
+                orderRoutePickerNodes(rows, favorites, only, "", scoreFor = null))
+        }
+    }
+
+    @Test fun bothRankingPathsCheckCancellationInsideTheSort() {
+        val rows = List(4096) { node("$it", "Node ${it % 1023}") }.shuffled(Random(56))
+        for (score in listOf<((String) -> Int?)?>(null, { it.length })) {
+            val expected = orderRoutePickerNodes(rows, emptySet(), false, "", scoreFor = score)
+            var checks = 0
+            val projected = orderRoutePickerNodes(rows, emptySet(), false, "", { checks++ }, score)
+            assertEquals(expected, projected)
+            val scanChecks = rows.size / 128
+            assertTrue("sort should be interruptible", checks > scanChecks + 2)
+            var completedChecks = 0
+            assertThrows(CancellationException::class.java) {
+                orderRoutePickerNodes(rows, emptySet(), false, "", {
+                    if (++completedChecks == scanChecks + 2) throw CancellationException()
+                }, score)
+            }
         }
     }
 

@@ -75,6 +75,24 @@ class CoreLogCollectionTest {
         assertEquals(listOf(listOf("first"), listOf("second"), listOf("last")), batches)
     }
 
+    @Test fun aBackloggedStreamYieldsToUserInputBeforePublishingItsNextBatch() = runBlocking {
+        val parent = this
+        val rows = mutableListOf<Int>()
+        val work = (1..128).toList()
+        var inputAfter = 0
+        flow {
+            for (row in work) emit(row)
+        }.buffer(work.size).collectCurrentLogBatches({ true }) { batch ->
+            if (rows.isEmpty()) {
+                assertEquals(32, batch.size)
+                parent.launch { inputAfter = rows.size }
+            }
+            rows.addAll(batch)
+        }
+        assertEquals(32, inputAfter)
+        assertEquals(work, rows)
+    }
+
     @Test fun bufferedOldRowsCannotAppendAfterLevelSwitchOrPause() = runBlocking {
         for (pause in listOf(false, true)) {
             var epoch = 10L

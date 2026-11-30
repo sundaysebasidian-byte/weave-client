@@ -689,7 +689,13 @@ internal fun LogsScreen(
             }, enabled = lines.isNotEmpty() && !copying) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
-            IconButton(onClick = { lines.clear() }, enabled = lines.isNotEmpty()) { Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除")) }
+            IconButton(onClick = {
+                collectionEpoch++
+                lines.clear()
+                followsTail = true
+            }, enabled = lines.isNotEmpty()) {
+                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"))
+            }
         },
     ) {
         // Level chips wrap instead of overflowing at narrow widths or large font scales.

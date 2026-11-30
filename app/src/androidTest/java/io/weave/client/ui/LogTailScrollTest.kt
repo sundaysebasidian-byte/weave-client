@@ -65,6 +65,40 @@ class LogTailScrollTest {
         compose.onNodeWithText("INFO  latest message").assertIsDisplayed()
     }
 
+    @Test fun clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows() {
+        val streams = LinkedBlockingQueue<Stream>()
+        compose.setContent {
+            WeaveTheme {
+                LogsScreen(onDismiss = {}) { _, publish ->
+                    withContext(Dispatchers.Default) {
+                        val stream = Stream()
+                        streams.add(stream)
+                        try {
+                            for (row in stream.lines) publish(row)
+                        } finally {
+                            stream.lines.cancel()
+                            stream.closed.set(true)
+                        }
+                    }
+                }
+            }
+        }
+        fun awaitRow(text: String) {
+            compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        }
+        compose.waitUntil("Initial producer starts", 10_000) { streams.isNotEmpty() }
+        val old = streams.remove()
+        old.emit("before clear")
+        awaitRow("INFO  before clear")
+        compose.onNodeWithContentDescription("清除").performClick()
+        compose.waitUntil("Clear detaches the old producer", 10_000) { old.closed.get() && streams.isNotEmpty() }
+        val replacement = streams.remove()
+        assertNotSame(old, replacement)
+        replacement.emit("after clear")
+        awaitRow("INFO  after clear")
+        compose.onNodeWithText("INFO  before clear").assertDoesNotExist()
+    }
+
     @Test fun repeatedTailAtCapacityFollowsAgainAndClearedPausedRowsStayGone() {
         val streams = LinkedBlockingQueue<Stream>()
         compose.setContent {

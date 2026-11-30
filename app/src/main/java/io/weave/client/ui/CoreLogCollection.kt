@@ -6,6 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.yield
 
 internal suspend fun watchCoreLogCollection(
     collect: suspend () -> Unit,
@@ -50,6 +51,9 @@ internal suspend fun <T : Any> Flow<T>.collectCurrentLogBatches(
                 batch.add(incoming.tryReceive().getOrNull() ?: break)
             }
             onBatch(batch)
+            // A hot stream can keep this channel readable forever. Let Main handle input and
+            // cancellation between bursts rather than waiting for the socket to go quiet.
+            yield()
         }
     } finally {
         incoming.cancel()

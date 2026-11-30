@@ -152,6 +152,39 @@ class NextUpdateOptOutTest {
         }
     }
 
+    @Test fun manualRefreshRemovesAnOutdatedAutomaticNotice() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "next_update_test_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val tag = "weave-next-v0.4.1"
+        val name = "Weave-Next-0.4.1-build123-arm64-v8a.apk"
+        val release = requireNotNull(NextRelease.parse(tag, false, false, "0.4.0", name,
+            "sha256:" + "0".repeat(64), 1L, "https://github.com/${NextRelease.REPO}/releases/download/$tag/$name"))
+        val calls = AtomicInteger()
+        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs }) { _, _ ->
+            true to release.takeIf { calls.incrementAndGet() == 1 }
+        }
+        try {
+            phase("manual result retires stale automatic notice") {
+                withContext(Dispatchers.Main) {
+                    controller.foreground()
+                    while (controller.busy) delay(10)
+                    assertEquals(release, controller.notice)
+                    controller.manual()
+                    while (controller.busy) delay(10)
+                    assertEquals("CURRENT", controller.status)
+                    assertNull(controller.release)
+                    assertNull(controller.notice)
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { controller.close() }
+            scope.cancel()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
     @Test fun stalePickerResultDoesNotTouchDocumentProvider() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
