@@ -7,10 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.file.Files
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.Signature
-import java.util.Base64
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -63,41 +59,42 @@ class PolicyModuleImportIntegrationTest {
 
     @Test fun higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack() {
         withStore { store ->
-            val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-            val otherKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-            val v1 = signed(1, key)
+            val v1 = signed(1)
             val first = store.previewImport(v1)
             assertNull(first.previous)
             assertNotNull(first.signerFingerprint)
             store.applyImport(first)
             store.setActive(v1.id, true)
 
-            assertThrows(IllegalArgumentException::class.java) { store.previewImport(signed(2, otherKey)) }
+            assertThrows(IllegalArgumentException::class.java) { store.previewImport(signed(2, alternateSigner = true)) }
             assertThrows(IllegalArgumentException::class.java) { store.previewImport(decodedUnsigned(2)) }
-            val second = store.previewImport(signed(2, key))
+            val second = store.previewImport(signed(2))
             assertTrue(second.replacesActiveVersion)
             assertFalse(store.applyImport(second).active)
             assertThrows(IllegalArgumentException::class.java) { store.restore(v1.copy(active = true)) }
-            assertThrows(IllegalArgumentException::class.java) { store.restore(signed(3, otherKey)) }
-            assertTrue(store.restore(signed(2, key).copy(active = true)).active)
+            assertThrows(IllegalArgumentException::class.java) { store.restore(signed(3, alternateSigner = true)) }
+            assertTrue(store.restore(signed(2).copy(active = true)).active)
             assertEquals(2, store.read(v1.id).version)
         }
     }
 
     private fun decodedUnsigned(version: Int): PolicyPack = PolicyPackCodec.decode(PolicyPackCodec.encode(module(version)))
 
-    private fun signed(version: Int, key: KeyPair): PolicyPack {
-        val pack = module(version)
-        val payload = PolicyPackCodec.canonicalPayload(pack.id, pack.name, pack.version, pack.description, pack.rules)
-        val signature = Signature.getInstance("Ed25519").run {
-            initSign(key.private)
-            update(payload.toByteArray(Charsets.UTF_8))
-            sign()
+    // Public Ed25519 vectors for the exact canonical module above. The test exercises
+    // the real verifier and store, without asking AndroidKeyStore to generate a test key.
+    private fun signed(version: Int, alternateSigner: Boolean = false): PolicyPack {
+        val publicKey = if (alternateSigner)
+            "MCowBQYDK2VwAyEAskF/5o8WnxsbvjMsAr7qgnfQVB1It296s/a5NVqgyNc="
+        else "MCowBQYDK2VwAyEAxmjKpH9r4RoD0VTOaTwqA3TdUrDra6iGr3XmVMfNCUE="
+        val signature = when (version to alternateSigner) {
+            (1 to false) -> "sIvsm8mt4t6J9NvQ5hOfZf9eF9wq0pV1RisFjZ35YB2dIkeDNIhZByzj82rQsOeLlcGi1B6kXamvKlbSYwWfDw=="
+            (2 to false) -> "/HMY+kI8AEGa2rl1NziXfiaytvF2Ui+7zgd//iaLjCcYLer+Dw4Q0neu82Bq32e4fslLbJIxk4Swhkc88E34Cg=="
+            (2 to true) -> "HFve2elh/VFlgT7JekrFs8GvZ0jLcIiwQnQRMaD7w7rWhQh99hS9Nm6OQd7Bk+0qX3p6gs2cGP0+bPp14zkWAA=="
+            (3 to true) -> "V6s/KMk1vj4T5we5okcTDCsqgI32DmRHBtUQGg8GEKxjh2ZvkeLByxzoP5uqkxlN+7/ztMYUnflxsD8MsSnXCA=="
+            else -> error("Missing fixture for version and signer")
         }
-        val encoder = Base64.getEncoder()
-        return PolicyPackCodec.decode(PolicyPackCodec.encode(pack.copy(
-            signatureAlgorithm = "Ed25519", signaturePublicKey = encoder.encodeToString(key.public.encoded),
-            signatureValue = encoder.encodeToString(signature),
-        )))
+        val pack = module(version).copy(signatureAlgorithm = "Ed25519", signaturePublicKey = publicKey,
+            signatureValue = signature)
+        return PolicyPackCodec.decode(PolicyPackCodec.encode(pack))
     }
 }
