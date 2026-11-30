@@ -5,6 +5,11 @@ configuration changes may still occur before 1.0.
 
 ## Unreleased
 
+### Android `0.4.0-rc14`（Build 120）
+
+- 修复订阅、连接恢复、路由编辑与界面状态问题。改动及回归范围见 [#68](https://github.com/sundaysebasidian-byte/weave-client/pull/68)。
+- 优化节点筛选和排序、策略组搜索及实时连接数据处理，减少重复计算。详见 [#69](https://github.com/sundaysebasidian-byte/weave-client/pull/69)。
+
 ### Android `0.4.0-rc9`（Build 115）
 
 - 首次导入立即更新首页，返回上一级分流选择时保留应用搜索。模式轮盘新增键盘和方向键控制。
