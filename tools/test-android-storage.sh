@@ -124,6 +124,7 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal

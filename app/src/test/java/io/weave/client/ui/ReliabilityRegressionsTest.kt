@@ -16,6 +16,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReliabilityRegressionsTest {
+    @Test fun fixedGroupAvailabilityStopsAfterTheLastReferencedNode() {
+        val used = Subscription("primary", "Primary", 10_000)
+        val unavailable = Subscription("locked", "Locked", 1, hasRuntimePayload = false)
+        val first = ProxyNode("one", "First", "", used.id, "vless", null)
+        val second = first.copy(id = "two", name = "Second")
+        var reads = 0
+        val catalog = object : AbstractList<ProxyNode>() {
+            override val size = 10_000
+            override fun get(index: Int): ProxyNode {
+                reads++
+                return when (index) {
+                    0 -> first
+                    1 -> second
+                    else -> first.copy(id = "unrelated-$index")
+                }
+            }
+        }
+        val valid = CustomProxyGroup(id = "valid", name = "Valid", members = listOf(NodeRef(used.id, second.id)),
+            entry = NodeRef(used.id, first.id))
+        val locked = valid.copy(id = "locked", entry = NodeRef(unavailable.id, first.id))
+        val shared = valid.copy(id = "shared", name = "Shared")
+        assertEquals(mapOf("valid" to "Valid", "shared" to "Shared"),
+            liveGroupNames(listOf(valid, locked, shared), listOf(used, unavailable), catalog))
+        assertEquals(2, reads)
+    }
+
     @Test
     fun `liveGroupNames excludes groups with missing members, missing chain entry, or missing payload`() {
         val usableSub = Subscription(id = "sub-1", name = "Main", nodeCount = 2, hasRuntimePayload = true)

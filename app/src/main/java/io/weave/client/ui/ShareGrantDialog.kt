@@ -20,12 +20,14 @@ import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import io.weave.client.data.GrantDisplayName
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.LanShareGrant
@@ -77,7 +81,11 @@ internal fun ShareGrantDialog(
     var edits by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val lifecycleChangedAt = remember(resumed) { SystemClock.elapsedRealtime() }
+    var tick by remember { mutableStateOf(lifecycleChangedAt) }
+    val now = maxOf(tick, lifecycleChangedAt)
     var label by remember { mutableStateOf("") }
     var renameUser by remember { mutableStateOf<String?>(null) }
     var custom by remember { mutableStateOf(false) }
@@ -90,12 +98,21 @@ internal fun ShareGrantDialog(
     val exitPools = remember(groups) { groups.filter { it.strategy == CustomGroupStrategy.FAILOVER } }
     val groupNames = remember(groups) { groups.associate { it.id to it.name } }
     var query by remember { mutableStateOf("") }
-    val names = remember(nodes, grants, edits) {
-        routeNodeNames(nodes, if (edits) null else grants.mapNotNull { it.node })
+    val names = if (!edits) remember(nodes, grants) {
+        routeNodeNames(nodes, grants.mapNotNull { it.node })
+    } else emptyMap()
+    val term = query.trim()
+    val matching = when {
+        !edits -> emptyList()
+        term.isEmpty() -> nodes
+        else -> {
+            val searchScope = remember(nodes, term) { Any() }
+            val filter = remember(searchScope) {
+                { check: () -> Unit -> filterNodeChoices(nodes, term, checkActive = check) }
+            }
+            rememberNodeProjection(nodes.size, searchScope, filter, debounceMillis = 75)
+        }
     }
-    val matching = if (edits) remember(nodes, query) {
-        filterNodeChoices(nodes, query)
-    } else emptyList()
 
     LaunchedEffect(store) {
         try {
@@ -111,8 +128,8 @@ internal fun ShareGrantDialog(
         }
     }
     val lastExpiry = remember(grants) { grants.maxOfOrNull { it.expiresAtMs } }
-    LaunchedEffect(lastExpiry) {
-        tickGrantCountdown(lastExpiry, SystemClock::elapsedRealtime, { now = it }, { delay(it) })
+    LaunchedEffect(lastExpiry, resumed) {
+        if (resumed) tickGrantCountdown(lastExpiry, SystemClock::elapsedRealtime, { tick = it }, { delay(it) })
     }
     val active = grants.filter { it.expiresAtMs > now }
     val visible = if (connected) active.firstOrNull { it.user == selected } else null
@@ -189,10 +206,10 @@ internal fun ShareGrantDialog(
                         WeaveChoiceRow(pool.name, groupId == pool.id, { groupId = pool.id; node = null },
                             supporting = "故障切换", enabled = !busy, translateTitle = false)
                     }
-                    items(matching, key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
+                    if (matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
                         val reference = NodeRef(candidate.subscriptionId, candidate.id)
-                        val rawName = names.getValue(reference)
-                        val displayName = remember(rawName) { NodeDisplayName.core(rawName) }
+                        val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }
                         WeaveChoiceRow(displayName, node == reference, { node = reference; groupId = null },
                             enabled = !busy, translateTitle = false)
                     }
