@@ -32,6 +32,20 @@ class AppRouteStoreReadTest {
         assertEquals(2, acquisitions())
     }
 
+    @Test fun backupStopsReadingPreferencesAtFirstIncompleteRow() {
+        val calls = mutableListOf<String>()
+        val type = SharedPreferences::class.java
+        val prefs = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+            when (method.name) {
+                "getStringSet" -> linkedSetOf("bad.missing", "later.valid")
+                "getString" -> null.also { calls += args[0] as String }
+                else -> error("Unexpected preferences call: ${method.name}")
+            }
+        } as SharedPreferences
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { AppRouteStore.readAll({ prefs }, strict = true) }
+        assertEquals(listOf("route.bad.missing.kind"), calls)
+    }
+
     private fun fixture(packages: Set<String>): Pair<() -> SharedPreferences, () -> Int> {
         var count = 0
         val values = mapOf(

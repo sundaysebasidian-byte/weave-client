@@ -191,11 +191,10 @@ internal object ProfileStorage {
 
         fun fingerprint(): String {
             val digest = MessageDigest.getInstance("SHA-256")
-            val fileDigest = MessageDigest.getInstance("SHA-256")
-            val scratch = ByteArray(8192)
+            val hasher = JournalFileHasher(8 * 1024)
             inventory().forEach { (path, file) ->
                 digest.update(path.toByteArray(Charsets.UTF_8)); digest.update(0.toByte())
-                digest.update(hash(file, fileDigest, scratch).toByteArray(Charsets.US_ASCII))
+                digest.update(hasher.hash(file).toByteArray(Charsets.US_ASCII))
             }
             return digest.digest().toHexString()
         }
@@ -206,10 +205,11 @@ internal object ProfileStorage {
             removeJournal(preparing)
             check(preparing.mkdir())
             val manifest = JSONArray()
+            val hasher = JournalFileHasher()
             inventory(scope).entries.forEachIndexed { index, (path, file) ->
                 val copy = File(preparing, "$index.bin")
                 copySynced(file, copy)
-                manifest.put(JSONObject().put("path", path).put("hash", hash(copy)))
+                manifest.put(JSONObject().put("path", path).put("hash", hasher.hash(copy)))
             }
             val metadata = JSONObject().put("version", if (scope == JournalScope.PROFILE) 1 else 2).put("files", manifest)
             if (scope == JournalScope.GROUPS_AND_ROUTES) metadata.put("scope", "groups-and-routes")
@@ -238,13 +238,14 @@ internal object ProfileStorage {
             }
             val manifest = metadata.getJSONArray("files")
             check(manifest.length() <= 10_000)
+            val hasher = JournalFileHasher()
             val copies = (0 until manifest.length()).associate { index ->
                 val record = manifest.getJSONObject(index)
                 val path = record.getString("path")
                 check(selected(scope, path)) { "Recovery path exceeds transaction scope" }
                 val copy = File(active, "$index.bin")
                 target(path)
-                check(Files.isRegularFile(copy.toPath(), NOFOLLOW_LINKS) && hash(copy) == record.getString("hash")) {
+                check(Files.isRegularFile(copy.toPath(), NOFOLLOW_LINKS) && hasher.hash(copy) == record.getString("hash")) {
                     "Profile recovery data is incomplete; originals have been retained"
                 }
                 path to copy
@@ -295,17 +296,6 @@ internal object ProfileStorage {
             } }
         }
 
-        private fun hash(
-            file: File,
-            digest: MessageDigest = MessageDigest.getInstance("SHA-256"),
-            buffer: ByteArray = ByteArray(64 * 1024),
-        ): String {
-            file.inputStream().use { input ->
-                while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
-            }
-            return digest.digest().toHexString()
-        }
-
         private fun move(source: File, destination: File) {
             Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         }
@@ -314,5 +304,23 @@ internal object ProfileStorage {
             val descriptor = Os.open(directory.path, OsConstants.O_RDONLY, 0)
             try { Os.fsync(descriptor) } finally { Os.close(descriptor) }
         }
+    }
+}
+
+
+/** One checker per journal operation. Every file is still independently reread and verified. */
+internal class JournalFileHasher(bufferBytes: Int = 64 * 1024) {
+    private val digest = MessageDigest.getInstance("SHA-256")
+    private val buffer = ByteArray(bufferBytes)
+    fun hash(file: File): String {
+        digest.reset()
+        file.inputStream().use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().toHexString()
     }
 }

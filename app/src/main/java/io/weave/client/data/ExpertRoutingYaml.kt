@@ -36,7 +36,8 @@ internal object ExpertRoutingYaml {
             rules.map { it.selector to it.target.takeUnless { _ -> it.selector in comparable } }
         val before = priority(old.rules)
         val after = priority(new.rules)
-        val common = before.groupingBy { it }.eachCount().mapValues { (item, n) -> minOf(n, after.count { it == item }) }
+        val newCounts = after.groupingBy { it }.eachCount()
+        val common = before.groupingBy { it }.eachCount().mapValues { (item, n) -> minOf(n, newCounts[item] ?: 0) }
         fun shared(rows: List<Pair<String, String?>>): List<Pair<String, String?>> {
             val count = common.toMutableMap()
             return rows.filter { row ->
@@ -87,7 +88,7 @@ internal object ExpertRoutingYaml {
         }
         for (node in top["proxy-groups"]?.let(::sequence).orEmpty()) {
             val values = fields(node, "name", "type", "proxies")
-            val name = label(required(values, "name", node), groups.keys + proxies.keys)
+            val name = label(required(values, "name", node), groups.keys, proxies.keys)
             val kind = required(values, "type", node)
             if (scalar(kind) != "select") fail(kind, Reason.UNSUPPORTED)
             val memberNode = required(values, "proxies", node)
@@ -117,9 +118,9 @@ internal object ExpertRoutingYaml {
     }
 
     private fun host(s: String) = s.length in 1..253 && s.split('.').all(hostLabel::matches)
-    private fun label(node: Node, used: Set<String>) = scalar(node).also {
+    private fun label(node: Node, used: Set<String>, other: Set<String> = emptySet()) = scalar(node).also {
         if (!labelPattern.matches(it) || it.trim() != it || it in directTargets) fail(node, Reason.VALUE)
-        if (it in used) fail(node, Reason.DUPLICATE)
+        if (it in used || it in other) fail(node, Reason.DUPLICATE)
     }
     private fun required(fields: Map<String, Node>, key: String, node: Node) = fields[key] ?: fail(node, Reason.VALUE)
     private fun plain(node: Node, tag: Tag) {

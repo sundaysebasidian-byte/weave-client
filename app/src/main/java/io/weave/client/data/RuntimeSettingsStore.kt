@@ -26,6 +26,16 @@ internal sealed interface StoredReleaseAppCopySelection {
     data class Selected(val canonicalTag: String) : StoredReleaseAppCopySelection
 }
 
+/** Read a single key on locale wrapping; getAll() copies unrelated favorites and settings sets. */
+internal fun readRegionalSelection(preferences: SharedPreferences): StoredReleaseAppCopySelection {
+    val key = ReleaseAppCopySelection.KEY
+    if (!preferences.contains(key)) return StoredReleaseAppCopySelection.Absent
+    val tag = try { preferences.getString(key, null) } catch (_: ClassCastException) { null }
+        ?: return StoredReleaseAppCopySelection.Unsupported
+    val selected = ReleaseAppCopySelection.read(mapOf(key to tag))
+    return selected.canonicalTag?.let(StoredReleaseAppCopySelection::Selected) ?: StoredReleaseAppCopySelection.Unsupported
+}
+
 internal data class RuntimeRoutingSnapshot(
     val mode: RoutingMode,
     val defaultTarget: RouteTarget?,
@@ -275,16 +285,7 @@ class RuntimeSettingsStore(context: Context) {
         ?.let { stored -> WeaveLanguage.entries.firstOrNull { it.name == stored } }
 
     /** The explicit regional choice on Android versions without per-app system languages. */
-    internal fun releaseAppCopySelection(): StoredReleaseAppCopySelection {
-        val selected = ReleaseAppCopySelection.read(preferences.all)
-        return when (selected.state) {
-            ReleaseAppCopySelection.State.ABSENT -> StoredReleaseAppCopySelection.Absent
-            ReleaseAppCopySelection.State.UNSUPPORTED -> StoredReleaseAppCopySelection.Unsupported
-            ReleaseAppCopySelection.State.SELECTED -> StoredReleaseAppCopySelection.Selected(
-                checkNotNull(selected.canonicalTag),
-            )
-        }
-    }
+    internal fun releaseAppCopySelection(): StoredReleaseAppCopySelection = readRegionalSelection(preferences)
 
     internal fun setReleaseAppCopyLanguage(tag: String): Boolean {
         val verified = ReleaseAppCopySelection.read(mapOf(ReleaseAppCopySelection.KEY to tag))

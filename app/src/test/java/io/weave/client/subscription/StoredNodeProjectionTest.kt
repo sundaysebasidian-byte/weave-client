@@ -3,11 +3,27 @@ package io.weave.client.subscription
 import io.weave.client.domain.ProxyNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class StoredNodeProjectionTest {
     private fun record(id: String, nodes: List<StoredNode>) =
         StoredSubscription(id, id, nodes.size + 1, SubscriptionFormat.CLASH_YAML, nodes, true)
+
+    @Test fun exportingTwoOfManySourcesOnlyReadsSelectedMetadataAndKeepsOriginalTieOrder() {
+        val index = (0..1024).mapTo(linkedSetOf()) { it.toString() }
+        val reads = mutableListOf<String>()
+        val result = selectedTransferRecords(index, linkedSetOf("900", "13")) { id ->
+            reads += id
+            record(id, emptyList()).copy(name = if (id == "900") "Name" else "name")
+        }
+        assertEquals(listOf("13", "900"), result.map { it.id })
+        assertEquals(listOf("13", "900"), reads)
+        assertThrows(IllegalArgumentException::class.java) {
+            selectedTransferRecords(index, setOf("missing")) { error("unknown selection must fail before IO") }
+        }
+        assertThrows(IllegalArgumentException::class.java) { selectedTransferRecords(index, setOf("13")) { null } }
+    }
 
     private fun before(records: List<StoredSubscription>): List<ProxyNode> =
         records.flatMap { record ->

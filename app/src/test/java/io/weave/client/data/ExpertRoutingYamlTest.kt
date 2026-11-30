@@ -48,6 +48,27 @@ class ExpertRoutingYamlTest {
         assertEquals(ExpertRoutingYaml.Reason.RULE_ORDER, order.reason)
     }
 
+    @Test fun comparesFullRuleSetsWithDuplicateSelectorsAndPriorityChanges() {
+        val unique = (1..124).map { "DOMAIN,n$it.test,DIRECT" }
+        val dup = "DOMAIN,shared.test,DIRECT"
+        fun document(rows: List<String>) = "rules:\n" + (rows + "MATCH,REJECT").joinToString("\n") { "  - $it" }
+        val before = document(unique + listOf(dup, dup, "DOMAIN,shared.test,REJECT"))
+        val after = document(listOf(dup) + unique + listOf("DOMAIN,shared.test,REJECT", "DOMAIN,new.test,REJECT"))
+        assertEquals(ExpertRoutingYaml.Count(1, 1, 0, true), ExpertRoutingYaml.compare(before, after).rules)
+    }
+
+    @Test fun largestGroupCatalogueRejectsNameCollisionsWithoutMaterializingTheNameUnion() {
+        val groups = (1..128).joinToString("\n") { "  - {name: Group$it, type: select, proxies: [DIRECT]}" }
+        val source = "proxies:\n  - {name: Upstream, type: socks5, server: example.test, port: 1080}\nproxy-groups:\n$groups\nrules:\n  - MATCH,Group128"
+        ExpertRoutingYaml.validate(source)
+        for (collision in listOf("Group1", "Upstream")) {
+            val issue = assertThrows(ExpertRoutingYaml.Issue::class.java) {
+                ExpertRoutingYaml.validate(source.replace("name: Group128,", "name: $collision,"))
+            }
+            assertEquals(ExpertRoutingYaml.Reason.DUPLICATE, issue.reason)
+        }
+    }
+
     @Test fun boundsDocumentAndRuleCount() {
         assertThrows(ExpertRoutingYaml.Issue::class.java) { ExpertRoutingYaml.validate(" ".repeat(ExpertRoutingYaml.MAX_TEXT + 1)) }
         val oversizedRules = "rules:\n" + "  - DOMAIN,node.test,REJECT\n".repeat(128) + "  - MATCH,REJECT"

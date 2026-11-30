@@ -11,7 +11,12 @@ internal class ExactNodeReview {
     private val mac = Mac.getInstance("HmacSHA256").apply {
         init(SecretKeySpec(ByteArray(32).also(SecureRandom()::nextBytes), "HmacSHA256"))
     }
-    private val tokens = LinkedHashMap<List<Byte>, MutableList<Origin>>()
+    private class DigestKey(private val bytes: ByteArray) {
+        private val hash = bytes.contentHashCode()
+        override fun hashCode() = hash
+        override fun equals(other: Any?) = other is DigestKey && bytes.contentEquals(other.bytes)
+    }
+    private val tokens = LinkedHashMap<DigestKey, MutableList<Origin>>()
     private var examined = 0
     private var skipped = 0
     class Origin(
@@ -23,16 +28,18 @@ internal class ExactNodeReview {
         val tagRevision: Long)
     data class Report(val groups: List<List<Origin>>, val examined: Int, val skipped: Int, val truncated: Boolean)
 
+    // The scanner is confined to one synchronous review. Reuse the sink across all rows.
+    private val out = DataOutputStream(object : OutputStream() {
+        override fun write(b: Int) = mac.update(b.toByte())
+        override fun write(b: ByteArray, off: Int, len: Int) = mac.update(b, off, len)
+    })
+
     fun add(sourceId: String, sourceLabel: String, node: Map<*, *>, identity: TagIdentity? = null) {
         if (examined >= MAX_NODES) return
         examined++
         val name = (node["name"] as? String)?.takeIf { it.isNotBlank() && it.length <= 256 }
         if (name == null || node["type"] !in PROTOCOLS || node["server"] !is String || node["port"] !is Number ||
             node.keys.any { it !in FIELDS }) { skipped++; return }
-        val out = DataOutputStream(object : OutputStream() {
-            override fun write(b: Int) = mac.update(b.toByte())
-            override fun write(b: ByteArray, off: Int, len: Int) = mac.update(b, off, len)
-        })
         mac.reset()
         // Fixed, positive whitelist means every included field is local and self-contained.
         // An unfamiliar field, timeout, named interface, dialer reference or nested TLS object
@@ -48,7 +55,7 @@ internal class ExactNodeReview {
                 else -> { skipped++; return }
             }
         }
-        tokens.getOrPut(mac.doFinal().toList()) { mutableListOf() }.add(Origin(sourceId, sourceLabel, name, identity))
+        tokens.getOrPut(DigestKey(mac.doFinal())) { mutableListOf() }.add(Origin(sourceId, sourceLabel, name, identity))
     }
 
     fun report(truncated: Boolean): Report = Report(tokens.values.filter { group ->

@@ -1,5 +1,6 @@
 package io.weave.client.subscription
 
+import java.nio.charset.CharacterCodingException
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.UUID
@@ -17,21 +18,24 @@ internal class KaringBackupSource {
         var index: String? = null
         var total = 0L
         val names = mutableSetOf<String>()
+        val buffer = ByteArray(8192)
         ZipInputStream(bounded).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
                 require(names.size < 128 && names.add(name) && safeEntryName(name)) { "订阅文件格式无效" }
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
+                val output = if (name == INDEX && !entry.isDirectory) LocalSubscriptionBuffer(8192) else null
                 var size = 0L
                 while (true) {
                     val count = zip.read(buffer); if (count < 0) break
                     total += count; size += count
                     require(total <= MAX_BYTES && (name != INDEX || size <= 5L * 1024 * 1024)) { "订阅内容超过大小限制" }
-                    if (name == INDEX) output.write(buffer, 0, count)
+                    output?.write(buffer, 0, count)
                 }
-                if (name == INDEX && !entry.isDirectory) index = LocalSubscriptionReader().read(output.toByteArray().inputStream())
+                if (output != null) {
+                    index = try { output.decodeUtf8().removePrefix("\uFEFF") }
+                    catch (_: CharacterCodingException) { throw SubscriptionImportException("订阅内容不是有效 UTF-8") }
+                }
                 zip.closeEntry()
             }
         }
@@ -58,7 +62,7 @@ internal class KaringBackupSource {
     }
     private fun safeNode(node: Map<*, *>): Boolean {
         if (node.keys.any { it !in NODE_FIELDS && it !in METADATA }) return false
-        if (NODE_FIELDS.minus(setOf("server_port", "tls", "transport")).any { node[it] != null && node[it] !is String }) return false
+        if (TEXT_FIELDS.any { node[it] != null && node[it] !is String }) return false
         val port = node["server_port"]
         if (port !is Int && port !is Long || (port as Number).toLong() !in 1..65535) return false
         fun present(key: String) = !(node[key] as? String).isNullOrBlank()
@@ -74,19 +78,19 @@ internal class KaringBackupSource {
         if (!complete) return false
         val tls = node["tls"] as? Map<*, *>
         if (node["tls"] != null && tls == null) return false
-        if (tls != null && tls.keys.any { it !in setOf("enabled", "server_name", "insecure", "reality") }) return false
-        if (tls != null && (listOf("enabled", "insecure").any { tls[it] != null && tls[it] !is Boolean } ||
+        if (tls != null && tls.keys.any { it !in TLS_FIELDS }) return false
+        if (tls != null && (TLS_FLAGS.any { tls[it] != null && tls[it] !is Boolean } ||
             tls["server_name"] != null && tls["server_name"] !is String)) return false
         val reality = tls?.get("reality") as? Map<*, *>
         if (tls?.get("reality") != null && reality == null) return false
         if (reality != null && reality["enabled"] != true) return false
-        if (reality != null && reality.keys.any { it !in setOf("enabled", "public_key", "short_id") }) return false
-        if (reality != null && listOf("public_key", "short_id").any { reality[it] != null && reality[it] !is String }) return false
+        if (reality != null && reality.keys.any { it !in REALITY_FIELDS }) return false
+        if (reality != null && REALITY_TEXT.any { reality[it] != null && reality[it] !is String }) return false
         val transport = node["transport"] as? Map<*, *>
         if (node["transport"] != null && transport == null) return false
-        if (transport != null && (transport["type"] !in setOf("ws", "grpc") || transport.keys.any {
-            it !in setOf("type", "path", "headers", "service_name") })) return false
-        if (transport != null && listOf("path", "service_name").any { transport[it] != null && transport[it] !is String }) return false
+        if (transport != null && (transport["type"] !in TRANSPORT_TYPES || transport.keys.any {
+            it !in TRANSPORT_FIELDS })) return false
+        if (transport != null && TRANSPORT_TEXT.any { transport[it] != null && transport[it] !is String }) return false
         val headers = transport?.get("headers") as? Map<*, *>
         if (transport?.get("headers") != null && headers == null) return false
         if (headers != null && (headers.keys.any { it != "Host" } || headers.values.any { it !is String })) return false
@@ -99,25 +103,64 @@ internal class KaringBackupSource {
         const val INDEX = "karing_subscribe.json"
         const val MAX_BYTES = 20L * 1024 * 1024
         val METADATA = setOf("groupid", "attach", "latency", "outlet_ip", "outlet_region")
-        val NODE_FIELDS = setOf("type", "tag", "server", "server_port", "uuid", "password", "username", "method", "tls", "transport")
+        val TLS_FIELDS = setOf("enabled", "server_name", "insecure", "reality")
+        val REALITY_FIELDS = setOf("enabled", "public_key", "short_id")
+        val TRANSPORT_TYPES = setOf("ws", "grpc")
+        val TRANSPORT_FIELDS = setOf("type", "path", "headers", "service_name")
+        val TLS_FLAGS = arrayOf("enabled", "insecure")
+        val REALITY_TEXT = arrayOf("public_key", "short_id")
+        val TRANSPORT_TEXT = arrayOf("path", "service_name")
+        val TEXT_FIELDS = setOf("type", "tag", "server", "uuid", "password", "username", "method")
+        val NODE_FIELDS = TEXT_FIELDS + setOf("server_port", "tls", "transport")
     }
 }
 
 /** SafeConstructor's maps/lists/scalars are emitted as data-only JSON for the existing parser. */
 internal object KaringDataJson {
-    fun encode(value: Any?): String = when (value) {
-        null -> "null"
-        is String -> buildString {
-            append('"'); value.forEach { c -> when (c) {
-                '"' -> append("\\\""); '\\' -> append("\\\\")
-                '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
-                else -> if (c.code < 32) append("\\u" + c.code.toString(16).padStart(4, '0')) else append(c)
-            } }; append('"')
+    fun encode(value: Any?): String = buildString { write(value) }
+
+    private fun StringBuilder.write(value: Any?) {
+        when (value) {
+            null -> append("null")
+            is String -> {
+                append('"')
+                for (c in value) when (c) {
+                    '"' -> append("\\\""); '\\' -> append("\\\\")
+                    '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
+                    else -> if (c.code < 32) append("\\u00").append(HEX[c.code / 16]).append(HEX[c.code % 16]) else append(c)
+                }
+                append('"')
+            }
+            is Boolean -> append(value)
+            is Number -> {
+                val text = value.toString()
+                require(text.toDoubleOrNull()?.isFinite() == true) { "订阅文件格式无效" }
+                append(text)
+            }
+            is Map<*, *> -> {
+                append('{')
+                var first = true
+                for ((key, element) in value) {
+                    require(key is String)
+                    if (!first) append(',')
+                    first = false
+                    write(key); append(':'); write(element)
+                }
+                append('}')
+            }
+            is List<*> -> {
+                append('[')
+                var first = true
+                for (element in value) {
+                    if (!first) append(',')
+                    first = false
+                    write(element)
+                }
+                append(']')
+            }
+            else -> throw SubscriptionImportException("订阅文件格式无效")
         }
-        is Boolean -> value.toString()
-        is Number -> value.toString().also { require(it.toDoubleOrNull()?.isFinite() == true) { "订阅文件格式无效" } }
-        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { require(it.key is String); encode(it.key) + ":" + encode(it.value) }
-        is List<*> -> value.joinToString(",", "[", "]", transform = ::encode)
-        else -> throw SubscriptionImportException("订阅文件格式无效")
     }
+
+    private const val HEX = "0123456789abcdef"
 }

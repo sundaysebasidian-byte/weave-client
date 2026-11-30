@@ -11,6 +11,17 @@ class SubscriptionFileCodecTest {
     private val fixture = TransferSubscription("本地 🚇", "https://example.invalid/sub?token=fixture-only",
         "proxies: [{name: Node, type: socks5, server: example.invalid, port: 1080}]", id)
 
+    @Test fun largeWrappedPacketsRetainPaddedAndLegacyUnpaddedFiles() {
+        val big = fixture.copy(payload = "🧶abc".repeat(16000))
+        val packet = LanTransferCodec.encode(listOf(big))
+        val data = Base64.getEncoder().encodeToString(packet)
+        fun decrypt(data: String) = SubscriptionFileCodec.decrypt(BackupCodec.encrypt(
+            mapOf("sub-$id.json" to "\"${data}\""), password, iterations = 100000), password)
+        assertEquals(listOf(big), decrypt(data))
+        assertEquals(listOf(big), decrypt(data.trimEnd('=')))
+        assertThrows(IllegalArgumentException::class.java) { decrypt(data.replaceRange(16382, 16384, "==")) }
+    }
+
     @Test fun sameNameLocalImportsAreDistinctById() {
         val first = fixture.copy(source = "local://user-selected-file")
         val second = first.copy(id = otherId, payload = first.payload.replace("1080", "1081"))

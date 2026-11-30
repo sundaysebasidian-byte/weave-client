@@ -31,8 +31,10 @@ internal class SubscriptionFiles(private val context: Context, private val repos
         withContext(Dispatchers.IO) {
             require(source.scheme == "content")
             val epoch = ProfileStorage.restoreEpoch(context)
+            val owner = currentCoroutineContext()
+            owner.ensureActive()
             val bytes = requireNotNull(context.contentResolver.openInputStream(source)).use {
-                BackupFileReader.read(it, SubscriptionFileCodec.MAX_FILE_BYTES)
+                BackupFileReader.read(it, SubscriptionFileCodec.MAX_FILE_BYTES) { owner.ensureActive() }
             }
             val items = SubscriptionFileCodec.decrypt(bytes, password)
             currentCoroutineContext().ensureActive()

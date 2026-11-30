@@ -73,6 +73,15 @@ proxies: []
         assertFalse(prepared.first.contains("proxy-providers"))
     }
 
+    @Test fun cacheBudgetCountsUtf8BytesBeforeParsingOversizedUnicodeInput() {
+        val root = "proxy-providers: {large: {type: file, path: providers/large.yaml}}"
+        val child = "界".repeat(7 * 1024 * 1024)
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            CmfaProviderSnapshot.materialize(root) { child }
+        }
+        assertEquals("订阅内容超过大小限制",failure.message)
+    }
+
     @Test fun nestedProviderMetadataKeepsTheOriginalInputAndReadsNoChild() {
         val raw = "metadata:\n  proxy-providers: {cache: {type: file, path: providers/unused.yaml}}\n$payload"
         val wrapped = Base64.getEncoder().encodeToString(raw.toByteArray())

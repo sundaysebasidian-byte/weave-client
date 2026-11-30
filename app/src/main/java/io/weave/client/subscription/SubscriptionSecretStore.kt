@@ -14,8 +14,8 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
-import io.weave.client.transfer.TransferSubscription
 import io.weave.client.transfer.SubscriptionShareSelection
+import io.weave.client.transfer.TransferSubscription
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -154,18 +154,17 @@ class SubscriptionSecretStore(
             "订阅索引无法完整读取，已停止同步"
         }
         val byId = records.asReversed().associateBy { it.id.lowercase() }
-        val byName by lazy { records.groupBy { if (selectedFile) normalizeName(it.name) else it.name } }
+        val byName by lazy(LazyThreadSafetyMode.NONE) {
+            TransferSourceLookup(records.groupBy { if (selectedFile) normalizeName(it.name) else it.name }) {
+                readUrl(it.id, snapshot)
+            }
+        }
         val previous = items.mapIndexed { i, item ->
             val exact = incomingIds[i]?.let(byId::get)
             val matched = when {
                 exact != null -> exact
                 preserveIds || selectedFile && !item.source.startsWith("https://", ignoreCase = true) -> null
-                else -> {
-                    val candidates = byName[normalizeName(item.name)].orEmpty()
-                        .filter { readUrl(it.id, snapshot) == item.source }
-                    check(candidates.size <= 1) { "存在多个同名同来源订阅，请先明确同步目标" }
-                    candidates.singleOrNull()
-                }
+                else -> byName.match(normalizeName(item.name), item.source)
             }
             matched?.let { readForUpdate(it.id, snapshot) }
         }
@@ -189,12 +188,9 @@ class SubscriptionSecretStore(
 
     internal fun exportForTransfer(selectedIds: Set<String>): List<TransferSubscription> = locked {
         val snapshot = preferences
-        val records = readRecords(snapshot, includeNodes = false)
-        val allowed = SubscriptionShareSelection.validate(records.mapTo(linkedSetOf()) { it.id }, selectedIds)
-        records.mapNotNull {
-            if (it.id in allowed) TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id)
-            else null
-        }
+        selectedTransferRecords(snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty(), selectedIds) {
+            readRecord(it, snapshot, includeNodes = false)
+        }.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
     }
 
     internal fun exportAllForBackup(): List<TransferSubscription> = locked {
@@ -1010,5 +1006,37 @@ class SubscriptionSecretStore(
             "local_node_tags",
             "local_tag_revision",
         ) + CHECKPOINT_SLOTS.flatMap { slot -> listOf("${slot}_generation", "${slot}_nodes", "${slot}_info") }
+    }
+}
+
+/** Keep the existing stable export order without reading/sorting metadata for unselected sources. */
+internal fun selectedTransferRecords(index: Set<String>, selected: Set<String>, read: (String) -> StoredSubscription?): List<StoredSubscription> {
+    val allowed = SubscriptionShareSelection.validate(index, selected)
+    val records = ArrayList<StoredSubscription>(allowed.size)
+    for (id in index) {
+        if (id in allowed) records += requireNotNull(read(id)) { "所选订阅已变化，请重新选择" }
+    }
+    return records.sortedByFoldedName { it.name }
+}
+
+/** One import may match several subscriptions with the same label but different source URLs. */
+internal class TransferSourceLookup<T : Any>(
+    private val named: Map<String, List<T>>, private val source: (T) -> String,
+) {
+    // Only touched names are indexed. A null value means ambiguity, not an absent source.
+    private val indexed = mutableMapOf<String, Map<String, T?>>()
+    fun match(name: String, address: String): T? {
+        val bucket = named[name] ?: return null
+        val entries = indexed.getOrPut(name) {
+            buildMap {
+                for (record in bucket) {
+                    val url = source(record)
+                    put(url, if (containsKey(url)) null else record)
+                }
+            }
+        }
+        val record = entries[address]
+        check(record != null || address !in entries) { "存在多个同名同来源订阅，请先明确同步目标" }
+        return record
     }
 }

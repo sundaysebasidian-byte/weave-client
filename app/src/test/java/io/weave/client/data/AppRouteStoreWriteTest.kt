@@ -51,8 +51,14 @@ class AppRouteStoreWriteTest {
         assertEquals(mapOf("route.packages" to emptySet<String>(), "unrelated" to "keep"), values)
     }
 
+    @Test fun failedDurableSaveCannotBeReportedAsSuccessful() {
+        val prefs = fakePreferences(emptyMap(), success = false) { }
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { AppRouteStore.writeAll({ prefs }, emptyList()) }
+    }
+
     private fun fakePreferences(
         snapshot: Map<String, Any>,
+        success: Boolean = true,
         commit: (Map<String, Any?>) -> Unit,
     ): SharedPreferences {
         val pending = linkedMapOf<String, Any?>()
@@ -61,7 +67,7 @@ class AppRouteStoreWriteTest {
             when (method.name) {
                 "putStringSet", "putString", "putLong" -> proxy.also { pending[args[0] as String] = args[1] }
                 "remove" -> proxy.also { pending[args[0] as String] = null }
-                "commit" -> true.also { commit(pending) }
+                "commit" -> success.also { if (it) commit(pending) }
                 else -> error("Unexpected editor call: ${method.name}")
             }
         }

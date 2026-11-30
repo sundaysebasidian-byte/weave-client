@@ -23,7 +23,14 @@ internal enum class SourceCadence(val hours: Int?, val label: String) {
             if (global <= 0) return 0
             // Every allowed positive interval is a multiple of six. Preserve the inherited cadence
             // unless an override requires an earlier wakeup.
-            return overrides.map { it.effective(global) }.filter { it > 0 }.fold(global, ::minOf)
+            var minimum = global
+            if (minimum <= SIX.hours!!) return minimum
+            for (cadence in overrides) {
+                val hours = cadence.effective(global)
+                if (hours > 0 && hours < minimum) minimum = hours
+                if (minimum == SIX.hours) break
+            }
+            return minimum
         }
     }
 }
@@ -76,7 +83,11 @@ internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: Expi
         }
         val nextDate = if (nextExpiry == ExpiryAlert.NONE) null else expiryAt ?: before.expiryAt
         val quotaRose = nextQuota > before.quota
-        val expiryRose = nextExpiry > before.expiry
+        // A short renewal can arrive already inside the warning window: the old plan was expired,
+        // but no quiet poll ever occurred to rearm the warning for its new, future expiry.
+        val renewedSoon = before.expiry == ExpiryAlert.EXPIRED && nextExpiry == ExpiryAlert.SOON &&
+            nextDate != null && before.expiryAt != null && nextDate > before.expiryAt
+        val expiryRose = nextExpiry > before.expiry || renewedSoon
         val next = SubscriptionAlert(nextQuota, nextExpiry, nextDate)
         if (!quotaRose && !expiryRose) return next.key
 

@@ -12,15 +12,21 @@ public final class BackupFileReader {
     private BackupFileReader() {}
 
     public static byte[] read(InputStream input, int limit) throws IOException {
+        return read(input, limit, () -> {});
+    }
+
+    public static byte[] read(InputStream input, int limit, Runnable checkActive) throws IOException {
         List<byte[]> chunks = new ArrayList<>();
         int size = 0;
         while (size < limit) {
             byte[] chunk = new byte[Math.min(CHUNK_SIZE, limit - size)];
             int used = 0;
             while (used < chunk.length) {
+                checkActive.run();
                 int count = input.read(chunk, used, chunk.length - used);
                 if (count < 0) break;
                 if (count == 0) {
+                    checkActive.run();
                     int next = input.read();
                     if (next < 0) break;
                     chunk[used++] = (byte) next;
@@ -33,6 +39,7 @@ public final class BackupFileReader {
             size += used;
             if (used < chunk.length) break;
         }
+        checkActive.run();
         if (size == limit && input.read() != -1) {
             throw new IllegalStateException("备份文件过大");
         }

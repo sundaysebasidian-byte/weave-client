@@ -12,6 +12,17 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
 public final class BackupFileReaderTest {
+    @Test public void stopsReadingCancelledOpenBeforeNextBlock() throws Exception {
+        byte[] data = new byte[3 * 64 * 1024];
+        ByteArrayInputStream input = new ByteArrayInputStream(data);
+        java.util.concurrent.CancellationException cancelled = new java.util.concurrent.CancellationException();
+        assertSame(cancelled, assertThrows(java.util.concurrent.CancellationException.class,
+                () -> BackupFileReader.read(input, data.length, () -> {
+                    if (input.available() < data.length) throw cancelled;
+                })));
+        org.junit.Assert.assertEquals(2 * 64 * 1024, input.available());
+    }
+
     @Test public void emptyAndExactLimit() throws IOException {
         assertArrayEquals(new byte[0], BackupFileReader.read(new ByteArrayInputStream(new byte[0]), 0));
         byte[] exact = new byte[128 * 1024 + 1];

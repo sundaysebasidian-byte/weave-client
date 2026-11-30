@@ -87,9 +87,17 @@ object BackupCodec {
         ZipOutputStream(CipherOutputStream(output, cipher)).use { stream ->
             val writer = OutputStreamWriter(stream, Charsets.UTF_8.newEncoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT))
+            // Writer.write(String) may materialize an array the size of a whole archive entry.
+            val chars = CharArray(8192)
             entries.toSortedMap().forEach { (name, value) ->
                 stream.putNextEntry(ZipEntry(name).apply { time = 0L })
-                writer.write(value)
+                var start = 0
+                while (start < value.length) {
+                    val end = start + minOf(chars.size, value.length - start)
+                    value.toCharArray(chars, 0, start, end)
+                    writer.write(chars, 0, end - start)
+                    start = end
+                }
                 writer.flush()
                 stream.closeEntry()
             }
