@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">名前（任意）</string>
+    <string name="share_grant_rename">名前を変更</string>
+    <string name="share_active_bytes">接続中：%1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">現在の接続のみを集計し、終了した接続は含みません。— はデータ不足を示します。</string>
+    <string name="tun_ip_saved">保存済みの設定：%1$s</string>
+    <string name="tun_ip_installed">Android VPN に適用中：%1$s</string>
+    <string name="tun_ip_unavailable">Android VPN に適用中：取得不可</string>
+    <string name="tun_ip_differs">保存した設定は現在の接続に適用されていません。</string>
+    <string name="core_version_title">コアのバージョン</string>
+    <string name="core_version_pin">同梱ソースのリビジョン：Mihomo</string>
+    <string name="core_version_read">実行中のコアを確認</string>
+    <string name="core_version_connect">Weave に接続すると実行中のコアを確認できます。</string>
+    <string name="core_version_reading">実行中のコアを確認しています…</string>
+    <string name="core_version_match">コアの報告は %1$s。同梱リビジョンと一致します。</string>
+    <string name="core_version_different">コアの報告は %1$s。同梱リビジョンと異なります。</string>
+    <string name="core_version_unavailable">実行中のリビジョンを取得できません。</string>
+    <string name="core_version_scope">コアが報告したリビジョンであり、読み込まれたバイナリは検証していません。</string>
+</resources>

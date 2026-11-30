@@ -105,7 +105,11 @@ enum class Ipv6Mode(
 ) {
     DUAL_STACK("IPv4 + IPv6", "完整接管 IPv4 与 IPv6 流量", true, true),
     IPV4_ONLY("仅 IPv4", "停用 IPv6 解析并在隧道内拒绝 IPv6，防止旁路", true, false),
-    IPV6_ONLY("仅 IPv6", "仅接管 IPv6，阻止应用 IPv4 流量并停用应用绕过", false, true),
+    IPV6_ONLY("仅 IPv6", "仅接管 IPv6，阻止应用 IPv4 流量并停用应用绕过", false, true);
+
+    companion object {
+        internal fun fromStoredName(name: String?): Ipv6Mode = entries.firstOrNull { it.name == name } ?: DUAL_STACK
+    }
 }
 
 enum class WeaveAppearanceGroup(val label: String) {

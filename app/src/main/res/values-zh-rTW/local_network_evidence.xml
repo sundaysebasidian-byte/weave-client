@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">名稱（選填）</string>
+    <string name="share_grant_rename">重新命名</string>
+    <string name="share_active_bytes">使用中連線：%1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">僅計算目前連線，不含已中斷的流量。— 表示資料不完整。</string>
+    <string name="tun_ip_saved">已儲存的設定：%1$s</string>
+    <string name="tun_ip_installed">Android VPN 已套用：%1$s</string>
+    <string name="tun_ip_unavailable">Android VPN 已套用：無法取得</string>
+    <string name="tun_ip_differs">目前連線未套用已儲存的設定。</string>
+    <string name="core_version_title">核心版本</string>
+    <string name="core_version_pin">內建 Mihomo 原始碼版本</string>
+    <string name="core_version_read">讀取執行版本</string>
+    <string name="core_version_connect">請先連線 Weave 再讀取執行版本。</string>
+    <string name="core_version_reading">正在讀取執行版本…</string>
+    <string name="core_version_match">核心回報 %1$s，與內建版本相符。</string>
+    <string name="core_version_different">核心回報 %1$s，與內建版本不同。</string>
+    <string name="core_version_unavailable">暫時無法取得執行版本。</string>
+    <string name="core_version_scope">執行版本由核心自行回報，不代表已驗證載入的二進位檔。</string>
+</resources>

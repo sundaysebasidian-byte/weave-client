@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Tasker 连接状态</string>
+    <string name="tasker_status_scope">允许已安装的 Tasker（net.dinglisch.android.taskerm）读取 VPN 状态。它不能修改配置或连接。只给你信任的应用授权。</string>
+    <string name="tasker_status_missing">未安装 Tasker。</string>
+    <string name="tasker_status_off">读取权限已关闭。</string>
+    <string name="tasker_status_on">读取权限有效，直到你撤销或重启 Android。</string>
+    <string name="tasker_status_query">在 Tasker 中选择 SQL Query → URI，列名填 state，不填写筛选条件和排序。</string>
+    <string name="tasker_status_copy">复制 URI</string>
+    <string name="tasker_status_allow">允许读取</string>
+    <string name="tasker_status_revoke">撤销权限</string>
+    <string name="tasker_status_reading">正在检查权限…</string>
+    <string name="tasker_status_failed">未能确认权限已更改。</string>
+</resources>

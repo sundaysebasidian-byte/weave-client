@@ -102,4 +102,19 @@ class RouteLensTest {
         assertEquals(RouteKind.AUTO, evaluate("example.invalid", Ipv6Mode.DUAL_STACK).targetKind)
         assertEquals(RouteKind.AUTO, evaluate("192.0.2.15", Ipv6Mode.DUAL_STACK, "198.51.100.15").targetKind)
     }
+    @Test fun groupRoutingAndGeodataCaveatAreOfflineAndFailClosed() {
+        val owner = java.util.UUID.randomUUID().toString()
+        val local = LocalRouteRule(type = LocalRuleType.EXPRESSION, value = "fixture.test & tcp & port:8443",
+            action = LocalRuleAction.REJECT, groupId = owner)
+        fun lens(proto: String, geography: Boolean, names: Map<String, String>) = RouteLens.evaluate(
+            RouteLensQuery(domain = "fixture.test", port = 8443, protocol = proto), emptyList(), RoutingMode.RULE,
+            RouteTarget(RouteKind.DIRECT, ""), NetworkPreferences(domesticDirect = geography), listOf(local), names)
+        val group = lens("TCP", true, mapOf(owner to "Lab"))
+        assertEquals(RouteKind.GROUP, group.targetKind)
+        assertEquals(LensState.UNKNOWN, group.checks.single { it.title == "最终出口" }.state)
+        assertEquals(LensState.UNKNOWN, group.checks.single { it.title == "GeoIP / Geosite" }.state)
+        assertEquals(RouteKind.BLOCK, lens("TCP", true, emptyMap()).targetKind)
+        assertEquals(RouteKind.DIRECT, lens("UDP", true, emptyMap()).targetKind)
+        assertTrue(lens("TCP", false, emptyMap()).checks.none { it.title == "GeoIP / Geosite" })
+    }
 }

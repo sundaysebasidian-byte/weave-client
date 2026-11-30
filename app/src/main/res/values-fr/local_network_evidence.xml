@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">Nom (facultatif)</string>
+    <string name="share_grant_rename">Renommer</string>
+    <string name="share_active_bytes">Connexions actives : %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">Seules les connexions en cours sont comptées. — indique des données incomplètes.</string>
+    <string name="tun_ip_saved">Préférence enregistrée : %1$s</string>
+    <string name="tun_ip_installed">Appliquée dans Android VPN : %1$s</string>
+    <string name="tun_ip_unavailable">Appliquée dans Android VPN : indisponible</string>
+    <string name="tun_ip_differs">La préférence enregistrée ne s’applique pas à cette connexion.</string>
+    <string name="core_version_title">Version du moteur</string>
+    <string name="core_version_pin">Révision source intégrée : Mihomo</string>
+    <string name="core_version_read">Interroger le moteur actif</string>
+    <string name="core_version_connect">Connectez Weave pour interroger le moteur actif.</string>
+    <string name="core_version_reading">Lecture du moteur actif…</string>
+    <string name="core_version_match">Le moteur indique %1$s, conforme à la révision intégrée.</string>
+    <string name="core_version_different">Le moteur indique %1$s, différente de la révision intégrée.</string>
+    <string name="core_version_unavailable">Révision du moteur actif indisponible.</string>
+    <string name="core_version_scope">La révision est déclarée par le moteur. Elle ne vérifie pas le binaire chargé.</string>
+</resources>

@@ -1,0 +1,134 @@
+package io.weave.client.core.diagnostics
+
+import java.time.LocalDate
+import java.util.UUID
+
+internal enum class EvidenceRoute { DIRECT, REJECT, UNKNOWN }
+internal enum class EvidenceRule { DOMAIN, IP, PROCESS, PORT, NETWORK, RULE_SET, LOGIC, MATCH, UNKNOWN }
+internal enum class EvidenceAxis { ROUTE, RULE }
+
+internal fun evidenceRoute(terminal: String?): EvidenceRoute = when (terminal) {
+    "DIRECT", "WEAVE-DIRECT" -> EvidenceRoute.DIRECT
+    "REJECT", "REJECT-DROP" -> EvidenceRoute.REJECT
+    else -> EvidenceRoute.UNKNOWN
+}
+
+internal fun evidenceRule(raw: String): EvidenceRule = when (raw.lowercase(java.util.Locale.ROOT).replace("-", "")) {
+    "domain", "domainsuffix", "domainkeyword", "domainregex", "domainwildcard", "geosite" -> EvidenceRule.DOMAIN
+    "geoip", "ipcidr", "ipcidr6", "srcipcidr", "srcipcidr6", "ipasn" -> EvidenceRule.IP
+    "processname", "processpath", "processnameregex", "processpathregex", "uid" -> EvidenceRule.PROCESS
+    "srcport", "dstport", "inport" -> EvidenceRule.PORT
+    "inname", "intype", "network" -> EvidenceRule.NETWORK
+    "ruleset" -> EvidenceRule.RULE_SET
+    "and", "or", "not", "subrules" -> EvidenceRule.LOGIC
+    "match" -> EvidenceRule.MATCH
+    else -> EvidenceRule.UNKNOWN
+}
+
+internal data class TrafficCount(val up: Long = 0, val down: Long = 0, val appearances: Long = 0) {
+    operator fun plus(other: TrafficCount) = TrafficCount(sum(up, other.up), sum(down, other.down), sum(appearances, other.appearances))
+    private fun sum(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
+}
+
+internal data class TrafficKey(val axis: EvidenceAxis, val name: String) {
+    fun valid() = when (axis) {
+        EvidenceAxis.ROUTE -> EvidenceRoute.entries.any { it.name == name }
+        EvidenceAxis.RULE -> EvidenceRule.entries.any { it.name == name }
+    }
+}
+
+internal data class ObservedCounter(
+    val id: String, val lifetime: String, val route: EvidenceRoute, val rule: EvidenceRule, val up: Long, val down: Long,
+)
+
+/** In-memory comparison for a single resumed connection screen. Absolute counters are not exported. */
+internal class TrafficCounter {
+    private var previous = emptyMap<String, ObservedCounter>()
+    private var timestamp: Long? = null
+
+    fun reset() {
+        previous = emptyMap()
+        timestamp = null
+    }
+
+    fun sample(rows: List<ObservedCounter>, elapsed: Long): Map<TrafficKey, TrafficCount> {
+        val before = previous
+        val gap = timestamp?.let { elapsed - it }
+        previous = rows.filter { it.id.isNotBlank() && it.lifetime.isNotBlank() && it.up >= 0 && it.down >= 0 }.associateBy { it.id }
+        timestamp = elapsed
+        if (gap == null || gap !in 1..6_000) return emptyMap()
+        val result = mutableMapOf<TrafficKey, TrafficCount>()
+        for (current in previous.values) {
+            val old = before[current.id]
+            val delta = when {
+                old == null -> TrafficCount(appearances = 1)
+                old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
+                    current.up < old.up || current.down < old.down -> continue
+                else -> TrafficCount(current.up - old.up, current.down - old.down)
+            }
+            if (delta == TrafficCount()) continue
+            for (key in listOf(TrafficKey(EvidenceAxis.ROUTE, current.route.name), TrafficKey(EvidenceAxis.RULE, current.rule.name))) {
+                result[key] = (result[key] ?: TrafficCount()) + delta
+            }
+        }
+        return result
+    }
+}
+
+internal data class TrafficDay(val epochDay: Long, val key: TrafficKey, val count: TrafficCount)
+internal data class TrafficConsent(val token: UUID, val keepDays: Int)
+internal data class TrafficHistory(val consent: TrafficConsent?, val days: List<TrafficDay> = emptyList()) {
+    fun totals(): Map<Long, TrafficCount> = days.asSequence().filter { it.key.axis == EvidenceAxis.ROUTE }
+        .groupBy { it.epochDay }.mapValues { (_, rows) -> rows.fold(TrafficCount()) { acc, row -> acc + row.count } }
+}
+
+internal object TrafficHistoryCodec {
+    const val BYTE_CAP = 32 * 1024
+    val periods = listOf(1, 7, 30)
+    fun retain(history: TrafficHistory, today: Long): TrafficHistory {
+        val consent = history.consent ?: return TrafficHistory(null)
+        if (consent.keepDays !in periods) return TrafficHistory(null)
+        return history.copy(days = history.days.asSequence().filter {
+            it.epochDay in (today - consent.keepDays + 1)..today && it.key.valid() &&
+                it.count.up >= 0 && it.count.down >= 0 && it.count.appearances >= 0
+        }.distinctBy { it.epochDay to it.key }.sortedByDescending { it.epochDay }.toList())
+    }
+
+    fun encode(history: TrafficHistory): String? {
+        val consent = history.consent ?: return null
+        return buildString {
+            appendLine("${consent.token}|${consent.keepDays}")
+            for ((epoch, key, count) in history.days) {
+                appendLine("$epoch|${key.axis}|${key.name}|${count.up}|${count.down}|${count.appearances}")
+            }
+        }
+    }
+
+    fun decode(text: String): TrafficHistory {
+        if (text.length > BYTE_CAP) return TrafficHistory(null)
+        val rows = text.lineSequence().iterator()
+        if (!rows.hasNext()) return TrafficHistory(null)
+        val header = rows.next().split('|')
+        if (header.size != 2) return TrafficHistory(null)
+        val uuid = runCatching { UUID.fromString(header[0]) }.getOrNull()?.takeIf { it.toString() == header[0] }
+            ?: return TrafficHistory(null)
+        val keep = header[1].toIntOrNull()?.takeIf { it in periods } ?: return TrafficHistory(null)
+        return TrafficHistory(TrafficConsent(uuid, keep), rows.asSequence().mapNotNull { row ->
+            val f = row.split('|', limit = 7)
+            if (f.size != 6) return@mapNotNull null
+            val epoch = f[0].toLongOrNull() ?: return@mapNotNull null
+            val axis = EvidenceAxis.entries.firstOrNull { it.name == f[1] } ?: return@mapNotNull null
+            val up = f[3].toLongOrNull() ?: return@mapNotNull null
+            val down = f[4].toLongOrNull() ?: return@mapNotNull null
+            val count = f[5].toLongOrNull() ?: return@mapNotNull null
+            TrafficDay(epoch, TrafficKey(axis, f[2]), TrafficCount(up, down, count))
+        }.toList())
+    }
+
+    fun share(history: TrafficHistory): String = buildString {
+        appendLine("Weave foreground sample totals")
+        for ((day, total) in history.totals()) {
+            appendLine("${LocalDate.ofEpochDay(day)} up=${total.up} down=${total.down} observed_rows=${total.appearances}")
+        }
+    }
+}

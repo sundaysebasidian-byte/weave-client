@@ -10,6 +10,10 @@ import io.weave.client.domain.RoutingMode
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.CustomProxyGroupStore
 import io.weave.client.routing.CustomProxyGroupValidator
+import io.weave.client.routing.LocalRouteRule
+import io.weave.client.routing.LocalRouteRuleStore
+import io.weave.client.routing.LocalRuleAction
+import io.weave.client.routing.LocalRuleType
 import io.weave.client.routing.MemberFilter
 import io.weave.client.subscription.ClashYamlCodec
 import io.weave.client.subscription.SubscriptionPayloadParser
@@ -65,10 +69,23 @@ class DynamicGroupConfigTest {
                 val provider = (data["proxy-providers"] as Map<*,*>).values.single() as Map<*,*>
                 assertEquals(listOf(expected),(provider["payload"] as List<*>).map { (it as Map<*,*>)["name"] })
             }
-            replace("Zone-A","Zone-Slow","Other"); inspect("Zone-A")
-            replace("Zone-B","Zone-Slow","Other"); inspect("Zone-B")
+            LocalRouteRuleStore(isolated).edit { listOf(LocalRouteRule(
+                type = LocalRuleType.EXPRESSION, value = "service.example.test & tcp & port:443",
+                action = LocalRuleAction.REJECT, groupId = outer.id,
+            )) }
+            fun inspectRule(exit: String, available: Boolean) {
+                val compiled = assembler.assemble(emptyList(), RoutingMode.RULE, RouteTarget(RouteKind.DIRECT, ""))
+                val rules = ClashYamlCodec.read(compiled.yaml)["rules"] as List<*>
+                assertTrue(rules.any { it.toString().startsWith("AND,") &&
+                    "DOMAIN,service.example.test" in it.toString() && it.toString().endsWith(",$exit") })
+                assertEquals(available, compiled.requiredNodeGroups.contains(parentName))
+                assertEquals(available, compiled.requiredNodeGroups.contains(childName))
+            }
+            replace("Zone-A","Zone-Slow","Other"); inspect("Zone-A"); inspectRule(parentName, true)
+            replace("Zone-B","Zone-Slow","Other"); inspect("Zone-B"); inspectRule(parentName, true)
             replace("Other")
             assertTrue(runCatching { assembler.assemble(emptyList(),RoutingMode.GLOBAL,target) }.isFailure)
+            inspectRule("REJECT", false)
         } finally {
             if (store.list().any { it.id == subId }) store.delete(subId)
             root.deleteRecursively()

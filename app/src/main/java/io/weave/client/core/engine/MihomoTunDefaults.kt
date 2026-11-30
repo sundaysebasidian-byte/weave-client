@@ -14,6 +14,9 @@ internal object MihomoTunDefaults {
     /** CMFA's Android service uses the system stack by default. */
     const val STACK = "system"
 
+    /** Fixed by the pinned Android adapter; not a user setting. */
+    const val MTU = 9000
+
     /** Catch app DNS packets sent to both IPv4 and IPv6 resolver addresses. */
     const val DNS_HIJACK = "0.0.0.0,::"
 

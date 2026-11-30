@@ -35,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import io.weave.client.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +56,7 @@ import io.weave.client.core.vpn.TrustedWifiLink
 import io.weave.client.core.vpn.TrustedWifiWatcher
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.core.vpn.trustedShareLink
+import io.weave.client.data.LanShareGrantStore
 import io.weave.client.data.TrustedLanPolicy
 import io.weave.client.data.TrustedLanStore
 import io.weave.client.core.vpn.VpnRuntimeState
@@ -122,6 +126,22 @@ internal fun LanProxySharingDialog(
     var failed by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     var grantAddress by remember { mutableStateOf<String?>(null) }
+
+    var grantLabels by remember { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(active, grantAddress) {
+        grantLabels = emptyMap()
+        if (active && grantAddress == null) {
+            grantLabels = withContext(Dispatchers.IO) {
+                try {
+                    LanShareGrantStore(app).activeLabels()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+            }
+        }
+    }
 
     LaunchedEffect(active, trustedLink) {
         addresses = emptyList()
@@ -260,18 +280,21 @@ internal fun LanProxySharingDialog(
                     item {
                         Text("实时连接", fontWeight = FontWeight.Bold)
                         if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                        if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (devices?.isEmpty() == true) Text("暂无连接")
                         if (connected && devices == null) Text("等待连接数据")
                     }
                     items(devices.orEmpty(), key = { it.key.listKey }) { device ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            val source = listOfNotNull(device.address, device.key.grantLabel).joinToString(" · ")
+                            val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
+                                device.key.grantLabel).joinToString(" · ")
                             Text("$source → Weave → ${device.exits.joinToString(" / ")}", translate = false)
-                            Text(
-                                "↑ ${Formatter.formatShortFileSize(context, device.uploaded)}   ↓ " +
-                                    Formatter.formatShortFileSize(context, device.downloaded),
-                                translate = false,
-                            )
+                            val configuration = LocalResources.current.configuration
+                            val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                            val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
+                            val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
+                            Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false)
                             TextButton(enabled = !disconnecting, onClick = {
                                 disconnecting = true
                                 failed = false

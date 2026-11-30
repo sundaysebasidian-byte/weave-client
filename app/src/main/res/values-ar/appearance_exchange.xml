@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">تبادل لوحة الألوان</string>
+    <string name="look_scope">تُشارك الألوان فقط يدويًا. الرد موقّع وليس مشفّرًا، ويكشف لوحة الألوان والمفتاح العام للتوقيع.</string>
+    <string name="look_receive">استلام لوحة ألوان</string>
+    <string name="look_send">إرسال لوحة ألواني</string>
+    <string name="look_trusted">المرسل الموثوق: %1$s</string>
+    <string name="look_revoke">نسيان المرسل</string>
+    <string name="look_send_help">ألصق الطلب من المستلم. تُوقَّع لوحة الألوان الحالية فقط.</string>
+    <string name="look_receive_help">أرسل طلبك واترك هذه النافذة مفتوحة ثم ألصق الرد الموقّع هنا.</string>
+    <string name="look_copied">تم النسخ</string>
+    <string name="look_copy_request">نسخ الطلب لمرة واحدة</string>
+    <string name="look_request">طلب المستلم</string>
+    <string name="look_response">الرد الموقّع</string>
+    <string name="look_sign">توقيع الرد</string>
+    <string name="look_check">معاينة الرد</string>
+    <string name="look_signed">سلّم الرد إلى المستلم. قارِن البصمة على الجهازين مباشرةً، وليس عبر الرسالة التي تحمل الرد.</string>
+    <string name="look_copy_response">نسخ الرد</string>
+    <string name="look_preview">لوحة الألوان: %1$s → %2$s</string>
+    <string name="look_compare">قارِن هذه المجموعات على جهاز المرسل: %1$s. إن تطابقت، فأدخل المجموعة الأخيرة الظاهرة هناك.</string>
+    <string name="look_last_group">آخر أربعة رموز</string>
+    <string name="look_trust_apply">الوثوق والتطبيق</string>
+    <string name="look_apply">تطبيق لوحة الألوان</string>
+    <string name="look_done">قُبل الرد. لم تُنقل إعدادات الاتصال.</string>
+    <string name="look_undo">استعادة لوحة الألوان السابقة</string>
+    <string name="look_error">تعذّر إتمام التبادل. راجع الرمز أو ابدأ طلبًا جديدًا.</string>
+    <string name="look_conflict">تغيّرت لوحة الألوان المحلية. أغلق النافذة وراجع طلبًا جديدًا.</string>
+</resources>

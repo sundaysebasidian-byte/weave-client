@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">색상표 교환</string>
+    <string name="look_scope">색상표만 수동으로 공유합니다. 답신은 서명되지만 암호화되지 않아 색상표와 공개 서명 키가 노출됩니다.</string>
+    <string name="look_receive">색상표 받기</string>
+    <string name="look_send">내 색상표 보내기</string>
+    <string name="look_trusted">신뢰하는 발신자: %1$s</string>
+    <string name="look_revoke">발신자 신뢰 해제</string>
+    <string name="look_send_help">받는 기기의 요청을 붙여넣으세요. 현재 색상표만 서명합니다.</string>
+    <string name="look_receive_help">요청을 보낸 뒤 이 화면을 유지하고 서명된 답신을 붙여넣으세요.</string>
+    <string name="look_copied">복사됨</string>
+    <string name="look_copy_request">일회용 요청 복사</string>
+    <string name="look_request">받는 기기의 요청</string>
+    <string name="look_response">서명된 답신</string>
+    <string name="look_sign">답신 서명</string>
+    <string name="look_check">답신 미리 보기</string>
+    <string name="look_signed">답신을 전달하세요. 답신을 전달한 메시지가 아니라 두 기기에서 지문을 직접 비교하세요.</string>
+    <string name="look_copy_response">답신 복사</string>
+    <string name="look_preview">색상표: %1$s → %2$s</string>
+    <string name="look_compare">보내는 기기에서 다음을 비교하세요: %1$s. 같다면 기기에 표시된 마지막 묶음을 입력하세요.</string>
+    <string name="look_last_group">마지막 네 글자</string>
+    <string name="look_trust_apply">신뢰하고 적용</string>
+    <string name="look_apply">색상표 적용</string>
+    <string name="look_done">답신을 수락했습니다. 연결 설정을 공유하지 않았습니다.</string>
+    <string name="look_undo">이전 색상표 복원</string>
+    <string name="look_error">교환을 완료하지 못했습니다. 코드를 확인하거나 새 요청을 시작하세요.</string>
+    <string name="look_conflict">기기의 색상표가 변경되었습니다. 이 창을 닫고 새 요청을 검토하세요.</string>
+</resources>

@@ -137,6 +137,13 @@ class RuntimeSettingsStore(context: Context) {
     )
 
     private fun readNetworkPreferences(preferences: SharedPreferences, strictSecrets: Boolean): NetworkPreferences {
+        val storedIpMode = try {
+            preferences.getString(KEY_IPV6_MODE, null)
+        } catch (_: ClassCastException) {
+            "" // Corrupt typed value, not a new install.
+        }
+        val ipMode = Ipv6Mode.fromStoredName(storedIpMode)
+        val allowAppBypass = storedIpMode == null || storedIpMode == ipMode.name
         return NetworkPreferences(
             automaticStrategy = enumPreference(preferences,
                 KEY_AUTOMATIC_STRATEGY,
@@ -155,13 +162,14 @@ class RuntimeSettingsStore(context: Context) {
             dnsRoutingMode = enumPreference(preferences, KEY_DNS_ROUTING_MODE, DnsRoutingMode.SMART),
             customDnsEndpoint = readCustomDnsEndpoint(preferences, strictSecrets),
             fakeIp = preferences.getBoolean(KEY_DNS_FAKE_IP, true),
-            ipv6Mode = enumPreference(preferences, KEY_IPV6_MODE, Ipv6Mode.DUAL_STACK),
+            ipv6Mode = ipMode,
             blockUdpStun = preferences.getBoolean(KEY_BLOCK_UDP_STUN, false),
             domesticDirect = preferences.getBoolean(KEY_DOMESTIC_DIRECT, true),
             weavePalette = weavePalette(preferences),
             subscriptionAutoUpdateHours = autoUpdateHours(preferences),
             subscriptionAutoUpdateUnmeteredOnly = preferences.getBoolean(KEY_AUTO_UPDATE_UNMETERED, true),
-            bypassDirectApps = preferences.getBoolean(KEY_BYPASS_DIRECT_APPS, false),
+            // An unreadable IPv6-only setting must not silently re-enable bypass.
+            bypassDirectApps = allowAppBypass && preferences.getBoolean(KEY_BYPASS_DIRECT_APPS, false),
             bootstrapDns = enumPreference(preferences, KEY_BOOTSTRAP_DNS, BootstrapDns.MAINLAND),
             systemHttpProxy = preferences.getBoolean(KEY_SYSTEM_HTTP_PROXY, false),
             lanSharing = preferences.getBoolean(KEY_LAN_SHARING, false),

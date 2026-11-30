@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">Имя (необязательно)</string>
+    <string name="share_grant_rename">Переименовать</string>
+    <string name="share_active_bytes">Активные соединения: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">Только текущие соединения, без завершённых сеансов. — означает неполные данные.</string>
+    <string name="tun_ip_saved">Сохранённая настройка: %1$s</string>
+    <string name="tun_ip_installed">Применено в Android VPN: %1$s</string>
+    <string name="tun_ip_unavailable">Применено в Android VPN: неизвестно</string>
+    <string name="tun_ip_differs">Сохранённая настройка не применена к текущему соединению.</string>
+    <string name="core_version_title">Версия ядра</string>
+    <string name="core_version_pin">Ревизия исходного кода в сборке: Mihomo</string>
+    <string name="core_version_read">Проверить запущенное ядро</string>
+    <string name="core_version_connect">Подключите Weave, чтобы проверить запущенное ядро.</string>
+    <string name="core_version_reading">Читается версия запущенного ядра…</string>
+    <string name="core_version_match">Ядро сообщает %1$s; совпадает с ревизией сборки.</string>
+    <string name="core_version_different">Ядро сообщает %1$s; отличается от ревизии сборки.</string>
+    <string name="core_version_unavailable">Ревизия запущенного ядра недоступна.</string>
+    <string name="core_version_scope">Ревизию сообщает само ядро. Это не проверка загруженного бинарного файла.</string>
+</resources>

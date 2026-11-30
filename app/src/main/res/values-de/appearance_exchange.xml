@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">Farbschema austauschen</string>
+    <string name="look_scope">Nur das Farbschema wird manuell geteilt. Die Antwort ist signiert, aber nicht verschlüsselt. Sie enthält das Farbschema und den öffentlichen Signaturschlüssel.</string>
+    <string name="look_receive">Farbschema empfangen</string>
+    <string name="look_send">Mein Farbschema senden</string>
+    <string name="look_trusted">Vertrauenswürdiger Absender: %1$s</string>
+    <string name="look_revoke">Absender vergessen</string>
+    <string name="look_send_help">Füge die Anfrage des Empfängers ein. Nur das aktuelle Farbschema wird signiert.</string>
+    <string name="look_receive_help">Gib die Anfrage dem Absender, lass dieses Fenster offen und füge seine signierte Antwort hier ein.</string>
+    <string name="look_copied">Kopiert</string>
+    <string name="look_copy_request">Einmalige Anfrage kopieren</string>
+    <string name="look_request">Anfrage des Empfängers</string>
+    <string name="look_response">Signierte Antwort</string>
+    <string name="look_sign">Antwort signieren</string>
+    <string name="look_check">Antwort prüfen</string>
+    <string name="look_signed">Gib dem Empfänger die Antwort. Vergleicht den Fingerabdruck direkt auf beiden Geräten, nicht über die Nachricht mit der Antwort.</string>
+    <string name="look_copy_response">Antwort kopieren</string>
+    <string name="look_preview">Farbschema: %1$s → %2$s</string>
+    <string name="look_compare">Vergleiche diese Gruppen auf dem Absendergerät: %1$s. Stimmen sie überein, gib die dort sichtbare letzte Gruppe ein.</string>
+    <string name="look_last_group">Letzte vier Zeichen</string>
+    <string name="look_trust_apply">Vertrauen und anwenden</string>
+    <string name="look_apply">Farbschema anwenden</string>
+    <string name="look_done">Antwort akzeptiert. Keine Verbindungseinstellungen übertragen.</string>
+    <string name="look_undo">Vorheriges Farbschema wiederherstellen</string>
+    <string name="look_error">Austausch fehlgeschlagen. Prüfe den Code oder starte eine neue Anfrage.</string>
+    <string name="look_conflict">Das lokale Farbschema wurde geändert. Schließe das Fenster und prüfe eine neue Anfrage.</string>
+</resources>

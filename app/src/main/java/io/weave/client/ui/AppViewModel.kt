@@ -223,6 +223,7 @@ data class DnsProbeState(
     val running: Boolean = false,
     val results: Map<DnsProfile, DnsProbeResult> = emptyMap(),
     val error: String? = null,
+    val completedAtMs: Long? = null,
 )
 
 @Immutable
@@ -748,7 +749,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 },
             )
             if (generation == dnsGeneration) mutableDnsProbeState.update {
-                it.copy(running = false, error = if (failures == profiles.size) "所有 DNS 端点都无法完成检测" else null)
+                it.copy(running = false, completedAtMs = System.currentTimeMillis(), error = if (failures == profiles.size) "所有 DNS 端点都无法完成检测" else null)
             }
         }.also { job -> job.invokeOnCompletion { if (dnsProbeJob === job) dnsProbeJob = null } }
     }

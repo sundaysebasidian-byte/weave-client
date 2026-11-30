@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Tasker कनेक्शन की स्थिति</string>
+    <string name="tasker_status_scope">इंस्टॉल किया गया Tasker (net.dinglisch.android.taskerm) केवल VPN की स्थिति पढ़ सकता है। यह कनेक्शन या प्रोफ़ाइल नहीं बदल सकता। सिर्फ़ विश्वसनीय ऐप को अनुमति दें।</string>
+    <string name="tasker_status_missing">Tasker इंस्टॉल नहीं है।</string>
+    <string name="tasker_status_off">पहुँच बंद है।</string>
+    <string name="tasker_status_on">पहुँच तब तक चालू है जब तक आप अनुमति हटाते या Android को रीस्टार्ट नहीं करते।</string>
+    <string name="tasker_status_query">Tasker में SQL Query → URI चुनें और state कॉलम दें। फ़िल्टर और क्रम खाली छोड़ें।</string>
+    <string name="tasker_status_copy">URI कॉपी करें</string>
+    <string name="tasker_status_allow">पढ़ने की अनुमति दें</string>
+    <string name="tasker_status_revoke">पहुँच वापस लें</string>
+    <string name="tasker_status_reading">पहुँच जाँची जा रही है…</string>
+    <string name="tasker_status_failed">अनुमति बदलने की पुष्टि नहीं हो सकी।</string>
+</resources>

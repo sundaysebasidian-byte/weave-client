@@ -18,6 +18,7 @@ internal data class LanShareGrant(
     val expiresAtMs: Long,
     val maxBytesPerSec: Int,
     val groupId: String? = null,
+    val label: String = "",
 )
 
 internal class LanShareGrantStore(
@@ -34,7 +35,8 @@ internal class LanShareGrantStore(
 
     fun active(): List<LanShareGrant> = ProfileStorage.access(app) { load() }
 
-    fun create(node: NodeRef?, durationMs: Long, bytesPerSec: Int, groupId: String? = null): LanShareGrant = ProfileStorage.access(app) {
+    fun create(node: NodeRef?, durationMs: Long, bytesPerSec: Int, groupId: String? = null, label: String = ""): LanShareGrant = ProfileStorage.access(app) {
+        val name = requireNotNull(GrantDisplayName.normalize(label))
         require(node == null || groupId == null)
         require(groupId == null || UUID.fromString(groupId).toString() == groupId)
         require(durationMs in 1_000L..3_600_000L)
@@ -49,8 +51,21 @@ internal class LanShareGrantStore(
         val password = buildString {
             repeat(24) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
         }
-        LanShareGrant(user, password, node, expiry, bytesPerSec, groupId).also { save(bootId, current + it) }
+        LanShareGrant(user, password, node, expiry, bytesPerSec, groupId, name).also { save(bootId, current + it) }
     }
+
+    /** Local metadata-only change; revoked, expired or previous-boot grants cannot be revived. */
+    fun rename(user: String, label: String): Boolean = ProfileStorage.access(app) {
+        val name = requireNotNull(GrantDisplayName.normalize(label))
+        val bootId = boot()
+        if (bootId < 0) return@access false
+        val current = load()
+        val grant = current.firstOrNull { it.user == user } ?: return@access false
+        if (grant.label != name) save(bootId, current.map { if (it.user == user) it.copy(label = name) else it })
+        true
+    }
+
+    fun activeLabels(): Map<String, String> = active().filter { it.label.isNotEmpty() }.associate { it.user to it.label }
 
     fun remove(user: String): Unit = ProfileStorage.access(app) {
         val bootId = boot()
@@ -78,7 +93,8 @@ internal class LanShareGrantStore(
             val node = item.optJSONObject("n")?.let { NodeRef(it.getString("s"), it.getString("i")) }
             val group = item.opt("g") as? String
             require(group == null || node == null && UUID.fromString(group).toString() == group)
-            LanShareGrant(user, password, node, expiry, rate, group)
+            LanShareGrant(user, password, node, expiry, rate, group,
+                (item.opt("label") as? String)?.let(GrantDisplayName::normalize).orEmpty())
         }
     }
 
@@ -87,7 +103,7 @@ internal class LanShareGrantStore(
             for (grant in grants) {
                 val node = grant.node?.let { JSONObject().put("s", it.subscriptionId).put("i", it.nodeId) }
                 put(JSONObject().put("u", grant.user).put("p", grant.password).put("n", node ?: JSONObject.NULL)
-                    .put("g", grant.groupId ?: JSONObject.NULL))
+                    .put("g", grant.groupId ?: JSONObject.NULL).apply { if (grant.label.isNotEmpty()) put("label", grant.label) })
             }
         }
         val encrypted = secrets.encrypt(payload.toString().toByteArray(Charsets.UTF_8), AAD)

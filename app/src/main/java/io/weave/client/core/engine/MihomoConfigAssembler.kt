@@ -109,6 +109,12 @@ class MihomoConfigAssembler(
             savedGroups.mapNotNull { g -> graph.resolve(g.id)?.let { g.id to it } }.toMap()
         }
         val customGroups = expanded?.mapValues { it.value.group } ?: savedGroups.associateBy(CustomProxyGroup::id)
+        val localDraft = readRuntimeLocalRules(mode, localRuleStore::snapshot)
+        val ruleGroups = localDraft.asSequence().filter { it.enabled }.mapNotNull { it.groupId }.distinct().mapNotNull { id ->
+            val target = RouteTarget(RouteKind.GROUP, "", groupId = id)
+            try { validateTarget("", target, byId, customGroups, ::nodesOf); target }
+            catch (_: IllegalArgumentException) { null }
+        }.toList()
         val checkedRoutes = if (mode != RoutingMode.RULE) emptyList() else routes.map { route ->
             try {
                 validateTarget(route.appName, route.target, byId, customGroups, ::nodesOf)
@@ -135,7 +141,7 @@ class MihomoConfigAssembler(
             explicitOnlySubscriptionIds = usable.filter(StoredSubscription::manualNode).mapTo(mutableSetOf(), StoredSubscription::id),
             groupSubscriptions = expanded?.mapValues { it.value.subscriptions } ?: customGroups.mapValues { it.value.subscriptionIds },
             strategyScope = networkPreferences.strategyScope,
-            sharedTargets = shareTargets.values.filterNotNull(),
+            sharedTargets = shareTargets.values.filterNotNull() + ruleGroups,
         )
         val neededGroups = expanded?.let { index -> plan.activeGroupIds.flatMapTo(linkedSetOf()) { index[it]?.groupIds.orEmpty() } }
             ?: plan.activeGroupIds
@@ -229,7 +235,7 @@ class MihomoConfigAssembler(
         }
         val domesticDirectRules = MihomoFeatureCompiler.domesticDirectRules(networkPreferences)
         val offlinePolicyRules = PolicyPackCompiler.compile(policyPackStore.active())
-        val localRules = compileRuntimeLocalRules(mode, localRuleStore::snapshot)
+        val localRules = io.weave.client.routing.LocalRuleCompiler.compile(localDraft, ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId })
 
         val requiredNodeGroups = linkedSetOf<String>()
         val yaml = buildString {

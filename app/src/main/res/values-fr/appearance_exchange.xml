@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">Échanger une palette</string>
+    <string name="look_scope">Seule la palette est partagée manuellement. La réponse est signée, mais non chiffrée. Elle révèle la palette et la clé publique de signature.</string>
+    <string name="look_receive">Recevoir une palette</string>
+    <string name="look_send">Envoyer ma palette</string>
+    <string name="look_trusted">Expéditeur de confiance : %1$s</string>
+    <string name="look_revoke">Oublier l’expéditeur</string>
+    <string name="look_send_help">Collez la demande du destinataire. Seule la palette actuelle sera signée.</string>
+    <string name="look_receive_help">Transmettez votre demande, gardez cette fenêtre ouverte et collez ici la réponse signée.</string>
+    <string name="look_copied">Copié</string>
+    <string name="look_copy_request">Copier la demande à usage unique</string>
+    <string name="look_request">Demande du destinataire</string>
+    <string name="look_response">Réponse signée</string>
+    <string name="look_sign">Signer la réponse</string>
+    <string name="look_check">Vérifier la réponse</string>
+    <string name="look_signed">Transmettez la réponse. Comparez l’empreinte sur les deux appareils, pas dans le message contenant la réponse.</string>
+    <string name="look_copy_response">Copier la réponse</string>
+    <string name="look_preview">Palette : %1$s → %2$s</string>
+    <string name="look_compare">Comparez ces groupes sur l’appareil expéditeur : %1$s. S’ils correspondent, saisissez le dernier groupe affiché sur cet appareil.</string>
+    <string name="look_last_group">Quatre derniers caractères</string>
+    <string name="look_trust_apply">Faire confiance et appliquer</string>
+    <string name="look_apply">Appliquer la palette</string>
+    <string name="look_done">Réponse acceptée. Aucun réglage de connexion transmis.</string>
+    <string name="look_undo">Rétablir la palette précédente</string>
+    <string name="look_error">Échange non terminé. Vérifiez le code ou recommencez.</string>
+    <string name="look_conflict">La palette locale a changé. Fermez cette fenêtre et examinez une nouvelle demande.</string>
+</resources>

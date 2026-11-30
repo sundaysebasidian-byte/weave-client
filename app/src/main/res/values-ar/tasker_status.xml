@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">حالة الاتصال في Tasker</string>
+    <string name="tasker_status_scope">يمكن لتطبيق Tasker المثبّت (net.dinglisch.android.taskerm) قراءة حالة اتصال VPN فقط. لا يمكنه تغيير الاتصال أو الملفات الشخصية. اسمح بذلك فقط لتطبيق تثق به.</string>
+    <string name="tasker_status_missing">لم يُثبَّت تطبيق Tasker.</string>
+    <string name="tasker_status_off">الوصول غير مفعّل.</string>
+    <string name="tasker_status_on">يبقى الوصول مفعّلًا حتى إلغائه أو إعادة تشغيل Android.</string>
+    <string name="tasker_status_query">في Tasker، اختر SQL Query ← URI وحدِّد العمود state. اترك التصفية والترتيب فارغين.</string>
+    <string name="tasker_status_copy">نسخ URI</string>
+    <string name="tasker_status_allow">السماح بالقراءة</string>
+    <string name="tasker_status_revoke">إلغاء الوصول</string>
+    <string name="tasker_status_reading">جارٍ التحقق من الوصول…</string>
+    <string name="tasker_status_failed">تعذّر تأكيد تغيير الإذن.</string>
+</resources>

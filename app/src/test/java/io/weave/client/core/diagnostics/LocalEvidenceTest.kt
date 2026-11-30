@@ -1,0 +1,81 @@
+package io.weave.client.core.diagnostics
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class LocalEvidenceTest {
+    private val local = AndroidLinkEvidence.Available(false, true, true, null, 2)
+    private val direct = TrafficKey(EvidenceAxis.ROUTE, EvidenceRoute.DIRECT.name)
+    private val domain = TrafficKey(EvidenceAxis.RULE, EvidenceRule.DOMAIN.name)
+    private val token = TrafficConsent(UUID.randomUUID(), 7)
+    private fun counter(up: Long=20, down: Long=10, lifetime: String="fixture-start", id: String="sensitive-connection") =
+        ObservedCounter(id, lifetime, EvidenceRoute.DIRECT, EvidenceRule.DOMAIN, up, down)
+
+    @Test fun absenceDeniedUnvalidatedAndHandoverAreDifferentObservations() {
+        assertEquals(AndroidLinkEvidence.NoDefault, readDefaultLinkSnapshot<String>({ null }) { error("must not read") })
+        assertEquals(AndroidLinkEvidence.Unavailable, readDefaultLinkSnapshot<String>({ throw SecurityException() }) { local })
+        assertEquals(local, readDefaultLinkSnapshot({ "current" }) { local })
+        var generation = 0
+        assertEquals(AndroidLinkEvidence.Unavailable, readDefaultLinkSnapshot({ generation++ }) { local })
+        assertEquals(AndroidLinkEvidence.Unavailable, readDefaultLinkSnapshot({ "current" }) { null })
+    }
+
+    @Test fun foregroundCountsOnlyObservedDeltasOncePerAxis() {
+        val sampling = TrafficCounter()
+        assertTrue(sampling.sample(listOf(counter()), 10).isEmpty())
+        val observed = sampling.sample(listOf(counter(35, 12)), 110)
+        assertEquals(TrafficCount(15, 2), observed[direct])
+        assertEquals(observed[direct], observed[domain])
+        assertTrue(sampling.sample(listOf(counter(35, 12)), 210).isEmpty())
+        val merged = TrafficHistory(token, observed.map { (key, bytes) -> TrafficDay(90,key,bytes) })
+        assertEquals(TrafficCount(15,2), merged.totals().getValue(90))
+    }
+
+    @Test fun idReuseZeroCounterGapAndNewRowsNeverImplyHistoricBytesOrUniqueDenials() {
+        val sampling = TrafficCounter()
+        sampling.sample(listOf(counter()), 0)
+        assertTrue(sampling.sample(listOf(counter(lifetime="next",up=100)), 100).isEmpty())
+        assertTrue(sampling.sample(listOf(counter(lifetime="next",up=0)), 200).isEmpty())
+        assertTrue(sampling.sample(listOf(counter(lifetime="next",up=999)), 10_000).isEmpty())
+        val added = counter(4444,5555,id="fresh").copy(route=EvidenceRoute.REJECT)
+        val next = sampling.sample(listOf(added),10_010)
+        assertEquals(TrafficCount(0,0,1),next[TrafficKey(EvidenceAxis.ROUTE,"REJECT")])
+        assertTrue(sampling.sample(listOf(added),10_020).isEmpty())
+        sampling.reset()
+        assertTrue(sampling.sample(listOf(added),10_030).isEmpty())
+    }
+
+    @Test fun unknownHopsAndRawRuleNamesStayUnknown() {
+        assertEquals(EvidenceRoute.UNKNOWN,evidenceRoute("a-node.fixture.test"))
+        assertEquals(EvidenceRoute.UNKNOWN,evidenceRoute(null))
+        assertEquals(EvidenceRoute.REJECT,evidenceRoute("REJECT-DROP"))
+        assertEquals(EvidenceRule.UNKNOWN,evidenceRule("DomainSuffix private.invalid"))
+        assertEquals(EvidenceRule.DOMAIN,evidenceRule("DomainSuffix"))
+    }
+
+    @Test fun capStoredDatesAndIgnoreUnknownOrBadCounters() {
+        val kept = TrafficHistoryCodec.retain(TrafficHistory(token, listOf(
+            TrafficDay(93,direct,TrafficCount(1,2)),
+            TrafficDay(94,direct,TrafficCount(3,4)),
+            TrafficDay(100,direct,TrafficCount(5,6)),
+            TrafficDay(101,direct,TrafficCount(9,0)),
+            TrafficDay(100,TrafficKey(EvidenceAxis.ROUTE,"a-node.fixture.test"),TrafficCount(99,0)),
+            TrafficDay(100,domain,TrafficCount(-1,0)),
+        )),100)
+        assertEquals(listOf(100L,94L),kept.days.map { it.epochDay })
+        val raw = requireNotNull(TrafficHistoryCodec.encode(kept))
+        assertEquals(kept,TrafficHistoryCodec.decode(raw))
+        assertNull(TrafficHistoryCodec.decode("x".repeat(TrafficHistoryCodec.BYTE_CAP+1)).consent)
+        assertFalse(raw.contains("fixture"))
+        assertNull(TrafficHistoryCodec.encode(TrafficHistory(null,kept.days)))
+    }
+
+    @Test fun copiedSummaryIsNumbersAndDatesOnly() {
+        val raw = TrafficHistoryCodec.share(TrafficHistory(token, listOf(
+            TrafficDay(0,direct,TrafficCount(1,2,3)),
+            TrafficDay(0,TrafficKey(EvidenceAxis.RULE,"private.fixture.test"),TrafficCount(99,0)),
+        )))
+        assertEquals("Weave foreground sample totals\n1970-01-01 up=1 down=2 observed_rows=3\n", raw)
+    }
+}

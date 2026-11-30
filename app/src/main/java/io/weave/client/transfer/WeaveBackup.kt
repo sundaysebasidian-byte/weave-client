@@ -106,7 +106,7 @@ class WeaveBackup(
             LOCAL_RULES to JSONArray().apply {
                 localRules.snapshot().forEach {
                     put(JSONObject().put("id", it.id).put("type", it.type.name).put("value", it.value)
-                        .put("action", it.action.name).put("enabled", it.enabled))
+                        .put("action", it.action.name).put("enabled", it.enabled).put("groupId", it.groupId))
                 }
             }.toString(),
             RULE_SETS to JSONArray().apply {
@@ -159,7 +159,8 @@ class WeaveBackup(
         unique(groups.map { it.id })
         val localRules = array(LOCAL_RULES).map { item ->
             LocalRouteRuleValidator.normalize(LocalRouteRule(item.getString("id"), LocalRuleType.valueOf(item.getString("type")),
-                item.getString("value"), LocalRuleAction.valueOf(item.getString("action")), boolean(item, "enabled")))
+                item.getString("value"), LocalRuleAction.valueOf(item.getString("action")), boolean(item, "enabled"),
+                if (item.has("groupId")) item.getString("groupId") else null))
         }
         require(localRules.size <= LocalRouteRuleValidator.MAX_RULES)
         unique(localRules.map { it.id })

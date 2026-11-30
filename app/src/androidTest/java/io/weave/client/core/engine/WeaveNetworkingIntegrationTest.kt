@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeaveNetworkingIntegrationTest {
@@ -96,6 +97,24 @@ class WeaveNetworkingIntegrationTest {
         assertEquals(68L, devices.first().downloaded)
         assertEquals(listOf("fixed-exit"), devices.first().exits)
         assertEquals(Long.MAX_VALUE, devices.last().uploaded)
+        assertFalse(devices.last().uploadComplete)
+        assertTrue(devices.last().downloadComplete)
+    }
+
+    @Test fun truncatedShareSnapshotCannotClaimCompleteCounters() {
+        val rows = JSONArray()
+        fun row(id: String) = JSONObject().put("id", id).put("upload", 0).put("download", 9)
+            .put("metadata", JSONObject().put("sourceIP", "192.168.1.7").put("inboundPort", 7890)
+                .put("inboundUser", "local"))
+        rows.put(row("observed"))
+        repeat(999) { rows.put(JSONObject()) }
+        val input = JSONObject().put("connections", rows)
+        assertTrue(LanShareTopology.read(input).single().uploadComplete)
+        rows.put(row("beyond-limit"))
+        val sampled = LanShareTopology.read(input).single()
+        assertEquals(listOf("observed"), sampled.connectionIds)
+        assertFalse(sampled.uploadComplete)
+        assertFalse(sampled.downloadComplete)
     }
 
     @Test fun shareTopologySeparatesConcurrentGrantsFromOneAddress() {
@@ -112,6 +131,7 @@ class WeaveNetworkingIntegrationTest {
         assertEquals(listOf("socket-0"), byGrant.getValue(first).connectionIds)
         assertEquals(listOf("socket-1"), byGrant.getValue(second).connectionIds)
         assertEquals(3L, byGrant.getValue(null).uploaded)
+        assertTrue(byGrant.values.all { it.uploadComplete && !it.downloadComplete })
     }
 
 }

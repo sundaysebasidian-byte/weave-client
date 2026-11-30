@@ -17,6 +17,8 @@ internal data class SharedDevice(
     val uploaded: Long,
     val downloaded: Long,
     val exits: List<String>,
+    val uploadComplete: Boolean,
+    val downloadComplete: Boolean,
 ) {
     val address: String get() = key.address
 }
@@ -32,6 +34,7 @@ internal object LanShareTopology {
         val devices = linkedMapOf<SharedDeviceKey, Device>()
         val ids = hashSetOf<String>()
         val addresses = HashMap<String, String>()
+        val withinLimit = rows.length() <= MAX_CONNECTIONS
         repeat(minOf(rows.length(), MAX_CONNECTIONS)) { index ->
             val row = rows.optJSONObject(index) ?: return@repeat
             val metadata = row.optJSONObject("metadata") ?: return@repeat
@@ -49,13 +52,14 @@ internal object LanShareTopology {
             val key = SharedDeviceKey(address, user.takeIf { port == LanShareGrantStore.PORT })
             val device = devices.getOrPut(key) { Device() }
             device.ids.add(id)
-            device.upload = addBytes(device.upload, row.optLong("upload"))
-            device.download = addBytes(device.download, row.optLong("download"))
+            device.upload.include(row.opt("upload"))
+            device.download.include(row.opt("download"))
             val exit = row.optJSONArray("chains")?.optString(0).orEmpty().take(120)
             if (exit.isNotBlank() && device.exits.size < MAX_EXITS) device.exits.add(exit)
         }
         return devices.map { (key, device) ->
-            SharedDevice(key, device.ids, device.upload, device.download, device.exits.toList())
+            SharedDevice(key, device.ids, device.upload.bytes, device.download.bytes, device.exits.toList(),
+                withinLimit && device.upload.complete, withinLimit && device.download.complete)
         }.sortedWith(deviceOrder)
     }
 
@@ -67,13 +71,10 @@ internal object LanShareTopology {
         return address.hostAddress?.takeIf { LanProxyAddresses.displayable(address) }
     }
 
-    private fun addBytes(total: Long, bytes: Long): Long =
-        total + bytes.coerceIn(0L, Long.MAX_VALUE - total)
-
     private class Device {
         val ids = mutableListOf<String>()
         val exits = linkedSetOf<String>()
-        var upload = 0L
-        var download = 0L
+        val upload = ActiveShareByteCounter()
+        val download = ActiveShareByteCounter()
     }
 }

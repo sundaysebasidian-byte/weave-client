@@ -224,6 +224,7 @@ class WeaveVpnService : VpnService() {
         if (intent?.action == ACTION_STOP) {
             val stopGeneration = synchronized(lifecycleLock) {
                 shutdownRequested = true
+                VpnRuntimeState.reportInstalledTunIpMode(null)
                 reloadPending = false
                 latestStartId = startId
                 ++commandGeneration
@@ -333,6 +334,7 @@ class WeaveVpnService : VpnService() {
         Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         val revokeGeneration = synchronized(lifecycleLock) {
             shutdownRequested = true
+            VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
             ++commandGeneration
         }
@@ -346,6 +348,10 @@ class WeaveVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        synchronized(lifecycleLock) {
+            shutdownRequested = true
+            VpnRuntimeState.reportInstalledTunIpMode(null)
+        }
         if (screenReceiverRegistered) {
             unregisterReceiver(screenReceiver)
             screenReceiverRegistered = false
@@ -353,7 +359,6 @@ class WeaveVpnService : VpnService() {
         stopTrafficNotification()
         SystemVpnProtection.detach(this)
         io.weave.client.core.diagnostics.AppConnectionTrace.stop()
-        shutdownRequested = true
         underlyingNetworkMonitor.stop()
         trustedWifiWatcher.close()
         networkRecoveryJob?.cancel()
@@ -555,6 +560,7 @@ class WeaveVpnService : VpnService() {
                 }
                 if (!acquired) return@launch
 
+                val tunGeneration = synchronized(lifecycleLock) { commandGeneration }
                 val runtime = lastSuccessfulRuntime ?: run {
                     finishOperation()
                     return@launch
@@ -583,7 +589,7 @@ class WeaveVpnService : VpnService() {
                 }
 
                 if (result.isSuccess) {
-                    publishConnected(runtime, "网络已恢复，代理已重新连接")
+                    publishConnected(runtime, "网络已恢复，代理已重新连接", tunGeneration)
                     finishOperation()
                     return@launch
                 }
@@ -615,6 +621,7 @@ class WeaveVpnService : VpnService() {
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         uidAttributionCache.clear()
         // Stable stage identifiers survive R8 and never contain a server, node name or token.
+        val tunGeneration = synchronized(lifecycleLock) { commandGeneration }
         var startupStage = "S01"
         try {
             if (recoveryVault.snapshot().safeMode) fail(RuntimeFailure.SAFE_MODE)
@@ -625,7 +632,7 @@ class WeaveVpnService : VpnService() {
             lastSuccessfulRuntime = prepared
             runCatching { settingsStore.setResumableConnection(true) { !shutdownRequested } }
             recoveryVault.recordHealthy("${prepared.assembled.usableSubscriptions} subscriptions")
-            publishConnected(prepared, "安全代理已连接")
+            publishConnected(prepared, "安全代理已连接", tunGeneration)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -648,6 +655,9 @@ class WeaveVpnService : VpnService() {
     }
 
     private suspend fun reloadRuntime() {
+        val (tunGeneration, retainedIpMode) = synchronized(lifecycleLock) {
+            commandGeneration to VpnRuntimeState.snapshot.value.appliedTunIpMode()
+        }
         VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
         val previous = lastSuccessfulRuntime
         if (previous == null || VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED) {
@@ -677,6 +687,7 @@ class WeaveVpnService : VpnService() {
                     ConnectionState.CONNECTED,
                     "新配置未通过校验，已继续使用原连接：${safeError(error)}",
                 )
+                reportInstalledTunMode(tunGeneration, retainedIpMode.takeIf { preferredUnderlyingNetwork != null })
                 return
             }
 
@@ -692,7 +703,7 @@ class WeaveVpnService : VpnService() {
             if (candidateFailure == null) {
                 lastSuccessfulRuntime = candidate
                 recoveryVault.recordHealthy("${candidate.assembled.usableSubscriptions} subscriptions")
-                publishConnected(candidate, "新配置已安全生效")
+                publishConnected(candidate, "新配置已安全生效", tunGeneration)
                 return
             }
 
@@ -715,6 +726,7 @@ class WeaveVpnService : VpnService() {
                 publishConnected(
                     previous,
                     "新配置启动失败，已自动恢复原连接：${safeError(candidateFailure)}",
+                    tunGeneration,
                 )
             } else {
                 recoveryVault.recordFailure("candidate_and_rollback_failed")
@@ -869,7 +881,12 @@ class WeaveVpnService : VpnService() {
         fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
     }
 
-    private fun publishConnected(prepared: PreparedRuntime, message: String) {
+    // A late result from a superseded command is not evidence for the current descriptor.
+    private fun reportInstalledTunMode(generation: Long, mode: Ipv6Mode?) = synchronized(lifecycleLock) {
+        if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
+    }
+
+    private fun publishConnected(prepared: PreparedRuntime, message: String, tunGeneration: Long) {
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
         } else {
@@ -881,6 +898,7 @@ class WeaveVpnService : VpnService() {
         startTrafficNotification()
         VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
             io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK else io.weave.client.domain.NetworkPathStatus.TUN_READY)
+        reportInstalledTunMode(tunGeneration, prepared.ipMode)
     }
 
     private fun notifyStatus(status: String, speed: String? = null) {
@@ -956,7 +974,7 @@ class WeaveVpnService : VpnService() {
         if (preferred == null) fail(RuntimeFailure.UNDERLYING_NETWORK)
         val builder = Builder()
             .setSession("Weave")
-            .setMtu(TUN_MTU)
+            .setMtu(MihomoTunDefaults.MTU)
             .setBlocking(false)
         for (address in MihomoTunDefaults.addresses(prepared.ipMode)) {
             builder
@@ -1104,7 +1122,6 @@ class WeaveVpnService : VpnService() {
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
-        private const val TUN_MTU = 9000
         private const val LOG_TAG = "WeaveVpnService"
         private const val TEARDOWN_TIMEOUT_MS = 20_000L
         private const val REQUEST_DISCONNECT = 11

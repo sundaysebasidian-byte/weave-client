@@ -35,6 +35,7 @@ data class LocalRouteRule(
     val value: String,
     val action: LocalRuleAction,
     val enabled: Boolean = true,
+    val groupId: String? = null,
 )
 
 class LocalRouteRuleException(message: String) : IllegalArgumentException(message)
@@ -47,6 +48,7 @@ object LocalRouteRuleValidator {
     fun normalize(rule: LocalRouteRule): LocalRouteRule {
         val id = rule.id.trim()
         require(UUID_REGEX.matches(id)) { "规则 ID 无效" }
+        require(rule.groupId == null || (UUID_REGEX.matches(rule.groupId) && rule.action == LocalRuleAction.REJECT))
         if (rule.type == LocalRuleType.EXPRESSION) require(rule.value.length <= MAX_VALUE_LENGTH &&
             rule.value.all { it in ' '..'~' }) { "组合规则无效或过于复杂" }
         val input = rule.value.trim().lowercase()
@@ -294,13 +296,14 @@ object LocalRuleMatcher {
 }
 
 object LocalRuleCompiler {
-    fun compile(rules: List<LocalRouteRule>): List<String> = buildList {
+    fun compile(rules: List<LocalRouteRule>, usableGroupIds: Set<String> = emptySet()): List<String> = buildList {
         val seen = HashSet<String>()
         for (raw in rules) {
             if (!raw.enabled) continue
             val rule = LocalRouteRuleValidator.normalize(raw)
             if (!seen.add(rule.id)) continue
-            val action = when (rule.action) {
+            val owner = rule.groupId
+            val action = if (owner != null && owner in usableGroupIds) CustomProxyGroupValidator.groupName(owner) else when (rule.action) {
                 LocalRuleAction.DEFAULT -> "DEFAULT"
                 LocalRuleAction.DIRECT -> "DIRECT"
                 LocalRuleAction.REJECT -> "REJECT"
@@ -348,7 +351,8 @@ class LocalRouteRuleStore(
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             LocalRouteRuleValidator.normalize(LocalRouteRule(item.getString("id"), LocalRuleType.valueOf(item.getString("type")),
-                item.getString("value"), LocalRuleAction.valueOf(item.getString("action")), item.getBoolean("enabled")))
+                item.getString("value"), LocalRuleAction.valueOf(item.getString("action")), item.getBoolean("enabled"),
+                if (item.has("groupId")) item.getString("groupId") else null))
         }.also { require(it.map { rule -> rule.id }.toSet().size == it.size) }
     }
 
@@ -380,7 +384,7 @@ class LocalRouteRuleStore(
                         .put("type", rule.type.name)
                         .put("value", rule.value)
                         .put("action", rule.action.name)
-                        .put("enabled", rule.enabled),
+                        .put("enabled", rule.enabled).put("groupId", rule.groupId),
                 )
             }
         }

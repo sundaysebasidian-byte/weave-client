@@ -99,7 +99,7 @@ routing_classes+=,io.weave.client.core.engine.DnsPathNativeIntegrationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-expected_routing_tests=28
+expected_routing_tests=29
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt"
 awk -v expected="$expected_routing_tests" '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
@@ -124,6 +124,13 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal
+  io.weave.client.ui.LocalEvidenceJourneyTest#resolverHistorySavesOnlyAfterAnExplicitClickAndClears
+  io.weave.client.ui.LocalEvidenceJourneyTest#linkRefreshChangesOnlyLocalEvidence
+  io.weave.client.ui.LocalEvidenceJourneyTest#trafficConsentWideningAndReenableCannotRestoreOldRows
+  io.weave.client.ui.AppearanceExchangeUiTest#receiverMustCompareFingerprintBeforeApplyingAndCanUndoAndForget
+  io.weave.client.ui.AppearanceExchangeUiTest#platformSignerSurvivesReloadWithoutExportingPrivateBytes
+  io.weave.client.core.ipc.TaskerStatusProviderIntegrationTest#onlyTheExactStatusPathCanBeGrantedAndUnpairedQueryIsDenied
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup
   io.weave.client.ui.ExactBindingPreviewUiTest#ninthSourceShowsItsOwnBindingsWithoutEditing
@@ -145,6 +152,10 @@ quality_cases=(
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
   io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes
   io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange
+  io.weave.client.data.LocalNetworkEvidenceStoreTest#renamingDoesNotChangeAuthorityOrReviveExpiredOrRevokedGrants
+  io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass
+  io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence
+  io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish
 )
 if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
   echo "Android regression case names must be unique." >&2

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">रंग पैलेट साझा करें</string>
+    <string name="look_scope">केवल रंग पैलेट मैन्युअल रूप से साझा होता है। जवाब पर हस्ताक्षर हैं, लेकिन वह एन्क्रिप्ट नहीं है। उसमें रंग पैलेट और सार्वजनिक हस्ताक्षर कुंजी दिखती है।</string>
+    <string name="look_receive">रंग पैलेट प्राप्त करें</string>
+    <string name="look_send">मेरा पैलेट भेजें</string>
+    <string name="look_trusted">विश्वसनीय प्रेषक: %1$s</string>
+    <string name="look_revoke">प्रेषक को भूलें</string>
+    <string name="look_send_help">प्राप्तकर्ता का अनुरोध पेस्ट करें। केवल मौजूदा रंग पैलेट पर हस्ताक्षर होंगे।</string>
+    <string name="look_receive_help">प्रेषक को अनुरोध भेजें, यह विंडो खुली रखें और उसका हस्ताक्षरित जवाब यहाँ पेस्ट करें।</string>
+    <string name="look_copied">कॉपी किया गया</string>
+    <string name="look_copy_request">एक बार का अनुरोध कॉपी करें</string>
+    <string name="look_request">प्राप्तकर्ता का अनुरोध</string>
+    <string name="look_response">हस्ताक्षरित जवाब</string>
+    <string name="look_sign">जवाब पर हस्ताक्षर करें</string>
+    <string name="look_check">जवाब की समीक्षा करें</string>
+    <string name="look_signed">प्राप्तकर्ता को जवाब दें। फ़िंगरप्रिंट की तुलना दोनों डिवाइस पर सीधे करें, उस संदेश में नहीं जिससे जवाब मिला।</string>
+    <string name="look_copy_response">जवाब कॉपी करें</string>
+    <string name="look_preview">रंग पैलेट: %1$s → %2$s</string>
+    <string name="look_compare">प्रेषक के डिवाइस पर ये समूह देखें: %1$s। यदि वे मिलते हैं, तो वहाँ दिख रहा अंतिम समूह भरें।</string>
+    <string name="look_last_group">आखिरी चार वर्ण</string>
+    <string name="look_trust_apply">भरोसा करें और लागू करें</string>
+    <string name="look_apply">पैलेट लागू करें</string>
+    <string name="look_done">जवाब स्वीकार किया गया। कनेक्शन सेटिंग साझा नहीं हुईं।</string>
+    <string name="look_undo">पिछला पैलेट वापस लाएँ</string>
+    <string name="look_error">साझा नहीं हो सका। कोड जाँचें या नया अनुरोध बनाएँ।</string>
+    <string name="look_conflict">स्थानीय रंग पैलेट बदल गया है। यह विंडो बंद करें और नए अनुरोध की समीक्षा करें।</string>
+</resources>

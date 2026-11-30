@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">Name (optional)</string>
+    <string name="share_grant_rename">Rename</string>
+    <string name="share_active_bytes">Active connections: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">Current connections only. Closed sessions are not counted; — means data are incomplete.</string>
+    <string name="tun_ip_saved">Saved preference: %1$s</string>
+    <string name="tun_ip_installed">Installed in Android VPN: %1$s</string>
+    <string name="tun_ip_unavailable">Installed in Android VPN: unavailable</string>
+    <string name="tun_ip_differs">The saved preference is not active on this connection.</string>
+    <string name="core_version_title">Core version</string>
+    <string name="core_version_pin">Bundled source pin: Mihomo</string>
+    <string name="core_version_read">Read from running core</string>
+    <string name="core_version_connect">Connect Weave to read the running core.</string>
+    <string name="core_version_reading">Reading the running core…</string>
+    <string name="core_version_match">Runtime reports %1$s; matches the bundle pin.</string>
+    <string name="core_version_different">Runtime reports %1$s; differs from the bundle pin.</string>
+    <string name="core_version_unavailable">Runtime revision unavailable.</string>
+    <string name="core_version_scope">The runtime stamp is self-reported. It does not verify the loaded binary.</string>
+</resources>

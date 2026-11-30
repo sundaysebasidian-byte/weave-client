@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">配色を交換</string>
+    <string name="look_scope">手動で配色だけを共有します。返信は署名されていますが、暗号化されていません。配色と公開署名鍵が含まれます。</string>
+    <string name="look_receive">配色を受信</string>
+    <string name="look_send">自分の配色を送信</string>
+    <string name="look_trusted">信頼する送信者：%1$s</string>
+    <string name="look_revoke">送信者の信頼を解除</string>
+    <string name="look_send_help">受信側のリクエストを貼り付けてください。現在の配色だけを署名します。</string>
+    <string name="look_receive_help">送信側にリクエストを渡し、この画面を開いたまま返信を貼り付けてください。</string>
+    <string name="look_copied">コピーしました</string>
+    <string name="look_copy_request">使い切りリクエストをコピー</string>
+    <string name="look_request">受信側のリクエスト</string>
+    <string name="look_response">署名付きの返信</string>
+    <string name="look_sign">返信に署名</string>
+    <string name="look_check">返信を確認</string>
+    <string name="look_signed">受信側に返信を渡してください。返信を送ったメッセージではなく、両方の端末上で指紋を照合してください。</string>
+    <string name="look_copy_response">返信をコピー</string>
+    <string name="look_preview">配色：%1$s → %2$s</string>
+    <string name="look_compare">送信端末で次を照合してください：%1$s。一致する場合は、その端末に表示された最後のグループを入力してください。</string>
+    <string name="look_last_group">最後の4文字</string>
+    <string name="look_trust_apply">信頼して適用</string>
+    <string name="look_apply">配色を適用</string>
+    <string name="look_done">返信を受け入れました。接続設定は共有されていません。</string>
+    <string name="look_undo">以前の配色に戻す</string>
+    <string name="look_error">交換できませんでした。コードを確認するか、新しいリクエストを作成してください。</string>
+    <string name="look_conflict">この端末の配色が変更されました。画面を閉じて新しいリクエストを確認してください。</string>
+</resources>

@@ -6,6 +6,7 @@ import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 
 /**
@@ -37,6 +38,7 @@ internal object CoreIpc {
     private const val KEY_STATE = "state"
     private const val KEY_MESSAGE = "message"
     private const val KEY_PATH = "path"
+    private const val KEY_TUN_IP_MODE = "tun_ip_mode"
     private const val KEY_ITEMS = "items"
     private const val HEALTH_NAMES = "names"
     private const val HEALTH_PROTOCOLS = "protocols"
@@ -48,6 +50,7 @@ internal object CoreIpc {
         putString(KEY_MESSAGE, snapshot.message)
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
+        putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
         putLockdown(lockdown)
     }
 
@@ -56,6 +59,7 @@ internal object CoreIpc {
         message = bundle.getString(KEY_MESSAGE),
         revision = bundle.getLong(KEY_REVISION),
         pathStatus = enumValue(bundle.getString(KEY_PATH), NetworkPathStatus.INACTIVE),
+        installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
     )
 
     fun Bundle.putLockdown(value: Boolean?) = putInt(KEY_LOCKDOWN, when (value) {

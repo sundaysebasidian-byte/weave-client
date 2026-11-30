@@ -128,6 +128,7 @@ object CoreClient {
     private fun resetMirror() {
         binding.clear()
         stateMirror.reset()
+        VpnRuntimeState.reportInstalledTunIpMode(null)
         connected.value = false
         lockdownEnabled = null
         failPending()

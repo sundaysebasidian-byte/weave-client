@@ -32,6 +32,9 @@ data class CoreConnection(
     val uploadBytes: Long,
     val downloadBytes: Long,
     val startedAt: String,
+    val hasMeasuredCounters: Boolean = false,
+    val observedTerminal: String? = null,
+    val observedRule: String = "",
 ) {
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
@@ -102,6 +105,18 @@ class CoreApi(private val context: Context) {
         if (!latestFirst) return@withContext snapshot
         val ordered = snapshot.connections.latestFirst()
         if (ordered === snapshot.connections) snapshot else snapshot.copy(connections = ordered)
+    }
+
+    /** The loaded core's self-reported revision, not a cryptographic measurement. */
+    internal suspend fun reportedMihomoRevision(): String? = withContext(Dispatchers.IO) {
+        try {
+            val report = JSONObject(request("GET", "/version", 1024, success = 200..200))
+            parseMihomoRevision(report.opt("meta"), report.opt("version"))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     internal suspend fun sharedDevices(): List<SharedDevice> = withContext(Dispatchers.IO) {
@@ -303,7 +318,7 @@ class CoreApi(private val context: Context) {
         }
     }
 
-    private suspend fun request(method: String, path: String, limit: Int, timeoutMillis: Int = 3_000): String =
+    private suspend fun request(method: String, path: String, limit: Int, timeoutMillis: Int = 3_000, success: IntRange = 200..299): String =
         suspendCancellableCoroutine { continuation ->
             val socket = LocalSocket()
             val closeLock = Any()
@@ -329,7 +344,7 @@ class CoreApi(private val context: Context) {
                         "$method $path HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII),
                     )
                     socket.outputStream.flush()
-                    readControllerResponse(socket.inputStream, limit)
+                    readControllerResponse(socket.inputStream, limit, success)
                 } finally {
                     closeControllerSocket(socket)
                 }
@@ -371,6 +386,11 @@ class CoreApi(private val context: Context) {
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
                     startedAt = value.text("start").take(40),
+                    hasMeasuredCounters = listOf("upload", "download").all { key ->
+                        when (val count = value.opt(key)) { is Int -> count >= 0; is Long -> count >= 0L; else -> false }
+                    },
+                    observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
+                    observedRule = value.text("rule").take(40),
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),

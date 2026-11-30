@@ -259,6 +259,8 @@ internal fun SettingsScreen(
     onOpenAppUpdates: () -> Unit = {},
     onOpenRoutingPresets: () -> Unit = {},
 ) {
+    var showLookExchange by remember { mutableStateOf(false) }
+    var showTaskerStatus by remember { mutableStateOf(false) }
     var showPalette by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
     val packagedLanguages = LocalPackagedLanguagePicker.current
@@ -270,6 +272,7 @@ internal fun SettingsScreen(
     var showIpv6Mode by remember { mutableStateOf(false) }
     var showSecurityDetails by remember { mutableStateOf(false) }
     var showOpenSourceDetails by remember { mutableStateOf(false) }
+    var showCoreVersion by remember { mutableStateOf(false) }
     var showRoutingDetails by remember { mutableStateOf(false) }
     var showAutoUpdate by remember { mutableStateOf(false) }
     var showBootstrapDns by remember { mutableStateOf(false) }
@@ -298,6 +301,7 @@ internal fun SettingsScreen(
                     onSelect = onPaletteSelected,
                     onOpen = { showPalette = true },
                 ),
+                LinkEntry(Icons.Rounded.SwapVert, stringResource(R.string.look_exchange), null) { showLookExchange = true },
                 LinkEntry(
                     Icons.Rounded.Language,
                     "语言",
@@ -338,6 +342,7 @@ internal fun SettingsScreen(
                     Icons.Rounded.Block, "阻止 UDP STUN", "降低 WebRTC 暴露风险；可能影响音视频通话",
                     preferences.blockUdpStun, onBlockUdpStunChanged,
                 ),
+                LinkEntry(Icons.Rounded.Settings, stringResource(R.string.tasker_status_title), null) { showTaskerStatus = true },
                 LinkEntry(Icons.Rounded.Lock, "恢复中心", null, onOpenRecoveryCenter),
             ),
         ),
@@ -430,6 +435,7 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Policy, "Weave ${BuildConfig.VERSION_NAME}", null) {
                     showOpenSourceDetails = true
                 },
+                LinkEntry(Icons.Rounded.Info, stringResource(R.string.core_version_title), null) { showCoreVersion = true },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, onShowVpnDisclosure),
                 LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription) {
                     try {
@@ -548,6 +554,8 @@ internal fun SettingsScreen(
             },
         )
     }
+    if (showLookExchange) AppearanceExchangeDialog(preferences.weavePalette, onPaletteSelected) { showLookExchange = false }
+    if (showTaskerStatus) TaskerStatusDialog { showTaskerStatus = false }
     if (showPalette) {
         AppearanceChoiceDialog(
             selected = preferences.weavePalette,
@@ -732,6 +740,10 @@ internal fun SettingsScreen(
             label = Ipv6Mode::label,
             description = Ipv6Mode::description,
             onDismiss = { showIpv6Mode = false },
+            summary = {
+                val runtime by io.weave.client.core.vpn.VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+                TunIpModeEvidence(preferences.ipv6Mode, runtime)
+            },
             onSelect = {
                 onIpv6ModeSelected(it)
                 showIpv6Mode = false
@@ -753,6 +765,7 @@ internal fun SettingsScreen(
             onDismiss = { showSecurityDetails = false },
         )
     }
+    if (showCoreVersion) CoreVersionDialog { showCoreVersion = false }
     if (showOpenSourceDetails) {
         InformationDialog(
             title = "开源组件",
@@ -1239,6 +1252,7 @@ private fun <T> SettingChoiceDialog(
     onSelect: (T) -> Unit,
     showSelected: Boolean = true,
     choicesEnabled: Boolean = true,
+    summary: @Composable () -> Unit = {},
     extraChoices: @Composable () -> Unit = {},
 ) {
     WeaveDialog(
@@ -1251,6 +1265,7 @@ private fun <T> SettingChoiceDialog(
                     .verticalScroll(rememberScrollState())
                     .selectableGroup(),
             ) {
+                summary()
                 options.forEach { option ->
                     // Shared choice row: same selected wash, edge and check as the pickers.
                     WeaveChoiceRow(

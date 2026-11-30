@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">Exchange appearance</string>
+    <string name="look_scope">Manually exchange a color palette. Replies are signed, not encrypted. A reply reveals the palette and its signing key.</string>
+    <string name="look_receive">Receive a palette</string>
+    <string name="look_send">Send my palette</string>
+    <string name="look_trusted">Trusted sender: %1$s</string>
+    <string name="look_revoke">Forget sender</string>
+    <string name="look_send_help">Paste a request from the receiver. Only the current color palette is signed.</string>
+    <string name="look_receive_help">Copy your request to the sender and keep this dialog open. Paste the signed reply here.</string>
+    <string name="look_copied">Copied</string>
+    <string name="look_copy_request">Copy single-use request</string>
+    <string name="look_request">Request from receiver</string>
+    <string name="look_response">Signed reply</string>
+    <string name="look_sign">Sign reply</string>
+    <string name="look_check">Preview reply</string>
+    <string name="look_signed">Give the receiver the reply. Compare the fingerprint directly on both devices, not through the message carrying the reply.</string>
+    <string name="look_copy_response">Copy reply</string>
+    <string name="look_preview">Palette: %1$s → %2$s</string>
+    <string name="look_compare">Compare these groups on the sender: %1$s. If they all match, enter the last group shown there.</string>
+    <string name="look_last_group">Last four characters</string>
+    <string name="look_trust_apply">Trust sender and apply</string>
+    <string name="look_apply">Apply palette</string>
+    <string name="look_done">Reply accepted. No connection settings were transferred.</string>
+    <string name="look_undo">Restore previous palette</string>
+    <string name="look_error">Could not finish the exchange. Check the code or start a new request.</string>
+    <string name="look_conflict">The local palette changed. Close and review a new request.</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Состояние подключения для Tasker</string>
+    <string name="tasker_status_scope">Установленное приложение Tasker (net.dinglisch.android.taskerm) может только читать состояние VPN. Нельзя изменять профили или подключения. Доверяйте только проверенному приложению.</string>
+    <string name="tasker_status_missing">Tasker не установлен.</string>
+    <string name="tasker_status_off">Доступ отключён.</string>
+    <string name="tasker_status_on">Доступ действует до отзыва или перезапуска Android.</string>
+    <string name="tasker_status_query">В Tasker используйте SQL Query → URI и столбец state. Оставьте фильтр и сортировку пустыми.</string>
+    <string name="tasker_status_copy">Копировать URI</string>
+    <string name="tasker_status_allow">Разрешить чтение</string>
+    <string name="tasker_status_revoke">Отозвать доступ</string>
+    <string name="tasker_status_reading">Проверка доступа…</string>
+    <string name="tasker_status_failed">Не удалось подтвердить изменение разрешения.</string>
+</resources>

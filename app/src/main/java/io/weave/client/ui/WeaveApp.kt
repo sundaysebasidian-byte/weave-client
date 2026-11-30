@@ -1165,6 +1165,16 @@ fun WeaveApp(
         )
     }
 
+    val localGroupNames = if (showRouteLens || showLocalRouteRules) {
+        val groups by viewModel.customGroups.collectAsStateWithLifecycle()
+        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+        val sources by viewModel.subscriptions.collectAsStateWithLifecycle()
+        remember(groups, nodes, sources) {
+            val graph = io.weave.client.routing.groupGraph(groups, nodes,
+                sources.filter { it.hasRuntimePayload }.mapTo(hashSetOf()) { it.id })
+            groups.filter { graph.resolve(it.id) != null }.associate { it.id to it.name }
+        }
+    } else emptyMap()
     if (showRouteLens) {
         val routes by viewModel.routes.collectAsStateWithLifecycle()
         val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
@@ -1175,6 +1185,7 @@ fun WeaveApp(
             defaultTarget = dashboard.defaultRouteTarget,
             preferences = networkPreferences,
             localRules = localRouteRuleState.rules,
+            usableGroups = localGroupNames,
             onDismiss = { showRouteLens = false },
         )
     }
@@ -1341,6 +1352,10 @@ fun WeaveApp(
         LocalRouteRulesDialog(
             state = localRouteRuleState,
             onAdd = rulesViewModel::addLocalRouteRule,
+            groups = localGroupNames,
+            onGroupAdd = { type, value, group, done ->
+                rulesViewModel.addLocalRuleTarget(type, value, io.weave.client.routing.LocalRuleAction.REJECT, group, done)
+            },
             onToggle = rulesViewModel::setLocalRouteRuleEnabled,
             onDelete = rulesViewModel::deleteLocalRouteRule,
             onDismiss = { showLocalRouteRules = false },

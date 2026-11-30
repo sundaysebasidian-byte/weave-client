@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">Intercambiar paleta</string>
+    <string name="look_scope">Comparte manualmente solo la paleta. La respuesta está firmada, pero no cifrada: revela la paleta y la clave pública de firma.</string>
+    <string name="look_receive">Recibir una paleta</string>
+    <string name="look_send">Enviar mi paleta</string>
+    <string name="look_trusted">Remitente de confianza: %1$s</string>
+    <string name="look_revoke">Olvidar remitente</string>
+    <string name="look_send_help">Pega la solicitud del receptor. Solo se firma la paleta actual.</string>
+    <string name="look_receive_help">Envía la solicitud, deja abierta esta ventana y pega aquí la respuesta firmada.</string>
+    <string name="look_copied">Copiado</string>
+    <string name="look_copy_request">Copiar solicitud de un solo uso</string>
+    <string name="look_request">Solicitud del receptor</string>
+    <string name="look_response">Respuesta firmada</string>
+    <string name="look_sign">Firmar respuesta</string>
+    <string name="look_check">Revisar respuesta</string>
+    <string name="look_signed">Entrega la respuesta y compara la huella en ambos dispositivos, no a través del mensaje con la respuesta.</string>
+    <string name="look_copy_response">Copiar respuesta</string>
+    <string name="look_preview">Paleta: %1$s → %2$s</string>
+    <string name="look_compare">Compara estos grupos en el dispositivo emisor: %1$s. Si coinciden, introduce el último grupo que muestra ese dispositivo.</string>
+    <string name="look_last_group">Últimos cuatro caracteres</string>
+    <string name="look_trust_apply">Confiar y aplicar</string>
+    <string name="look_apply">Aplicar paleta</string>
+    <string name="look_done">Respuesta aceptada. No se compartieron ajustes de conexión.</string>
+    <string name="look_undo">Restaurar la paleta anterior</string>
+    <string name="look_error">No se pudo completar el intercambio. Revisa el código o inicia una nueva solicitud.</string>
+    <string name="look_conflict">La paleta local cambió. Cierra esta ventana y revisa una nueva solicitud.</string>
+</resources>

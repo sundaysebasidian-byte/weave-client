@@ -190,7 +190,12 @@ internal fun LocalRouteRulesDialog(
     onToggle: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
+    groups: Map<String, String> = emptyMap(),
+    onGroupAdd: (LocalRuleType, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(false) },
 ) {
+    val copy = rememberAppOwnedCopy()
+    val precedence = remember(state.rules) { io.weave.client.routing.LocalRuleOrder.explain(state.rules) }
+    var group by remember { mutableStateOf<String?>(null) }
     var type by remember { mutableStateOf(LocalRuleType.DOMAIN_SUFFIX) }
     var action by remember { mutableStateOf(LocalRuleAction.DIRECT) }
     var draft by remember { mutableStateOf(LocalRuleValueDraft()) }
@@ -238,10 +243,14 @@ internal fun LocalRouteRulesDialog(
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LocalRuleAction.entries.forEach { option ->
                                 androidx.compose.material3.FilterChip(
-                                    selected = action == option,
-                                    onClick = { action = option },
+                                    selected = group == null && action == option,
+                                    onClick = { group = null; action = option },
                                     label = { Text(option.label) },
                                 )
+                            }
+                            groups.forEach { (id, label) ->
+                                androidx.compose.material3.FilterChip(selected = group == id,
+                                    onClick = { group = id; action = LocalRuleAction.REJECT }, label = { Text(label, translate = false) })
                             }
                         }
                     }
@@ -276,14 +285,17 @@ internal fun LocalRouteRulesDialog(
                             val submittedType = type
                             val submittedAction = action
                             if (submitted.canAdd) {
-                                onAdd(submittedType, submitted.value, submittedAction) { added ->
-                                    if (added && draft === submitted && type == submittedType && action == submittedAction) {
+                                val selected = group
+                                val complete: (Boolean) -> Unit = { added ->
+                                    if (added && draft === submitted && type == submittedType && action == submittedAction && group == selected) {
                                         draft = LocalRuleValueDraft()
                                     }
                                 }
+                                if (selected == null) onAdd(submittedType, submitted.value, submittedAction, complete)
+                                else if (selected in groups) onGroupAdd(submittedType, submitted.value, selected, complete)
                             }
                         },
-                        enabled = draft.canAdd,
+                        enabled = draft.canAdd && (group == null || group in groups),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
@@ -326,8 +338,14 @@ internal fun LocalRouteRulesDialog(
                                     overflow = TextOverflow.Ellipsis,
                                     translate = false,
                                 )
+                                precedence[rule.id]?.let { hint ->
+                                    val label = copy(if (hint.fullyCovered) "完全覆盖" else "部分重叠")
+                                    Text("$label · #${hint.earlierIndex + 1}", translate = false, style = MaterialTheme.typography.labelSmall)
+                                }
+                                val owner = rule.groupId
+                                val output = if (owner == null) copy(rule.action.label) else groups[owner] ?: copy("阻止")
                                 Text(
-                                    "${rule.type.label} · ${rule.action.label}",
+                                    "${copy(rule.type.label)} · $output", translate = false,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                 )
@@ -358,6 +376,7 @@ internal fun RouteLensDialog(
     preferences: NetworkPreferences,
     localRules: List<LocalRouteRule>,
     onDismiss: () -> Unit,
+    usableGroups: Map<String, String> = emptyMap(),
 ) {
     var packageName by remember { mutableStateOf(routes.firstOrNull()?.packageName.orEmpty()) }
     var appName by remember { mutableStateOf(routes.firstOrNull()?.appName.orEmpty()) }
@@ -471,6 +490,7 @@ internal fun RouteLensDialog(
                                     defaultTarget = defaultTarget,
                                     preferences = preferences,
                                     localRules = localRules,
+                                    usableGroups = usableGroups,
                                 )
                             }
                         },

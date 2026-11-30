@@ -216,7 +216,7 @@ internal fun DnsSettingsDialog(
 
     WeaveDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = !showingChildPanel, dismissOnClickOutside = !saving),
+        properties = DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn, dismissOnBackPress = !showingChildPanel, dismissOnClickOutside = !saving),
         title = {
             Text(
                 when {
@@ -301,6 +301,7 @@ internal fun DnsSettingsDialog(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     DnsRuntimePath(preferences)
+                    PrivateHostsPreview(preferences.usesFakeIp)
                     WeaveDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Fake-IP", modifier = Modifier.weight(1f), translate = false)
@@ -449,6 +450,7 @@ private fun DnsProbePanel(
         val (ordered, slowestMs) = remember(state.results, state.running) {
             dnsProbePanelRows(state.running, state.results)
         }
+        ResolverHistoryPanel(state)
         ordered.forEach { profile ->
                 val result = state.results[profile]
                 WeaveDivider()

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">Обмен палитрой</string>
+    <string name="look_scope">Передаётся только выбранная палитра. Ответ подписан, но не зашифрован: он содержит палитру и открытый ключ подписи.</string>
+    <string name="look_receive">Получить палитру</string>
+    <string name="look_send">Отправить мою палитру</string>
+    <string name="look_trusted">Доверенный отправитель: %1$s</string>
+    <string name="look_revoke">Забыть отправителя</string>
+    <string name="look_send_help">Вставьте запрос получателя. Подписывается только текущая палитра.</string>
+    <string name="look_receive_help">Передайте запрос отправителю, оставьте окно открытым и вставьте ответ с подписью.</string>
+    <string name="look_copied">Скопировано</string>
+    <string name="look_copy_request">Копировать одноразовый запрос</string>
+    <string name="look_request">Запрос получателя</string>
+    <string name="look_response">Ответ с подписью</string>
+    <string name="look_sign">Подписать ответ</string>
+    <string name="look_check">Проверить ответ</string>
+    <string name="look_signed">Передайте ответ получателю. Сверяйте отпечаток на обоих устройствах, а не в сообщении с ответом.</string>
+    <string name="look_copy_response">Копировать ответ</string>
+    <string name="look_preview">Палитра: %1$s → %2$s</string>
+    <string name="look_compare">Сверьте группы на устройстве отправителя: %1$s. Если они совпадают, введите последнюю группу с этого устройства.</string>
+    <string name="look_last_group">Последние четыре символа</string>
+    <string name="look_trust_apply">Доверять и применить</string>
+    <string name="look_apply">Применить палитру</string>
+    <string name="look_done">Ответ принят. Настройки подключения не передавались.</string>
+    <string name="look_undo">Восстановить прежнюю палитру</string>
+    <string name="look_error">Не удалось завершить обмен. Проверьте код или создайте новый запрос.</string>
+    <string name="look_conflict">Локальная палитра изменилась. Закройте окно и проверьте новый запрос.</string>
+</resources>

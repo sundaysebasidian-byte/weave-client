@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">नाम (वैकल्पिक)</string>
+    <string name="share_grant_rename">नाम बदलें</string>
+    <string name="share_active_bytes">सक्रिय कनेक्शन: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">केवल मौजूदा कनेक्शन शामिल हैं, बंद सत्र नहीं। — का मतलब है कि डेटा अधूरा है।</string>
+    <string name="tun_ip_saved">सहेजी गई सेटिंग: %1$s</string>
+    <string name="tun_ip_installed">Android VPN में लागू: %1$s</string>
+    <string name="tun_ip_unavailable">Android VPN में लागू: उपलब्ध नहीं</string>
+    <string name="tun_ip_differs">सहेजी गई सेटिंग इस कनेक्शन पर लागू नहीं है।</string>
+    <string name="core_version_title">कोर का संस्करण</string>
+    <string name="core_version_pin">शामिल स्रोत का संशोधन: Mihomo</string>
+    <string name="core_version_read">चल रहे कोर का संस्करण देखें</string>
+    <string name="core_version_connect">चल रहे कोर की जानकारी के लिए Weave कनेक्ट करें।</string>
+    <string name="core_version_reading">चल रहे कोर की जानकारी ली जा रही है…</string>
+    <string name="core_version_match">कोर के अनुसार %1$s शामिल संशोधन से मेल खाता है।</string>
+    <string name="core_version_different">कोर के अनुसार %1$s शामिल संशोधन से अलग है।</string>
+    <string name="core_version_unavailable">चल रहे कोर का संशोधन उपलब्ध नहीं है।</string>
+    <string name="core_version_scope">यह संस्करण कोर खुद बताता है। इससे लोड हुई बाइनरी की पुष्टि नहीं होती।</string>
+</resources>

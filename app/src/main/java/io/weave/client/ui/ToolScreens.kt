@@ -1,5 +1,11 @@
 package io.weave.client.ui
 
+import kotlinx.coroutines.NonCancellable
+import io.weave.client.core.diagnostics.TrafficArchive
+import io.weave.client.core.diagnostics.ForegroundTraffic
+import io.weave.client.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -236,11 +242,36 @@ internal fun ConnectionsScreen(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val api = remember(context.applicationContext) { CoreApi(context.applicationContext) }
     val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
-    ConnectionsScreen(
-        onDismiss, { api.connections(latestFirst = true) }, api::close, api::closeAll,
+    val archive = remember(context.applicationContext) { TrafficArchive.of(context) }
+    ConnectionsWithEvidence(
+        archive, onDismiss, { api.connections(latestFirst = true) }, api::close, api::closeAll,
         sessionRevision = runtime.revision.takeIf { runtime.state == ConnectionState.CONNECTED },
         connecting = runtime.state == ConnectionState.CONNECTING,
     )
+}
+
+@Composable
+internal fun ConnectionsWithEvidence(
+    archive: TrafficArchive,
+    onDismiss: () -> Unit,
+    read: suspend () -> CoreConnectionsSnapshot,
+    close: suspend (String) -> Boolean,
+    closeAll: suspend () -> Boolean,
+    sessionRevision: Long?,
+    connecting: Boolean = false,
+) {
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var departing by remember { mutableStateOf<ForegroundTraffic?>(null) }
+    if (showHistory) {
+        TrafficEvidenceScreen(archive, { departing?.finish() }) { departing = null; showHistory = false }
+        return
+    }
+    val sampling = remember(archive, sessionRevision) { ForegroundTraffic(archive) }
+    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling) {
+        TextButton(onClick = { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history")) {
+            Text(stringResource(R.string.local_traffic_short), translate = false)
+        }
+    }
 }
 
 @Composable
@@ -251,14 +282,16 @@ internal fun ConnectionsScreen(
     closeAll: suspend () -> Boolean,
     sessionRevision: Long? = 0L,
     connecting: Boolean = false,
+    sampling: ForegroundTraffic? = null,
+    evidenceAction: @Composable () -> Unit = {},
 ) {
     if (sessionRevision == null) {
-        WeaveToolScreen(title = "实时连接", onDismiss = onDismiss, secure = true) {
+        WeaveToolScreen(title = "实时连接", onDismiss = onDismiss, secure = true, actions = { evidenceAction() }) {
             WeaveStateBlock(title = if (connecting) "正在连接" else "未连接", loading = connecting)
         }
         return
     }
-    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll) }
+    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, evidenceAction) }
 }
 
 @Composable
@@ -267,6 +300,8 @@ private fun ConnectedSessionScreen(
     read: suspend () -> CoreConnectionsSnapshot,
     close: suspend (String) -> Boolean,
     closeAll: suspend () -> Boolean,
+    sampling: ForegroundTraffic?,
+    evidenceAction: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -309,29 +344,45 @@ private fun ConnectedSessionScreen(
             }
         }
     }
-    LaunchedEffect(reading, readRevision) {
+    LaunchedEffect(reading, readRevision, sampling) {
         if (reading && loaded) delay(180)
-        while (reading) {
-            displayReads.read(
-                load = read,
-                publishSnapshot = { result ->
-                    result.onSuccess { snapshot ->
-                        connections = snapshot.connections
-                        totals = snapshot.uploadTotal to snapshot.downloadTotal
-                        error = false
-                    }.onFailure { error = true }
-                },
-                resolveLabels = { snapshot ->
-                    resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
-                        appLabel(context, uid)
-                    }
-                },
-                publishLabels = { added ->
-                    labels = mergeConnectionLabels(labels, added, connections)
-                },
-                markLoaded = { loaded = true },
-            )
-            delay(2_000)
+        var gap = false
+        try {
+            while (reading) {
+                displayReads.read(
+                    load = read,
+                    publishSnapshot = { result ->
+                        result.onSuccess { snapshot ->
+                            connections = snapshot.connections
+                            totals = snapshot.uploadTotal to snapshot.downloadTotal
+                            error = false
+                        }.onFailure { error = true; gap = true }
+                    },
+                    resolveLabels = { snapshot ->
+                        if (sampling != null) withContext(Dispatchers.IO) {
+                            try {
+                                if (gap) sampling.finish()
+                                sampling.accept(snapshot)
+                            } catch (_: java.io.IOException) {
+                                // Storage failure cannot break the existing live list.
+                            }
+                        }
+                        gap = false
+                        resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
+                            appLabel(context, uid)
+                        }
+                    },
+                    publishLabels = { added ->
+                        labels = mergeConnectionLabels(labels, added, connections)
+                    },
+                    markLoaded = { loaded = true },
+                )
+                delay(2_000)
+            }
+        } finally {
+            if (sampling != null) withContext(NonCancellable + Dispatchers.IO) {
+                try { sampling.finish() } catch (_: java.io.IOException) { }
+            }
         }
     }
     val visible = remember(connections, query, labels) { filterConnectionRows(connections, query, labels) }
@@ -345,6 +396,7 @@ private fun ConnectedSessionScreen(
         onDismiss = onDismiss,
         secure = true,
         actions = {
+            evidenceAction()
             IconButton(onClick = { paused = !paused }) {
                 Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, localizedContentDescription(if (paused) "继续" else "暂停"))
             }

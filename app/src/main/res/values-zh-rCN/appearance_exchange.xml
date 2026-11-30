@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">交换配色</string>
+    <string name="look_scope">只手动交换配色。回复有签名，但没有加密，收到回复的人能看到配色和签名公钥。</string>
+    <string name="look_receive">接收配色</string>
+    <string name="look_send">发送本机配色</string>
+    <string name="look_trusted">已信任的发送者：%1$s</string>
+    <string name="look_revoke">撤销信任</string>
+    <string name="look_send_help">粘贴接收方发来的请求，只对当前配色签名。</string>
+    <string name="look_receive_help">把请求发给发送方并保持此窗口开启，再将签名回复粘贴到这里。</string>
+    <string name="look_copied">已复制</string>
+    <string name="look_copy_request">复制一次性请求</string>
+    <string name="look_request">接收方请求</string>
+    <string name="look_response">签名回复</string>
+    <string name="look_sign">签名回复</string>
+    <string name="look_check">预览回复</string>
+    <string name="look_signed">把回复交给接收方。请直接核对两台设备上的指纹，不要通过转发回复的消息核对。</string>
+    <string name="look_copy_response">复制回复</string>
+    <string name="look_preview">配色：%1$s → %2$s</string>
+    <string name="look_compare">请在发送设备上核对这些字符：%1$s。都一致时，输入发送设备上显示的最后一组。</string>
+    <string name="look_last_group">最后四个字符</string>
+    <string name="look_trust_apply">信任并应用</string>
+    <string name="look_apply">应用配色</string>
+    <string name="look_done">已接受回复，没有传输连接设置。</string>
+    <string name="look_undo">恢复之前的配色</string>
+    <string name="look_error">交换未完成，请检查代码或发起新请求。</string>
+    <string name="look_conflict">本机配色已更改。请关闭此窗口，重新发起并预览交换。</string>
+</resources>

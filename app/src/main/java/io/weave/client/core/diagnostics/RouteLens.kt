@@ -59,6 +59,7 @@ object RouteLens {
         defaultTarget: RouteTarget?,
         preferences: NetworkPreferences,
         localRules: List<LocalRouteRule> = emptyList(),
+        usableGroups: Map<String, String> = emptyMap(),
     ): RouteLensResult {
         val rulesActive = mode == RoutingMode.RULE
         val ip = query.ip?.takeIf(String::isNotBlank) ?: numericHost(query.domain)
@@ -74,6 +75,9 @@ object RouteLens {
             safetyRule != null -> RouteTarget(RouteKind.BLOCK, "阻止")
             mode == RoutingMode.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
             appRoute != null -> appRoute.target
+            localRule?.groupId != null -> usableGroups[localRule.groupId]?.let {
+                RouteTarget(RouteKind.GROUP, it, groupId = localRule.groupId)
+            } ?: RouteTarget(RouteKind.BLOCK, "阻止")
             localRule?.action == LocalRuleAction.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
             localRule?.action == LocalRuleAction.REJECT -> RouteTarget(RouteKind.BLOCK, "阻止")
             defaultTarget != null -> defaultTarget
@@ -107,6 +111,7 @@ object RouteLens {
                     title = "最终出口",
                     state = when {
                         selected == null -> LensState.ATTENTION
+                        selected.kind == RouteKind.GROUP -> LensState.UNKNOWN
                         safetyRule == null && rulesActive && appRoute == null && localRule == null -> LensState.UNKNOWN
                         else -> LensState.VERIFIED
                     },
@@ -118,6 +123,10 @@ object RouteLens {
                 state = LensState.UNKNOWN,
                 detail = "安全拦截 > 应用规则 > 离线规则包 > 本地域名/IP规则 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认",
             ))
+            if (localRule != null && preferences.domesticDirect && targetKind != RouteKind.DIRECT) {
+                add(RouteLensCheck("GeoIP / Geosite", LensState.UNKNOWN,
+                    "本地规则先于地域直连；仅当两者都匹配时才覆盖。未查询地域库。"))
+            }
             add(dnsCheck(preferences))
             add(udpCheck(query, preferences))
             add(

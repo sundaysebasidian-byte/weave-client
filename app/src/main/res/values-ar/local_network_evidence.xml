@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">الاسم (اختياري)</string>
+    <string name="share_grant_rename">تغيير الاسم</string>
+    <string name="share_active_bytes">الاتصالات النشطة: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">تُحسب الاتصالات الحالية فقط دون الجلسات المنتهية. تشير — إلى نقص البيانات.</string>
+    <string name="tun_ip_saved">الإعداد المحفوظ: %1$s</string>
+    <string name="tun_ip_installed">المطبّق في VPN على Android: %1$s</string>
+    <string name="tun_ip_unavailable">المطبّق في VPN على Android: غير متاح</string>
+    <string name="tun_ip_differs">لم يُطبّق الإعداد المحفوظ على الاتصال الحالي.</string>
+    <string name="core_version_title">إصدار النواة</string>
+    <string name="core_version_pin">مراجعة المصدر المضمّنة: Mihomo</string>
+    <string name="core_version_read">قراءة إصدار النواة المشغّلة</string>
+    <string name="core_version_connect">اتصل عبر Weave لقراءة إصدار النواة المشغّلة.</string>
+    <string name="core_version_reading">تجري قراءة إصدار النواة…</string>
+    <string name="core_version_match">أبلغت النواة عن %1$s؛ يطابق المراجعة المضمّنة.</string>
+    <string name="core_version_different">أبلغت النواة عن %1$s؛ يختلف عن المراجعة المضمّنة.</string>
+    <string name="core_version_unavailable">إصدار النواة المشغّلة غير متاح.</string>
+    <string name="core_version_scope">تبلّغ النواة عن الإصدار بنفسها. هذا لا يتحقق من الملف الثنائي المحمّل.</string>
+</resources>

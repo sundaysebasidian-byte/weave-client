@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Tasker connection status</string>
+    <string name="tasker_status_scope">Allow the installed Tasker app (net.dinglisch.android.taskerm) to read only the VPN status. It cannot change profiles or connections. Only allow an app you trust.</string>
+    <string name="tasker_status_missing">Tasker is not installed.</string>
+    <string name="tasker_status_off">Access is off.</string>
+    <string name="tasker_status_on">Access is on until you revoke it or restart Android.</string>
+    <string name="tasker_status_query">In Tasker, use SQL Query → URI with column state. Leave Selection and Order By blank.</string>
+    <string name="tasker_status_copy">Copy URI</string>
+    <string name="tasker_status_allow">Allow read access</string>
+    <string name="tasker_status_revoke">Revoke access</string>
+    <string name="tasker_status_reading">Checking access…</string>
+    <string name="tasker_status_failed">Could not confirm the permission change.</string>
+</resources>

@@ -19,6 +19,7 @@
         android:required="false" />
 
     <queries>
+        <package android:name="net.dinglisch.android.taskerm" />
         <package android:name="com.github.kr328.clash" />
         <package android:name="com.github.kr328.clash.premium" />
         <package android:name="com.github.metacubex.clash" />
@@ -124,6 +125,14 @@
             android:name=".core.ipc.CoreControlService"
             android:process=":vpn"
             android:exported="false" />
+
+        <provider android:name=".core.ipc.TaskerStatusProvider"
+            android:authorities="${applicationId}.tasker-status"
+            android:exported="false"
+            android:grantUriPermissions="false"
+            android:process=":vpn">
+            <grant-uri-permission android:path="/status" />
+        </provider>
 
         <receiver android:name=".core.vpn.BootVpnReconnectReceiver" android:exported="false">
             <intent-filter>

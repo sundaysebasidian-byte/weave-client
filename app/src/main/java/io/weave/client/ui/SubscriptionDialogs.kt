@@ -1239,6 +1239,7 @@ internal fun SubscriptionManagerDialog(
                                     QualityMatrixEntry(row)
                                 }
                             }
+                            ManualScenarioPanel(subscription, nodes, health)
                             if (!vpnConnected && health.error == null) {
                                 Text(
                                     "连接 VPN 后可检测当前运行配置中的节点",

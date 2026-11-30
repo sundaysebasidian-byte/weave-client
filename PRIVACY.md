@@ -157,3 +157,7 @@ application data according to Android platform behavior.
 Do not post live subscription links, QR codes, node credentials, or traffic logs
 in a public issue. Use GitHub private vulnerability reporting for security
 problems as described in [`SECURITY.md`](SECURITY.md).
+
+**Optional local evidence.** Connection Insight is off by default. It counts only changes between visible foreground connection samples. Local history contains dates, bytes, observed row appearances and fixed route/rule categories. It does not contain destinations, app identifiers, connection IDs or rule contents. Appearances are not every connection, rule match or rejection. Turn it off to clear the archive. Expired days are pruned on access, and extending retention never restores expired days. Copied summaries contain only dates and counts.
+
+The private Hosts draft remains in memory and does not query, save, or apply DNS settings. A completed built-in resolver comparison can be saved manually; only its time, preset, transport and measured answers/attempts are stored, capped at 12 runs and seven days. Neither archive is backed up or shared.

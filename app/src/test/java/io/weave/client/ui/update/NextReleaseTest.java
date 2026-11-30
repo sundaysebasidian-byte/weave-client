@@ -21,6 +21,20 @@ public class NextReleaseTest {
         assertTrue(r.upgrades(LOCAL,110)); assertFalse(r.upgrades(r.version,111));
         assertFalse(r.upgrades(r.version,112)); assertFalse(r.upgrades("0.4.0-rc6",100));
     }
+    @Test public void publicStableNamingCanUpgradeExistingRc15() {
+        String tag = "weave-next-v0.4.0";
+        String asset = "Weave-Next-0.4.0-build122-arm64-v8a.apk";
+        String url = "https://github.com/" + NextRelease.REPO + "/releases/download/" + tag + "/" + asset;
+        assertTrue(NextRelease.allowedTag(tag, "0.4.0-rc15"));
+        NextRelease stable = NextRelease.parse(tag, false, false, "0.4.0-rc15", asset, DIGEST, 20_991_082, url);
+        assertNotNull(stable);
+        assertEquals("0.4.0", stable.version);
+        assertEquals(122, stable.build);
+        assertTrue(stable.upgrades("0.4.0-rc15", 121));
+        assertFalse(stable.upgrades("0.4.0", 122));
+        assertNull(NextRelease.parse(tag, false, true, "0.4.0-rc15", asset, DIGEST, 20_991_082, url));
+    }
+
     @Test public void rejectsOtherProductsAndUntrustedUrls() {
         for (String bad : new String[]{"windows-v0.4.0-rc5","v0.4.0-rc5",TAG + "/../foo",TAG + "-debug"})
             assertNull(parse(bad,APK,URL,DIGEST,1));

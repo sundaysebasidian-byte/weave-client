@@ -36,6 +36,7 @@ internal fun RoutingPresetsDialog(
     apply: (RoutingPresetSnapshot, RoutingPreset, (String?) -> Unit) -> Unit,
     close: () -> Unit,
 ) {
+    var yamlReview by remember { mutableStateOf(false) }
     val copy = rememberLaneACopy()
     val owned = rememberAppOwnedCopy()
     val scope = rememberCoroutineScope()
@@ -73,10 +74,12 @@ internal fun RoutingPresetsDialog(
     val target = source?.let(draft::resolve)
     val changes = if (current == null || target == null) emptyList() else current.active.changesTo(target)
 
+    if (yamlReview) { ExpertRoutingYamlDialog { yamlReview = false }; return }
     WeaveDialog(onDismissRequest = { if (!busy) close() },
         title = { Text(copy("路由方案"), translate = false) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !busy, onClick = { yamlReview = true }) { Text("检查路由 YAML") }
                 Text(copy("仅保存下列四项设置，不包含节点、密钥或完整配置。"), translate = false,
                     style = MaterialTheme.typography.bodySmall)
                 if (current != null && target != null) {

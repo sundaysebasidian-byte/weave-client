@@ -79,6 +79,7 @@ private fun localizeWeaveText(text: String, language: WeaveLanguage, locale: Sta
     if (depth >= MAX_TRANSLATION_DEPTH) return text
     locale?.lookupStatic(text)?.let { return it }
     subscriptionPolicyCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
+    routeReviewCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
     nodeReviewCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
     laneALocalize(text, locale?.languageTag ?: language.localeTag).takeIf { it != text }?.let { return it }
     translationTable(language)[text]?.let { return locale?.static(text) ?: it }

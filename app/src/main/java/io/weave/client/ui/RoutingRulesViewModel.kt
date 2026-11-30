@@ -161,9 +161,11 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
         value: String,
         action: LocalRuleAction,
         onComplete: (Boolean) -> Unit = {},
-    ) {
+    ) = addLocalRuleTarget(type, value, action, null, onComplete)
+
+    fun addLocalRuleTarget(type: LocalRuleType, value: String, action: LocalRuleAction, group: String?, onComplete: (Boolean) -> Unit) {
         val normalized = runCatching {
-            LocalRouteRuleValidator.normalize(LocalRouteRule(type = type, value = value, action = action))
+            LocalRouteRuleValidator.normalize(LocalRouteRule(type = type, value = value, action = action, groupId = group))
         }.getOrElse { error ->
             mutableLocalRouteRuleState.update { it.copy(error = error.message ?: "规则无效") }
             onComplete(false)

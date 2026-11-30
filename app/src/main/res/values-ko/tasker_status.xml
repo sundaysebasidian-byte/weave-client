@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Tasker 연결 상태</string>
+    <string name="tasker_status_scope">설치된 Tasker(net.dinglisch.android.taskerm)에 VPN 상태만 읽도록 허용합니다. 연결이나 프로필을 변경할 수 없습니다. 신뢰하는 앱에만 허용하세요.</string>
+    <string name="tasker_status_missing">Tasker가 설치되지 않았습니다.</string>
+    <string name="tasker_status_off">액세스가 꺼져 있습니다.</string>
+    <string name="tasker_status_on">권한을 취소하거나 Android를 재시작할 때까지 액세스할 수 있습니다.</string>
+    <string name="tasker_status_query">Tasker에서 SQL Query → URI를 선택하고 열 이름을 state로 설정하세요. 필터와 정렬은 비워 두세요.</string>
+    <string name="tasker_status_copy">URI 복사</string>
+    <string name="tasker_status_allow">읽기 허용</string>
+    <string name="tasker_status_revoke">액세스 취소</string>
+    <string name="tasker_status_reading">접근 권한 확인 중…</string>
+    <string name="tasker_status_failed">권한 변경을 확인하지 못했습니다.</string>
+</resources>

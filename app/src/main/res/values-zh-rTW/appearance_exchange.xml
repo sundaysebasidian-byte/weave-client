@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_exchange">交換配色</string>
+    <string name="look_scope">只手動交換配色。回覆有簽章，但未加密，取得回覆的人能看到配色與簽章公開金鑰。</string>
+    <string name="look_receive">接收配色</string>
+    <string name="look_send">傳送本機配色</string>
+    <string name="look_trusted">已信任的傳送者：%1$s</string>
+    <string name="look_revoke">撤銷信任</string>
+    <string name="look_send_help">貼上接收端的請求，只為目前的配色簽章。</string>
+    <string name="look_receive_help">將請求交給傳送端並保持視窗開啟，再將簽章回覆貼在這裡。</string>
+    <string name="look_copied">已複製</string>
+    <string name="look_copy_request">複製一次性請求</string>
+    <string name="look_request">接收端請求</string>
+    <string name="look_response">簽章回覆</string>
+    <string name="look_sign">簽署回覆</string>
+    <string name="look_check">預覽回覆</string>
+    <string name="look_signed">將回覆交給接收端。請直接核對兩台裝置上的指紋，不要透過轉寄回覆的訊息核對。</string>
+    <string name="look_copy_response">複製回覆</string>
+    <string name="look_preview">配色：%1$s → %2$s</string>
+    <string name="look_compare">請在傳送裝置上核對這些字元：%1$s。都相同時，輸入傳送裝置上顯示的最後一組。</string>
+    <string name="look_last_group">最後四個字元</string>
+    <string name="look_trust_apply">信任並套用</string>
+    <string name="look_apply">套用配色</string>
+    <string name="look_done">已接受回覆，未傳輸連線設定。</string>
+    <string name="look_undo">還原原本的配色</string>
+    <string name="look_error">交換未完成，請檢查代碼或送出新的請求。</string>
+    <string name="look_conflict">本機配色已變更。請關閉此視窗，重新發起並預覽交換。</string>
+</resources>

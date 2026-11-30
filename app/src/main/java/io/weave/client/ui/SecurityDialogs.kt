@@ -138,6 +138,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
+import io.weave.client.data.RecoveryEvidence
+import io.weave.client.data.localEvidence
 import io.weave.client.BuildConfig
 import io.weave.client.apps.InstalledApp
 import io.weave.client.core.diagnostics.LensState
@@ -321,15 +323,26 @@ internal fun RecoveryCenterDialog(
                 modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val evidence = state.localEvidence()
                 WeaveNotice(
-                    icon = if (state.safeMode) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
-                    title = if (state.safeMode) "安全模式已启用" else "运行状态可恢复",
-                    message = if (state.safeMode) {
-                        state.safeModeReason ?: "最近一次候选配置与旧配置均未能启动"
-                    } else {
-                        "失败的候选配置不会覆盖上一份可用配置；运行快照只保留在应用私有缓存中。"
+                    icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else Icons.Rounded.Info,
+                    message = stringResource(when (evidence) {
+                        RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
+                        RecoveryEvidence.SAFE -> R.string.local_recovery_safe
+                        RecoveryEvidence.RESTORED -> R.string.local_recovery_restored
+                        RecoveryEvidence.REJECTED -> R.string.local_recovery_rejected
+                        RecoveryEvidence.NO_UNDERLAY -> R.string.local_recovery_underlay
+                        RecoveryEvidence.NO_INTERFACE -> R.string.local_recovery_interface
+                        RecoveryEvidence.UNKNOWN -> R.string.local_recovery_unknown
+                        RecoveryEvidence.PAST -> R.string.local_recovery_past
+                        RecoveryEvidence.EMPTY -> R.string.local_recovery_empty
+                    }),
+                    tone = when {
+                        state.safeMode -> WeaveStatusTone.CRITICAL
+                        state.failureCount > 0 -> WeaveStatusTone.CAUTION
+                        else -> WeaveStatusTone.NEUTRAL
                     },
-                    tone = if (state.safeMode) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
+                    translateMessage = false,
                 )
                 WeaveToolSection {
                     Text(
@@ -337,9 +350,6 @@ internal fun RecoveryCenterDialog(
                         fontSize = 13.sp,
                         style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                     )
-                    state.lastFailure?.let {
-                        Text("最近失败：$it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
                     state.lastHealthyRevision?.let {
                         Text("最近可用快照：$it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }

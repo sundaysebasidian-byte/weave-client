@@ -1,6 +1,8 @@
 package io.weave.client.core.engine
 
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.BuildConfig
+import io.weave.client.core.diagnostics.matchesBundledCoreStamp
 import io.weave.client.core.bridge.NativeBridge
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.PrivateCoreConnections
@@ -41,6 +43,7 @@ class DnsPathNativeIntegrationTest {
                 NativeBridge.initialize(context).getOrThrow()
                 NativeProfileFile(context.cacheDir).withProfile(yaml) { NativeBridge.loadConfiguration(it).getOrThrow() }
                 val controller = CoreApi(context)
+                assertTrue(matchesBundledCoreStamp(BuildConfig.BUNDLED_MIHOMO_COMMIT, checkNotNull(controller.reportedMihomoRevision())))
                 for (ipv6 in listOf(false, true)) {
                     val path = controller.probeActiveDns(ipv6)
                     assertTrue(path.answered)

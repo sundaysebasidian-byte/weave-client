@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasker_status_title">Tasker の接続ステータス</string>
+    <string name="tasker_status_scope">インストール済みの Tasker（net.dinglisch.android.taskerm）に VPN 状態の読み取りだけを許可します。接続やプロファイルは変更できません。信頼するアプリにだけ許可してください。</string>
+    <string name="tasker_status_missing">Tasker がインストールされていません。</string>
+    <string name="tasker_status_off">アクセスは無効です。</string>
+    <string name="tasker_status_on">アクセスは取り消し、または Android を再起動するまで有効です。</string>
+    <string name="tasker_status_query">Tasker で SQL Query → URI を選び、列名を state に設定します。絞り込みと並べ替えは空欄にします。</string>
+    <string name="tasker_status_copy">URI をコピー</string>
+    <string name="tasker_status_allow">読み取りを許可</string>
+    <string name="tasker_status_revoke">アクセスを取り消す</string>
+    <string name="tasker_status_reading">アクセスを確認中…</string>
+    <string name="tasker_status_failed">権限の変更を確認できませんでした。</string>
+</resources>

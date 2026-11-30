@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val mihomoCommit = providers.fileContents(layout.projectDirectory.file("../core-lock.properties")).asText.map { lock ->
+    Properties().apply { lock.reader().use(::load) }.getProperty("mihomo.commit").also { commit ->
+        require(commit != null && commit.matches(Regex("[0-9a-f]{40}"))) { "Invalid mihomo.commit in core-lock.properties" }
+    }
+}.get()
 
 val isolatedDeviceTest = providers.gradleProperty("weaveDeviceTest").orNull == "true"
 
@@ -14,8 +22,10 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 121
-        versionName = "0.4.0-rc15"
+        versionCode = 122
+        versionName = "0.4.0"
+
+        buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

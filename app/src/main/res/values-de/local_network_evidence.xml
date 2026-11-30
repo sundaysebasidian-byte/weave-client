@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">Name (optional)</string>
+    <string name="share_grant_rename">Umbenennen</string>
+    <string name="share_active_bytes">Aktive Verbindungen: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">Nur aktuelle Verbindungen, ohne beendete Sitzungen. — steht für unvollständige Daten.</string>
+    <string name="tun_ip_saved">Gespeicherte Einstellung: %1$s</string>
+    <string name="tun_ip_installed">In Android-VPN aktiv: %1$s</string>
+    <string name="tun_ip_unavailable">In Android-VPN aktiv: nicht verfügbar</string>
+    <string name="tun_ip_differs">Die gespeicherte Einstellung ist in dieser Verbindung nicht aktiv.</string>
+    <string name="core_version_title">Kernversion</string>
+    <string name="core_version_pin">Quellrevision des Pakets: Mihomo</string>
+    <string name="core_version_read">Laufenden Kern abfragen</string>
+    <string name="core_version_connect">Zum Abfragen zuerst Weave verbinden.</string>
+    <string name="core_version_reading">Laufender Kern wird abgefragt…</string>
+    <string name="core_version_match">Der Kern meldet %1$s; entspricht der Paketrevision.</string>
+    <string name="core_version_different">Der Kern meldet %1$s; weicht von der Paketrevision ab.</string>
+    <string name="core_version_unavailable">Laufende Version nicht verfügbar.</string>
+    <string name="core_version_scope">Die Angabe stammt vom Kern. Sie verifiziert nicht die geladene Binärdatei.</string>
+</resources>

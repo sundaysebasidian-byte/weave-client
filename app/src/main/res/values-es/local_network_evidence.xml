@@ -1,0 +1,19 @@
+<resources>
+    <string name="share_grant_label">Nombre (opcional)</string>
+    <string name="share_grant_rename">Cambiar nombre</string>
+    <string name="share_active_bytes">Conexiones activas: %1$d · ↑ %2$s · ↓ %3$s</string>
+    <string name="share_counter_scope">Solo conexiones actuales, sin sesiones cerradas. — indica datos incompletos.</string>
+    <string name="tun_ip_saved">Preferencia guardada: %1$s</string>
+    <string name="tun_ip_installed">Aplicada en Android VPN: %1$s</string>
+    <string name="tun_ip_unavailable">Aplicada en Android VPN: no disponible</string>
+    <string name="tun_ip_differs">La preferencia guardada no se usa en esta conexión.</string>
+    <string name="core_version_title">Versión del núcleo</string>
+    <string name="core_version_pin">Revisión fuente incluida: Mihomo</string>
+    <string name="core_version_read">Consultar el núcleo en ejecución</string>
+    <string name="core_version_connect">Conecta Weave para consultar el núcleo en ejecución.</string>
+    <string name="core_version_reading">Consultando el núcleo…</string>
+    <string name="core_version_match">El núcleo informa %1$s; coincide con la revisión incluida.</string>
+    <string name="core_version_different">El núcleo informa %1$s; difiere de la revisión incluida.</string>
+    <string name="core_version_unavailable">Revisión en ejecución no disponible.</string>
+    <string name="core_version_scope">El núcleo declara su propia revisión. No se verifica el binario cargado.</string>
+</resources>
