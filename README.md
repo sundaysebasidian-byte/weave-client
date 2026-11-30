@@ -15,9 +15,9 @@
   <a href="https://github.com/sundaysebasidian-byte/weave-client/issues">反馈问题</a>
 </p>
 
-> **已发布：Weave Next v0.4.0（Build 122）· 稳定版。** 适用于 Android ARM64，采用生产签名。[查看各平台更新日志](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-4-0)。
+> **已发布：Weave Next v0.4.1。** 适用于 Android ARM64，采用原生产签名。[下载新版](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.1) · [查看更新日志](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-4-1-notes)。
 >
-> 复现 v0.4.0 安装包请使用 [v0.4.0 标签](https://github.com/sundaysebasidian-byte/weave-client/tree/weave-next-v0.4.0)。源码分支上的新功能不代表已进入公开安装包。
+> 复现 v0.4.1 安装包请使用 [v0.4.1 标签](https://github.com/sundaysebasidian-byte/weave-client/tree/weave-next-v0.4.1)。源码分支上的新功能不代表已进入公开安装包。
 
 ![Weave 八种主题配色展示](docs/images/themes.png)
 
