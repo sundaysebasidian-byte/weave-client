@@ -34,10 +34,11 @@ class ProbeHistoryJourneyTest {
         check(archive.consent() == null)
         val node = ProxyNode("history-fixture-node", "Fixture", "", "history-fixture", "http", null)
         val checkTime = mutableStateOf<Long?>(null)
+        val show = mutableStateOf(true)
         fun selected(days: Int) = runCatching { compose.onNodeWithTag("probe-retain-$days").assertIsSelected() }.isSuccess
         try {
             compose.setContent { WeaveTheme {
-                NodeProbeHistoryDialog(node.subscriptionId, node, checkTime.value) {}
+                if (show.value) NodeProbeHistoryDialog(node.subscriptionId, node, checkTime.value) { show.value = false }
             } }
             compose.waitUntil(15_000) { selected(0) }
             compose.onNodeWithTag("probe-retain-7").performClick()
@@ -58,6 +59,8 @@ class ProbeHistoryJourneyTest {
             }.isSuccess }
             archive.record(token, day, day, now, node.subscriptionId, measured, listOf(node))
             assertTrue(archive.daily(day, now, node.subscriptionId, node.id)!!.isEmpty())
+            compose.onNodeWithTag("probe-history-close").performClick()
+            compose.onNodeWithTag("probe-history-close").assertDoesNotExist()
         } finally {
             archive.configure(0, AndroidProbeHistory.today())
         }

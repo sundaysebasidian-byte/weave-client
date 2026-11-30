@@ -73,60 +73,87 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
             } finally { busy = false }
         }
     }
+    // Show confirmation in the same window so manual clear does not stack two
+    // dialog compositions that can be disposed during the same frame.
+    val pendingRemoval = removal
     WeaveDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text(NodeDisplayName.core(node.name), translate = false) },
+        onDismissRequest = { if (pendingRemoval != null) removal = null else if (!busy) close() },
+        title = {
+            if (pendingRemoval == null) Text(NodeDisplayName.core(node.name), translate = false)
+            else Text(stringResource(if (pendingRemoval == HistoryRemoval.CLEAR)
+                R.string.probe_history_clear else R.string.probe_history_off), translate = false)
+        },
         confirmButton = {
-            TextButton(onClick = close, enabled = !busy) { Text("关闭") }
+            if (pendingRemoval == null) {
+                TextButton(onClick = close, enabled = !busy, modifier = Modifier.testTag("probe-history-close")) { Text("关闭") }
+            } else {
+                TextButton(onClick = {
+                    removal = null
+                    update {
+                        val today = AndroidProbeHistory.today()
+                        if (pendingRemoval == HistoryRemoval.CLEAR) archive.clear(today) else archive.configure(0, today)
+                    }
+                }, modifier = Modifier.testTag("probe-confirm-clear")) {
+                    Text(stringResource(if (pendingRemoval == HistoryRemoval.CLEAR)
+                        R.string.probe_history_clear else R.string.probe_history_off), translate = false)
+                }
+            }
+        },
+        dismissButton = {
+            if (pendingRemoval != null) TextButton(onClick = { removal = null }) { Text("取消") }
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).testTag("node-probe-history"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val current = view
-                when {
-                    failed -> {
-                        Text(stringResource(R.string.probe_history_error), translate = false)
-                        TextButton(onClick = { failed = false; refresh++ }) { Text("重试") }
-                    }
-                    current == null || busy -> CircularProgressIndicator()
-                    else -> {
-                        Text(stringResource(R.string.probe_history_scope), translate = false)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (days in listOf(0, 1, 7)) {
-                                val label = when (days) {
-                                    0 -> R.string.probe_history_off
-                                    1 -> R.string.probe_history_day
-                                    else -> R.string.probe_history_week
-                                }
-                                FilterChip(
-                                    selected = current.retention == days,
-                                    onClick = {
-                                        if (current.retention != days) {
-                                            if (days == 0) removal = HistoryRemoval.DISABLE
-                                            else update { archive.configure(days, AndroidProbeHistory.today()) }
-                                        }
-                                    },
-                                    label = { Text(stringResource(label), translate = false) },
-                                    modifier = Modifier.testTag("probe-retain-$days"),
-                                )
-                            }
+            if (pendingRemoval != null) {
+                Text(stringResource(R.string.probe_history_delete_warning), translate = false)
+            } else {
+                Column(Modifier.verticalScroll(rememberScrollState()).testTag("node-probe-history"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val current = view
+                    when {
+                        failed -> {
+                            Text(stringResource(R.string.probe_history_error), translate = false)
+                            TextButton(onClick = { failed = false; refresh++ }) { Text("重试") }
                         }
-                        if (current.retention == 0) {
-                            Text(stringResource(R.string.probe_history_off_detail), translate = false,
-                                style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            for (entry in current.rows) {
-                                Column(Modifier.testTag("probe-day-${entry.day}")) {
-                                    Text(LocalDate.ofEpochDay(entry.day).toString(), translate = false,
-                                        style = MaterialTheme.typography.labelMedium)
-                                    Text(stringResource(R.string.probe_history_counts, entry.runs, entry.successes,
-                                        entry.attempts, entry.median?.toString() ?: "—"), translate = false,
-                                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                        current == null || busy -> CircularProgressIndicator()
+                        else -> {
+                            Text(stringResource(R.string.probe_history_scope), translate = false)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (days in listOf(0, 1, 7)) {
+                                    val label = when (days) {
+                                        0 -> R.string.probe_history_off
+                                        1 -> R.string.probe_history_day
+                                        else -> R.string.probe_history_week
+                                    }
+                                    FilterChip(
+                                        selected = current.retention == days,
+                                        onClick = {
+                                            if (current.retention != days) {
+                                                if (days == 0) removal = HistoryRemoval.DISABLE
+                                                else update { archive.configure(days, AndroidProbeHistory.today()) }
+                                            }
+                                        },
+                                        label = { Text(stringResource(label), translate = false) },
+                                        modifier = Modifier.testTag("probe-retain-$days"),
+                                    )
                                 }
                             }
-                            if (current.rows.isEmpty()) Text(stringResource(R.string.probe_history_empty), translate = false)
-                            TextButton(onClick = { removal = HistoryRemoval.CLEAR }, modifier = Modifier.testTag("probe-clear")) {
-                                Text(stringResource(R.string.probe_history_clear), translate = false)
+                            if (current.retention == 0) {
+                                Text(stringResource(R.string.probe_history_off_detail), translate = false,
+                                    style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                for (entry in current.rows) {
+                                    Column(Modifier.testTag("probe-day-${entry.day}")) {
+                                        Text(LocalDate.ofEpochDay(entry.day).toString(), translate = false,
+                                            style = MaterialTheme.typography.labelMedium)
+                                        Text(stringResource(R.string.probe_history_counts, entry.runs, entry.successes,
+                                            entry.attempts, entry.median?.toString() ?: "—"), translate = false,
+                                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                                    }
+                                }
+                                if (current.rows.isEmpty()) Text(stringResource(R.string.probe_history_empty), translate = false)
+                                TextButton(onClick = { removal = HistoryRemoval.CLEAR }, modifier = Modifier.testTag("probe-clear")) {
+                                    Text(stringResource(R.string.probe_history_clear), translate = false)
+                                }
                             }
                         }
                     }
@@ -134,22 +161,4 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
             }
         },
     )
-    removal?.let { action ->
-        val label = if (action == HistoryRemoval.CLEAR) R.string.probe_history_clear else R.string.probe_history_off
-        WeaveDialog(
-            onDismissRequest = { removal = null },
-            title = { Text(stringResource(label), translate = false) },
-            text = { Text(stringResource(R.string.probe_history_delete_warning), translate = false) },
-            dismissButton = { TextButton(onClick = { removal = null }) { Text("取消") } },
-            confirmButton = {
-                TextButton(onClick = {
-                    removal = null
-                    update {
-                        val today = AndroidProbeHistory.today()
-                        if (action == HistoryRemoval.CLEAR) archive.clear(today) else archive.configure(0, today)
-                    }
-                }, modifier = Modifier.testTag("probe-confirm-clear")) { Text(stringResource(label), translate = false) }
-            },
-        )
-    }
 }
