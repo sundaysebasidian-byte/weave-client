@@ -41,3 +41,7 @@ this is not legal or security certification.
 and reviewed documentation. The published binary's fixed corresponding Weave source
 remains the immutable `v0.4.0-rc4` tag at
 `908fbc16465a0495c5b28ece9b38b39e7ff0e3e8`.
+
+Android policy-pack verification uses [Bouncy Castle Java 1.87](https://www.bouncycastle.org/download/bouncy-castle-java/)
+via `org.bouncycastle:bcprov-jdk18on:1.87`. Its [MIT-based license](https://www.bouncycastle.org/about/license/)
+is retained in the upstream artifact. Only the lightweight Ed25519 verifier is called; no provider is installed.

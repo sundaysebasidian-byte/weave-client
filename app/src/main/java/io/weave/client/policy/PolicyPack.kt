@@ -7,10 +7,6 @@ import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.security.SecretBox
 import java.io.File
 import java.security.MessageDigest
-import java.security.PublicKey
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -234,18 +230,9 @@ object PolicyPackCodec {
         return json.toString()
     }
 
-    private fun verifySignature(signature: JSONObject, payload: ByteArray): Boolean = runCatching {
-        require(signature.optString("algorithm") == "Ed25519")
-        val publicKey = Base64.getDecoder().decode(signature.optString("publicKey"))
-        val signatureBytes = Base64.getDecoder().decode(signature.optString("value"))
-        val key: PublicKey = java.security.KeyFactory.getInstance("Ed25519")
-            .generatePublic(X509EncodedKeySpec(publicKey))
-        Signature.getInstance("Ed25519").run {
-            initVerify(key)
-            update(payload)
-            verify(signatureBytes)
-        }
-    }.getOrDefault(false)
+    private fun verifySignature(signature: JSONObject, payload: ByteArray): Boolean =
+        signature.optString("algorithm") == "Ed25519" &&
+            PolicyEd25519.verify(signature.optString("publicKey"), signature.optString("value"), payload)
 
     private fun validateValue(type: PolicyRuleType, value: String, index: Int) {
         require(value.isNotBlank() && value.length <= 253) { "第 ${index + 1} 条规则值无效" }

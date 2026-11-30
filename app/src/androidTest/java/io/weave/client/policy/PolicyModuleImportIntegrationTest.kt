@@ -60,6 +60,11 @@ class PolicyModuleImportIntegrationTest {
     @Test fun higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack() {
         withStore { store ->
             val v1 = signed(1)
+            val invalid = v1.copy(signatureValue = "A" + checkNotNull(v1.signatureValue).drop(1))
+            val wrongPayload = v1.copy(name = "Different fixture")
+            for (pack in listOf(invalid, wrongPayload)) {
+                assertThrows(PolicyPackException::class.java) { PolicyPackCodec.decode(PolicyPackCodec.encode(pack)) }
+            }
             val first = store.previewImport(v1)
             assertNull(first.previous)
             assertNotNull(first.signerFingerprint)

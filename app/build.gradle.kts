@@ -166,6 +166,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // Verify APK bytes independently; PackageManager archive parsing does not verify them.
     implementation("com.android.tools.build:apksig:9.2.0")
+    // RFC 8032 policy verification must work even when Android provides no Ed25519 JCA services.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

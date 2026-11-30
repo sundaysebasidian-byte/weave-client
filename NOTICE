@@ -20,6 +20,8 @@ release coordinate and artifact hashes are in geodata-lock.properties.
 AndroidX, ZXing and SnakeYAML components are licensed under Apache-2.0. The Android
 preview does not bundle Google Play services or ML Kit runtime artifacts;
 camera QR decoding uses the system camera preview and the bundled ZXing core.
+Android policy-pack verification uses the Bouncy Castle Java lightweight library
+under the Bouncy Castle (MIT-based) license; see THIRD_PARTY.md.
 Additional project roles and links are listed in THIRD_PARTY.md. The RC107 Android delivery includes generated runtime Maven and native Go module
 inventories, preserved upstream license/NOTICE files, inherited POM license
 declarations, Go runtime licensing and libyuv BSD attribution used by CameraX.
