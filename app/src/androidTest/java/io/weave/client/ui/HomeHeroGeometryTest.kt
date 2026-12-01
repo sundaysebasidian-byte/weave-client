@@ -22,6 +22,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -226,6 +228,52 @@ class HomeHeroGeometryTest {
         show("disconnected-core-missing")
         heroAction("连接").assertIsNotEnabled()
         assertEquals(3, connects)
+    }
+
+    @Test
+    fun narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont() {
+        val notice = "Fixture: a separate operation is pending"
+        val host = androidx.compose.material3.SnackbarHostState()
+        val state = mutableStateOf(HomeFixtures.byName("connecting").state)
+        var taps = 0
+        var picks = 0
+        compose.setContent {
+            Box(Modifier.requiredWidth(320.dp).fillMaxHeight()) {
+                FixtureShell(fontScale = 1.6f) {
+                    HomeScreen(
+                        onScrolling = {}, state = state.value, onConnect = { taps++ },
+                        onModeSelected = {}, onDefaultRouteClick = { picks++ }, onMoreClick = {},
+                        onIpQuality = {}, contentPadding = PaddingValues(0.dp), snackbar = host,
+                    )
+                    androidx.compose.runtime.LaunchedEffect(host) {
+                        host.showSnackbar(notice, duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+                    }
+                }
+            }
+        }
+        val capsule = compose.onNodeWithTag("home-capsule")
+        val primary = compose.onNodeWithTag("home-primary-action")
+        val picker = compose.onNodeWithTag("home-exit-choice")
+        val message = compose.onNodeWithText(notice)
+        fun checkClear() {
+            message.assertIsDisplayed()
+            assertTrue("feedback must end above the stacked capsule",
+                message.fetchSemanticsNode().boundsInRoot.bottom <= capsule.fetchSemanticsNode().boundsInRoot.top)
+            picker.performTouchInput { click(center) }
+        }
+        checkClear()
+        primary.assertIsNotEnabled()
+        for (fixture in listOf("connected-unverified", "error-with-message")) {
+            compose.runOnIdle { state.value = HomeFixtures.byName(fixture).state }
+            checkClear()
+            primary.assertIsEnabled().performTouchInput { click(center) }
+        }
+        compose.runOnIdle {
+            assertEquals(3, picks)
+            assertEquals(2, taps)
+            host.currentSnackbarData?.dismiss()
+        }
+        compose.onNodeWithText("Fixture: configuration rejected").assertExists()
     }
 
     @Test

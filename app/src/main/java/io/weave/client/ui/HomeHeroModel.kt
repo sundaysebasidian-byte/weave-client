@@ -204,7 +204,7 @@ internal fun heroIssue(state: DashboardState): HeroIssue? = when {
         }
         HeroIssue(
             kind = HeroIssueKind.CONNECTION_FAILED,
-            message = state.statusMessage?.takeIf { it.isNotBlank() } ?: fallback,
+            message = state.connectionFailure?.takeIf { it.isNotBlank() } ?: fallback,
             offersExitChange = readiness != ExitReadiness.NOT_USED,
         )
     }

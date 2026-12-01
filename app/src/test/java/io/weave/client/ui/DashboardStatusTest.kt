@@ -37,6 +37,17 @@ class DashboardStatusTest {
         assertEquals(current.copy(statusMessage = null), state.value)
     }
 
+    @Test fun dismissingAnUnrelatedNoticePreservesTheActualConnectionFailure() {
+        val failed = DashboardState(
+            connectionState = io.weave.client.domain.ConnectionState.ERROR, coreAvailable = true,
+            connectionFailure = "fixture: tunnel stopped", statusMessage = "unrelated",
+        )
+        val state = MutableStateFlow(failed)
+        assertEquals(failed.connectionFailure, heroIssue(state.value)?.message)
+        state.clearDisplayedStatus("unrelated")
+        assertEquals(failed.connectionFailure, heroIssue(state.value)?.message)
+    }
+
     @Test fun staleCompletionIsANoopWhenNothingIsPending() {
         val current = DashboardState(coreAvailable = true)
         val state = MutableStateFlow(current)

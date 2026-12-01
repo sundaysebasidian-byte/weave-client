@@ -67,7 +67,7 @@ class ProductExperienceUiTest {
         var retries = 0
         var selected = 0
         home(DashboardState(connectionState = ConnectionState.ERROR, coreAvailable = true,
-            statusMessage = "Fixture: configuration rejected"),
+            connectionFailure = "Fixture: configuration rejected"),
             onConnect = { retries++ }, onExit = { selected++ })
         compose.onNodeWithText("Fixture: configuration rejected").assertIsDisplayed()
         compose.onNodeWithContentDescription(label("重试连接")).performClick()

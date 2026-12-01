@@ -38,6 +38,7 @@
         <item quantity="many">Не удалось обновить %1$d подписок. Предыдущие версии сохранены.</item>
         <item quantity="other">Не удалось обновить %1$d подписки. Предыдущие версии сохранены.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">Не удалось открыть окно выбора файлов. Оно может быть недоступно или заблокировано настройками устройства.</string>
     <string name="app_picker_title">Выбрать приложение</string>
     <string name="app_picker_search">Поиск по имени или пакету приложения</string>
     <string name="app_picker_empty">Подходящие приложения не найдены</string>

@@ -342,4 +342,5 @@ data class DashboardState(
     val statusMessage: String? = null,
     val networkPathStatus: NetworkPathStatus = NetworkPathStatus.INACTIVE,
     val hasUsableSubscription: Boolean? = null,
+    val connectionFailure: String? = null,
 )

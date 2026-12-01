@@ -36,6 +36,7 @@
         <item quantity="one">%1$d सदस्यता अपडेट नहीं हो सकी। पिछला वर्शन रखा गया है।</item>
         <item quantity="other">%1$d सदस्यताएँ अपडेट नहीं हो सकीं। पिछले वर्शन रखे गए हैं।</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">फ़ाइल चुनने वाला टूल नहीं खुल सका। हो सकता है कि यह उपलब्ध न हो या डिवाइस की सेटिंग ने इसे ब्लॉक कर दिया हो।</string>
     <string name="app_picker_title">ऐप चुनें</string>
     <string name="app_picker_search">ऐप या पैकेज के नाम से खोजें</string>
     <string name="app_picker_empty">मिलता-जुलता ऐप नहीं मिला</string>

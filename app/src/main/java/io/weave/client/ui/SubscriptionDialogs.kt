@@ -6,6 +6,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -222,6 +223,7 @@ internal fun dispatchSubscriptionSource(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ImportSubscriptionDialog(
     state: SubscriptionImportState,
@@ -263,12 +265,25 @@ internal fun ImportSubscriptionDialog(
     ) { uri ->
         uri?.let { onImportQrImage(name, it) }
     }
+    var pickerUnavailable by remember { mutableStateOf(false) }
+    fun launchDocumentPicker(open: () -> Unit) {
+        scannerError = null
+        pickerUnavailable = false
+        try {
+            open()
+        } catch (_: ActivityNotFoundException) {
+            pickerUnavailable = true
+        } catch (_: SecurityException) {
+            pickerUnavailable = true
+        }
+    }
+    fun chooseFile() = launchDocumentPicker { filePicker.launch(SUBSCRIPTION_FILE_TYPES) }
+    val warning = if (pickerUnavailable) stringResource(R.string.subscription_file_picker_unavailable)
+        else state.error ?: scannerError
     // Only an explicit, unconsumed tile tap can open a source outside the dialog.
     val currentRunning by rememberUpdatedState(state.running)
     LaunchedEffect(startWith) {
-        dispatchSubscriptionSource(startWith, currentRunning, consumeStartWith, ::launchCamera) {
-            filePicker.launch(SUBSCRIPTION_FILE_TYPES)
-        }
+        dispatchSubscriptionSource(startWith, currentRunning, consumeStartWith, ::launchCamera, ::chooseFile)
     }
     if (showScanner) {
         LiveQrScanner(onDismiss = { showScanner = false }, onResult = { value ->
@@ -281,7 +296,10 @@ internal fun ImportSubscriptionDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加订阅", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     "支持 HTTPS、URI/Base64、Clash YAML、sing-box JSON、二维码和本地文件；内容仅在本机校验并用 Android Keystore 加密保存。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -301,19 +319,27 @@ internal fun ImportSubscriptionDialog(
                     label = { Text("订阅链接或节点文本") },
                     singleLine = true,
                     enabled = !state.running,
-                    isError = state.error != null || scannerError != null,
-                    supportingText = (state.error ?: scannerError)?.let { error ->
-                        { Text(error, color = MaterialTheme.colorScheme.error) }
+                    isError = warning != null,
+                    supportingText = warning?.let { error ->
+                        {
+                            Text(
+                                error,
+                                modifier = if (pickerUnavailable) Modifier.testTag("subscription-file-picker-unavailable") else Modifier,
+                                color = MaterialTheme.colorScheme.error,
+                                translate = !pickerUnavailable,
+                            )
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextButton(
                         onClick = {
                             scannerError = null
+                            pickerUnavailable = false
                             launchCamera()
                         },
                         enabled = !state.running,
@@ -324,8 +350,7 @@ internal fun ImportSubscriptionDialog(
                     }
                     TextButton(
                         onClick = {
-                            scannerError = null
-                            qrImagePicker.launch(arrayOf("image/*"))
+                            launchDocumentPicker { qrImagePicker.launch(arrayOf("image/*")) }
                         },
                         enabled = !state.running,
                     ) {
@@ -338,7 +363,7 @@ internal fun ImportSubscriptionDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onImport(name, url) },
+                onClick = { pickerUnavailable = false; onImport(name, url) },
                 enabled = url.isNotBlank() && !state.running,
             ) {
                 if (state.running) {
@@ -352,13 +377,8 @@ internal fun ImportSubscriptionDialog(
             }
         },
         dismissButton = {
-            Row {
-                TextButton(
-                    onClick = {
-                        filePicker.launch(SUBSCRIPTION_FILE_TYPES)
-                    },
-                    enabled = !state.running,
-                ) {
+            FlowRow {
+                TextButton(onClick = ::chooseFile, enabled = !state.running) {
                     Text("选择文件")
                 }
                 TextButton(onClick = onDismiss, enabled = !state.running) {
@@ -893,6 +913,7 @@ internal fun SubscriptionManagerDialog(
     }
     val orderedNodes = rememberFilteredPickerNodes(rememberRankedPickerNodes(nodes, healthByName), nodeQuery)
     val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
+    var pickerUnavailable by remember(subscription.id) { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -1077,33 +1098,41 @@ internal fun SubscriptionManagerDialog(
                                 ) {
                                     TextButton(
                                         onClick = {
-                                            filePicker.launch(
-                                                arrayOf(
-                                                    "text/*",
-                                                    "application/json",
-                                                    "application/yaml",
-                                                    "application/x-yaml",
-                                                    "application/octet-stream",
-                                                ),
-                                            )
+                                            pickerUnavailable = false
+                                            try {
+                                                filePicker.launch(
+                                                    arrayOf(
+                                                        "text/*",
+                                                        "application/json",
+                                                        "application/yaml",
+                                                        "application/x-yaml",
+                                                        "application/octet-stream",
+                                                    ),
+                                                )
+                                            } catch (_: ActivityNotFoundException) {
+                                                pickerUnavailable = true
+                                            } catch (_: SecurityException) {
+                                                pickerUnavailable = true
+                                            }
                                         },
                                         enabled = !state.running,
                                     ) {
                                         Text("选择文件替换")
                                     }
                                     Button(
-                                        onClick = { onReplaceRemote(name, sourceUrl) },
+                                        onClick = { pickerUnavailable = false; onReplaceRemote(name, sourceUrl) },
                                         enabled = !state.running && sourceUrl.isNotBlank(),
                                     ) {
                                         Text("更新远程订阅")
                                     }
                                 }
                                 }
-                                state.error?.let { error ->
+                                (if (pickerUnavailable) stringResource(R.string.subscription_file_picker_unavailable) else state.error)?.let { error ->
                                     Text(
                                         error,
                                         color = MaterialTheme.colorScheme.error,
                                         fontSize = 12.sp,
+                                        translate = !pickerUnavailable,
                                     )
                             }
                             if (state.running) {

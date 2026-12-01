@@ -37,6 +37,7 @@
         <item quantity="one">%1$d subscription could not be refreshed. Its previous version was kept.</item>
         <item quantity="other">%1$d subscriptions could not be refreshed. Their previous versions were kept.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">Could not open the file picker. It may be unavailable or blocked by your device settings.</string>
     <string name="app_picker_title">Choose an app</string>
     <string name="app_picker_search">Search by app or package name</string>
     <string name="app_picker_empty">No matching launcher apps</string>

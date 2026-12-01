@@ -531,6 +531,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                     it.copy(
                         connectionState = runtime.state,
                         networkPathStatus = runtime.pathStatus,
+                        connectionFailure = runtime.message.takeIf { runtime.state == ConnectionState.ERROR },
                         statusMessage = newMessage ?: it.statusMessage,
                     )
                 }

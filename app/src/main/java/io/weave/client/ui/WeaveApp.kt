@@ -832,7 +832,7 @@ fun WeaveApp(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
-            snackbarHost = { WeaveSnackbarHost(snackbar) },
+            snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
             bottomBar = {
                 WeaveNavigationDock(
                     destinations = visibleDestinations,
@@ -911,6 +911,7 @@ fun WeaveApp(
                     onMoreClick = { showConnectionActions = true },
                     onIpQuality = { showNetworkPrivacyCenter = true },
                     contentPadding = innerPadding,
+                    snackbar = snackbar.takeIf { destination == Destination.HOME },
                     onImport = ::openImport,
                 )
             }

@@ -632,7 +632,7 @@ class WeaveVpnService : VpnService() {
             lastSuccessfulRuntime = prepared
             runCatching { settingsStore.setResumableConnection(true) { !shutdownRequested } }
             recoveryVault.recordHealthy("${prepared.assembled.usableSubscriptions} subscriptions")
-            publishConnected(prepared, "安全代理已连接", tunGeneration)
+            publishConnected(prepared, null, tunGeneration)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -886,7 +886,7 @@ class WeaveVpnService : VpnService() {
         if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
     }
 
-    private fun publishConnected(prepared: PreparedRuntime, message: String, tunGeneration: Long) {
+    private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long) {
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
         } else {

@@ -35,6 +35,7 @@
     <plurals name="update_failed_body">
         <item quantity="other">구독 %1$d개를 업데이트하지 못했습니다. 이전 버전을 유지합니다.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">파일 선택기를 열 수 없습니다. 사용할 수 없거나 기기 설정에서 차단되었을 수 있습니다.</string>
     <string name="app_picker_title">앱 선택</string>
     <string name="app_picker_search">앱 이름 또는 패키지 이름으로 검색</string>
     <string name="app_picker_empty">일치하는 런처 앱이 없습니다</string>

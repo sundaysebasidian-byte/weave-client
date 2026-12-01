@@ -35,6 +35,7 @@
     <plurals name="update_failed_body">
         <item quantity="other">%1$d 個訂閱未能重新整理，已保留原版本。</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">無法開啟檔案選擇器。它可能無法使用，或已被裝置設定封鎖。</string>
     <string name="app_picker_title">選擇應用程式</string>
     <string name="app_picker_search">搜尋應用程式或套件名稱</string>
     <string name="app_picker_empty">沒有符合的啟動器應用程式</string>

@@ -47,7 +47,7 @@ class HomeMotionReelTest {
                                             NetworkPathStatus.TUN_READY else NetworkPathStatus.INACTIVE,
                                         downloadBytesPerSecond = if (state == ConnectionState.CONNECTED) traffic.longValue else 0L,
                                         uploadBytesPerSecond = if (state == ConnectionState.CONNECTED) traffic.longValue / 9 else 0L,
-                                        statusMessage = if (state == ConnectionState.ERROR) "示例错误：配置不可用" else null,
+                                        connectionFailure = if (state == ConnectionState.ERROR) "示例错误：配置不可用" else null,
                                     ),
                                     onConnect = {}, onModeSelected = {}, onDefaultRouteClick = {},
                                     onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp),
