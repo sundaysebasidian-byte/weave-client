@@ -208,22 +208,36 @@ internal object ClashYamlCodec {
         // Recover only that precise shape: complete node maps followed exclusively by known
         // rule strings. Never execute the tail, drop arbitrary malformed nodes, or modify the
         // encrypted source. Current normalization writes only these actual proxy objects.
-        val nodes = list.take(tail)
+        val nodes = list.subList(0, tail)
         if (nodes.all { item ->
                 val node = item as Map<*, *>
                 return@all !node["name"]?.toString().isNullOrBlank() && !node["type"]?.toString().isNullOrBlank()
-            } && list.drop(tail).all(::isLegacyRuleLine)
+            } && list.subList(tail, list.size).all(::isLegacyRuleLine)
         ) return nodeList(nodes)
         return nodeList(value)
     }
 
     private fun isLegacyRuleLine(value: Any?): Boolean {
-        if (value !is String || value.any { it == '\n' || it == '\r' }) return false
-        val parts = value.split(',')
-        val type = parts.firstOrNull() ?: return false
+        if (value !is String) return false
+        val delimiter = value.indexOf(',')
+        if (delimiter < 0) return false
+        val type = value.substring(0, delimiter)
         if (type !in LEGACY_RULE_TYPES) return false
         val minimum = if (type == "MATCH" || type == "FINAL") 2 else 3
-        return parts.size >= minimum && parts.all { it.isNotBlank() }
+        var fields = 1
+        var nonblank = false
+        for (index in delimiter + 1 until value.length) {
+            when (val char = value[index]) {
+                '\n', '\r' -> return false
+                ',' -> {
+                    if (!nonblank) return false
+                    fields++
+                    nonblank = false
+                }
+                else -> if (!char.isWhitespace()) nonblank = true
+            }
+        }
+        return nonblank && fields + 1 >= minimum
     }
 
     private val LEGACY_RULE_TYPES = setOf(

@@ -68,7 +68,7 @@ internal enum class QuotaPressure { UNKNOWN, OK, LOW, EXHAUSTED }
 internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: ExpiryAlert, val expiryAt: Long?) {
     enum class ExpiryAlert { NONE, SOON, EXPIRED }
     // Contains only threshold states and renewal date; never provider names, URLs, or credentials.
-    val key: String? get() = if (quota !in setOf(QuotaPressure.LOW, QuotaPressure.EXHAUSTED) && expiry == ExpiryAlert.NONE) null
+    val key: String? get() = if (quota < QuotaPressure.LOW && expiry == ExpiryAlert.NONE) null
         else "${if (quota == QuotaPressure.UNKNOWN) QuotaPressure.OK else quota}:$expiry:${if (expiry == ExpiryAlert.NONE) 0 else expiryAt ?: 0}"
 
     /** Advance each threshold separately. A missing header is not evidence of recovery. */
@@ -83,11 +83,10 @@ internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: Expi
         }
         val nextDate = if (nextExpiry == ExpiryAlert.NONE) null else expiryAt ?: before.expiryAt
         val quotaRose = nextQuota > before.quota
-        // A short renewal can arrive already inside the warning window: the old plan was expired,
-        // but no quiet poll ever occurred to rearm the warning for its new, future expiry.
-        val renewedSoon = before.expiry == ExpiryAlert.EXPIRED && nextExpiry == ExpiryAlert.SOON &&
+        // A later expiry can already be in the warning window (or past it) by the next poll.
+        val renewedAlert = before.expiry == ExpiryAlert.EXPIRED && nextExpiry != ExpiryAlert.NONE &&
             nextDate != null && before.expiryAt != null && nextDate > before.expiryAt
-        val expiryRose = nextExpiry > before.expiry || renewedSoon
+        val expiryRose = nextExpiry > before.expiry || renewedAlert
         val next = SubscriptionAlert(nextQuota, nextExpiry, nextDate)
         if (!quotaRose && !expiryRose) return next.key
 

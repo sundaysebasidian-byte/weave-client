@@ -62,16 +62,16 @@ class SubscriptionPayloadParser {
         val nodes = uriPayload.lineSequence()
             .map(String::trim)
             .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .mapNotNull { value ->
+            .map { value ->
                 val (base, rawFragment) = splitUriAndFragment(value)
                 val uri = runCatching { URI(base) }.getOrNull()
-                val scheme = uri?.scheme?.lowercase() ?: return@mapNotNull null
+                val scheme = uri?.scheme?.lowercase() ?: throw SubscriptionImportException("节点地址格式无效，未导入任何节点")
                 if (scheme !in SUPPORTED_URI_SCHEMES) {
                     throw SubscriptionImportException("订阅包含暂不支持的节点协议，未导入任何节点")
                 }
                 protocols.add(scheme)
                 ParsedNode(
-                    name = rawFragment?.takeIf { it.isNotBlank() } ?: "${scheme.uppercase()} 节点",
+                    name = decodePart(rawFragment).ifBlank { "$scheme 节点" },
                     protocol = scheme,
                 )
             }
@@ -173,29 +173,16 @@ class SubscriptionPayloadParser {
             val outbounds = jsonObjectList(root, "outbounds")
                 ?: throw SubscriptionImportException("sing-box outbounds 结构无效")
             val looksLikeSingBox = outbounds.any { jsonString(it, "type") != null }
-            if (looksLikeSingBox) {
-                val protocols = outbounds.mapNotNull { outbound ->
-                    jsonString(outbound, "type")?.lowercase()?.takeIf { it in SUPPORTED_STRUCTURED_TYPES }
-                }
-                return ParsedSubscription(
-                    format = SubscriptionFormat.SING_BOX_JSON,
-                    nodeCount = protocols.size,
-                    protocols = protocols.toSortedSet(),
-                    nodes = protocols.mapIndexed { index, protocol ->
-                        ParsedNode("出站 ${index + 1}", protocol)
-                    },
-                )
-            }
-            val protocols = outbounds.mapNotNull { outbound ->
-                jsonString(outbound, "protocol")?.lowercase()?.takeIf { it in V2RAY_SUPPORTED_TYPES }
+            val typeField = if (looksLikeSingBox) "type" else "protocol"
+            val supported = if (looksLikeSingBox) SUPPORTED_STRUCTURED_TYPES else V2RAY_SUPPORTED_TYPES
+            val nodes = outbounds.mapIndexedNotNull { index, outbound ->
+                val type = jsonString(outbound, typeField)?.lowercase()?.takeIf { it in supported }
+                    ?: return@mapIndexedNotNull null
+                ParsedNode(jsonString(outbound, "tag")?.takeIf(String::isNotBlank) ?: "$type 节点 ${index + 1}", type)
             }
             return ParsedSubscription(
-                format = SubscriptionFormat.V2RAY_JSON,
-                nodeCount = protocols.size,
-                protocols = protocols.toSortedSet(),
-                nodes = protocols.mapIndexed { index, protocol ->
-                    ParsedNode("出站 ${index + 1}", protocol)
-                },
+                if (looksLikeSingBox) SubscriptionFormat.SING_BOX_JSON else SubscriptionFormat.V2RAY_JSON,
+                nodes.size, nodes.mapTo(sortedSetOf()) { it.protocol }, nodes,
             )
         }
 
@@ -327,10 +314,10 @@ class SubscriptionPayloadParser {
         }
         val name = decodePart(rawFragment).ifBlank { "$scheme 节点" }
         if (scheme == "ss") return parseShadowsocks(value, name)
-        val host = uri.host ?: uri.rawAuthority?.substringAfterLast('@')?.substringBefore(':')
+        val host = uri.host?.removeSurrounding("[", "]") ?: uri.rawAuthority?.substringAfterLast('@')?.substringBefore(':')
             ?.takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("节点缺少服务器地址")
-        val port = uri.port.takeIf { it in 1..65535 }
+        val port = (if (uri.port == -1 && uri.host != null && !uri.rawAuthority.endsWith(':') && scheme in setOf("hy2", "hysteria2")) 443 else uri.port).takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("$name 缺少端口")
         val query = queryMap(uri.rawQuery)
         return when (scheme) {
@@ -356,7 +343,7 @@ class SubscriptionPayloadParser {
             "hysteria", "hysteria2", "hy2" -> ProxySpec(name, if (scheme == "hysteria") "hysteria" else "hysteria2").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                fields["password"] = YamlScalar(decodePart(uri.rawUserInfo).substringAfter(':', decodePart(uri.rawUserInfo)))
+                fields["password"] = YamlScalar(if (scheme == "hysteria") decodePart(uri.rawUserInfo).substringAfter(':') else decodePart(uri.rawUserInfo))
                 query["sni"]?.let { fields["sni"] = YamlScalar(it) }
                 query["insecure"]?.let {
                     fields["skip-cert-verify"] = YamlScalar(
@@ -370,9 +357,10 @@ class SubscriptionPayloadParser {
             "tuic" -> ProxySpec(name, "tuic").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val credentials = decodePart(uri.rawUserInfo).split(':', limit = 2)
-                fields["uuid"] = YamlScalar(credentials.firstOrNull().orEmpty())
-                fields["password"] = YamlScalar(credentials.getOrNull(1).orEmpty())
+                val credentials = uri.rawUserInfo.orEmpty().split(':', limit = 2).map { decodePart(it) }
+                if (credentials.size != 2 || credentials.any(String::isBlank)) throw SubscriptionImportException("TUIC 节点缺少 UUID 或密码")
+                fields["uuid"] = YamlScalar(credentials[0])
+                fields["password"] = YamlScalar(credentials[1])
                 query["sni"]?.let { fields["sni"] = YamlScalar(it) }
                 query["congestion_control"]?.let { fields["congestion-controller"] = YamlScalar(it) }
                 query["udp_relay_mode"]?.let { fields["udp-relay-mode"] = YamlScalar(it) }
@@ -386,14 +374,16 @@ class SubscriptionPayloadParser {
             "socks", "socks5", "http" -> ProxySpec(name, if (scheme == "http") "http" else "socks5").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val credentials = decodePart(uri.rawUserInfo).split(':', limit = 2)
+                val credentials = uri.rawUserInfo.orEmpty().split(':', limit = 2).map { decodePart(it) }
                 credentials.firstOrNull()?.takeIf(String::isNotBlank)?.let { fields["username"] = YamlScalar(it) }
                 credentials.getOrNull(1)?.takeIf(String::isNotBlank)?.let { fields["password"] = YamlScalar(it) }
             }
             "anytls" -> ProxySpec(name, "anytls").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                fields["password"] = YamlScalar(decodePart(uri.rawUserInfo))
+                val password = decodePart(uri.rawUserInfo)
+                if (password.isBlank()) throw SubscriptionImportException("AnyTLS 节点缺少密码")
+                fields["password"] = YamlScalar(password)
                 addCommonTls(query)
             }
             "wireguard" -> throw SubscriptionImportException("WireGuard URI 需要私钥与地址字段，当前请导入 Clash YAML")
@@ -403,11 +393,7 @@ class SubscriptionPayloadParser {
 
     private fun parseVmess(value: String): ProxySpec {
         val encoded = value.substringAfter("://").substringBefore('#')
-        val rawJson = runCatching {
-            Base64.getDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
-        }.recoverCatching {
-            Base64.getUrlDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
-        }.getOrElse { throw SubscriptionImportException("VMess 节点参数不是有效 Base64 JSON") }
+        val rawJson = decodeBase64Component(encoded) ?: throw SubscriptionImportException("VMess 节点参数不是有效 Base64 JSON")
         val json = runCatching { BoundedJsonReader.parseObject(rawJson) }
             .getOrElse { throw SubscriptionImportException("VMess 节点参数不是有效 Base64 JSON") }
         val name = decodePart(value.substringAfter('#', "")).ifBlank {
@@ -481,18 +467,12 @@ class SubscriptionPayloadParser {
     }
 
     private fun decodeBase64Component(encoded: String): String? = runCatching {
-        Base64.getDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
-    }.recoverCatching {
-        Base64.getUrlDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
+        decodeSubscriptionEnvelope(encoded)
     }.getOrNull()
 
     private fun parseShadowsocksR(value: String): ProxySpec {
         val encoded = value.substringAfter("://").substringBefore('#')
-        val decoded = runCatching {
-            Base64.getUrlDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
-        }.recoverCatching {
-            Base64.getDecoder().decode(padBase64(encoded)).toString(Charsets.UTF_8)
-        }.getOrElse { throw SubscriptionImportException("SSR 节点参数不是有效 Base64") }
+        val decoded = decodeBase64Component(encoded) ?: throw SubscriptionImportException("SSR 节点参数不是有效 Base64")
         val main = decoded.substringBefore("/?")
         val parts = main.split(':', limit = 6)
         if (parts.size != 6) throw SubscriptionImportException("SSR 节点字段不完整")
@@ -500,8 +480,8 @@ class SubscriptionPayloadParser {
             ?: throw SubscriptionImportException("SSR 节点缺少服务器地址")
         val port = parts[1].toIntOrNull()?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("SSR 节点缺少端口")
-        val query = decoded.substringAfter("/?", "")
-        val name = queryMap(query)["remarks"] ?: "ssr 节点"
+        val query = queryMap(decoded.substringAfter("/?", ""))
+        val name = query["remarks"] ?: "ssr 节点"
         return ProxySpec(name, "ssr").apply {
             fields["server"] = YamlScalar(host)
             fields["port"] = YamlScalar(port.toString(), quoted = false)
@@ -513,8 +493,8 @@ class SubscriptionPayloadParser {
                     Base64.getUrlDecoder().decode(padBase64(parts[5])).toString(Charsets.UTF_8)
                 }.getOrDefault(parts[5]),
             )
-            queryMap(query)["protoparam"]?.let { fields["protocol-param"] = YamlScalar(it) }
-            queryMap(query)["obfsparam"]?.let { fields["obfs-param"] = YamlScalar(it) }
+            query["protoparam"]?.let { fields["protocol-param"] = YamlScalar(it) }
+            query["obfsparam"]?.let { fields["obfs-param"] = YamlScalar(it) }
         }
     }
 
@@ -638,7 +618,7 @@ class SubscriptionPayloadParser {
                 val wsOpts = nested.getOrPut("ws-opts") { linkedMapOf() }
                 jsonString(ws, "path")?.let { wsOpts["path"] = YamlScalar(it) }
                 jsonObject(ws, "headers")?.let { headers ->
-                    jsonString(headers, "Host")?.let(::yamlHostHeader)?.let { wsOpts["headers"] = YamlScalar(it, quoted = false) }
+                    hostHeader(headers)?.let(::yamlHostHeader)?.let { wsOpts["headers"] = YamlScalar(it, quoted = false) }
                 }
             } else if (network == "grpc") {
                 val grpc = jsonObject(stream, "grpcSettings")
@@ -687,7 +667,7 @@ class SubscriptionPayloadParser {
                 fields["tls"] = YamlScalar("true", quoted = false)
                 jsonString(tls, "server_name")?.takeIf(String::isNotBlank)?.let { fields["servername"] = YamlScalar(it) }
                 if (jsonBoolean(tls, "insecure") == true) fields["skip-cert-verify"] = YamlScalar("true", quoted = false)
-                jsonObject(tls, "reality")?.let { reality ->
+                jsonObject(tls, "reality")?.takeUnless { jsonBoolean(it, "enabled") == false }?.let { reality ->
                     val realityOpts = nested.getOrPut("reality-opts") { linkedMapOf() }
                     jsonString(reality, "public_key")?.takeIf(String::isNotBlank)?.let {
                         realityOpts["public-key"] = YamlScalar(it)
@@ -707,7 +687,7 @@ class SubscriptionPayloadParser {
                 val ws = linkedMapOf<String, YamlScalar>()
                 jsonString(transport, "path")?.takeIf(String::isNotBlank)?.let { ws["path"] = YamlScalar(it) }
                 jsonObject(transport, "headers")?.let { headers ->
-                    jsonString(headers, "Host")?.let(::yamlHostHeader)?.let { ws["headers"] = YamlScalar(it, quoted = false) }
+                    hostHeader(headers)?.let(::yamlHostHeader)?.let { ws["headers"] = YamlScalar(it, quoted = false) }
                 }
                 if (ws.isNotEmpty()) nested["ws-opts"] = ws
             } else if (transportType == "grpc") {
@@ -764,6 +744,8 @@ class SubscriptionPayloadParser {
     private fun renderScalar(value: YamlScalar): String =
         if (value.quoted) yamlQuote(value.value) else value.value
 
+    private fun hostHeader(headers: Map<String, Any?>): String? = (headers["Host"] ?: headers.entries.firstOrNull { it.key.equals("Host", ignoreCase = true) }?.value) as? String
+
     private fun yamlHostHeader(value: String): String? {
         if (value.isBlank() || value.any(::isUnsafeYamlHostChar)) return null
         return "{Host: ${yamlQuote(value)}}"
@@ -787,6 +769,7 @@ class SubscriptionPayloadParser {
     // Kotlin insert a null assertion before decoding anonymous HTTP/SOCKS or unnamed nodes.
     private fun decodePart(value: String?, form: Boolean = false): String {
         val raw = value.orEmpty()
+        if ('%' !in raw && (!form || '+' !in raw)) return raw
         return runCatching {
             URLDecoder.decode(if (form) raw else raw.replace("+", "%2B"), StandardCharsets.UTF_8.name())
         }.getOrDefault(raw)
@@ -943,7 +926,15 @@ private class BoundedJsonReader private constructor(private val input: String) {
 
     private fun readString(): String {
         index++ // '"'
-        val out = StringBuilder()
+        val start = index
+        while (index < input.length) {
+            val ch = input[index]
+            if (ch == '"') return input.substring(start, index++)
+            if (ch == '\\') break
+            if (ch < ' ') fail()
+            index++
+        }
+        val out = StringBuilder().append(input, start, index)
         while (index < input.length) {
             val ch = input[index++]
             when {
