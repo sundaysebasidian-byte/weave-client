@@ -1759,7 +1759,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         val pathRevision = VpnRuntimeState.snapshot.value.revision
         val network = io.weave.client.core.diagnostics.DiagnosticNetwork.capture(getApplication())
         if (network == null || !VpnRuntimeState.acceptsEvidence(pathRevision)) {
-            mutablePrivacyDns.value = PrivacyDnsState(error = true)
+            mutablePrivacyDns.value = PrivacyDnsState(failure = PrivacyDnsFailure.NO_TUNNEL)
             mutableIpQualityState.value = IpQualityProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             mutableCommonEndpointState.value = CommonEndpointProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             return
@@ -1779,7 +1779,10 @@ class AppViewModel internal constructor(application: Application, initialProfile
                     val result = probeSafely {
                         io.weave.client.core.diagnostics.CoreApi(getApplication()).probeActiveDns(!preferences.ipv6Mode.ipv4Enabled)
                     }
-                    if (stillCurrent()) mutablePrivacyDns.value = PrivacyDnsState(path = result.getOrNull(), error = result.isFailure)
+                    if (stillCurrent()) mutablePrivacyDns.value = result.fold(
+                        onSuccess = { PrivacyDnsState(path = it) },
+                        onFailure = { PrivacyDnsState(failure = PrivacyDnsFailure.QUERY_FAILED) },
+                    )
                 }
                 val ipDeferred = async(Dispatchers.IO) {
                     probeSafely { IpQualityProbe(network).run(ipv6Mode = preferences.ipv6Mode) }

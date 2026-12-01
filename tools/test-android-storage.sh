@@ -125,6 +125,7 @@ awk '
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
   io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials
+  io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected
   io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun
   io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask
   io.weave.client.ui.ProductGuideUiTest#disabledShareHasInstructionsAndNoPairingSecrets

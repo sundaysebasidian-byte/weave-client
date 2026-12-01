@@ -66,10 +66,17 @@ class DiagnosticSummaryUiTest {
     }
 
     @Test fun unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun() {
-        show(false, PrivacyDnsState(error = true))
+        show(false, PrivacyDnsState(failure = PrivacyDnsFailure.NO_TUNNEL))
         openTab("DNS")
         compose.onNodeWithText("网络尚未就绪，请连接并等待恢复后重试").assertIsDisplayed()
         compose.onNodeWithText("DNS 应答已验证", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected() {
+        show(false, PrivacyDnsState(failure = PrivacyDnsFailure.QUERY_FAILED))
+        openTab("DNS")
+        compose.onNodeWithText("请求失败").assertIsDisplayed()
+        compose.onNodeWithText("网络尚未就绪，请连接并等待恢复后重试").assertDoesNotExist()
     }
 
     @Test fun completedEvidenceCanBePreviewedWithoutSendingOrCopying() {

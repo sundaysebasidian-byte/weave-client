@@ -97,10 +97,12 @@ internal fun DiagnosticDownloadReading(megabitsPerSecond: Double, kibibytes: Lon
  * network measurements and browser observations in separate sections so a successful HTTPS
  * probe can never be mistaken for proof that DNS or WebRTC is leak-free.
  */
+internal enum class PrivacyDnsFailure { NO_TUNNEL, QUERY_FAILED }
+
 internal data class PrivacyDnsState(
     val running: Boolean = false,
     val path: io.weave.client.core.diagnostics.CoreApi.DnsPath? = null,
-    val error: Boolean = false,
+    val failure: PrivacyDnsFailure? = null,
 )
 
 private enum class DiagnosticSection(val label: String?) {
@@ -456,7 +458,8 @@ internal fun NetworkPrivacyCenterDialog(
                             Text(stringResource(R.string.guide_dns), style = MaterialTheme.typography.bodySmall)
                             when {
                                 dns.running -> DiagnosticProgress(l("检测中…"))
-                                dns.error -> Text(l("网络尚未就绪，请连接并等待恢复后重试"))
+                                dns.failure == PrivacyDnsFailure.NO_TUNNEL -> Text(l("网络尚未就绪，请连接并等待恢复后重试"))
+                                dns.failure == PrivacyDnsFailure.QUERY_FAILED -> Text(l("请求失败"))
                                 dns.path != null -> DnsPathReading(dns.path)
                                 else -> Text(l("尚未检测"))
                             }
@@ -493,7 +496,7 @@ private fun DiagnosticsSummary(
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val localLabel = "${report.verifiedCount}/${report.observations.size}"
+    val localLabel = if (report.observations.isEmpty()) "—" else "${report.verifiedCount}/${report.observations.size}"
     val identity = ipState.report
     val ipLabel = when {
         ipState.running -> copy("检测中…")
@@ -562,7 +565,7 @@ private fun DiagnosticsSummary(
             }
             DiagnosticMetric(Modifier.fillMaxWidth(), "DNS", when {
                 dns.running -> copy("检测中…")
-                dns.error -> copy("未知")
+                dns.failure != null -> copy("未知")
                 dns.path == null -> "—"
                 dns.path.answered -> "${dns.path.elapsedMs} ms"
                 else -> copy("DNS 未返回有效地址")
