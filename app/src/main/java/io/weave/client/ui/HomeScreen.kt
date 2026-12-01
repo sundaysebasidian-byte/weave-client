@@ -237,13 +237,14 @@ internal fun HomeScreen(
     onMoreClick: () -> Unit,
     onIpQuality: () -> Unit,
     contentPadding: PaddingValues,
+    snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onImport: () -> Unit = onDefaultRouteClick,
 ) {
     val scrollState = rememberScrollState()
     // Traffic counters should not invalidate the status block, the weave or the capsule.
     val overviewState = remember(
         state.connectionState, state.coreAvailable, state.networkPathStatus,
-        state.defaultRouteTarget, state.routingMode, state.statusMessage, state.hasUsableSubscription,
+        state.defaultRouteTarget, state.routingMode, state.connectionFailure, state.hasUsableSubscription,
     ) {
         DashboardState(
             connectionState = state.connectionState,
@@ -251,7 +252,7 @@ internal fun HomeScreen(
             networkPathStatus = state.networkPathStatus,
             defaultRouteTarget = state.defaultRouteTarget,
             routingMode = state.routingMode,
-            statusMessage = state.statusMessage,
+            connectionFailure = state.connectionFailure,
             hasUsableSubscription = state.hasUsableSubscription,
         )
     }
@@ -355,24 +356,27 @@ internal fun HomeScreen(
                 .height(capsuleSpace + 24.dp)
                 .background(capsuleFade),
         )
-        ConnectionCapsule(
-            state = overviewState,
-            exit = exitState,
-            onConnect = onConnect,
-            onChooseExit = onDefaultRouteClick,
-            onImport = onImport,
-            onModeSelected = onModeSelected,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
-                .padding(bottom = 12.dp)
-                .onGloballyPositioned {
-                    // The action disc sits at the capsule's trailing end.
-                    val inset = with(density) { (WeaveUiTokens.capsuleButton / 2 + 6.dp).toPx() }
-                    val x = if (rtl) inset else it.size.width - inset
-                    light.action = it.positionInRoot() + Offset(x, it.size.height / 2f)
-                },
-        )
+        Column(Modifier.align(Alignment.BottomCenter)) {
+            // Give feedback only the space above the actual capsule, including at large font sizes.
+            if (snackbar != null) Box(Modifier.weight(1f, fill = false)) { WeaveSnackbarHost(snackbar) }
+            ConnectionCapsule(
+                state = overviewState,
+                exit = exitState,
+                onConnect = onConnect,
+                onChooseExit = onDefaultRouteClick,
+                onImport = onImport,
+                onModeSelected = onModeSelected,
+                modifier = Modifier
+                    .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
+                    .padding(bottom = 12.dp)
+                    .onGloballyPositioned {
+                        // The action disc sits at the capsule's trailing end.
+                        val inset = with(density) { (WeaveUiTokens.capsuleButton / 2 + 6.dp).toPx() }
+                        val x = if (rtl) inset else it.size.width - inset
+                        light.action = it.positionInRoot() + Offset(x, it.size.height / 2f)
+                    },
+            )
+        }
     }
 }
 
@@ -776,6 +780,7 @@ private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Mo
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
+            .testTag("home-exit-choice")
             .clickable(role = Role.Button, onClickLabel = chooseLabel, onClick = onClick)
             .heightIn(min = WeaveUiTokens.capsuleButton),
         verticalAlignment = Alignment.CenterVertically,

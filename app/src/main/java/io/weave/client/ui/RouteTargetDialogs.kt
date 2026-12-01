@@ -207,15 +207,17 @@ internal fun AppPickerDialog(
     val icons = rememberPickerIcons()
     val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(apps, query) {
-        val term = query.trim()
-        if (term.isEmpty()) {
-            apps
-        } else {
-            apps.filter {
-                it.label.contains(term, ignoreCase = true) ||
-                    it.packageName.contains(term, ignoreCase = true)
+    val term = query.trim()
+    val filtered = when {
+        status != InstalledAppsStatus.READY -> null
+        term.isEmpty() -> apps
+        else -> {
+            // Search a large installed-app catalog away from the keyboard's UI thread.
+            val scope = remember(apps, term) { Any() }
+            val search = remember(scope) {
+                { checkActive: () -> Unit -> matchingInstalledApps(apps, term, checkActive) }
             }
+            rememberNodeProjection(apps.size, scope, search, debounceMillis = 90)
         }
     }
 
@@ -238,10 +240,10 @@ internal fun AppPickerDialog(
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (status == InstalledAppsStatus.LOADING || status == InstalledAppsStatus.IDLE) {
-                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (status == InstalledAppsStatus.FAILED) {
+                if (status == InstalledAppsStatus.FAILED) {
                     WeaveStateBlock(title = "无法读取应用列表", actionLabel = "重试", onAction = onRetry)
+                } else if (filtered == null) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (filtered.isEmpty()) {
                     Text(
                         stringResource(R.string.app_picker_empty),

@@ -95,7 +95,7 @@ internal object HomeFixtures {
                 connectionState = ConnectionState.ERROR,
                 coreAvailable = true,
                 defaultRouteTarget = autoExit,
-                statusMessage = "Fixture: configuration rejected",
+                connectionFailure = "Fixture: configuration rejected",
             ),
         ),
         Case(

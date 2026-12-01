@@ -31,7 +31,7 @@ class HomeHeroModelTest {
         defaultRouteTarget = target,
         networkPathStatus = path,
         routingMode = mode,
-        statusMessage = message,
+        connectionFailure = message,
     )
 
     @Test
@@ -186,8 +186,8 @@ class HomeHeroModelTest {
         assertFalse(heroIssue(direct)!!.offersExitChange)
 
         val specific = "Fixture: service reported a specific error"
-        assertEquals(specific, heroIssue(invalidExit.copy(statusMessage = specific))?.message)
-        assertEquals(specific, heroIssue(direct.copy(statusMessage = specific))?.message)
+        assertEquals(specific, heroIssue(invalidExit.copy(connectionFailure = specific))?.message)
+        assertEquals(specific, heroIssue(direct.copy(connectionFailure = specific))?.message)
         assertEquals(HeroIssueKind.CORE_UNAVAILABLE, heroIssue(invalidExit.copy(coreAvailable = false))?.kind)
     }
 

@@ -36,6 +36,7 @@
         <item quantity="one">%1$d Abonnement konnte nicht aktualisiert werden. Die vorherige Version wurde beibehalten.</item>
         <item quantity="other">%1$d Abonnements konnten nicht aktualisiert werden. Die vorherigen Versionen wurden beibehalten.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">Die Dateiauswahl konnte nicht geöffnet werden. Sie ist möglicherweise nicht verfügbar oder in den Geräteeinstellungen gesperrt.</string>
     <string name="app_picker_title">App auswählen</string>
     <string name="app_picker_search">Nach App- oder Paketnamen suchen</string>
     <string name="app_picker_empty">Keine passende App gefunden</string>

@@ -75,6 +75,7 @@ class MainActivityVpnLifecycleTest {
                         VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED || it.state == ConnectionState.ERROR }
                     }
                     assertEquals(connected.message, ConnectionState.CONNECTED, connected.state)
+                    assertEquals("Normal success must not cover Home with a duplicate notice", null, connected.message)
                     assertNotNull(CoreClient.queryRuntime())
                     val network = context.getSystemService(ConnectivityManager::class.java)
                     val tunnel = checkNotNull(network.activeNetwork)

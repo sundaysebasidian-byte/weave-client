@@ -37,6 +37,7 @@
         <item quantity="other">No se pudieron actualizar %1$d suscripciones. Se conservaron las versiones anteriores.</item>
         <item quantity="many">No se pudieron actualizar %1$d suscripciones. Se conservaron las versiones anteriores.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">No se pudo abrir el selector de archivos. Es posible que no esté disponible o que la configuración del dispositivo lo bloquee.</string>
     <string name="app_picker_title">Elegir una aplicación</string>
     <string name="app_picker_search">Buscar por nombre de aplicación o paquete</string>
     <string name="app_picker_empty">No hay aplicaciones que coincidan</string>

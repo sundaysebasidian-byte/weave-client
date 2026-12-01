@@ -83,9 +83,11 @@ routing_classes=io.weave.client.ui.PrimaryFlowRegressionTest
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#addingAnApplicationWaitsForAnExplicitRoutingPolicy
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#notificationEntryAndDialPersistTheUserChoicesAcrossActivityRecreation
 routing_classes+=,io.weave.client.ui.WeaveAdaptiveControlsTest
+routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags
 routing_classes+=,io.weave.client.ui.NetworkSettingsSaveIntegrationTest
 routing_classes+=,io.weave.client.ui.FirstImportIntegrationTest
+routing_classes+=,io.weave.client.ui.SubscriptionPickerUnavailableTest
 routing_classes+=,io.weave.client.ui.StyledShareIntegrationTest
 routing_classes+=,io.weave.client.ui.LargeNodePickerIntegrationTest
 routing_classes+=,io.weave.client.ui.PackagedAppLocaleIntegrationTest
@@ -99,7 +101,7 @@ routing_classes+=,io.weave.client.core.engine.DnsPathNativeIntegrationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-expected_routing_tests=29
+expected_routing_tests=31
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt"
 awk -v expected="$expected_routing_tests" '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }

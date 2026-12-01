@@ -40,6 +40,7 @@
         <item quantity="many">تعذّر تحديث %1$d اشتراكًا. احتُفظ بالنسخ السابقة.</item>
         <item quantity="other">تعذّر تحديث %1$d من الاشتراكات. احتُفظ بالنسخ السابقة.</item>
     </plurals>
+    <string name="subscription_file_picker_unavailable">تعذّر فتح منتقي الملفات. قد يكون غير متاح أو محظورًا في إعدادات الجهاز.</string>
     <string name="app_picker_title">اختيار تطبيق</string>
     <string name="app_picker_search">البحث باسم التطبيق أو الحزمة</string>
     <string name="app_picker_empty">لا توجد تطبيقات مطابقة في مشغّل التطبيقات</string>

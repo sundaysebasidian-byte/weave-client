@@ -53,7 +53,7 @@ class ConnectionRefinementCaptureTest {
                             defaultRouteTarget = RouteTarget(RouteKind.AUTO, "示例出口"),
                             networkPathStatus = if (connection.value == ConnectionState.CONNECTED)
                                 NetworkPathStatus.TUN_READY else NetworkPathStatus.INACTIVE,
-                            statusMessage = if (connection.value == ConnectionState.ERROR)
+                            connectionFailure = if (connection.value == ConnectionState.ERROR)
                                 "示例错误：配置不可用" else null,
                         ), onConnect = {}, onModeSelected = {}, onDefaultRouteClick = {},
                             onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp))
