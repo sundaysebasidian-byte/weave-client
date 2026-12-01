@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
-import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -48,7 +46,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,6 +97,18 @@ internal fun DiagnosticDownloadReading(megabitsPerSecond: Double, kibibytes: Lon
  * network measurements and browser observations in separate sections so a successful HTTPS
  * probe can never be mistaken for proof that DNS or WebRTC is leak-free.
  */
+internal enum class PrivacyDnsFailure { NO_TUNNEL, QUERY_FAILED }
+
+internal data class PrivacyDnsState(
+    val running: Boolean = false,
+    val path: io.weave.client.core.diagnostics.CoreApi.DnsPath? = null,
+    val failure: PrivacyDnsFailure? = null,
+)
+
+private enum class DiagnosticSection(val label: String?) {
+    OVERVIEW(null), LOCAL("本地策略"), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
+}
+
 @Composable
 internal fun NetworkPrivacyCenterDialog(
     report: PrivacyObservationReport,
@@ -115,6 +124,7 @@ internal fun NetworkPrivacyCenterDialog(
     onOpenVpnSettings: () -> Unit,
     downloadState: DownloadProbeState,
     onDownloadProbe: () -> Unit,
+    dns: PrivacyDnsState = PrivacyDnsState(),
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -127,15 +137,12 @@ internal fun NetworkPrivacyCenterDialog(
     var webView by remember(browserProbeRequest) { mutableStateOf<WebView?>(null) }
     var summaryPreview by remember { mutableStateOf<String?>(null) }
     var summaryCopied by remember(report, ipQualityState.report, endpointState.report, browserResult,
-        ipQualityState.stale, endpointState.stale) { mutableStateOf(false) }
+        ipQualityState.stale, endpointState.stale, dns) { mutableStateOf(false) }
     val browserRunning = browserProbeRequest != null && browserResult == null && browserError == null
-    val running = ipQualityState.running || endpointState.running || browserRunning || downloadState.running
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
+    val running = dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
 
     fun l(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    fun openExternal(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-    }
-
     DisposableEffect(webView) {
         val ownedWebView = webView
         onDispose {
@@ -171,14 +178,7 @@ internal fun NetworkPrivacyCenterDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Security, contentDescription = null) },
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(l("网络与隐私检测"), fontWeight = FontWeight.Bold)
-                Text(
-                    l("本地证据 + 当前出口 + 浏览器表面"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
+            Text(l("网络与隐私检测"), fontWeight = FontWeight.Bold)
         },
         text = {
             Column {
@@ -200,270 +200,280 @@ internal fun NetworkPrivacyCenterDialog(
                         )
                     }
                 }
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 650.dp).testTag("network-privacy-list"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item {
-                    Text(stringResource(R.string.net_active_disclosure),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(
-                        onClick = onRunFullCheck,
-                        enabled = !running,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (running) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (running) l("检测中…") else l("运行完整检测"))
+                androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.testTag("diagnostic-tabs"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(DiagnosticSection.entries, key = { it.name }) { tab ->
+                        androidx.compose.material3.FilterChip(
+                            selected = section == tab, onClick = { section = tab },
+                            label = { Text(tab.label?.let(::l) ?: stringResource(R.string.diag_overview)) },
+                            modifier = Modifier.testTag("diagnostic-" + tab.name),
+                        )
                     }
                 }
-                item {
-                    DiagnosticsSummary(
-                        report = report,
-                        ipState = ipQualityState,
-                        endpointState = endpointState,
-                        browserResult = browserResult,
-                        browserRunning = browserRunning,
-                        browserError = browserError != null,
-                    )
-                }
-                item {
-                    TextButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
-                        Text(l("系统 VPN 设置"))
-                    }
-                    TextButton(onClick = {
-                        summaryPreview = DiagnosticSafeSummary.build(BuildConfig.VERSION_NAME, report,
-                            ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale,
-                            browserResult != null, browserResult?.candidates?.size ?: 0)
-                    }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                        Text(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"))
-                    }
-                }
-                if (!running && browserResult != null) {
-                    item {
-                        TextButton(
-                            onClick = onRunBrowserCheck,
+                LazyColumn(
+                    state = key(section) { androidx.compose.foundation.lazy.rememberLazyListState() },
+                    modifier = Modifier.heightIn(max = 650.dp).testTag("network-privacy-list"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (section == DiagnosticSection.OVERVIEW) item {
+                        Text(stringResource(R.string.net_active_disclosure),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(
+                            onClick = onRunFullCheck,
+                            enabled = !running,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Rounded.Visibility, contentDescription = null)
-                            Spacer(Modifier.width(7.dp))
-                            Text(l("仅重新检测浏览器表面"))
+                            if (running) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            } else {
+                                Icon(Icons.Rounded.Speed, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(if (running) l("检测中…") else l("运行完整检测"))
                         }
                     }
-                }
-                if (running) {
-                    item { TextButton(onClick = onCancel) { Text(l("取消检测")) } }
-                }
-                if (ipQualityState.stale || endpointState.stale) {
-                    item { Text(l("历史结果：节点、网络或配置已变化，请重新检测。"),
-                        color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                }
-                item {
-                    TextButton(onClick = onDownloadProbe, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                        Text(measurementCopy("下载测速（最多 1 MiB）"))
+                    if (section == DiagnosticSection.OVERVIEW) item {
+                        DiagnosticsSummary(
+                            report = report,
+                            ipState = ipQualityState,
+                            endpointState = endpointState,
+                            browserResult = browserResult,
+                            browserRunning = browserRunning,
+                            browserError = browserError != null,
+                            dns = dns,
+                            onSection = { section = it },
+                        )
                     }
-                    Text(stringResource(R.string.net_download_scope),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    downloadState.measurement?.takeUnless { downloadState.running }?.let { measured ->
-                        measured.bodyMegabitsPerSecond?.let { rate ->
-                            DiagnosticDownloadReading(rate, measured.bytes / 1024, measured.bodyMillis)
-                        }
-                        Text(stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
-                            style = MaterialTheme.typography.bodySmall)
-                        DiagnosticMeasurementTime(measured.measuredAt)
-                    }
-                    downloadState.error?.let { Text(measurementCopy(it), color = MaterialTheme.colorScheme.error) }
-                }
-                if (browserRunning) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(17.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(l("正在收集本机浏览器表面与 ICE 候选…"), fontSize = 12.sp)
+                    if (section == DiagnosticSection.OVERVIEW) item {
+                        TextButton(onClick = {
+                            summaryPreview = DiagnosticSafeSummary.build(BuildConfig.VERSION_NAME, report,
+                                ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale,
+                                browserResult != null, browserResult?.candidates?.size ?: 0,
+                                dns.path?.answered, dns.path?.elapsedMs)
+                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                            Text(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"))
                         }
                     }
-                }
-                browserError?.let { error ->
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                            TextButton(onClick = onRunBrowserCheck) {
-                                Text(l("重新检测"))
+                    if (section == DiagnosticSection.BROWSER && !running && browserResult != null) {
+                        item {
+                            TextButton(
+                                onClick = onRunBrowserCheck,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.Visibility, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text(l("仅重新检测浏览器表面"))
                             }
                         }
                     }
-                }
-
-                item { DiagnosticsSectionTitle(l("本地配置证据"), Icons.Rounded.Lock) }
-                item { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) }
-                items(
-                    items = report.observations,
-                    // Prefix section keys: PrivacyObservatory and IpQualityProbe both use
-                    // stable ids such as "dns", "ipv6" and "webrtc". LazyColumn keys are
-                    // global across the dialog, so unprefixed ids can crash when a full report
-                    // is displayed.
-                    key = { "local:${it.id}" },
-                    contentType = { "local-observation" },
-                ) { observation ->
-                    NetworkObservationRow(observation)
-                }
-
-                item { DiagnosticsSectionTitle(l("IP 出口质量"), Icons.Rounded.Language) }
-                item {
-                    Text(l("结果仅代表检测当时的出口；切换节点或网络后请重测。刷新期间保留上次结果，不代表本次成功。"),
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (ipQualityState.running && ipQualityState.report == null) {
-                    item {
-                        DiagnosticProgress(
-                            label = stringResource(R.string.net_reading_exit),
-                        )
+                    if (running) {
+                        item { TextButton(onClick = onCancel) { Text(l("取消检测")) } }
                     }
-                }
-                ipQualityState.error?.let { error ->
-                    item { Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                }
-                if (ipQualityState.report != null) {
-                    val ipReport = requireNotNull(ipQualityState.report)
-                    item { DiagnosticMeasurementTime(ipReport.generatedAtEpochMillis) }
-                    item { NetworkIpIdentityCard(ipReport) }
-                    item { NetworkLatencySummary(ipReport) }
-                    items(
-                        items = ipReport.checks,
-                        key = { "ip:${it.id}" },
-                        contentType = { "ip-check" },
-                    ) { check -> NetworkIpCheckRow(check) }
-                    item {
-                        Text(
-                            l("完成 ${ipReport.completedProbes}/${ipReport.totalProbes} 项 · ${ipReport.elapsedMillis} ms"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                        )
+                    if (ipQualityState.stale || endpointState.stale) {
+                        item { Text(l("历史结果：节点、网络或配置已变化，请重新检测。"),
+                            color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                     }
-                } else if (!ipQualityState.running) {
-                    item {
-                        Text(
-                            stringResource(R.string.net_run_exit),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 17.sp,
-                        )
+                    if (section == DiagnosticSection.EXIT) item {
+                        TextButton(onClick = onDownloadProbe, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                            Text(measurementCopy("下载测速（最多 1 MiB）"))
+                        }
+                        Text(stringResource(R.string.net_download_scope),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        downloadState.measurement?.takeUnless { downloadState.running }?.let { measured ->
+                            measured.bodyMegabitsPerSecond?.let { rate ->
+                                DiagnosticDownloadReading(rate, measured.bytes / 1024, measured.bodyMillis)
+                            }
+                            Text(stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
+                                style = MaterialTheme.typography.bodySmall)
+                            DiagnosticMeasurementTime(measured.measuredAt)
+                        }
+                        downloadState.error?.let { Text(measurementCopy(it), color = MaterialTheme.colorScheme.error) }
                     }
-                }
-
-                item { DiagnosticsSectionTitle(l("常用站点与解锁入口"), Icons.Rounded.Language) }
-                item {
-                    Text(
-                        stringResource(R.string.net_route_scope),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-                if (endpointState.running) {
-                    item { DiagnosticProgress(label = l("正在测试常用站点…") + " ${endpointState.progress.size} / ${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}") }
-                }
-                endpointState.error?.let { error ->
-                    item { Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                }
-                if (endpointState.running || endpointState.report != null) {
-                    val visibleResults = if (endpointState.running) endpointState.progress else endpointState.report!!.results
-                    val byId = visibleResults.associateBy { it.endpoint.id }
-                    // Fixed keyed slots prevent faster requests from moving cards under the finger.
-                    items(io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS,
-                        key = { "endpoint:${it.id}" }, contentType = { "common-endpoint" }) { endpoint ->
-                        CommonEndpointRow(byId[endpoint.id], endpoint)
-                    }
-                }
-                if (endpointState.report != null && !endpointState.running) {
-                    val endpointReport = requireNotNull(endpointState.report)
-                    item { DiagnosticMeasurementTime(endpointReport.generatedAtEpochMillis) }
-                    item {
-                        Text(
-                            l("可达 ${endpointReport.availableCount}/${endpointReport.results.size} 项 · ${endpointReport.elapsedMillis} ms"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                        )
-                    }
-                    if (endpointReport.unlockResults.isNotEmpty()) {
+                    if (section == DiagnosticSection.BROWSER && browserRunning) {
                         item {
-                            Text(
-                                l("解锁入口 ${endpointReport.unlockEntryCount}/${endpointReport.unlockResults.size}"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(17.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(l("正在收集本机浏览器表面与 ICE 候选…"), fontSize = 12.sp)
+                            }
                         }
                     }
-                } else if (!endpointState.running) {
-                    item {
+                    if (section == DiagnosticSection.BROWSER) browserError?.let { error ->
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                TextButton(onClick = onRunBrowserCheck) {
+                                    Text(l("重新检测"))
+                                }
+                            }
+                        }
+                    }
+
+                    if (section == DiagnosticSection.LOCAL) {
+                        item { DiagnosticsSectionTitle(l("本地配置证据"), Icons.Rounded.Lock) }
+                        item { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) }
+                        items(
+                            items = report.observations,
+                            // Prefix section keys: PrivacyObservatory and IpQualityProbe both use
+                            // stable ids such as "dns", "ipv6" and "webrtc". LazyColumn keys are
+                            // global across the dialog, so unprefixed ids can crash when a full report
+                            // is displayed.
+                            key = { "local:${it.id}" },
+                            contentType = { "local-observation" },
+                        ) { observation ->
+                            NetworkObservationRow(observation)
+                        }
+
+                        item {
+                            TextButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
+                                Text(l("系统 VPN 设置"))
+                            }
+                        }
+                    }
+                    if (section == DiagnosticSection.EXIT) {
+                        item { DiagnosticsSectionTitle(l("IP 出口质量"), Icons.Rounded.Language) }
+                        item {
+                            Text(l("结果仅代表检测当时的出口；切换节点或网络后请重测。刷新期间保留上次结果，不代表本次成功。"),
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (ipQualityState.running && ipQualityState.report == null) {
+                            item {
+                                DiagnosticProgress(
+                                    label = stringResource(R.string.net_reading_exit),
+                                )
+                            }
+                        }
+                        ipQualityState.error?.let { error ->
+                            item { Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                        }
+                        if (ipQualityState.report != null) {
+                            val ipReport = requireNotNull(ipQualityState.report)
+                            item { DiagnosticMeasurementTime(ipReport.generatedAtEpochMillis) }
+                            item { NetworkIpIdentityCard(ipReport) }
+                            item { NetworkLatencySummary(ipReport) }
+                            items(
+                                items = ipReport.checks.filterNot { it.id == "dns" || it.id == "webrtc" },
+                                key = { "ip:${it.id}" },
+                                contentType = { "ip-check" },
+                            ) { check -> NetworkIpCheckRow(check) }
+                            item {
+                                Text(
+                                    l("完成 ${ipReport.completedProbes}/${ipReport.totalProbes} 项 · ${ipReport.elapsedMillis} ms"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        } else if (!ipQualityState.running) {
+                            item {
+                                Text(
+                                    stringResource(R.string.net_run_exit),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+                        }
+                    }
+                    if (section == DiagnosticSection.SITES) {
+                        item { DiagnosticsSectionTitle(l("常用站点与解锁入口"), Icons.Rounded.Language) }
+                        item {
+                            Text(
+                                stringResource(R.string.net_route_scope),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                        if (endpointState.running) {
+                            item { DiagnosticProgress(label = l("正在测试常用站点…") + " ${endpointState.progress.size} / ${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}") }
+                        }
+                        endpointState.error?.let { error ->
+                            item { Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                        }
+                        if (endpointState.running || endpointState.report != null) {
+                            val visibleResults = if (endpointState.running) endpointState.progress else endpointState.report!!.results
+                            val byId = visibleResults.associateBy { it.endpoint.id }
+                            // Fixed keyed slots prevent faster requests from moving cards under the finger.
+                            items(io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS,
+                                key = { "endpoint:${it.id}" }, contentType = { "common-endpoint" }) { endpoint ->
+                                CommonEndpointRow(byId[endpoint.id], endpoint)
+                            }
+                        }
+                        if (endpointState.report != null && !endpointState.running) {
+                            val endpointReport = requireNotNull(endpointState.report)
+                            item { DiagnosticMeasurementTime(endpointReport.generatedAtEpochMillis) }
+                            item {
+                                Text(
+                                    l("可达 ${endpointReport.availableCount}/${endpointReport.results.size} 项 · ${endpointReport.elapsedMillis} ms"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            if (endpointReport.unlockResults.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        l("解锁入口 ${endpointReport.unlockEntryCount}/${endpointReport.unlockResults.size}"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                        } else if (!endpointState.running) {
+                            item {
+                                Text(
+                                    l("运行完整检测后测试 X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook 和 Disney+ 的当前出口连通性。"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+                        }
+                    }
+                    if (section == DiagnosticSection.BROWSER) {
+                        browserResult?.let { browser ->
+                            item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
+                            item {
+                                DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
+                                Text(l("仅检测应用内 WebView，不代表 Chrome 或其他应用的隐私状态。"),
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            item { BrowserIdentitySummary(browser, language) }
+                            item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
+                            item { BrowserCandidatesSummary(browser, language) }
+                        }
+
+                        if (!browserRunning && browserResult == null && browserError == null) item {
+                            TextButton(onClick = onRunBrowserCheck, enabled = !running) { Text(l("仅重新检测浏览器表面")) }
+                        }
+                    }
+                    if (section == DiagnosticSection.DNS) item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DiagnosticsSectionTitle(l("解析路径"), Icons.Rounded.Security)
+                            Text(stringResource(R.string.guide_dns), style = MaterialTheme.typography.bodySmall)
+                            when {
+                                dns.running -> DiagnosticProgress(l("检测中…"))
+                                dns.failure == PrivacyDnsFailure.NO_TUNNEL -> Text(l("网络尚未就绪，请连接并等待恢复后重试"))
+                                dns.failure == PrivacyDnsFailure.QUERY_FAILED -> Text(l("请求失败"))
+                                dns.path != null -> DnsPathReading(dns.path)
+                                else -> Text(l("尚未检测"))
+                            }
+                        }
+                    }
+                    if (section == DiagnosticSection.OVERVIEW) item {
                         Text(
-                            l("运行完整检测后测试 X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook 和 Disney+ 的当前出口连通性。"),
+                            l("结果只在本机内存中展示，不上传检测报告；第三方地区、ASN、代理标签和浏览器指纹字段都可能存在误判。"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 17.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 16.sp,
                         )
                     }
                 }
-
-                browserResult?.let { browser ->
-                    item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
-                    item {
-                        DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
-                        Text(l("仅检测应用内 WebView，不代表 Chrome 或其他应用的隐私状态。"),
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    item { BrowserIdentitySummary(browser, language) }
-                    item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
-                    item { BrowserCandidatesSummary(browser, language) }
-                }
-
-                item { DiagnosticsSectionTitle(l("外部复核入口"), Icons.Rounded.ChevronRight) }
-                item {
-                    Text(
-                        l("应用内结果只代表本机或当前 HTTPS 出口证据。DNS、IPv6 和 WebRTC 泄漏仍应在真实浏览器中用独立测试站复核。"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-                items(
-                    items = listOf(
-                        "DNS 泄漏测试" to "https://www.dnsleaktest.com/",
-                        "WebRTC / IPv6 测试" to "https://browserleaks.com/webrtc",
-                        "浏览器身份表面" to "https://browserleaks.com/javascript",
-                        "综合 IP 质量" to "https://browserleaks.com/ip",
-                    ),
-                    key = { it.second },
-                    contentType = { "external-check" },
-                ) { (label, url) ->
-                    TextButton(
-                        onClick = { openExternal(url) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(l(label), modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
-                    }
-                }
-                item {
-                    Text(
-                        l("结果只在本机内存中展示，不上传检测报告；第三方地区、ASN、代理标签和浏览器指纹字段都可能存在误判。"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-            }
             }
         },
         confirmButton = {
@@ -480,11 +490,13 @@ private fun DiagnosticsSummary(
     browserResult: BrowserPrivacyResult?,
     browserRunning: Boolean,
     browserError: Boolean,
+    dns: PrivacyDnsState,
+    onSection: (DiagnosticSection) -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val localLabel = "${report.verifiedCount}/${report.observations.size}"
+    val localLabel = if (report.observations.isEmpty()) "—" else "${report.verifiedCount}/${report.observations.size}"
     val identity = ipState.report
     val ipLabel = when {
         ipState.running -> copy("检测中…")
@@ -528,11 +540,13 @@ private fun DiagnosticsSummary(
                     modifier = Modifier.weight(1f),
                     label = copy("本地策略"),
                     value = localLabel,
+                    onClick = { onSection(DiagnosticSection.LOCAL) },
                 )
                 DiagnosticMetric(
                     modifier = Modifier.weight(1f),
                     label = copy("IP 出口"),
                     value = ipLabel,
+                    onClick = { onSection(DiagnosticSection.EXIT) },
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -540,13 +554,22 @@ private fun DiagnosticsSummary(
                     modifier = Modifier.weight(1f),
                     label = copy("浏览器"),
                     value = browserLabel,
+                    onClick = { onSection(DiagnosticSection.BROWSER) },
                 )
                 DiagnosticMetric(
                     modifier = Modifier.weight(1f),
                     label = copy("站点"),
                     value = endpointLabel,
+                    onClick = { onSection(DiagnosticSection.SITES) },
                 )
             }
+            DiagnosticMetric(Modifier.fillMaxWidth(), "DNS", when {
+                dns.running -> copy("检测中…")
+                dns.failure != null -> copy("未知")
+                dns.path == null -> "—"
+                dns.path.answered -> "${dns.path.elapsedMs} ms"
+                else -> copy("DNS 未返回有效地址")
+            }) { onSection(DiagnosticSection.DNS) }
             Text(
                 copy(
                     if (report.attentionCount > 0) {
@@ -568,8 +591,9 @@ private fun DiagnosticsSummary(
 }
 
 @Composable
-private fun DiagnosticMetric(modifier: Modifier, label: String, value: String) {
+private fun DiagnosticMetric(modifier: Modifier, label: String, value: String, onClick: () -> Unit) {
     Surface(
+        onClick = onClick,
         modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),

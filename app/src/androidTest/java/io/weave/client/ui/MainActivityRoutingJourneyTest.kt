@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -93,6 +96,41 @@ class MainActivityRoutingJourneyTest {
             }
         } finally {
             routes.save(before)
+            store.delete(fixture.id)
+        }
+    }
+
+    @Test fun addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        if (!context.packageName.endsWith(".acceptance")) {
+            check(InstrumentationRegistry.getArguments().getString("isolatedLocalHistoryTest") == "true")
+            requireEmulator()
+        }
+        val routes = AppRouteStore(context)
+        val pkg = "com.android.settings"
+        val previous = routes.load()
+        check(previous.none { it.packageName == pkg })
+        val store = SubscriptionSecretStore(context)
+        val fixture = store.save("Category test", "inline://category-test", payload, SubscriptionPayloadParser().parse(payload))
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val tab = compose.onNodeWithTag("navigation-tab-ROUTES")
+                compose.waitUntil(30_000) { runCatching { tab.assertIsDisplayed() }.isSuccess }
+                tab.performClick()
+                compose.onNodeWithTag("routes-list").performScrollToNode(hasTestTag("routes-group-block"))
+                compose.onNodeWithTag("routes-group-block").performTouchInput { longClick() }
+                val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+                search.performTextInput(pkg)
+                search.performImeAction()
+                val candidate = hasText(pkg) and hasClickAction() and !hasSetTextAction()
+                compose.waitUntil(30_000) { compose.onAllNodes(candidate).fetchSemanticsNodes().size == 1 }
+                assertFalse(routes.load().any { it.packageName == pkg })
+                compose.onNode(candidate).performClick()
+                compose.waitUntil(10_000) { routes.load().singleOrNull { it.packageName == pkg }?.target?.kind == RouteKind.BLOCK }
+                compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+            }
+        } finally {
+            routes.save(previous)
             store.delete(fixture.id)
         }
     }

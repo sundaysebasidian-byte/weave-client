@@ -31,22 +31,18 @@ import io.weave.client.core.vpn.isCurrentTun
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CoreVersionDialog(onDismiss: () -> Unit) {
+internal fun BundledCoreVersion() {
     val app = LocalContext.current.applicationContext
     val api = remember(app) { CoreApi(app) }
     val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { MaterialText(stringResource(R.string.core_version_title)) },
-        text = {
-            CoreVersionEvidence(BuildConfig.BUNDLED_MIHOMO_COMMIT, runtime) { revision ->
-                if (!VpnRuntimeState.acceptsEvidence(revision)) return@CoreVersionEvidence null
-                val stamp = api.reportedMihomoRevision()
-                stamp.takeIf { VpnRuntimeState.acceptsEvidence(revision) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        MaterialText(stringResource(R.string.core_version_title), style = MaterialTheme.typography.titleMedium)
+        CoreVersionEvidence(BuildConfig.BUNDLED_MIHOMO_COMMIT, runtime) { revision ->
+            if (!VpnRuntimeState.acceptsEvidence(revision)) return@CoreVersionEvidence null
+            val stamp = api.reportedMihomoRevision()
+            stamp.takeIf { VpnRuntimeState.acceptsEvidence(revision) }
+        }
+    }
 }
 
 @Composable

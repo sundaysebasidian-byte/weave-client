@@ -533,7 +533,15 @@ fun WeaveApp(
     // Picker events must carry the profile revision when the picker was opened, even if a
     // restored profile has the same route IDs or the chosen target is the generic DIRECT option.
     var appPickerEpoch by remember { mutableStateOf<String?>(null) }
+    var categoryPicker by remember { mutableStateOf(false) }
+    var categoryTarget by remember { mutableStateOf<RouteTarget?>(null) }
     val appPickerState = rememberSaveableStateHolder()
+    fun openAppPicker(category: Boolean, target: RouteTarget? = null) {
+        appPickerState.removeState("route-app-picker")
+        categoryPicker = category
+        categoryTarget = target
+        appPickerEpoch = viewModel.groupProfileEpoch.value
+    }
     var editingRoute by remember { mutableStateOf<AppRouteSelection?>(null) }
     var defaultRoutePickerEpoch by remember { mutableStateOf<String?>(null) }
     val showAppPicker = appPickerEpoch != null
@@ -893,7 +901,6 @@ fun WeaveApp(
             Destination.HOME -> {
                 val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
                 val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
-                val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
                 HomeScreen(
                     onScrolling = { scrolling -> dashboardScroll.list = scrolling },
                     state = dashboard,
@@ -905,8 +912,6 @@ fun WeaveApp(
                     onIpQuality = { showNetworkPrivacyCenter = true },
                     contentPadding = innerPadding,
                     onImport = ::openImport,
-                    downloadState = downloadState,
-                    onMeasure = viewModel::runDownloadProbe,
                 )
             }
             Destination.ROUTES -> {
@@ -925,10 +930,8 @@ fun WeaveApp(
                             }
                         }
                     },
-                    onAdd = {
-                        appPickerState.removeState("route-app-picker")
-                        appPickerEpoch = viewModel.groupProfileEpoch.value
-                    },
+                    onAdd = { openAppPicker(false) },
+                    onAddToCategory = { target -> openAppPicker(true, target) },
                     onRouteLens = { showRouteLens = true },
                     contentPadding = innerPadding,
                     routingMode = routingMode,
@@ -1029,6 +1032,8 @@ fun WeaveApp(
                     },
                     onOpenBackup = { showBackup = true },
                     onOpenLanTransfer = { showLanTransferDialog = true },
+                    onGuideConnect = { destination = Destination.HOME },
+                    onGuideRoutes = { destination = Destination.ROUTES },
                     onOpenQuickStart = { quickStart = quickStart.open() },
                     quickStartReducedMotion = quickStartReducedMotion,
                     onQuickStartMotionChanged = ::changeQuickStartMotion,
@@ -1213,6 +1218,7 @@ fun WeaveApp(
             diagnosticDashboard.routingMode, diagnosticDashboard.defaultRouteTarget,
             diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
         NetworkPrivacyCenterDialog(
+            dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
             onCancel = { viewModel.clearIpQualityState(); browserProbeRequest = null },
             downloadState = downloadState,
             onDownloadProbe = viewModel::runDownloadProbe,
@@ -1476,6 +1482,10 @@ fun WeaveApp(
         appPickerState.SaveableStateProvider("route-app-picker") {
             AppPickerDialog(
                 apps = unroutedApps,
+                categoryLabel = if (categoryPicker) categoryTarget?.let {
+                    if (it.kind == RouteKind.FIXED || it.kind == RouteKind.GROUP) it.label
+                    else localizedContentDescription(it.label)
+                } ?: localizedContentDescription("代理") else null,
                 status = installedAppsStatus,
                 onRetry = { viewModel.ensureInstalledAppsLoaded(forceRefresh = true) },
                 onDismiss = {
@@ -1487,8 +1497,19 @@ fun WeaveApp(
                 onSelect = onSelectApp@{ packageName ->
                     if (!routePickerSaving) {
                         val app = unroutedApps.firstOrNull { it.packageName == packageName } ?: return@onSelectApp
-                        appPickerEpoch = null
-                        editingRoute = AppRouteSelection(epoch, app.packageName, app.label, app = app)
+                        val target = categoryTarget
+                        if (categoryPicker && target != null) {
+                            routePickerSaving = true
+                            viewModel.addAppRoute(epoch, app, target) { result ->
+                                finishRouteChoice(result) {
+                                    appPickerState.removeState("route-app-picker")
+                                    appPickerEpoch = null
+                                }
+                            }
+                        } else {
+                            appPickerEpoch = null
+                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, app = app)
+                        }
                     }
                 },
             )
@@ -1510,6 +1531,7 @@ fun WeaveApp(
             appName = route.appName,
             packageName = route.packageName,
             selectedTarget = route.target,
+            proxyOnly = route.app != null && categoryPicker,
             subscriptions = subscriptions,
             nodes = nodes,
             health = subscriptionHealth,

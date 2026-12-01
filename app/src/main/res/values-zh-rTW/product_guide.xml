@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">使用指南</string>
+    <string name="diag_overview">總覽</string>
+    <string name="share_pair">配對</string>
+    <string name="share_devices">裝置</string>
+    <string name="share_off">共享已關閉。</string>
+    <string name="share_connect_first">請先連線 Weave，再使用共享。</string>
+    <string name="share_wait_trust">正在等候受信任的 Wi-Fi。</string>
+    <string name="share_wait_ip">正在等候區域網路位址。</string>
+    <string name="share_address_ready">已取得區域網路位址，請在接收裝置測試代理。</string>
+    <string name="share_trust_api">受信任的 Wi-Fi 需要 Android 12 以上版本。</string>
+    <string name="share_show_pairing">顯示配對碼與憑證</string>
+    <string name="share_hide_pairing">隱藏配對資訊</string>
+    <string name="guide_connect">匯入訂閱，在連線頁選擇出口，再點選連線並允許 Android 建立 VPN。</string>
+    <string name="guide_routes">在規則模式下長按類別即可加入應用程式。長按現有應用程式可沿用其出口，輕點則可編輯規則。</string>
+    <string name="guide_privacy">連線後執行完整檢測，點選分類查看結果。切換網路或出口後請重新檢測。</string>
+    <string name="guide_share">兩台裝置加入同一 Wi-Fi，由主機連線 Weave。訪客可使用臨時授權。在接收端的代理用戶端掃碼，或輸入主機、連接埠、使用者名稱與密碼。</string>
+    <string name="guide_dns">核心使用目前的解析器查詢 example.com。回應只驗證本次查詢，其他應用程式可能使用不同的 DNS 路徑。</string>
+</resources>

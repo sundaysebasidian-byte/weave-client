@@ -124,6 +124,13 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials
+  io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected
+  io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun
+  io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask
+  io.weave.client.ui.ProductGuideUiTest#disabledShareHasInstructionsAndNoPairingSecrets
+  io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate
+  io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows

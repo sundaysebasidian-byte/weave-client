@@ -67,6 +67,7 @@ internal fun ShareGrantDialog(
     nodes: List<ProxyNode>,
     groups: List<CustomProxyGroup>,
     connected: Boolean,
+    startCreating: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -78,7 +79,7 @@ internal fun ShareGrantDialog(
     var epoch by remember { mutableStateOf<String?>(null) }
     var grants by remember { mutableStateOf<List<LanShareGrant>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
-    var edits by remember { mutableStateOf(false) }
+    var edits by remember { mutableStateOf(startCreating) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -279,7 +280,7 @@ internal fun ShareGrantDialog(
                     if (!saved) failed = true
                 }
             }) { Text("保存") }
-            else if (edits) TextButton(enabled = connected && !busy && limits != null, onClick = {
+            else if (edits) TextButton(enabled = epoch != null && connected && !busy && limits != null, onClick = {
                 val chosenNode = node
                 val chosenGroup = groupId
                 val chosenLabel = label

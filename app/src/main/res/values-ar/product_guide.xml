@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">دليل الاستخدام</string>
+    <string name="diag_overview">نظرة عامة</string>
+    <string name="share_pair">إقران</string>
+    <string name="share_devices">الأجهزة</string>
+    <string name="share_off">المشاركة متوقفة.</string>
+    <string name="share_connect_first">اتصل عبر Weave لبدء المشاركة.</string>
+    <string name="share_wait_trust">بانتظار شبكة Wi-Fi الموثوقة.</string>
+    <string name="share_wait_ip">بانتظار عنوان الشبكة المحلية.</string>
+    <string name="share_address_ready">العنوان المحلي متاح. اختبر الوكيل على الجهاز المستقبِل.</string>
+    <string name="share_trust_api">يتطلب تحديد شبكة موثوقة Android 12 أو أحدث.</string>
+    <string name="share_show_pairing">عرض رمز الإقران وبيانات الدخول</string>
+    <string name="share_hide_pairing">إخفاء بيانات الإقران</string>
+    <string name="guide_connect">استورد اشتراكًا واختر مخرجًا في شاشة الاتصال، ثم اتصل ووافق على طلب VPN من Android.</string>
+    <string name="guide_routes">في وضع القواعد اضغط مطولًا على فئة لإضافة تطبيق إليها. اضغط مطولًا على تطبيق لإعادة استخدام مخرجه أو انقر عليه لتعديل قاعدته.</string>
+    <string name="guide_privacy">اتصل وشغّل الفحص الكامل ثم افتح إحدى الفئات لقراءة النتائج. أعد الفحص بعد تغيير الشبكة أو المخرج.</string>
+    <string name="guide_share">اربط الجهازين بشبكة Wi-Fi نفسها واتصل عبر Weave على الجهاز المضيف. أنشئ إذنًا مؤقتًا للضيف. في تطبيق الوكيل على الجهاز المستقبِل امسح رمز QR أو أدخل المضيف والمنفذ واسم المستخدم وكلمة المرور.</string>
+    <string name="guide_dns">تستعلم النواة عن example.com عبر محللات DNS النشطة. تؤكد الإجابة هذا الاستعلام فقط. قد تستخدم التطبيقات الأخرى مسار DNS مختلفًا.</string>
+</resources>

@@ -238,8 +238,6 @@ internal fun HomeScreen(
     onIpQuality: () -> Unit,
     contentPadding: PaddingValues,
     onImport: () -> Unit = onDefaultRouteClick,
-    downloadState: DownloadProbeState = DownloadProbeState(),
-    onMeasure: (() -> Unit)? = null,
 ) {
     val scrollState = rememberScrollState()
     // Traffic counters should not invalidate the status block, the weave or the capsule.
@@ -340,9 +338,6 @@ internal fun HomeScreen(
                             ConnectionIssueNotice(issue = issue, onChooseExit = onDefaultRouteClick)
                         }
                         Spacer(Modifier.height(20.dp))
-                        if (onMeasure != null) {
-                            HomeNetworkMeasurement(downloadState, onMeasure)
-                        }
                         Box(Modifier.weaveEntrance("home/checks", 4)) { PrivacyCheckEntry(onClick = onIpQuality) }
                     }
                 },
@@ -1065,32 +1060,6 @@ private fun routeKindLabel(kind: RouteKind): String = when (kind) {
     RouteKind.DIRECT -> "直连"
     RouteKind.BLOCK -> "阻止"
     RouteKind.GROUP -> "自定义策略组"
-}
-
-@Composable
-private fun HomeNetworkMeasurement(state: DownloadProbeState, onMeasure: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        TextButton(onClick = onMeasure, enabled = !state.running, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Speed, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (state.running) R.string.home_measurement_starting else R.string.home_speed_test),
-                translate = false)
-        }
-        if (!state.running) {
-            state.measurement?.let { measurement ->
-                Text("${stringResource(R.string.home_latency_measured)} · ${measurement.headersMillis} ms",
-                    translate = false, style = MaterialTheme.typography.bodySmall)
-                measurement.bodyMegabitsPerSecond?.let { rate ->
-                    Text(stringResource(R.string.home_download_measured), translate = false,
-                        style = MaterialTheme.typography.bodySmall)
-                    DiagnosticDownloadReading(rate, measurement.bytes / 1024, measurement.bodyMillis)
-                }
-                Text(stringResource(R.string.net_download_scope), translate = false,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-    }
 }
 
 @Composable

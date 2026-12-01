@@ -65,21 +65,25 @@ internal fun DnsRuntimePath(preferences: NetworkPreferences) {
             enabled = !measuring && runtime.state == ConnectionState.CONNECTED,
         ) { Text(if (measuring) "检测中…" else "检测当前解析") }
         if (failed) Text("请求失败")
-        result?.let { path ->
-            val summary = if (path.answered) copy("DNS 应答已验证") else copy("DNS 未返回有效地址")
-            Text("example.com · ${path.elapsedMs} ms · $summary", translate = false)
-            path.attempts.forEach { attempt ->
-                val endpoint = listOf(attempt.transport, attempt.endpoint).filter(String::isNotBlank).joinToString(" · ")
-                val status = when (attempt.outcome) {
-                    "answered" -> copy("DNS 应答已验证")
-                    "failed" -> copy("不可达")
-                    "pending" -> copy("尚未检测")
-                    else -> copy("DNS 未返回有效地址")
-                }
-                val marker = if (attempt.selected) "✓ " else ""
-                val latency = attempt.elapsedMs?.let { " · $it ms" }.orEmpty()
-                Text("$marker$endpoint$latency · $status", translate = false)
-            }
+        result?.let { DnsPathReading(it, showEndpoint = true) }
+    }
+}
+
+@Composable
+internal fun DnsPathReading(path: CoreApi.DnsPath, showEndpoint: Boolean = false) {
+    val copy = rememberAppOwnedCopy()
+    val summary = if (path.answered) copy("DNS 应答已验证") else copy("DNS 未返回有效地址")
+    Text("example.com · ${path.elapsedMs} ms · $summary", translate = false)
+    path.attempts.forEach { attempt ->
+        val endpoint = listOfNotNull(attempt.transport, attempt.endpoint.takeIf { showEndpoint }).filter(String::isNotBlank).joinToString(" · ")
+        val status = when (attempt.outcome) {
+            "answered" -> copy("DNS 应答已验证")
+            "failed" -> copy("不可达")
+            "pending" -> copy("尚未检测")
+            else -> copy("DNS 未返回有效地址")
         }
+        val marker = if (attempt.selected) "✓ " else ""
+        val latency = attempt.elapsedMs?.let { " · $it ms" }.orEmpty()
+        Text("$marker$endpoint$latency · $status", translate = false)
     }
 }

@@ -258,6 +258,8 @@ internal fun SettingsScreen(
     onQuickStartMotionChanged: (Boolean) -> Unit = {},
     onOpenAppUpdates: () -> Unit = {},
     onOpenRoutingPresets: () -> Unit = {},
+    onGuideConnect: () -> Unit = {},
+    onGuideRoutes: () -> Unit = {},
 ) {
     var showLookExchange by remember { mutableStateOf(false) }
     var showTaskerStatus by remember { mutableStateOf(false) }
@@ -272,7 +274,7 @@ internal fun SettingsScreen(
     var showIpv6Mode by remember { mutableStateOf(false) }
     var showSecurityDetails by remember { mutableStateOf(false) }
     var showOpenSourceDetails by remember { mutableStateOf(false) }
-    var showCoreVersion by remember { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
     var showRoutingDetails by remember { mutableStateOf(false) }
     var showAutoUpdate by remember { mutableStateOf(false) }
     var showBootstrapDns by remember { mutableStateOf(false) }
@@ -329,6 +331,11 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Speed, "自动节点策略", preferences.automaticStrategy.label) {
                     showAutomaticStrategy = true
                 },
+                LinkEntry(
+                    Icons.Rounded.Wifi,
+                    "Weave Share",
+                    if (preferences.lanSharing) "已开启" else "未开启",
+                ) { showLanProxy = true },
                 LinkEntry(Icons.Rounded.Bolt, "Always-on 与断网保护", null) { showAlwaysOn = true },
             ),
         ),
@@ -389,11 +396,6 @@ internal fun SettingsScreen(
                     Icons.Rounded.Language, "系统 HTTP 代理", "127.0.0.1:7890，本机其他应用也能访问",
                     preferences.systemHttpProxy, onSystemHttpProxyChanged,
                 ),
-                LinkEntry(
-                    Icons.Rounded.Wifi,
-                    "Weave Share",
-                    if (preferences.lanSharing) "已开启" else "未开启",
-                ) { showLanProxy = true },
             ),
         ),
         SettingsSection(
@@ -431,11 +433,11 @@ internal fun SettingsScreen(
             title = "关于",
             entries = listOf(
                 LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, onOpenQuickStart),
+                LinkEntry(Icons.Rounded.Info, stringResource(R.string.usage_guide), null) { showGuide = true },
                 LinkEntry(Icons.Rounded.CloudDownload, "应用更新", null, onOpenAppUpdates),
                 LinkEntry(Icons.Rounded.Policy, "Weave ${BuildConfig.VERSION_NAME}", null) {
                     showOpenSourceDetails = true
                 },
-                LinkEntry(Icons.Rounded.Info, stringResource(R.string.core_version_title), null) { showCoreVersion = true },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, onShowVpnDisclosure),
                 LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription) {
                     try {
@@ -695,6 +697,7 @@ internal fun SettingsScreen(
             credentials = lanCredentials,
             onToggle = onLanSharingChanged,
             onReveal = onRevealLanCredentials,
+            onHideCredentials = onHideLanCredentials,
             nodes = lanNodes,
             groups = lanGroups,
             onDismiss = { showLanProxy = false },
@@ -765,10 +768,19 @@ internal fun SettingsScreen(
             onDismiss = { showSecurityDetails = false },
         )
     }
-    if (showCoreVersion) CoreVersionDialog { showCoreVersion = false }
+    if (showGuide) {
+        UsageGuideDialog(
+            onDismiss = { showGuide = false },
+            onConnect = { showGuide = false; onGuideConnect() },
+            onRoutes = { showGuide = false; onGuideRoutes() },
+            onPrivacy = { showGuide = false; onOpenPrivacyObservatory() },
+            onShare = { showGuide = false; showLanProxy = true },
+        )
+    }
     if (showOpenSourceDetails) {
         InformationDialog(
-            title = "开源组件",
+            title = "Weave ${BuildConfig.VERSION_NAME}",
+            header = { BundledCoreVersion() },
             sections = listOf(
                 "Weave" to "GPL-3.0-or-later。你可以运行、研究、修改和重新分发；本软件不提供任何担保。",
                 "CMFA / Mihomo" to "GPL-3.0。发行内核来自仓库锁定的源码提交，并记录构建补丁与 SHA-256。",
