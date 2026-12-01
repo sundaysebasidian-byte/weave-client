@@ -400,6 +400,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
     private val mutableSubscriptionRefreshState = MutableStateFlow(SubscriptionRefreshState())
     val subscriptionRefreshState = mutableSubscriptionRefreshState.asStateFlow()
 
+    private val mutablePrivacyDns = MutableStateFlow(PrivacyDnsState())
+    internal val privacyDns = mutablePrivacyDns.asStateFlow()
+
     private val mutableIpQualityState = MutableStateFlow(IpQualityProbeState())
     val ipQualityState = mutableIpQualityState.asStateFlow()
 
@@ -1756,6 +1759,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         val pathRevision = VpnRuntimeState.snapshot.value.revision
         val network = io.weave.client.core.diagnostics.DiagnosticNetwork.capture(getApplication())
         if (network == null || !VpnRuntimeState.acceptsEvidence(pathRevision)) {
+            mutablePrivacyDns.value = PrivacyDnsState(error = true)
             mutableIpQualityState.value = IpQualityProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             mutableCommonEndpointState.value = CommonEndpointProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             return
@@ -1765,11 +1769,18 @@ class AppViewModel internal constructor(application: Application, initialProfile
         // useful information during a slow IPv6 or captive-portal probe.
         mutableIpQualityState.update { it.copy(running = true, error = null) }
         mutableCommonEndpointState.update { it.copy(running = true, error = null, progress = emptyList()) }
+        mutablePrivacyDns.value = PrivacyDnsState(running = true)
         val generation = ++privacyGeneration
         fun stillCurrent() = generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(pathRevision)
         privacyProbeJob = viewModelScope.launch {
             val preferences = mutableNetworkPreferences.value
             coroutineScope {
+                launch {
+                    val result = probeSafely {
+                        io.weave.client.core.diagnostics.CoreApi(getApplication()).probeActiveDns(!preferences.ipv6Mode.ipv4Enabled)
+                    }
+                    if (stillCurrent()) mutablePrivacyDns.value = PrivacyDnsState(path = result.getOrNull(), error = result.isFailure)
+                }
                 val ipDeferred = async(Dispatchers.IO) {
                     probeSafely { IpQualityProbe(network).run(ipv6Mode = preferences.ipv6Mode) }
                 }
@@ -1829,6 +1840,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     }
 
     fun clearIpQualityState() {
+        mutablePrivacyDns.value = PrivacyDnsState()
         privacyGeneration++
         downloadProbeJob?.cancel()
         downloadProbeJob = null

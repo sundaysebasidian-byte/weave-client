@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">Benutzerhandbuch</string>
+    <string name="diag_overview">Übersicht</string>
+    <string name="share_pair">Koppeln</string>
+    <string name="share_devices">Geräte</string>
+    <string name="share_off">Freigabe deaktiviert.</string>
+    <string name="share_connect_first">Zum Freigeben Weave verbinden.</string>
+    <string name="share_wait_trust">Warten auf das vertrauenswürdige WLAN.</string>
+    <string name="share_wait_ip">Warten auf eine LAN-Adresse.</string>
+    <string name="share_address_ready">LAN-Adresse verfügbar. Proxy auf dem Empfangsgerät testen.</string>
+    <string name="share_trust_api">Vertrauenswürdiges WLAN erfordert Android 12 oder neuer.</string>
+    <string name="share_show_pairing">Kopplungscode und Zugangsdaten anzeigen</string>
+    <string name="share_hide_pairing">Kopplungsdaten ausblenden</string>
+    <string name="guide_connect">Abonnement importieren, auf der Verbindungsseite einen Ausgang auswählen, verbinden und die VPN-Anfrage von Android bestätigen.</string>
+    <string name="guide_routes">Im Regelmodus eine Kategorie gedrückt halten, um eine App hinzuzufügen. Eine App gedrückt halten, um ihren Ausgang zu übernehmen. Zum Bearbeiten antippen.</string>
+    <string name="guide_privacy">Verbinden, vollständige Prüfung starten und Ergebnisse nach Kategorie öffnen. Nach Netz- oder Ausgangswechsel erneut prüfen.</string>
+    <string name="guide_share">Beide Geräte mit demselben WLAN verbinden und Weave auf dem Anbietergerät starten. Gästen zeitlich begrenzten Zugang erteilen. Im Proxyclient den QR-Code scannen oder Host, Port, Benutzername und Passwort eingeben.</string>
+    <string name="guide_dns">Der Kern fragt example.com über die aktiven Resolver ab. Eine Antwort bestätigt nur diese Abfrage. Andere Apps können andere DNS-Wege nutzen.</string>
+</resources>

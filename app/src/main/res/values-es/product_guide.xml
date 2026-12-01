@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">Guía de uso</string>
+    <string name="diag_overview">Resumen</string>
+    <string name="share_pair">Vincular</string>
+    <string name="share_devices">Dispositivos</string>
+    <string name="share_off">Uso compartido desactivado.</string>
+    <string name="share_connect_first">Conecta Weave para compartir.</string>
+    <string name="share_wait_trust">Esperando la red Wi-Fi de confianza.</string>
+    <string name="share_wait_ip">Esperando una dirección de red local.</string>
+    <string name="share_address_ready">Dirección local disponible. Prueba el proxy en el dispositivo receptor.</string>
+    <string name="share_trust_api">Las redes de confianza requieren Android 12 o posterior.</string>
+    <string name="share_show_pairing">Mostrar código y credenciales</string>
+    <string name="share_hide_pairing">Ocultar datos de vinculación</string>
+    <string name="guide_connect">Importa una suscripción, elige una salida en la pantalla de conexión, conecta y acepta la solicitud de VPN de Android.</string>
+    <string name="guide_routes">En modo de reglas, mantén pulsada una categoría para añadir una aplicación. Mantén pulsada una aplicación para reutilizar su salida. Tócala para editar su regla.</string>
+    <string name="guide_privacy">Conecta, ejecuta la comprobación completa y abre una categoría. Repite la prueba si cambias de red o salida.</string>
+    <string name="guide_share">Conecta ambos dispositivos a la misma Wi-Fi e inicia la conexión de Weave en el anfitrión. Crea un acceso temporal para invitados. En el cliente proxy receptor, escanea el QR o introduce servidor, puerto, usuario y contraseña.</string>
+    <string name="guide_dns">El núcleo consulta example.com con los resolvedores activos. Una respuesta solo verifica esa consulta. Otras aplicaciones pueden usar otra ruta DNS.</string>
+</resources>

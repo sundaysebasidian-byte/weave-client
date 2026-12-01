@@ -78,6 +78,7 @@ internal fun LanProxySharingDialog(
     credentials: Pair<String, String>?,
     onToggle: (Boolean) -> Unit,
     onReveal: () -> Unit,
+    onHideCredentials: () -> Unit = {},
     onDismiss: () -> Unit,
     nodes: List<ProxyNode> = emptyList(),
     groups: List<CustomProxyGroup> = emptyList(),
@@ -91,6 +92,8 @@ internal fun LanProxySharingDialog(
     val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val scope = rememberCoroutineScope()
     val copy = rememberAppOwnedCopy()
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+
     val trustStore = remember(app) { TrustedLanStore(app) }
     var trust by remember { mutableStateOf(TrustedLanPolicy(true)) }
     var trustsLoaded by remember { mutableStateOf(false) }
@@ -146,33 +149,38 @@ internal fun LanProxySharingDialog(
     LaunchedEffect(active, trustedLink) {
         addresses = emptyList()
         selectedAddress = null
-        devices = null
-        failed = false
         if (!active) return@LaunchedEffect
-        // A trusted link already carries current addresses from the watcher. Its snapshot is
-        // part of the effect's key, so it needs neither polling nor an IO dispatcher round-trip.
-        val watchedAddresses = trustedLink?.addresses
-        if (watchedAddresses != null) addresses = watchedAddresses
-        var refreshAddresses = 0
+        trustedLink?.let { addresses = it.addresses; return@LaunchedEffect }
         while (true) {
-            if (watchedAddresses == null) {
-                if (refreshAddresses == 0) addresses = withContext(Dispatchers.IO) {
-                    runCatching { LanProxyAddresses.current(app) }.getOrDefault(emptyList())
-                }
-                refreshAddresses = (refreshAddresses + 1) % 3
+            addresses = withContext(Dispatchers.IO) {
+                runCatching { LanProxyAddresses.current(app) }.getOrDefault(emptyList())
             }
+            delay(4_500)
+        }
+    }
+    var deviceReadFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(active, trustedLink, page) {
+        devices = null
+        deviceReadFailed = false
+        if (!active || page != 1) return@LaunchedEffect
+        while (true) {
             devices = try {
-                api.sharedDevices()
+                api.sharedDevices().also { deviceReadFailed = false }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                deviceReadFailed = true
                 null
             }
             delay(1_500)
         }
     }
     val address = selectedAddress?.takeIf { it in addresses } ?: addresses.firstOrNull()
-    val qrPayload = if (active && address != null && credentials != null) {
+    LaunchedEffect(active, address, page) {
+        if (!active || address == null || grantAddress != address) grantAddress = null
+        onHideCredentials()
+    }
+    val qrPayload = if (page == 0 && active && address != null && credentials != null) {
         remember(address, credentials, protocol) { lanShareUri(address, credentials, protocol) }
     } else null
     var qr by remember { mutableStateOf<Pair<String, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
@@ -187,42 +195,44 @@ internal fun LanProxySharingDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("Weave Share", translate = false, fontWeight = FontWeight.Bold) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        WeaveSwitch(enabled, onToggle)
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
+            Column {
+                WeaveSegmentedTabs(
+                    listOf(stringResource(R.string.share_pair), stringResource(R.string.share_devices), copy("可信 Wi-Fi")),
+                    page, { page = it }, testTags = listOf("share-pair", "share-devices", "share-trust"),
+                )
+                LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
+                    modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     item {
-                        if (trust.restricted) {
-                            Text(trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
-                            if (trustedLink == null) Text("等待可信 Wi-Fi")
-                            TextButton(enabled = !enabled, onClick = {
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { trustStore.clear() }
-                                        trust = TrustedLanPolicy(false)
-                                        if (connected) WeaveVpnService.reload(app)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        failed = true
-                                    }
-                                }
-                            }) { Text("移除可信 Wi-Fi") }
-                        } else {
-                            val currentWifi = links.singleOrNull()?.id
-                            TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
-                                if (!locationGranted) permissions.launch(arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-                                ))
-                                else currentWifi?.let { id ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            WeaveSwitch(enabled, onToggle)
+                        }
+                    }
+                    item {
+                        val status = when {
+                            !enabled -> R.string.share_off
+                            !connected -> R.string.share_connect_first
+                            !trustsLoaded -> R.string.local_link_reading
+                            trust.restricted && trustedLink == null -> R.string.share_wait_trust
+                            address == null -> R.string.share_wait_ip
+                            else -> R.string.share_address_ready
+                        }
+                        Text(stringResource(status), translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (page == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
+                        Text(stringResource(R.string.share_trust_api), translate = false)
+                    }
+                    if (page == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
+                        item {
+                            if (trust.restricted) {
+                                Text(trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
+                                if (trustedLink == null) Text("等待可信 Wi-Fi")
+                                TextButton(enabled = !enabled, onClick = {
                                     scope.launch {
                                         try {
-                                            withContext(Dispatchers.IO) { trustStore.pin(id) }
-                                            trust = TrustedLanPolicy(true, id)
+                                            withContext(Dispatchers.IO) { trustStore.clear() }
+                                            trust = TrustedLanPolicy(false)
                                             if (connected) WeaveVpnService.reload(app)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
@@ -230,86 +240,124 @@ internal fun LanProxySharingDialog(
                                             failed = true
                                         }
                                     }
-                                }
-                            }) { Text("仅在此 Wi-Fi 共享") }
-                        }
-                    }
-                }
-                if (enabled) {
-                    item {
-                        Text(if (connected) "在接收设备上测试代理连通性" else "连接 Weave 后才会监听代理端口")
-                        if (connected && !trust.restricted && addresses.isEmpty()) {
-                            Text("在手机 Wi-Fi 详情查看 IP。使用热点时，可在接收端查看网关地址。", fontSize = 12.sp)
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            addresses.forEach { candidate ->
-                                FilterChip(
-                                    selected = candidate == address,
-                                    onClick = { selectedAddress = candidate },
-                                    label = { Text(candidate, translate = false, fontFamily = FontFamily.Monospace) },
-                                )
+                                }) { Text("移除可信 Wi-Fi") }
+                            } else {
+                                val currentWifi = links.singleOrNull()?.id
+                                TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
+                                    if (!locationGranted) permissions.launch(arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ))
+                                    else currentWifi?.let { id ->
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { trustStore.pin(id) }
+                                                trust = TrustedLanPolicy(true, id)
+                                                if (connected) WeaveVpnService.reload(app)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                failed = true
+                                            }
+                                        }
+                                    }
+                                }) { Text("仅在此 Wi-Fi 共享") }
                             }
                         }
-                        Text("Mixed · HTTP / SOCKS5 · ${MihomoConfigAssembler.MIXED_PORT}", translate = false)
-                        if (active && address != null) {
+                    }
+                    if (page == 0) item {
+                        Text(stringResource(R.string.guide_share), translate = false, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (page == 0 && enabled) {
+                        item {
+                            if (connected && !trust.restricted && addresses.isEmpty()) {
+                                Text("在手机 Wi-Fi 详情查看 IP。使用热点时，可在接收端查看网关地址。", fontSize = 12.sp)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                addresses.forEach { candidate ->
+                                    FilterChip(
+                                        selected = candidate == address,
+                                        onClick = { selectedAddress = candidate },
+                                        label = { Text(candidate, translate = false, fontFamily = FontFamily.Monospace) },
+                                    )
+                                }
+                            }
+                            if (address != null) {
+                                val host = if (':' in address) "[$address]" else address
+                                Text("$host:${MihomoConfigAssembler.MIXED_PORT}", translate = false,
+                                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+                            }
+                            Text("Mixed · HTTP / SOCKS5", translate = false)
+                            if (active && address != null) {
+                                TextButton(onClick = { grantAddress = address }) { Text("临时授权") }
+                            }
+                            if (active && address != null && credentials == null) {
+                                androidx.compose.material3.Button(onClick = onReveal) {
+                                    Text(stringResource(R.string.share_show_pairing), translate = false)
+                                }
+                            } else if (active && address != null && credentials != null) {
+                                TextButton(onClick = onHideCredentials) { Text(stringResource(R.string.share_hide_pairing), translate = false) }
+                                Text("${copy("用户名")} · ${credentials.first}", translate = false)
+                                Text("${copy("密码")} · ${credentials.second}", translate = false, fontFamily = FontFamily.Monospace)
+                                if (qrPayload != null) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
+                                            FilterChip(protocol == scheme, { protocol = scheme }, {
+                                                Text(label, translate = false)
+                                            })
+                                        }
+                                    }
+                                    qr?.takeIf { it.first == qrPayload }?.let {
+                                        Image(it.second, localizedContentDescription("二维码"), Modifier.size(180.dp).padding(4.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                "在可信局域网使用。代理认证没有加密局域网链路。用完请关闭共享。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                    if (page == 1 && active) {
+                        if (address != null) item {
                             TextButton(onClick = { grantAddress = address }) { Text("临时授权") }
                         }
-                        if (active && credentials == null) TextButton(onClick = onReveal) { Text("查看共享凭据") }
-                        else if (active && credentials != null) {
-                            Text("${copy("用户名")} · ${credentials.first}", translate = false)
-                            Text("${copy("密码")} · ${credentials.second}", translate = false, fontFamily = FontFamily.Monospace)
-                            if (qrPayload != null) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
-                                        FilterChip(protocol == scheme, { protocol = scheme }, {
-                                            Text(label, translate = false)
-                                        })
-                                    }
-                                }
-                                qr?.takeIf { it.first == qrPayload }?.let {
-                                    Image(it.second, localizedContentDescription("二维码"), Modifier.size(180.dp).padding(4.dp))
-                                }
-                            }
+                        item {
+                            Text("实时连接", fontWeight = FontWeight.Bold)
+                            if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                            if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (devices?.isEmpty() == true) Text("暂无连接")
+                            if (!deviceReadFailed && devices == null) Text("等待连接数据")
                         }
-                        Text(
-                            "在可信局域网使用。代理认证没有加密局域网链路。用完请关闭共享。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    item {
-                        Text("实时连接", fontWeight = FontWeight.Bold)
-                        if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                        if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (devices?.isEmpty() == true) Text("暂无连接")
-                        if (connected && devices == null) Text("等待连接数据")
-                    }
-                    items(devices.orEmpty(), key = { it.key.listKey }) { device ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
-                                device.key.grantLabel).joinToString(" · ")
-                            Text("$source → Weave → ${device.exits.joinToString(" / ")}", translate = false)
-                            val configuration = LocalResources.current.configuration
-                            val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                            val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
-                            val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
-                            Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false)
-                            TextButton(enabled = !disconnecting, onClick = {
-                                disconnecting = true
-                                failed = false
-                                scope.launch {
-                                    try {
-                                        failed = !api.disconnectSharedDevice(device.key)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        failed = true
-                                    } finally {
-                                        disconnecting = false
+                        items(devices.orEmpty(), key = { it.key.listKey }) { device ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
+                                    device.key.grantLabel).joinToString(" · ")
+                                Text(source, translate = false, style = MaterialTheme.typography.titleSmall)
+                                Text("↳ Weave → ${device.exits.joinToString(" / ").ifEmpty { "—" }}", translate = false,
+                                    color = MaterialTheme.colorScheme.primary)
+                                val configuration = LocalResources.current.configuration
+                                val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
+                                val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
+                                Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false)
+                                TextButton(enabled = !disconnecting, onClick = {
+                                    disconnecting = true
+                                    failed = false
+                                    scope.launch {
+                                        try {
+                                            failed = !api.disconnectSharedDevice(device.key)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            failed = true
+                                        } finally {
+                                            disconnecting = false
+                                        }
                                     }
-                                }
-                            }) { Text("断开") }
+                                }) { Text("断开") }
+                            }
                         }
                     }
                 }
@@ -317,8 +365,8 @@ internal fun LanProxySharingDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
     )
-    grantAddress?.takeIf { active }?.let { host ->
-        ShareGrantDialog(address ?: host, nodes, groups, connected = connected, onDismiss = { grantAddress = null })
+    grantAddress?.takeIf { active && it == address }?.let { host ->
+        ShareGrantDialog(host, nodes, groups, connected = connected, startCreating = page == 0, onDismiss = { grantAddress = null })
     }
 }
 

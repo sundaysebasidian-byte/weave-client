@@ -200,6 +200,7 @@ internal fun AppPickerDialog(
     apps: List<InstalledApp>,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
+    categoryLabel: String? = null,
     status: InstalledAppsStatus = InstalledAppsStatus.READY,
     onRetry: () -> Unit = {},
 ) {
@@ -220,7 +221,12 @@ internal fun AppPickerDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.app_picker_title), fontWeight = FontWeight.Bold, translate = false) },
+        title = {
+            Column {
+                Text(stringResource(R.string.app_picker_title), fontWeight = FontWeight.Bold, translate = false)
+                if (categoryLabel != null) Text(categoryLabel, style = MaterialTheme.typography.bodyMedium, translate = false)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -312,6 +318,7 @@ internal fun RouteTargetDialog(
     onDismiss: () -> Unit,
     onSelect: (RouteTarget) -> Unit,
     onDelete: (() -> Unit)?,
+    proxyOnly: Boolean = false,
     customGroups: List<io.weave.client.routing.CustomProxyGroup> = emptyList(),
 ) {
     var confirmingDelete by remember(packageName) { mutableStateOf(false) }
@@ -351,6 +358,7 @@ internal fun RouteTargetDialog(
         vpnConnected = vpnConnected,
         onCheckHealth = onCheckHealth,
         allowBlock = true,
+        proxyOnly = proxyOnly,
         directSubtitle = "不使用任何代理节点",
         onDismiss = onDismiss,
         onSelect = onSelect,
@@ -412,6 +420,7 @@ private fun ConditionalTargetDialog(
     vpnConnected: Boolean,
     onCheckHealth: (String) -> Unit,
     allowBlock: Boolean,
+    proxyOnly: Boolean = false,
     directSubtitle: String,
     onDismiss: () -> Unit,
     onSelect: (RouteTarget) -> Unit,
@@ -422,8 +431,8 @@ private fun ConditionalTargetDialog(
     var selectedSubscriptionId by rememberSaveable(pickerKey) { mutableStateOf<String?>(null) }
     var nodeSearch by rememberSaveable(selectedSubscriptionId) { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
-    val sections = remember(customGroups.isNotEmpty()) {
-        ExitSection.entries.filter { it != ExitSection.GROUPS || customGroups.isNotEmpty() }
+    val sections = remember(customGroups.isNotEmpty(), proxyOnly) {
+        ExitSection.entries.filter { (it != ExitSection.GROUPS || customGroups.isNotEmpty()) && (!proxyOnly || it != ExitSection.LOCAL) }
     }
     var selectedSection by rememberSaveable(pickerKey) { mutableStateOf(ExitSection.SUBSCRIPTIONS) }
     val section = selectedSection.takeIf { it in sections } ?: ExitSection.SUBSCRIPTIONS
@@ -460,7 +469,7 @@ private fun ConditionalTargetDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                     )
-                } else {
+                } else if (sections.size > 1) {
                     WeaveSegmentedTabs(
                         options = sections.map(ExitSection::label),
                         selectedIndex = sections.indexOf(section),
@@ -485,7 +494,7 @@ private fun ConditionalTargetDialog(
                             ExitSection.SUBSCRIPTIONS -> {
                                 item { TargetSectionLabel("选择订阅") }
                                 if (subscriptions.isEmpty()) {
-                                    item { Text("没有可用订阅，请先导入或选择直连") }
+                                    item { Text(if (proxyOnly) "还没有订阅" else "没有可用订阅，请先导入或选择直连") }
                                 }
                                 items(
                                     items = subscriptions,

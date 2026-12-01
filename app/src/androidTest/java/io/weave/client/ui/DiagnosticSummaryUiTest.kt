@@ -29,12 +29,13 @@ class DiagnosticSummaryUiTest {
         bitmap.recycle()
     }
 
-    private fun show(running: Boolean) {
+    private fun show(running: Boolean, dns: PrivacyDnsState = PrivacyDnsState()) {
         val row = CommonEndpointResult(CommonEndpointProbe.COMMON_ENDPOINTS.first(),
             CommonEndpointState.ATTENTION, null, null, "域名解析失败", EndpointFailure.DNS)
         compose.setContent {
             WeaveTheme {
                 NetworkPrivacyCenterDialog(
+                    dns = dns,
                     report = PrivacyObservationReport(1, emptyList()),
                     ipQualityState = IpQualityProbeState(),
                     endpointState = CommonEndpointProbeState(running = running,
@@ -46,6 +47,29 @@ class DiagnosticSummaryUiTest {
                 )
             }
         }
+    }
+
+    private fun openTab(tab: String) {
+        val tag = "diagnostic-$tab"
+        compose.onNodeWithTag("diagnostic-tabs").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+    }
+
+    @Test fun nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate() {
+        show(false, PrivacyDnsState(path = CoreApi.DnsPath(41, true, listOf(
+            CoreApi.DnsAttempt("private.example", "DoH", 39, "answered", true),
+        ))))
+        openTab("DNS")
+        compose.onNodeWithText("example.com · 41 ms", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("DoH · 39 ms", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("private.example", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun() {
+        show(false, PrivacyDnsState(error = true))
+        openTab("DNS")
+        compose.onNodeWithText("网络尚未就绪，请连接并等待恢复后重试").assertIsDisplayed()
+        compose.onNodeWithText("DNS 应答已验证", substring = true).assertDoesNotExist()
     }
 
     @Test fun completedEvidenceCanBePreviewedWithoutSendingOrCopying() {
@@ -65,6 +89,7 @@ class DiagnosticSummaryUiTest {
         show(true)
         compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText("预览脱敏摘要"))
         compose.onNodeWithText("预览脱敏摘要").assertIsNotEnabled()
+        openTab("SITES")
         compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText("域名解析失败"))
         compose.onNodeWithText("域名解析失败").assertIsDisplayed()
         capture("weave-diagnostics-progress.png")
@@ -72,6 +97,7 @@ class DiagnosticSummaryUiTest {
 
     @Test fun completedRowsDoNotMoveOtherEndpointSlots() {
         show(true)
+        openTab("SITES")
         compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText("YouTube"))
         val before = compose.onNodeWithText("YouTube").fetchSemanticsNode().boundsInRoot.top
         compose.runOnIdle {

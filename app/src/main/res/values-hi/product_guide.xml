@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">उपयोग गाइड</string>
+    <string name="diag_overview">अवलोकन</string>
+    <string name="share_pair">पेयर करें</string>
+    <string name="share_devices">डिवाइस</string>
+    <string name="share_off">शेयरिंग बंद है।</string>
+    <string name="share_connect_first">शेयर करने के लिए Weave कनेक्ट करें।</string>
+    <string name="share_wait_trust">विश्वसनीय Wi-Fi की प्रतीक्षा है।</string>
+    <string name="share_wait_ip">स्थानीय नेटवर्क पते की प्रतीक्षा है।</string>
+    <string name="share_address_ready">स्थानीय पता मिल गया। दूसरे डिवाइस पर प्रॉक्सी जाँचें।</string>
+    <string name="share_trust_api">विश्वसनीय Wi-Fi के लिए Android 12 या नया संस्करण चाहिए।</string>
+    <string name="share_show_pairing">पेयरिंग कोड और लॉगिन विवरण देखें</string>
+    <string name="share_hide_pairing">पेयरिंग विवरण छिपाएँ</string>
+    <string name="guide_connect">सदस्यता आयात करें और कनेक्शन स्क्रीन पर निकास चुनें। कनेक्ट करें और Android के VPN अनुरोध को अनुमति दें।</string>
+    <string name="guide_routes">नियम मोड में ऐप जोड़ने के लिए श्रेणी को दबाए रखें। वही निकास इस्तेमाल करने के लिए मौजूदा ऐप को दबाए रखें। उसका नियम बदलने के लिए उस पर टैप करें।</string>
+    <string name="guide_privacy">कनेक्ट करें, पूरी जाँच चलाएँ और नतीजों की श्रेणी खोलें। नेटवर्क या निकास बदलने पर फिर जाँचें।</string>
+    <string name="guide_share">दोनों डिवाइस एक ही Wi-Fi से जोड़ें और होस्ट पर Weave कनेक्ट करें। मेहमान के लिए अस्थायी अनुमति बनाएँ। दूसरे डिवाइस के प्रॉक्सी ऐप में QR स्कैन करें या होस्ट, पोर्ट, उपयोगकर्ता नाम और पासवर्ड भरें।</string>
+    <string name="guide_dns">कोर सक्रिय DNS रिज़ॉल्वर से example.com की क्वेरी करता है। उत्तर केवल इसी क्वेरी की पुष्टि करता है। दूसरे ऐप अलग DNS पथ इस्तेमाल कर सकते हैं।</string>
+</resources>

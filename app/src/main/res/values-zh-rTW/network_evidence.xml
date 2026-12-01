@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS 檢測會連線至 ipify、ipwho.is、Cloudflare、Google 及下列網站，各網站可看到對應請求的出口。瀏覽器檢測不連線至外部 STUN 伺服器。</string>
+    <string name="net_active_disclosure">HTTPS 檢測會連線至 ipify、ipwho.is、Cloudflare、Google 及下列網站，各網站可看到對應請求的出口。瀏覽器檢測不連線至外部 STUN 伺服器。 DNS · example.com.</string>
     <string name="net_link_snapshot">Android 觀察到的應用程式預設網路</string>
     <string name="net_seen">可見</string>
     <string name="net_not_seen">未見</string>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">使い方ガイド</string>
+    <string name="diag_overview">概要</string>
+    <string name="share_pair">ペア設定</string>
+    <string name="share_devices">端末</string>
+    <string name="share_off">共有はオフです。</string>
+    <string name="share_connect_first">共有するには Weave に接続してください。</string>
+    <string name="share_wait_trust">信頼済み Wi-Fi を待っています。</string>
+    <string name="share_wait_ip">LAN アドレスの取得を待っています。</string>
+    <string name="share_address_ready">LAN アドレスを取得しました。受信端末でプロキシをテストしてください。</string>
+    <string name="share_trust_api">信頼済み Wi-Fi には Android 12 以降が必要です。</string>
+    <string name="share_show_pairing">ペア設定コードと認証情報を表示</string>
+    <string name="share_hide_pairing">ペア設定情報を隠す</string>
+    <string name="guide_connect">サブスクリプションを取り込み、接続画面で出口を選びます。接続をタップし、Android の VPN 接続を許可してください。</string>
+    <string name="guide_routes">ルールモードで分類を長押しするとアプリを追加できます。既存のアプリを長押しすると同じ出口を使えます。タップするとルールを編集できます。</string>
+    <string name="guide_privacy">接続後に完全チェックを実行し、分類をタップして結果を確認します。ネットワークや出口を変更したら再実行してください。</string>
+    <string name="guide_share">両方の端末を同じ Wi-Fi に接続し、ホストで Weave に接続します。ゲストには一時アクセスを作成します。受信側のプロキシアプリで QR を読み取るか、ホスト、ポート、ユーザー名、パスワードを入力します。</string>
+    <string name="guide_dns">コアが現在のリゾルバで example.com を照会します。応答が確認できるのはこの照会のみです。他のアプリの DNS 経路は異なる場合があります。</string>
+</resources>

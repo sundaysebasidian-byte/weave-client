@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">사용 안내</string>
+    <string name="diag_overview">개요</string>
+    <string name="share_pair">페어링</string>
+    <string name="share_devices">기기</string>
+    <string name="share_off">공유가 꺼져 있습니다.</string>
+    <string name="share_connect_first">공유하려면 Weave에 연결하세요.</string>
+    <string name="share_wait_trust">신뢰하는 Wi-Fi를 기다리는 중입니다.</string>
+    <string name="share_wait_ip">LAN 주소를 기다리는 중입니다.</string>
+    <string name="share_address_ready">LAN 주소를 확인했습니다. 수신 기기에서 프록시를 테스트하세요.</string>
+    <string name="share_trust_api">신뢰하는 Wi-Fi에는 Android 12 이상이 필요합니다.</string>
+    <string name="share_show_pairing">페어링 코드 및 인증 정보 보기</string>
+    <string name="share_hide_pairing">페어링 정보 숨기기</string>
+    <string name="guide_connect">구독을 가져오고 연결 화면에서 출구를 선택하세요. 연결을 누르고 Android VPN 요청을 허용하세요.</string>
+    <string name="guide_routes">규칙 모드에서 범주를 길게 누르면 앱을 추가합니다. 기존 앱을 길게 눌러 동일한 출구를 사용하거나 짧게 눌러 규칙을 수정하세요.</string>
+    <string name="guide_privacy">연결 후 전체 검사를 실행하고 범주를 눌러 결과를 확인하세요. 네트워크나 출구를 바꾸면 다시 검사하세요.</string>
+    <string name="guide_share">두 기기를 같은 Wi-Fi에 연결하고 호스트에서 Weave를 연결하세요. 게스트에게는 임시 권한을 발급하세요. 수신 기기의 프록시 앱에서 QR을 스캔하거나 호스트, 포트, 사용자 이름과 암호를 입력하세요.</string>
+    <string name="guide_dns">코어가 현재 리졸버로 example.com을 조회합니다. 응답은 이 조회만 검증합니다. 다른 앱은 다른 DNS 경로를 사용할 수 있습니다.</string>
+</resources>

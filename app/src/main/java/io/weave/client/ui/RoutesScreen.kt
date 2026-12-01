@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -214,6 +215,7 @@ internal fun RoutesScreen(
     onModeSelected: (RoutingMode) -> Unit = {},
     defaultTarget: RouteTarget? = null,
     onDefaultTarget: (() -> Unit)? = null,
+    onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
 ) {
     var routeQuery by rememberSaveable { mutableStateOf("") }
     val searching = routeQuery.isNotBlank()
@@ -312,8 +314,11 @@ internal fun RoutesScreen(
                 }
             }
         }
-        if (proxied.isNotEmpty()) {
-            entranceItem("routes", "proxy-label", 7) { RouteGroupLabel("代理", Modifier.graphicsLayer { alpha = listAlpha }) }
+        if (!searching || proxied.isNotEmpty()) {
+            entranceItem("routes", "proxy-label", 7) {
+                CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = false,
+                    onAdd = { onAddToCategory(null) }, onToggle = { onAddToCategory(null) })
+            }
             itemsIndexed(
                 items = proxied,
                 key = { _, route -> routeItemKey(route.packageName) },
@@ -326,19 +331,20 @@ internal fun RoutesScreen(
                     panelAlpha = listAlpha,
                     modifier = Modifier.weaveEntrance("routes/${route.packageName}", 7, enabled = index < 14),
                 ) {
-                    AppRouteRow(route = route, onClick = { onRouteClick(route.packageName) })
+                    AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
                 }
             }
         }
-        if (direct.isNotEmpty()) {
+        if (!searching || direct.isNotEmpty()) {
             item(key = "routes:direct") {
                 RoutePanelPiece(
                     first = true,
-                    last = !showDirect && blocked.isEmpty(),
+                    last = !showDirect && searching && blocked.isEmpty(),
                     panelAlpha = listAlpha,
                     topSpacing = 12.dp,
                 ) {
-                    CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = !searching) {
+                    CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = !searching && direct.isNotEmpty(),
+                        onAdd = { onAddToCategory(RouteTarget(RouteKind.DIRECT, "直连")) }) {
                         directOpen = !directOpen
                     }
                 }
@@ -349,21 +355,22 @@ internal fun RoutesScreen(
                     key = { _, route -> routeItemKey(route.packageName) },
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == direct.lastIndex && blocked.isEmpty(), panelAlpha = listAlpha) {
-                        AppRouteRow(route = route, onClick = { onRouteClick(route.packageName) })
+                    RoutePanelPiece(first = false, last = index == direct.lastIndex && searching && blocked.isEmpty(), panelAlpha = listAlpha) {
+                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
                     }
                 }
             }
         }
-        if (blocked.isNotEmpty()) {
+        if (!searching || blocked.isNotEmpty()) {
             item(key = "routes:block") {
                 RoutePanelPiece(
-                    first = direct.isEmpty(),
+                    first = searching && direct.isEmpty(),
                     last = !showBlocked,
                     panelAlpha = listAlpha,
-                    topSpacing = if (direct.isEmpty()) 12.dp else 0.dp,
+                    topSpacing = if (searching && direct.isEmpty()) 12.dp else 0.dp,
                 ) {
-                    CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = !searching) {
+                    CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = !searching && blocked.isNotEmpty(),
+                        onAdd = { onAddToCategory(RouteTarget(RouteKind.BLOCK, "阻止联网")) }) {
                         blockedOpen = !blockedOpen
                     }
                 }
@@ -375,7 +382,7 @@ internal fun RoutesScreen(
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
                     RoutePanelPiece(first = false, last = index == blocked.lastIndex, panelAlpha = listAlpha) {
-                        AppRouteRow(route = route, onClick = { onRouteClick(route.packageName) })
+                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
                     }
                 }
             }
@@ -622,18 +629,6 @@ private fun ModeNotice(routingMode: RoutingMode, onBackToRules: () -> Unit) {
 }
 
 @Composable
-private fun RouteGroupLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .padding(start = WeaveUiTokens.sectionLabelHorizontal, top = 24.dp, bottom = 8.dp)
-            .semantics { heading() },
-    )
-}
-
-@Composable
 private fun RouteGroupPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     LiquidGlassPanel(
         modifier = modifier
@@ -729,13 +724,15 @@ private fun CollapsedGroup(
     routes: List<AppRoute>,
     open: Boolean,
     expandable: Boolean,
+    onAdd: () -> Unit,
     onToggle: () -> Unit,
 ) {
     val chevron = disclosureRotation(open)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (expandable) Modifier.clickable(role = Role.Button, onClick = onToggle) else Modifier)
+            .combinedClickable(role = Role.Button, onLongClickLabel = localizedContentDescription("添加规则"),
+                onLongClick = onAdd, onClick = if (expandable) onToggle else onAdd)
             .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(horizontal = 14.dp)
             .testTag("routes-group-${dot.name.lowercase()}")
@@ -784,6 +781,9 @@ private fun CollapsedGroup(
                 modifier = Modifier.padding(start = 2.dp, end = 4.dp),
             )
         }
+        IconButton(onClick = onAdd) {
+            Icon(Icons.Rounded.Add, localizedContentDescription(label) + " · " + localizedContentDescription("添加规则"))
+        }
         if (expandable) {
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
@@ -803,6 +803,7 @@ internal val LocalRouteRowCompositionObserver = staticCompositionLocalOf<((Strin
 @Composable
 private fun AppRouteRow(
     route: AppRoute,
+    onAdd: () -> Unit,
     onClick: () -> Unit,
 ) {
     val observer = LocalRouteRowCompositionObserver.current
@@ -822,7 +823,8 @@ private fun AppRouteRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onAdd,
+                onLongClickLabel = localizedContentDescription("添加规则"))
             .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -438,6 +438,7 @@ internal fun WeaveNotice(
 @Composable
 internal fun InformationDialog(
     title: String,
+    header: (@Composable () -> Unit)? = null,
     sections: List<Pair<String, String>>,
     onDismiss: () -> Unit,
 ) {
@@ -451,6 +452,7 @@ internal fun InformationDialog(
                 modifier = Modifier.heightIn(max = 520.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (header != null) item { header() }
                 items(
                     items = sections,
                     key = { it.first },

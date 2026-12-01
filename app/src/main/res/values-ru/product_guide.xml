@@ -1,0 +1,19 @@
+<resources>
+    <string name="usage_guide">Руководство</string>
+    <string name="diag_overview">Обзор</string>
+    <string name="share_pair">Сопряжение</string>
+    <string name="share_devices">Устройства</string>
+    <string name="share_off">Общий доступ выключен.</string>
+    <string name="share_connect_first">Для общего доступа подключите Weave.</string>
+    <string name="share_wait_trust">Ожидание доверенной сети Wi-Fi.</string>
+    <string name="share_wait_ip">Ожидание адреса в локальной сети.</string>
+    <string name="share_address_ready">Адрес получен. Проверьте прокси на принимающем устройстве.</string>
+    <string name="share_trust_api">Для доверенных сетей нужен Android 12 или новее.</string>
+    <string name="share_show_pairing">Показать код и данные для входа</string>
+    <string name="share_hide_pairing">Скрыть данные для входа</string>
+    <string name="guide_connect">Импортируйте подписку, выберите выход на экране подключения, подключитесь и подтвердите запрос VPN в Android.</string>
+    <string name="guide_routes">В режиме правил удерживайте категорию, чтобы добавить приложение. Удерживайте приложение, чтобы использовать тот же выход. Коснитесь приложения, чтобы изменить правило.</string>
+    <string name="guide_privacy">Подключитесь, запустите полную проверку и откройте категорию результатов. Повторите после смены сети или выхода.</string>
+    <string name="guide_share">Подключите оба устройства к одной сети Wi-Fi и подключите Weave на основном устройстве. Для гостя создайте временный доступ. В прокси-клиенте отсканируйте QR-код или введите хост, порт, имя и пароль.</string>
+    <string name="guide_dns">Ядро запрашивает example.com через действующие резолверы. Ответ подтверждает только этот запрос. Другие приложения могут использовать другой путь DNS.</string>
+</resources>
