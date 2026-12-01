@@ -4,7 +4,8 @@ package io.weave.client.subscription
 internal object YamlNodeName {
 
     // Used only to match a previously stored, undecoded label to its newly parsed equivalent.
-    fun legacyEquivalent(value: String): String = runCatching { decodeEscapes(value) }.getOrDefault(value)
+    fun legacyEquivalent(value: String): String =
+        if ('\\' !in value) value else runCatching { decodeEscapes(value) }.getOrDefault(value)
 
     private fun decodeEscapes(value: String): String = buildString {
         var index = 0
@@ -16,11 +17,19 @@ internal object YamlNodeName {
                 'x', 'u', 'U' -> {
                     val digits = when (escape) { 'x' -> 2; 'u' -> 4; else -> 8 }
                     val end = index + digits
-                    val code = value.substring(index, end.coerceAtMost(value.length)).toLongOrNull(16)
-                    if (end > value.length || code == null || code !in 0..0x10ffff) {
-                        throw SubscriptionImportException("节点名称 Unicode 转义无效")
+                    if (end > value.length) throw SubscriptionImportException("节点名称 Unicode 转义无效")
+                    var code = 0L
+                    for (pos in index until end) {
+                        val digit = when (val c = value[pos]) {
+                            in '0'..'9' -> c - '0'
+                            in 'a'..'f' -> c - 'a' + 10
+                            in 'A'..'F' -> c - 'A' + 10
+                            else -> throw SubscriptionImportException("节点名称 Unicode 转义无效")
+                        }
+                        code = (code shl 4) + digit
                     }
-                    append(String(Character.toChars(code.toInt())))
+                    if (code > 0x10ffff) throw SubscriptionImportException("节点名称 Unicode 转义无效")
+                    appendCodePoint(code.toInt())
                     index = end
                 }
                 '0' -> append('\u0000')

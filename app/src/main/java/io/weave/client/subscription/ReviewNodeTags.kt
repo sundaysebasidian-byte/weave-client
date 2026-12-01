@@ -25,7 +25,10 @@ internal object ReviewNodeTags {
     }
 
     /** Null labels count as a distinct state: opening a mixed batch must never suggest a shared tag. */
-    fun initialBatchDraft(labels: List<String?>): String = labels.distinct().singleOrNull().orEmpty()
+    fun initialBatchDraft(labels: List<String?>): String {
+        val first = labels.firstOrNull() ?: return ""
+        return if (labels.all { it == first }) first else ""
+    }
 
     fun batchChanges(labels: List<String?>, requested: String?, edited: Boolean): Boolean =
         edited && labels.any { it != requested }
@@ -52,10 +55,11 @@ internal object ReviewNodeTags {
 
     /** Never guess which stored ID owns a raw provider entry. */
     fun orderedIdentities(nodes: List<StoredNode>, body: List<*>): List<StoredNode>? {
-        if (nodes.size != body.size || nodes.map { it.id }.toSet().size != nodes.size ||
-            nodes.any { !idPattern.matches(it.id) }) return null
+        if (nodes.size != body.size) return null
+        val seenIds = HashSet<String>()
         for ((index, item) in body.withIndex()) {
             if (item !is Map<*, *> || nodes[index].name != item["name"] ||
+                !idPattern.matches(nodes[index].id) || !seenIds.add(nodes[index].id) ||
                 !nodes[index].protocol.equals(item["type"] as? String, ignoreCase = true)
             ) return null
         }
