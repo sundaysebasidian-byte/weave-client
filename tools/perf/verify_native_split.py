@@ -1,5 +1,6 @@
 """Host-side smoke check, not a device load test. Run once per Android APK split."""
 import argparse
+import os
 from collections import Counter
 from pathlib import Path
 import subprocess
@@ -19,7 +20,7 @@ def verify_elf(path, abi, exports=()):
             (h[4], int.from_bytes(h[18:20], "little")) != ABI[abi]):
         raise ValueError(f"{path.name}: not an {abi} little-endian shared object")
     # readelf accepts no executable input; no loading of target binaries.
-    lines = subprocess.check_output(["readelf", "-lW", str(path)], text=True)
+    lines = subprocess.check_output([os.environ.get("READELF", "readelf"), "-lW", str(path)], text=True)
     loads = [line.split() for line in lines.splitlines() if line.strip().startswith("LOAD ")]
     if not loads:
         raise ValueError(f"{path.name}: missing LOAD segments")
@@ -27,7 +28,7 @@ def verify_elf(path, abi, exports=()):
             (int(row[1], 16)-int(row[2], 16)) % 16384 for row in loads):
         raise ValueError(f"{path.name}: LOAD is not 16 KiB compatible")
     if exports:
-        syms = subprocess.check_output(["readelf", "--dyn-syms", "--wide", str(path)], text=True)
+        syms = subprocess.check_output([os.environ.get("READELF", "readelf"), "--dyn-syms", "--wide", str(path)], text=True)
         rows = [line.split() for line in syms.splitlines()]
         defined = {r[7].split("@")[0] for r in rows if len(r) >= 8 and
                    r[3] == "FUNC" and r[4] in ("GLOBAL", "WEAK") and

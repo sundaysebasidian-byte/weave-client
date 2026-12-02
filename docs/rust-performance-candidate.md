@@ -22,3 +22,25 @@
 1. 同一个专用 Android 模拟器（再用 120Hz 真机确认流畅度），同配置、相同输入，分别构建基线、候选默认版、Rust 实验版。
 2. 使用 `tools/perf/bench.py` 对比导航和连续滑动的 P95/P99 帧时间与超时比例、主进程 PSS 和 CPU；独立核算 VPN 进程。重复冷/热场景，禁止将缺项当 0。
 3. 实验版使用 `tools/perf/build_android_rust_archive.sh` 构建 Rust 静态库，按 `archives/<abi>/libweave_subscription_envelope.a` 整理后用 `-PweaveRustSubscriptionArchives=<绝对路径>`。默认构建无需 Rust。分 ABI 校验使用 `tools/perf/verify_native_split.py`。
+
+## Second-round Android verification
+
+On an API 36 ARM64 emulator on Apple Silicon, QR import, first import, routing
+UI, profile recovery, and encrypted backup checks passed. Alternating Kotlin
+and Rust with Android Bitmap pixel extraction and ZXing recognition gave
+median 7.26 ms and 6.67 ms for one synthetic 1536 × 1024 QR. This is not
+file-to-screen latency, a phone frame-rate result, or an app-wide speedup.
+
+To reproduce both opt-in kernels, install Rust 1.100.1 with all four Android
+targets and use NDK 29.0.14206865. Set ANDROID_NDK_HOME and run
+`bash native/qr-luma/build-android.sh /absolute/qr-libs`. For subscriptions
+run `tools/perf/build_android_rust_archive.sh` with the subscription
+Cargo.toml, each ABI and the NDK path, and copy the matching static archives
+under `/absolute/sub-archives/<abi>/`. Pass
+`-PweaveRustQrLibraries=/absolute/qr-libs` and
+`-PweaveRustSubscriptionArchives=/absolute/sub-archives` to Gradle.
+The focused instrumentation arguments `requireRustQr=true` and
+`requireRustSubscription=true` guard against silent fallback.
+
+Cold-start observations were sequential and measure first frame, not the
+interactive dashboard; no app-wide speed, memory, or CPU claims follow.

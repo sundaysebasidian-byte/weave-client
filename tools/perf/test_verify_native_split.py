@@ -1,4 +1,6 @@
 """Only the fixtures are synthetic; exercises packaging and ELF checks on a real host ELF."""
+import os
+import platform
 import subprocess
 import tempfile
 import unittest
@@ -11,10 +13,13 @@ from verify_native_split import verify
 class SplitTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cc = os.environ.get("ELF_CC")
+        if not cc and (platform.system(), platform.machine()) != ("Linux", "x86_64"):
+            raise unittest.SkipTest("set ELF_CC and READELF to the Android NDK tools")
         cls.tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.tmp.name)
         lib = cls.root / "libtest.so"
-        subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-z,max-page-size=16384",
+        subprocess.run([cc or "cc", "-shared", "-fPIC", "-Wl,-z,max-page-size=16384",
                         "-x", "c", "-", "-o", str(lib)],
                        input=b"void weave_probe(void) {}", check=True)
         cls.elf = lib.read_bytes()
