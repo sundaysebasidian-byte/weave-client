@@ -10,7 +10,7 @@ jobs:
   package:
     if: github.repository == 'sundaysebasidian-byte/weave-client' && github.ref_name == 'qa/android-046-native-ef0137f'
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       WEAVE_SOURCE: ef0137fe70d9857a1fe0bb78830d3434cb66f7a0
       WEAVE_SOURCE_TREE: 1d56830f9279cf44652b44d1e266ddb80fb8188d
@@ -67,12 +67,28 @@ jobs:
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n weave-native -k 'system-images;android-36;default;x86_64'
           adb="$ANDROID_HOME/platform-tools/adb"; emu="$ANDROID_HOME/emulator/emulator"; serial=emulator-5580
           "$adb" -P 5041 --one-device weave-isolated-no-usb start-server </dev/null
-          trap '"$adb" -P 5041 -s "$serial" emu kill </dev/null || true; "$adb" -P 5041 kill-server </dev/null || true' EXIT
-          "$emu" -accel-check
-          "$emu" @weave-native -port 5580 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -memory 2048 </dev/null > "$logs/emulator.log" 2>&1 &
-          export WEAVE_TEST_EMULATOR_PID=$!
-          python3 tools/wait-android-ready.py "$serial" | tee "$logs/readiness.log"
           target=("$adb" -P 5041 -s "$serial")
+          cleanup() {
+            result=$?
+            if [[ $result != 0 ]]; then
+              python3 tools/collect-android-failure.py "$adb" 5041 "$serial" "$logs" || true
+              "${target[@]}" logcat -b crash -d -v threadtime > "$logs/crash.txt" 2>&1 || true
+            fi
+            if [[ -n ${logcat_pid:-} ]]; then kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || true; fi
+            "${target[@]}" emu kill </dev/null || true
+            "$adb" -P 5041 kill-server </dev/null || true
+            return "$result"
+          }
+          trap cleanup EXIT
+          "$emu" -accel-check
+          "$emu" @weave-native -port 5580 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none </dev/null > "$logs/emulator.log" 2>&1 &
+          export WEAVE_TEST_EMULATOR_PID=$!
+          "${target[@]}" logcat -v threadtime -T 1 > "$logs/logcat.txt" 2>&1 &
+          logcat_pid=$!
+          python3 tools/wait-android-ready.py "$serial" | tee "$logs/readiness.log"
+          "${target[@]}" shell svc power stayon true
+          "${target[@]}" shell input keyevent KEYCODE_WAKEUP
+          "${target[@]}" shell wm dismiss-keyguard
           test "$("${target[@]}" shell getprop ro.boot.qemu </dev/null | tr -d '\r')" = 1
           test "$("${target[@]}" shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')" = x86_64
           "${target[@]}" install -r app/build/outputs/apk/debug/app-x86_64-debug.apk </dev/null
@@ -80,10 +96,19 @@ jobs:
           product=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename app/build/outputs/apk/debug/app-x86_64-debug.apk)
           testid=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk)
           test "$testid" = "$product.test"
-          classes=io.weave.client.subscription.RustSubscriptionIntegrationTest,io.weave.client.subscription.QrLumaIntegrationTest#candidateCanRequireNativeInDeviceVerification
-          "${target[@]}" shell am instrument -w -r -e requireRustSubscription true -e requireRustQr true -e class "$classes" "$testid/androidx.test.runner.AndroidJUnitRunner" </dev/null | tr -d '\r' | tee "$logs/instrumentation.txt"
-          grep -Fx 'OK (2 tests)' "$logs/instrumentation.txt"
-          awk '/^INSTRUMENTATION_STATUS_CODE: 1$/ {a++} /^INSTRUMENTATION_STATUS_CODE: 0$/ {b++} /^INSTRUMENTATION_STATUS_CODE: -[0-9]+$/ {c++} END {exit !(a==2 && b==2 && c==0)}' "$logs/instrumentation.txt"
+          component="$testid/androidx.test.runner.AndroidJUnitRunner"
+          "${target[@]}" shell pm list instrumentation "$product" | tr -d '\r' | grep -Fx "instrumentation:$component (target=$product)"
+          python3 tools/verify-android-test-code.py "$adb" 5041 "$serial" "$logs" "$product" "$testid"
+          run_native() {
+            local receipt="$1" test_class="$2" requirement="$3" status=0
+            "${target[@]}" shell am instrument -w -r -e "$requirement" true -e class "$test_class" "$component" </dev/null | tr -d '\r' | tee "$logs/$receipt.txt" || status=$?
+            [[ $status == 0 ]] && grep -Fx 'OK (1 test)' "$logs/$receipt.txt" &&
+              awk '/^INSTRUMENTATION_STATUS_CODE: 1$/ {a++} /^INSTRUMENTATION_STATUS_CODE: 0$/ {b++} /^INSTRUMENTATION_STATUS_CODE: -[0-9]+$/ {c++} END {exit !(a==1 && b==1 && c==0)}' "$logs/$receipt.txt"
+          }
+          failed=0
+          run_native subscription io.weave.client.subscription.RustSubscriptionIntegrationTest requireRustSubscription || failed=1
+          run_native qr 'io.weave.client.subscription.QrLumaIntegrationTest#candidateCanRequireNativeInDeviceVerification' requireRustQr || failed=1
+          test "$failed" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
