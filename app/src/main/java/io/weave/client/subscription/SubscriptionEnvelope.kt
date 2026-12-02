@@ -1,5 +1,6 @@
 package io.weave.client.subscription
 
+import io.weave.client.BuildConfig
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
@@ -18,4 +19,22 @@ internal fun decodeSubscriptionEnvelope(compact: String): String {
         .onMalformedInput(CodingErrorAction.REPORT)
         .onUnmappableCharacter(CodingErrorAction.REPORT)
         .decode(ByteBuffer.wrap(bytes)).toString()
+}
+
+
+// The native path combines compaction and decoding, so only use it at the full-document
+// boundary and avoid JNI for small inputs. Component Base64 keeps the strict JVM behavior.
+internal fun decodeWholeSubscriptionEnvelope(payload: String): String {
+    // Only folded payloads improved after measuring byte copies and the JNI transition.
+    if (BuildConfig.WEAVE_RUST_SUBSCRIPTION && payload.length in 131_072..1_048_576 &&
+        (0 until 256).any { payload[it].isWhitespace() }
+    ) {
+        val input = try {
+            payload.encodeToByteArray(throwOnInvalidSequence = true)
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            null
+        }
+        if (input != null) NativeSubscriptionEnvelope.tryDecode(input)?.let { return it }
+    }
+    return decodeSubscriptionEnvelope(payload.withoutSubscriptionWhitespace())
 }

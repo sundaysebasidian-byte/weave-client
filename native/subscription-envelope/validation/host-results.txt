@@ -1,0 +1,12 @@
+Differential parity: 8555
+ascii 611672 1.506 0.571 2.64
+wrapped 619720 3.335 0.632 5.28
+unicode 655360 2.19 0.654 3.35
+Differential parity: 8555
+ascii 611672 1.003 0.452 2.22
+wrapped 619720 4.054 0.471 8.61
+unicode 655360 1.915 0.669 2.86
+Differential parity: 8555
+ascii 611672 1.314 0.554 2.37
+wrapped 619720 3.213 0.497 6.47
+unicode 655360 2.43 0.633 3.84

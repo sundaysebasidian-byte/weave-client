@@ -32,9 +32,8 @@ internal object ClashSubscriptionDocument {
     fun unwrap(input: String): String {
         val plain = input.trim().removePrefix("\uFEFF")
         if (marker.containsMatchIn(plain) || plain.contains(':')) return plain
-        val compact = plain.withoutSubscriptionWhitespace()
         val decoded = runCatching {
-            decodeSubscriptionEnvelope(compact)
+            decodeWholeSubscriptionEnvelope(plain)
         }.getOrNull()?.trim()?.removePrefix("\uFEFF") ?: return plain
         return decoded.takeIf { marker.containsMatchIn(it) } ?: plain
     }

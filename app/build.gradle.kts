@@ -12,8 +12,14 @@ val mihomoCommit = providers.fileContents(layout.projectDirectory.file("../core-
 }.get()
 
 val isolatedDeviceTest = providers.gradleProperty("weaveDeviceTest").orNull == "true"
+val rustSubscriptionArchives = providers.gradleProperty("weaveRustSubscriptionArchives").orNull
+
+val rustQrLibraries = providers.gradleProperty("weaveRustQrLibraries").orNull
 
 android {
+    if (rustQrLibraries != null) {
+        sourceSets.getByName("main").jniLibs.srcDir(rootProject.file(rustQrLibraries))
+    }
     namespace = "io.weave.client"
     compileSdk = 37
 
@@ -26,6 +32,7 @@ android {
         versionName = "0.4.3"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
+        buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -33,6 +40,9 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=none"
+                if (rustSubscriptionArchives != null) {
+                    arguments += "-DWEAVE_RUST_SUBSCRIPTION_ARCHIVES=${rootProject.file(rustSubscriptionArchives).absolutePath}"
+                }
             }
         }
     }

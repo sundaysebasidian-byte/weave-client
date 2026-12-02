@@ -11,6 +11,15 @@ internal class PickerProviderRows(
     // immutable-owned projection; either worker computes the same result if both are still active.
     @Volatile private var scoped: List<ProxyNode>? = null
 
+    @Volatile private var byName: List<ProxyNode>? = null
+
+    fun nameOrder(rows: List<ProxyNode>, checkActive: () -> Unit): List<ProxyNode> {
+        byName?.let { return it }
+        return orderRoutePickerNodes(rows, emptySet(), false, "", checkActive, null).also {
+            byName = it
+        }
+    }
+
     fun get(checkActive: () -> Unit): List<ProxyNode> {
         if (subscriptionId == null) return nodes
         scoped?.let { return it }

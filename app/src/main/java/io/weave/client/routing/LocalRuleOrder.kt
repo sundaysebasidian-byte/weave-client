@@ -5,6 +5,22 @@ internal data class LocalRulePrecedence(val earlierIndex: Int, val fullyCovered:
 /** Compare only the local rule tier. No DNS, external data or runtime claims. */
 internal object LocalRuleOrder {
     fun explain(rules: List<LocalRouteRule>): Map<String, LocalRulePrecedence> = buildMap {
+        if (rules.size >= 128) {
+            val kind = rules.firstOrNull { it.enabled }?.type
+            if ((kind == LocalRuleType.DOMAIN || kind == LocalRuleType.EXPRESSION) &&
+                rules.all { !it.enabled || it.type == kind }
+            ) {
+                val first = HashMap<String, Int>()
+                rules.forEachIndexed { index, rule ->
+                    if (rule.enabled) {
+                        val previous = first[rule.value]
+                        if (previous == null) first[rule.value] = index
+                        else put(rule.id, LocalRulePrecedence(previous, true))
+                    }
+                }
+                return@buildMap
+            }
+        }
         val earlier = mutableListOf<Pair<Int, Predicate>>()
         rules.forEachIndexed { index, rule ->
             if (!rule.enabled) return@forEachIndexed

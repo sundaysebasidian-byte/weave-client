@@ -1,0 +1,12 @@
+native=false inverted=false extraction=0.367 convert=1.483 zxing=4.761 total=6.551 ms
+native=false inverted=true extraction=0.533 convert=2.080 zxing=23.230 total=25.897 ms
+native=true inverted=false extraction=0.366 convert=0.379 zxing=4.942 total=5.698 ms
+native=true inverted=true extraction=0.358 convert=0.321 zxing=16.403 total=17.122 ms
+native=false inverted=false extraction=0.308 convert=1.499 zxing=4.554 total=6.378 ms
+native=false inverted=true extraction=0.416 convert=1.606 zxing=19.058 total=21.123 ms
+native=true inverted=false extraction=0.314 convert=0.334 zxing=4.442 total=5.099 ms
+native=true inverted=true extraction=0.438 convert=0.318 zxing=16.253 total=17.016 ms
+native=false inverted=false extraction=0.452 convert=1.625 zxing=4.958 total=6.943 ms
+native=false inverted=true extraction=0.461 convert=1.473 zxing=17.213 total=19.310 ms
+native=true inverted=false extraction=0.352 convert=0.321 zxing=4.133 total=4.803 ms
+native=true inverted=true extraction=0.450 convert=0.365 zxing=19.654 total=20.398 ms

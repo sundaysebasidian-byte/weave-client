@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+private const val PACKED_RANKING_LIMIT = 16384
+
 internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>)
 
 @Composable
@@ -29,7 +31,10 @@ internal fun rememberRankedPickerNodes(
             if (favoritesOnly && favorites.isEmpty()) emptyList()
             else {
                 val candidates = providerRows.get(checkActive)
-                orderRoutePickerNodes(candidates, favorites, favoritesOnly, "",
+                if (!favoritesOnly && candidates.size in 513..PACKED_RANKING_LIMIT) {
+                    val byName = providerRows.nameOrder(candidates, checkActive)
+                    orderNamedPickerNodes(byName, favorites, favoritesOnly, checkActive, score)
+                } else orderRoutePickerNodes(candidates, favorites, favoritesOnly, "",
                     checkActive.takeIf { candidates.size > 512 }, score)
             }
         }
@@ -46,10 +51,7 @@ internal fun rememberFilteredPickerNodes(ranked: RankedPickerNodes?, query: Stri
     val scope = remember(ranked.scope, term) { Any() }
     val filter = remember(ranked, term) {
         { checkActive: () -> Unit ->
-            ranked.rows.filterIndexed { index, node ->
-                if (index % 128 == 0) checkActive()
-                node.name.contains(term, ignoreCase = true) || node.protocol.contains(term, ignoreCase = true)
-            }
+            filterNamedPickerRows(ranked.rows, term, checkActive)
         }
     }
     return rememberNodeProjection(ranked.rows.size, scope, filter, debounceMillis = 90)
@@ -70,6 +72,26 @@ internal fun <T> rememberNodeProjection(
         value = scope to projected
     }
     return result.value?.takeIf { it.first === scope }?.second
+}
+
+internal fun filterNamedPickerRows(
+    rows: List<ProxyNode>, term: String, checkActive: () -> Unit,
+): List<ProxyNode> {
+    if (term.isEmpty()) return rows
+    if (rows.size <= 512 || term.all { it in '0'..'9' }) return rows.filterIndexed { index, node ->
+        if (index % 128 == 0) checkActive()
+        node.name.contains(term, ignoreCase = true) || node.protocol.contains(term, ignoreCase = true)
+    }
+    // Usually a handful of protocol strings are shared by thousands of rows. Preserve exact
+    // JVM Unicode matching and compute the answer once per distinct protocol per query.
+    val protocolMatches = HashMap<String, Boolean>(8)
+    return rows.filterIndexed { index, node ->
+        if (index % 128 == 0) checkActive()
+        val matches = protocolMatches[node.protocol] ?: node.protocol.contains(term, ignoreCase = true).also {
+            if (protocolMatches.size < 16) protocolMatches[node.protocol] = it
+        }
+        matches || node.name.contains(term, ignoreCase = true)
+    }
 }
 
 /** Presentation only: compute each candidate's sort keys once, not on every comparison. */
@@ -107,6 +129,40 @@ internal fun orderRoutePickerNodes(
     ranked.sortWith(if (checkActive == null) ROUTE_PICKER_ORDER else checkingOrder(ROUTE_PICKER_ORDER, checkActive))
     checkActive?.invoke()
     return ranked.map { it.node }
+}
+
+/**
+ * Re-rank the already stable name order without allocating one boxed rank object per node.
+ * Each key fits in 63 bits: favorite tier (1), signed score plus null sentinel (33), rank (29).
+ */
+internal fun orderNamedPickerNodes(
+    byName: List<ProxyNode>,
+    favorites: Set<String>,
+    favoritesOnly: Boolean,
+    checkActive: () -> Unit,
+    scoreFor: ((String) -> Int?)?,
+): List<ProxyNode> {
+    if (favorites.isEmpty() && !favoritesOnly && scoreFor == null) return byName
+    val favoriteKey = favoritePickerKeys(favorites)
+    val keys = LongArray(byName.size)
+    var count = 0
+    byName.forEachIndexed { rank, node ->
+        if (rank % 128 == 0) checkActive()
+        val favorite = favoriteKey(node)
+        if (!favoritesOnly || favorite) {
+            val score = scoreFor?.invoke(node.name)?.let { it.toLong() - Int.MIN_VALUE }
+                ?: (1L shl 32)
+            keys[count++] = (if (favorite) 0L else 1L shl 62) or (score shl 29) or rank.toLong()
+        }
+    }
+    checkActive()
+    // The production caller limits the size of this non-interruptible sort. Check before and after.
+    java.util.Arrays.sort(keys, 0, count)
+    checkActive()
+    return List(count) { index ->
+        if (index % 128 == 0) checkActive()
+        byName[(keys[index] and ((1L shl 29) - 1)).toInt()]
+    }
 }
 
 /** Abandon an obsolete sort before it can consume a full worker time slice. */

@@ -115,6 +115,38 @@ class RoutePickerNodeOrderTest {
         }
     }
 
+    @Test fun cachedNameOrderPreservesExactRankingAcrossScoreRefreshes() {
+        val names = listOf("🚀", "中", "a", "A", "Ζ", "AA", "Same", "Same")
+        val rows = List(4097) { node("id-$it", names[it % names.size], if (it % 3 == 0) "a/b" else "p") }
+            .shuffled(Random(78))
+        val provider = PickerProviderRows(rows, null)
+        val named = provider.nameOrder(rows) {}
+        for (scores in listOf<Map<String, Int>>(emptyMap(), mapOf("AA" to Int.MIN_VALUE, "中" to Int.MAX_VALUE,
+            "Same" to -1, "🚀" to 0))) {
+            for (only in listOf(false, true)) {
+                val fav = setOf("a/b/id-0", "p/id-7", "p/id-100")
+                assertEquals(orderRoutePickerNodes(rows, fav, only, "", scoreFor = scores::get),
+                    orderNamedPickerNodes(named, fav, only, {}, scores::get))
+            }
+        }
+    }
+
+    @Test fun protocolCacheKeepsUnicodeOrderAndCancellation() {
+        val rows = List(2049) {
+            node("id-$it", if (it % 3 == 0) "Kelvin" else "区域节点").copy(
+                protocol = if (it % 2 == 0) "VLESS" else "协议-$it",
+            )
+        }
+        for (query in listOf("协议", "k", "区域", "vl", "协议-1977", "missing", "")) {
+            assertEquals(rows.filter { it.name.contains(query, true) || it.protocol.contains(query, true) },
+                filterNamedPickerRows(rows, query) {})
+        }
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            filterNamedPickerRows(rows, "vl") { if (++checks == 2) throw CancellationException() }
+        }
+    }
+
     private fun previous(
         nodes: List<ProxyNode>, favorites: Set<String>, favoritesOnly: Boolean, query: String, scoreFor: (String) -> Int?,
     ): List<ProxyNode> = nodes.filter {
