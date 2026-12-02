@@ -1,161 +1,77 @@
-name: Android integrity
+name: Weave exact candidate ARM64 artifact
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-${{ github.ref }}
-  # Complete the running device acceptance; newer commits coalesce into the pending run.
-  cancel-in-progress: false
-
 jobs:
-  linux-build:
+  package:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.ref_name == 'qa/android-046-unsigned-ef0137f'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
+    env:
+      WEAVE_SOURCE: ef0137fe70d9857a1fe0bb78830d3434cb66f7a0
+      WEAVE_SOURCE_TREE: 1d56830f9279cf44652b44d1e266ddb80fb8188d
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ef0137fe70d9857a1fe0bb78830d3434cb66f7a0
+          persist-credentials: false
+      - name: Verify exact Android product source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$WEAVE_SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$WEAVE_SOURCE_TREE"
+          git diff --exit-code HEAD --
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          # Legacy SDK "tools" is no longer available; the action installs cmdline-tools itself.
           packages: platform-tools
           cmdline-tools-version: '15859902'
       - name: Install locked Android toolchain
         run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests
-        run: |
-          python3 tools/test-android-core-hashes.py
-          python3 tools/test-android-ready.py
-          python3 tools/test-android-failure.py
-          python3 tools/test-android-test-code.py
-          python3 tools/check-android-compose-locales.py --release
-          ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
-      - name: Android lint
-        timeout-minutes: 15
-        run: ./gradlew lintDebug --no-daemon --no-configuration-cache
-      - name: Debug build
-        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
-      - name: Release build (ABI splits)
-        run: ./gradlew assembleRelease --no-daemon --no-configuration-cache
-      - name: Ensure no universal APK is published
-        run: test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
-      - name: Verify bundled core hashes
-        run: bash tools/verify-android-core-hashes.sh
-
-  storage-on-disposable-emulator:
-    runs-on: macos-15-intel
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install the locked emulator tools and x86_64 Android 36 image
+      - name: Build compatible native inputs and exact unsigned ARM64 release
         shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = x86_64
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk"
-          # Use the stock Mac SDK tools; the pinned Linux installer has no matching Mac archive.
-          tools="$sdk/cmdline-tools/latest/bin"
-          test -x "$tools/sdkmanager"
-          test -x "$tools/avdmanager"
-          test -x "$sdk/emulator/emulator"
-          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
-      - name: Build the debug and test APKs from this checkout
-        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
-      - name: Storage transactions on a disposable Android emulator
-        timeout-minutes: 60
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup target add --toolchain 1.100.1 aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          export RUSTUP_TOOLCHAIN=1.100.1
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/native-cargo"
+          bash native/qr-luma/build-android.sh "$RUNNER_TEMP/qr"
+          bash tools/perf/build_android_rust_archive.sh native/subscription-envelope/Cargo.toml arm64-v8a "$ANDROID_NDK_HOME"
+          mkdir -p "$RUNNER_TEMP/archives/arm64-v8a"
+          cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/libweave_subscription_envelope.a" "$RUNNER_TEMP/archives/arm64-v8a/"
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache -PweaveArm64Only=true -PweaveRustSubscriptionArchives="$RUNNER_TEMP/archives" -PweaveRustQrLibraries="$RUNNER_TEMP/qr"
+      - name: Verify package and write provenance receipt
         shell: bash
         run: |
           set -euo pipefail
-          export ANDROID_USER_HOME="$RUNNER_TEMP/weave-android-user"
-          export ANDROID_EMULATOR_HOME="$RUNNER_TEMP/weave-android-emulator"
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/weave-avds"
-          export ANDROID_ADB_SERVER_PORT=5041
-          export ADB_MDNS_AUTO_CONNECT=''
-          export WEAVE_TEST_ADB_PORT=5041
-          export WEAVE_ISOLATED_EMULATOR=1
-          export WEAVE_HOSTED_SLOW_TIMING=1
-          export WEAVE_TEST_BOOT_TIMEOUT=840
-          export WEAVE_TEST_RESULTS="$RUNNER_TEMP/weave-storage-results"
-          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
-          printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k 'system-images;android-36;default;x86_64'
-          "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
-          emulator_pid=''
-          cleanup() {
-            result=$?
-            if [[ $result != 0 ]]; then tail -80 "$WEAVE_TEST_RESULTS/emulator.log" || true; fi
-            "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 emu kill >/dev/null 2>&1 || true
-            if [[ -n "$emulator_pid" ]]; then
-              kill "$emulator_pid" 2>/dev/null || true
-              wait "$emulator_pid" 2>/dev/null || true
-            fi
-            "$ANDROID_HOME/platform-tools/adb" -P 5041 kill-server || true
-          }
-          trap cleanup EXIT
-          # Device acceptance requires an already authorized hardware accelerator.
-          if ! "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$WEAVE_TEST_RESULTS/acceleration.txt"; then
-            echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
-            exit 1
-          fi
-          "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on \
-            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-            -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \
-            > "$WEAVE_TEST_RESULTS/emulator.log" 2>&1 &
-          emulator_pid=$!
-          export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
-          bash tools/test-android-storage.sh emulator-5580
-          expected_storage_tests=115
-          grep -Fx "OK ($expected_storage_tests tests)" "$WEAVE_TEST_RESULTS/instrumentation.txt"
-          # JUnit's summary alone can count an assumption failure as run. Require every pass.
-          awk -v expected="$expected_storage_tests" '
-            /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
-            /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
-            /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-            END {
-              printf "Device tests: %d started, %d passed, %d unsuccessful\n", started, passed, unsuccessful
-              exit !(started == expected && passed == expected && unsuccessful == 0)
-            }
-          ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
-      - name: Preserve device test evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+          mkdir -p "$RUNNER_TEMP/package"
+          mapfile -t apks < <(find app/build/outputs/apk/release -type f -name '*arm64-v8a*unsigned.apk')
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/aapt2" dump badging "$apk" | sed -n '1p' | grep -E "name='io.weave.client.next' versionCode='128' versionName='0.4.6'"
+          if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then exit 1; fi
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          python3 tools/perf/verify_native_split.py "$apk" arm64-v8a --export Java_io_weave_client_subscription_NativeSubscriptionEnvelope_decode
+          [ "$(unzip -Z1 "$apk" | grep -Fxc 'lib/arm64-v8a/libweave_qr_luma.so')" -eq 1 ]
+          cp "$apk" "$RUNNER_TEMP/package/Weave-Next-0.4.6-build128-arm64-v8a-unsigned.apk"
+          cd "$RUNNER_TEMP/package"
+          sha256sum ./*.apk > SHA256SUMS
+          printf 'source=%s\ntree=%s\nworkflow_run=%s\n' "$WEAVE_SOURCE" "$WEAVE_SOURCE_TREE" "$GITHUB_RUN_ID" > provenance.txt
+      - uses: actions/upload-artifact@v4
         with:
-          name: Weave-Android-storage-tests
-          path: ${{ runner.temp }}/weave-storage-results/
-          if-no-files-found: warn
-          retention-days: 3
-
-  test-and-build:
-    name: test-and-build
-    if: always()
-    needs: [linux-build, storage-on-disposable-emulator]
-    runs-on: ubuntu-latest
-    permissions: {}
-    timeout-minutes: 2
-    steps:
-      - name: Require both Android checks
-        shell: bash
-        env:
-          LINUX_RESULT: ${{ needs.linux-build.result }}
-          STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
-        run: |
-          printf 'Linux build: %s\nDevice storage: %s\n' "$LINUX_RESULT" "$STORAGE_RESULT"
-          test "$LINUX_RESULT" = success && test "$STORAGE_RESULT" = success
+          name: Weave-Next-0.4.6-build128-exact-unsigned
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          retention-days: 2
