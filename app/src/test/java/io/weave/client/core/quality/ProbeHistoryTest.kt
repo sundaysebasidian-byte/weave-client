@@ -112,4 +112,70 @@ class ProbeHistoryTest {
         assertTrue(writer.daily(day, time, sub, nodes.first().id)!!.isEmpty())
         assertEquals(1, writer.daily(day, time, sub, nodes.last().id)!!.single().runs)
     }
+
+    @Test fun malformedConsentCannotExposeOldHistoryOrEnableRecording() {
+        val writer = store()
+        writer.configure(7, day)
+        val original = writer.consent()!!
+        writer.record(original.token, day, day, time, sub, listOf(run), listOf(node))
+        val config = File(dir(), "consent")
+        val archive = File(dir(), "day-$day")
+        val originalData = archive.readBytes()
+        for (text in listOf(" 7", "broken 1", "${"z".repeat(36)} 7", "${original.token} 07",
+            "${original.token} 9", "${original.token} 7\n", "x".repeat(128 * 1024))) {
+            config.writeText(text)
+            assertNull(store().consent())
+            assertNull(store().daily(day, time, sub, node.id))
+            store().record(text.substringBefore(' '), day, day, time + 1, sub, listOf(run), listOf(node))
+            assertArrayEquals(originalData, archive.readBytes())
+        }
+    }
+
+    @Test fun freshOptInDoesNotAdoptHistoryUnderCorruptConsent() {
+        val writer = store()
+        writer.configure(7, day)
+        writer.record(writer.consent()!!.token, day, day, time, sub, listOf(run), listOf(node))
+        File(dir(), "consent").writeText(" 7")
+        writer.configure(7, day)
+        assertEquals(emptyList<ProbeHistory.Daily>(), store().daily(day, time, sub, node.id))
+    }
+
+    @Test fun denseDailySummaryMatchesReferenceAtInclusiveCutoffs() {
+        val writer = store()
+        writer.configure(1, day)
+        writer.record(writer.consent()!!.token, day, day, time, sub, listOf(run), listOf(node))
+        val file = File(dir(), "day-$day")
+        val key = file.readText().split(' ')[1]
+        val foreignKey = if (key.startsWith("0")) "1" + key.drop(1) else "0" + key.drop(1)
+        val rows = (1..6000).map { index ->
+            val delay = (index * 73 % 10_000) + 1
+            val local = index % 7 != 0
+            val success = index % 3 != 0
+            Triple(local, success, delay)
+        }
+        file.bufferedWriter().use { out ->
+            for ((i, r) in rows.withIndex()) {
+                val (local, success, delay) = r
+                out.appendLine("${time + i} ${if (local) key else foreignKey} 2 ${if (success) 1 else 0} ${if (success) delay.toString() else "-"}")
+            }
+            out.appendLine("$time $key 2 5 75")
+            out.appendLine("$time ${key}0 1 1 75")
+        }
+        for (cut in listOf(-1, 0, 1, 2, 10, 3000, 5999)) {
+            val local = rows.take(cut + 1).filter { it.first }
+            val delays = local.filter { it.second }.map { it.third }.sorted()
+            val median = delays.takeIf { it.isNotEmpty() }?.let { (it[(it.size-1)/2] + it[it.size/2]) / 2 }
+            val expected = if (local.isEmpty()) null else ProbeHistory.Daily(day, local.size, delays.size, 2 * local.size, median)
+            assertEquals(expected, store().daily(day, time + cut, sub, node.id)!!.singleOrNull())
+        }
+    }
+
+    @Test fun duplicateTimestampUpdatesValueWithoutInventingAnotherRun() {
+        val writer = store()
+        writer.configure(1, day)
+        val token = writer.consent()!!.token
+        writer.record(token, day, day, time, sub, listOf(run), listOf(node))
+        writer.record(token, day, day, time, sub, listOf(run.copy(latencyMs = 104), run.copy(latencyMs = 300)), listOf(node))
+        assertEquals(ProbeHistory.Daily(day,1,1,1,300), store().daily(day, time, sub, node.id)!!.single())
+    }
 }

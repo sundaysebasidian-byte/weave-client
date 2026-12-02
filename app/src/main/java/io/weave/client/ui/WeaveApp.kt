@@ -699,6 +699,7 @@ fun WeaveApp(
     val pagerGate = remember { PagerNavigationGate() }
     val scrubScope = rememberCoroutineScope()
     val dashboardScroll = remember(viewModel) { DashboardScrollGate(viewModel::setDashboardScrolling) }
+    DisposableEffect(dashboardScroll) { onDispose { dashboardScroll.reset() } }
     val pageHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -713,7 +714,7 @@ fun WeaveApp(
     LaunchedEffect(pagerState, dashboardScroll) {
         // Native dashboard polling also pauses while a page is in motion.
         androidx.compose.runtime.snapshotFlow { pagerState.isScrollInProgress }.collect { moving ->
-            dashboardScroll.pager = moving
+            dashboardScroll.set(DashboardMotion.PAGER, moving)
         }
     }
     LaunchedEffect(destination) {
@@ -844,7 +845,7 @@ fun WeaveApp(
                         // The pages follow the finger directly; no animation is started per tab.
                         if (!pagerGate.scrubbing) {
                             pagerGate.beginScrub()
-                            dashboardScroll.pager = true
+                            dashboardScroll.set(DashboardMotion.DOCK, true)
                             scrubScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                 pagerState.stopScroll(androidx.compose.foundation.MutatePriority.PreventUserInput)
                             }
@@ -864,7 +865,7 @@ fun WeaveApp(
                                 settled = true
                             } finally {
                                 if (pagerGate.endScrubSettle(revision)) {
-                                    dashboardScroll.pager = false
+                                    dashboardScroll.set(DashboardMotion.DOCK, false)
                                     if (settled) destination = visibleDestinations[index]
                                 }
                             }
@@ -902,7 +903,7 @@ fun WeaveApp(
                 val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
                 val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
                 HomeScreen(
-                    onScrolling = { scrolling -> dashboardScroll.list = scrolling },
+                    onScrolling = { scrolling -> dashboardScroll.set(DashboardMotion.HOME_LIST, scrolling) },
                     state = dashboard,
                     trafficHistory = trafficHistory,
                     onConnect = { requestConnect() },
@@ -1888,21 +1889,6 @@ internal class PagerNavigationGate {
         return true
     }
 }
-
-/** Dashboard polling pauses while either the Home list or the page pager is moving. */
-private class DashboardScrollGate(private val sink: (Boolean) -> Unit) {
-    var list: Boolean = false
-        set(value) {
-            field = value
-            sink(field || pager)
-        }
-    var pager: Boolean = false
-        set(value) {
-            field = value
-            sink(list || field)
-        }
-}
-
 
 @Composable
 private fun AppViewModel.exitPickerStatus(): ExitPickerStatus {

@@ -54,6 +54,29 @@ class ProductFlowVisualTest {
         compose.onNodeWithTag("navigation-tab-HOME").performClick().assertIsSelected()
     }
 
+    /** Offline gesture regression, not a frame-rate benchmark. Never touches the VPN or real data. */
+    @Test fun reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("navigation-tab-HOME").fetchSemanticsNodes().isNotEmpty() }
+        val body = compose.onNodeWithTag("navigation-content")
+        for (page in listOf("HOME", "ROUTES", "SUBSCRIPTIONS", "SETTINGS")) {
+            val tab = compose.onNodeWithTag("navigation-tab-$page")
+            tab.performClick().assertIsSelected()
+            body.performTouchInput {
+                val high = Offset(centerX, height * 0.27f)
+                val low = Offset(centerX, height * 0.67f)
+                repeat(3) {
+                    swipe(low, high, durationMillis = 80)
+                    swipe(high, low, durationMillis = 80)
+                }
+            }
+            tab.assertIsSelected()
+            compose.onNodeWithTag("navigation-dock").assertIsDisplayed()
+        }
+        compose.onNodeWithTag("navigation-tab-HOME").performClick()
+        compose.onNodeWithTag("home-primary-action").assertIsDisplayed()
+        compose.onNodeWithTag("home-exit-choice").assertIsDisplayed()
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         val phase = InstrumentationRegistry.getArguments().getString("qaPhase", "baseline")

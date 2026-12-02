@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.ExternalImport
@@ -41,5 +43,20 @@ class ExternalImportOwnershipUiTest {
             assertEquals(1, dismissals)
             assertEquals(0, confirmations)
         }
+    }
+
+    @Test fun pastedSubscriptionNameNeverCommitsHalfAnEmoji() {
+        val prefix = "文".repeat(79)
+        var submitted: String? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme {
+                    ExternalImportDialog(ExternalImport.Inline("synthetic"), false, false, null, {}, { submitted = it })
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement(prefix + "🚀x")
+        compose.onNodeWithText("导入").performClick()
+        compose.runOnIdle { assertEquals(prefix, submitted) }
     }
 }

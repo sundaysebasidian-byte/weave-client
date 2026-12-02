@@ -31,6 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -157,26 +159,31 @@ private class WeavePressNode(private val source: InteractionSource) :
  */
 private val EntranceSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
 
-internal object WeaveEntrance {
-    private val played = HashSet<String>()
-    @Synchronized fun claim(key: String): Boolean = played.add(key)
-}
+private val entranceHistory = WeaveEntranceHistory()
 
 /** False on pages only passed through on the way to another one, so they keep their cascade. */
 internal val LocalWeaveEntranceEnabled = androidx.compose.runtime.compositionLocalOf { true }
 
 @Composable
 internal fun Modifier.weaveEntrance(key: String, index: Int, enabled: Boolean = index < 8): Modifier {
-    val allowed = LocalWeaveEntranceEnabled.current
-    val play = remember(key) { allowed && enabled && WeaveEntrance.claim(key) }
-    if (!play) return this
+    val eligible = LocalWeaveEntranceEnabled.current && enabled
+    // Null means a composed neighbor is still waiting for its first eligible frame. A committed
+    // claim is final for this instance, so changing the pager target never interrupts its animation.
+    val claim = remember(key) { mutableStateOf<Boolean?>(null) }
+    val played = claim.value
+    if (played == null && eligible) {
+        SideEffect { if (claim.value == null) claim.value = entranceHistory.claim(key) }
+    }
+    if (played == false || (played == null && !eligible)) return this
     val progress = remember(key) { Animatable(0f) }
-    LaunchedEffect(key) {
-        delay(index * 28L)
-        progress.animateTo(1f, EntranceSpring)
+    if (played == true) {
+        LaunchedEffect(key) {
+            delay(index * 28L)
+            progress.animateTo(1f, EntranceSpring)
+        }
     }
     return graphicsLayer {
-        val p = progress.value
+        val p = if (claim.value == true) progress.value else 1f
         // Opacity arrives early and the rise settles after it, so a page never reads as empty.
         alpha = (p * 1.6f).coerceIn(0f, 1f)
         translationY = (1f - p) * 16.dp.toPx()

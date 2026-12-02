@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.weave.client.apps.InstalledApp
+import io.weave.client.subscription.LocalSubscriptionNameLimit
 import io.weave.client.subscription.ClientSourceCapabilities
 import io.weave.client.subscription.ClientSourceCatalogue
 import io.weave.client.subscription.MigrationPreview
@@ -222,7 +223,7 @@ internal fun ClientExportImportDialog(
                                 Text("未检测到可见客户端，仍可直接导入文件、链接或二维码。")
                             }
                             if (launcherError) Text("无法打开此客户端，请自行打开后导出或分享。", color = MaterialTheme.colorScheme.error)
-                            OutlinedTextField(value = name, onValueChange = { name = it.take(80) },
+                            OutlinedTextField(value = name, onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
                                 label = { Text("名称（可选）") }, singleLine = true,
                                 enabled = !busy, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = text, onValueChange = { text = it },
