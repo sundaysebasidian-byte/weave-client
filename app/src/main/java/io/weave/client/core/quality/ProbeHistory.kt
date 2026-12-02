@@ -18,10 +18,15 @@ internal class ProbeHistory(private val dir: File) {
     private val settings = File(dir, "consent")
 
     @Synchronized fun consent(): Consent? {
-        if (!settings.isFile) return null
-        val fields = settings.readText().split(' ')
-        val days = fields.getOrNull(1)?.toIntOrNull()
-        return if (fields.size == 2 && (days == 1 || days == 7)) Consent(fields[0], days) else null
+        // The writer emits a canonical lower-case UUID, one space and a single day digit.
+        // A partial settings file must not grant access to old observations.
+        if (!settings.isFile || settings.length() != 38L) return null
+        val raw = settings.readText()
+        if (raw.length != 38 || raw[36] != ' ') return null
+        val token = raw.substring(0, 36)
+        if (runCatching { UUID.fromString(token) }.getOrNull()?.toString() != token) return null
+        val days = when (raw[37]) { '1' -> 1; '7' -> 7; else -> return null }
+        return Consent(token, days)
     }
 
     @Synchronized fun configure(days: Int, today: Long) {
@@ -53,13 +58,21 @@ internal class ProbeHistory(private val dir: File) {
         for (node in catalog) if (node.subscriptionId == subscriptionId) {
             keys[node.name] = if (node.name in keys && keys[node.name] != node.id) null else node.id
         }
+        val digest = MessageDigest.getInstance("SHA-256")
         val entries = measurements.mapNotNull { row ->
             val id = keys[row.name] ?: return@mapNotNull null
-            Run(time, key(subscriptionId, id), row.samples, row.successfulSamples, row.latencyMs).takeIf(::valid)
+            Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs).takeIf { valid(it, knownKey = true) }
         }
         if (entries.isEmpty()) return
         val file = File(dir, "day-$measuredDay")
-        val rows = (read(file) + entries).asReversed().distinctBy { it.time to it.key }.take(MAX_ROWS).asReversed()
+        // A full batch of distinct new observations supersedes the old day entirely.
+        val older = sequence {
+            val prior = ArrayList<Run>()
+            read(file) { prior.add(it) }
+            yieldAll(prior.asReversed())
+        }
+        val rows = (entries.asReversed().asSequence() + older)
+            .distinctBy { it.time to it.key }.take(MAX_ROWS).toList().asReversed()
         write(file, rows.joinToString("\n") { "${it.time} ${it.key} ${it.attempts} ${it.successes} ${it.median ?: "-"}" })
     }
 
@@ -68,40 +81,55 @@ internal class ProbeHistory(private val dir: File) {
         prune(today, cfg.days)
         val key = key(subscriptionId, nodeId)
         return (today downTo today - cfg.days + 1).mapNotNull { day ->
-            val rows = read(File(dir, "day-$day"), key).filter { it.time <= now }
-            if (rows.isEmpty()) return@mapNotNull null
-            val delays = rows.mapNotNull { it.median }.sorted()
-            val middle = delays.size / 2
-            val median = if (delays.isEmpty()) null else (delays[(delays.size - 1) / 2] + delays[middle]) / 2
-            Daily(day, rows.size, rows.sumOf { it.successes }, rows.sumOf { it.attempts }, median)
+            var runs = 0
+            var successes = 0
+            var attempts = 0
+            var delays = IntArray(0)
+            var size = 0
+            read(File(dir, "day-$day"), key) { row ->
+                if (row.time <= now) {
+                    runs++
+                    successes += row.successes
+                    attempts += row.attempts
+                    row.median?.let {
+                        if (size == delays.size) delays = delays.copyOf(maxOf(8, size * 2))
+                        delays[size++] = it
+                    }
+                }
+            }
+            if (runs == 0) return@mapNotNull null
+            delays.sort(0, size)
+            val median = if (size == 0) null else (delays[(size - 1) / 2] + delays[size / 2]) / 2
+            Daily(day, runs, successes, attempts, median)
         }
     }
 
-    private fun key(subscription: String, node: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
+    private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256")): String =
+        digest.digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
 
-    private fun valid(row: Run) = row.time >= 0 && keyPattern.matches(row.key) && row.attempts in 1..100 &&
+    private fun valid(row: Run, knownKey: Boolean = false) = row.time >= 0 && (knownKey || keyPattern.matches(row.key)) && row.attempts in 1..100 &&
         row.successes in 0..row.attempts && (row.median == null) == (row.successes == 0) &&
         (row.median == null || row.median in 1..10_000)
 
-    private fun read(file: File, key: String? = null): List<Run> {
-        if (!file.isFile) return emptyList()
-        return file.useLines { lines ->
-            lines.take(MAX_ROWS).mapNotNull { line ->
+    private inline fun read(file: File, key: String? = null, accept: (Run) -> Unit) {
+        if (!file.isFile) return
+        file.useLines { lines ->
+            for (line in lines.take(MAX_ROWS)) {
                 if (key != null) {
                     val start = line.indexOf(' ') + 1
                     if (start == 0 || line.getOrNull(start + key.length) != ' ' ||
-                        !line.regionMatches(start, key, 0, key.length)) return@mapNotNull null
+                        !line.regionMatches(start, key, 0, key.length)) continue
                 }
                 val fields = line.split(' ', limit = 6)
-                if (fields.size != 5) return@mapNotNull null
-                val time = fields[0].toLongOrNull() ?: return@mapNotNull null
-                val attempts = fields[2].toIntOrNull() ?: return@mapNotNull null
-                val successes = fields[3].toIntOrNull() ?: return@mapNotNull null
-                val median = if (fields[4] == "-") null else fields[4].toIntOrNull() ?: return@mapNotNull null
-                Run(time, fields[1], attempts, successes, median).takeIf(::valid)
-            }.toList()
+                if (fields.size != 5) continue
+                val time = fields[0].toLongOrNull() ?: continue
+                val attempts = fields[2].toIntOrNull() ?: continue
+                val successes = fields[3].toIntOrNull() ?: continue
+                val median = if (fields[4] == "-") null else fields[4].toIntOrNull() ?: continue
+                val row = Run(time, fields[1], attempts, successes, median)
+                // A filtered key already matched the full, locally generated hash and delimiter.
+                if (valid(row, knownKey = key != null)) accept(row)
+            }
         }
     }
 

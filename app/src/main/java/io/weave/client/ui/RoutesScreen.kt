@@ -330,7 +330,7 @@ internal fun RoutesScreen(
                     first = index == 0,
                     last = index == proxied.lastIndex,
                     panelAlpha = listAlpha,
-                    modifier = Modifier.weaveEntrance("routes/${route.packageName}", 7, enabled = index < 14),
+                    modifier = EntranceRowSlots.ROUTES.key(index)?.let { Modifier.weaveEntrance(it, 7) } ?: Modifier,
                 ) {
                     AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
                 }

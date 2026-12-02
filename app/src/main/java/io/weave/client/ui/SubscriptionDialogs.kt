@@ -195,6 +195,7 @@ import io.weave.client.routing.LocalRouteRule
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleType
 import io.weave.client.domain.SubscriptionSourceKind
+import io.weave.client.subscription.LocalSubscriptionNameLimit
 import io.weave.client.subscription.SubscriptionAuditSeverity
 import java.text.DateFormat
 import java.util.Date
@@ -307,7 +308,7 @@ internal fun ImportSubscriptionDialog(
                 )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(80) },
+                    onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
                     label = { Text("名称（可选）") },
                     singleLine = true,
                     enabled = !state.running,
@@ -1029,7 +1030,7 @@ internal fun SubscriptionManagerDialog(
                             }
                             OutlinedTextField(
                                 value = name,
-                                onValueChange = { name = it.take(80) },
+                                onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
                                 label = { Text("订阅名称") },
                                 singleLine = true,
                                 enabled = !state.running,

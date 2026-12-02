@@ -339,7 +339,7 @@ internal fun SubscriptionsScreen(
                 contentType = { _, _ -> "subscription-card" },
             ) { index, subscription ->
                 SubscriptionCard(
-                    modifier = Modifier.weaveEntrance("subscriptions/${subscription.id}", 5 + index, enabled = index < 6),
+                    modifier = EntranceRowSlots.SUBSCRIPTIONS.key(index)?.let { Modifier.weaveEntrance(it, 5 + index, enabled = true) } ?: Modifier,
                     subscription = subscription,
                     // Only time-dependent, composed rows subscribe to the minute tick.
                     nowMillis = if (subscription.hasTimeLabel()) now.longValue else 0L,

@@ -104,6 +104,7 @@ import io.weave.client.core.diagnostics.LogRedactor
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.TrafficFormat
+import io.weave.client.subscription.LocalSubscriptionNameLimit
 import io.weave.client.subscription.ExternalImport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -129,7 +130,7 @@ internal fun ExternalImportDialog(
         is ExternalImport.Document -> value.displayName.orEmpty()
         is ExternalImport.Inline -> ""
     }
-    var name by remember(value) { mutableStateOf(suggested) }
+    var name by remember(value) { mutableStateOf(LocalSubscriptionNameLimit.truncate(suggested)) }
     WeaveDialog(
         onDismissRequest = { if (!running) onDismiss() },
         title = { Text("导入外部订阅？", fontWeight = FontWeight.Bold) },
@@ -155,7 +156,7 @@ internal fun ExternalImportDialog(
                 }
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(80) },
+                    onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
                     label = { Text("名称（可选）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
