@@ -876,7 +876,7 @@ fun WeaveApp(
         ) { innerPadding ->
             androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag("navigation-content"),
+                modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(pagerState).testTag("navigation-content"),
                 beyondViewportPageCount = 0,
                 key = { page -> visibleDestinations[page].name },
             ) { page ->

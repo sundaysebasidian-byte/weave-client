@@ -117,10 +117,16 @@ internal object ProfileStorage {
         private val active = File(data, "profile-restore.active")
         private val preparing = File(data, "profile-restore.preparing")
         private val finished = File(data, "profile-restore.finished")
+        private companion object {
+            val trees = setOf("subscriptions", "rule-sets", "offline-policies")
+            val singles = setOf("custom-proxy-groups.enc", "local-route-rules.enc", "profile-epoch")
+            val preferenceNames = setOf("runtime_settings_v1", "app_routes_v1", "encrypted_subscriptions_v1", "offline_policy_packs_v1")
+            val singleFiles = singles.flatMap { listOf(it, "$it.pending") }.toSet()
+            val preferenceFiles = preferenceNames.flatMap { listOf("$it.xml", "$it.xml.bak", "$it.xml.new") }.toSet()
+            val fixedPaths = singleFiles.map { "data/$it" } + preferenceFiles.map { "prefs/$it" }
+            val journalEntryName = Regex("[0-9]+\\.(bin|restore)")
+        }
         private val roots = mapOf("data" to data, "prefs" to prefs)
-        private val trees = setOf("subscriptions", "rule-sets", "offline-policies")
-        private val singles = setOf("custom-proxy-groups.enc", "local-route-rules.enc", "profile-epoch")
-        private val preferenceNames = setOf("runtime_settings_v1", "app_routes_v1", "encrypted_subscriptions_v1", "offline_policy_packs_v1")
 
         fun epoch(): String {
             val file = target("data/profile-epoch")
@@ -140,9 +146,9 @@ internal object ProfileStorage {
             val parts = path.split('/')
             if (parts.any { it.isEmpty() || it == "." || it == ".." || '\\' in it }) return false
             return when (parts.first()) {
-                "data" -> parts.size == 2 && (parts[1] in singles || singles.any { parts[1] == "$it.pending" }) ||
+                "data" -> parts.size == 2 && parts[1] in singleFiles ||
                     parts.size == 3 && parts[1] in trees && parts[2] != "store.lock"
-                "prefs" -> parts.size == 2 && preferenceNames.any { name -> parts[1] in setOf("$name.xml", "$name.xml.bak", "$name.xml.new") }
+                "prefs" -> parts.size == 2 && parts[1] in preferenceFiles
                 else -> false
             }
         }
@@ -163,14 +169,7 @@ internal object ProfileStorage {
             scope == JournalScope.PROFILE || path in groupScopePaths
 
         private fun inventory(scope: JournalScope = JournalScope.PROFILE): Map<String, File> = buildMap {
-            for (name in singles) for (suffix in listOf("", ".pending")) {
-                val path = "data/$name$suffix"
-                if (!selected(scope, path)) continue
-                val file = target(path)
-                if (Files.exists(file.toPath(), NOFOLLOW_LINKS)) put(path, file)
-            }
-            for (name in preferenceNames) for (suffix in listOf("", ".bak", ".new")) {
-                val path = "prefs/$name.xml$suffix"
+            for (path in fixedPaths) {
                 if (!selected(scope, path)) continue
                 val file = target(path)
                 if (Files.exists(file.toPath(), NOFOLLOW_LINKS)) put(path, file)
@@ -206,9 +205,10 @@ internal object ProfileStorage {
             check(preparing.mkdir())
             val manifest = JSONArray()
             val hasher = JournalFileHasher()
+            val copyBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
             inventory(scope).entries.forEachIndexed { index, (path, file) ->
                 val copy = File(preparing, "$index.bin")
-                copySynced(file, copy)
+                copySynced(file, copy, copyBuffer)
                 manifest.put(JSONObject().put("path", path).put("hash", hasher.hash(copy)))
             }
             val metadata = JSONObject().put("version", if (scope == JournalScope.PROFILE) 1 else 2).put("files", manifest)
@@ -254,11 +254,12 @@ internal object ProfileStorage {
             val current = inventory(scope)
             // Verify every recovery byte before touching the live profile. Repeating after a kill
             // is safe: the immutable journal remains until all old files and removals are durable.
+            val copyBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
             copies.entries.forEachIndexed { index, (path, source) ->
                 val destination = target(path)
                 check(destination.parentFile!!.isDirectory || destination.parentFile!!.mkdirs())
                 val pending = File(active, "$index.restore")
-                try { copySynced(source, pending); move(pending, destination) } finally { pending.delete() }
+                try { copySynced(source, pending, copyBuffer); move(pending, destination) } finally { pending.delete() }
             }
             (current.keys - copies.keys).forEach { check(target(it).delete()) }
             syncProfile(scope)
@@ -285,14 +286,19 @@ internal object ProfileStorage {
             if (!directory.exists()) return
             check(directory.isDirectory && directory.canonicalPath == directory.absolutePath)
             check(requireNotNull(directory.listFiles()).all {
-                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && (it.name == "manifest.json" || Regex("[0-9]+\\.(bin|restore)").matches(it.name))
+                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && (it.name == "manifest.json" || journalEntryName.matches(it.name))
             }) { "Unrecognized recovery files; retained for inspection" }
             check(directory.deleteRecursively()) { "Unable to remove completed profile recovery files" }
         }
 
-        private fun copySynced(source: File, destination: File) {
+        private fun copySynced(source: File, destination: File, buffer: ByteArray) {
             source.inputStream().use { input -> FileOutputStream(destination).use { output ->
-                input.copyTo(output); output.fd.sync()
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+                output.fd.sync()
             } }
         }
 

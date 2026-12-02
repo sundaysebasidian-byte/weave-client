@@ -235,6 +235,7 @@ internal fun RoutesScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier
+            .weaveScrollRefreshRate(listState)
             .weaveCompactTitle("分流", listState)
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding())

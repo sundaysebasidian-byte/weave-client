@@ -13,15 +13,25 @@ internal fun evidenceRoute(terminal: String?): EvidenceRoute = when (terminal) {
     else -> EvidenceRoute.UNKNOWN
 }
 
-internal fun evidenceRule(raw: String): EvidenceRule = when (raw.lowercase(java.util.Locale.ROOT).replace("-", "")) {
+// Common native spellings avoid normalizing and allocating a second string per live connection.
+internal fun evidenceRule(raw: String): EvidenceRule = when (raw) {
+    "Domain", "DomainSuffix", "DomainKeyword", "GeoSite" -> EvidenceRule.DOMAIN
+    "GeoIP", "IPCIDR", "IPASN" -> EvidenceRule.IP
+    "ProcessName", "ProcessPath" -> EvidenceRule.PROCESS
+    "RuleSet" -> EvidenceRule.RULE_SET
+    "Match" -> EvidenceRule.MATCH
+    else -> normalizedEvidenceRule(raw)
+}
+
+private fun normalizedEvidenceRule(raw: String): EvidenceRule = when (raw.lowercase(java.util.Locale.ROOT).replace("-", "")) {
     "domain", "domainsuffix", "domainkeyword", "domainregex", "domainwildcard", "geosite" -> EvidenceRule.DOMAIN
-    "geoip", "ipcidr", "ipcidr6", "srcipcidr", "srcipcidr6", "ipasn" -> EvidenceRule.IP
+    "geoip", "ipcidr", "ipcidr6", "srcipcidr", "srcipcidr6", "ipasn", "ipsuffix", "srcipsuffix", "srcgeoip", "srcipasn" -> EvidenceRule.IP
     "processname", "processpath", "processnameregex", "processpathregex", "uid" -> EvidenceRule.PROCESS
     "srcport", "dstport", "inport" -> EvidenceRule.PORT
-    "inname", "intype", "network" -> EvidenceRule.NETWORK
+    "inname", "intype", "inuser", "network" -> EvidenceRule.NETWORK
     "ruleset" -> EvidenceRule.RULE_SET
     "and", "or", "not", "subrules" -> EvidenceRule.LOGIC
-    "match" -> EvidenceRule.MATCH
+    "match", "final" -> EvidenceRule.MATCH
     else -> EvidenceRule.UNKNOWN
 }
 

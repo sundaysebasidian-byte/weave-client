@@ -12,6 +12,16 @@ class LocalEvidenceTest {
     private fun counter(up: Long=20, down: Long=10, lifetime: String="fixture-start", id: String="sensitive-connection") =
         ObservedCounter(id, lifetime, EvidenceRoute.DIRECT, EvidenceRule.DOMAIN, up, down)
 
+    @Test fun importedAndNativeRuleTypesAgreeWithoutInterpretingPayloads() {
+        val pairs = mapOf(
+            EvidenceRule.IP to listOf("IP-SUFFIX", "IpSuffix", "SRC-IP-SUFFIX", "SrcIpSuffix", "SRC-GEOIP", "SrcGeoIP", "SRC-IP-ASN", "SrcIPASN"),
+            EvidenceRule.NETWORK to listOf("IN-USER", "InUser"),
+            EvidenceRule.MATCH to listOf("FINAL", "Final", "Match"),
+            EvidenceRule.UNKNOWN to listOf("IN-USER,alice", "DomainSuffix private.invalid", ""),
+        )
+        for ((expected, names) in pairs) for (name in names) assertEquals(name, expected, evidenceRule(name))
+    }
+
     @Test fun absenceDeniedUnvalidatedAndHandoverAreDifferentObservations() {
         assertEquals(AndroidLinkEvidence.NoDefault, readDefaultLinkSnapshot<String>({ null }) { error("must not read") })
         assertEquals(AndroidLinkEvidence.Unavailable, readDefaultLinkSnapshot<String>({ throw SecurityException() }) { local })

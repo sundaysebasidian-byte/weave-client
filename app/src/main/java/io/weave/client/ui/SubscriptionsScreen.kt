@@ -250,6 +250,7 @@ internal fun SubscriptionsScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier
+            .weaveScrollRefreshRate(listState)
             .weaveCompactTitle("订阅", listState)
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding())

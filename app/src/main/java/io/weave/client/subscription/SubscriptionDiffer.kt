@@ -19,19 +19,22 @@ object SubscriptionDiffer {
         previous: List<StoredNode>,
         candidate: List<ParsedNode>,
     ): SubscriptionDiff {
+        if (candidate.isEmpty()) return SubscriptionDiff(0, previous.size, 0, 0)
         val counts = HashMap<String, MutableMap<String, Count>>()
-        fun count(name: String, protocol: String): Count =
-            counts.getOrPut(protocol.trim().lowercase()) { HashMap() }
-                .getOrPut(name.trim()) { Count() }
-        for (node in previous) count(node.name, node.protocol).oldRemaining++
-        var unchanged = 0
         var possibleDuplicates = 0
         for (node in candidate) {
-            val count = count(node.name, node.protocol)
-            if (count.seenCandidate) possibleDuplicates++ else count.seenCandidate = true
-            if (count.oldRemaining > 0) {
-                count.oldRemaining--
+            val names = counts.getOrPut(node.protocol.trim().lowercase()) { HashMap() }
+            val count = names.getOrPut(node.name.trim()) { Count() }
+            if (count.remaining++ > 0) possibleDuplicates++
+        }
+        var unchanged = 0
+        for (node in previous) {
+            val names = counts[node.protocol.trim().lowercase()] ?: continue
+            val count = names[node.name.trim()] ?: continue
+            if (count.remaining > 0) {
+                count.remaining--
                 unchanged++
+                if (unchanged == candidate.size) break
             }
         }
         return SubscriptionDiff(
@@ -42,6 +45,6 @@ object SubscriptionDiffer {
         )
     }
 
-    private class Count(var oldRemaining: Int = 0, var seenCandidate: Boolean = false)
+    private class Count(var remaining: Int = 0)
 
 }

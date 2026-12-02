@@ -470,6 +470,7 @@ internal fun SettingsScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier
+            .weaveScrollRefreshRate(listState)
             .weaveCompactTitle("设置", listState)
             .testTag("settings-list")
             .fillMaxSize()

@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManualSocksNodeTest {
+    @Test fun supplementaryNamesAndCredentialsRoundTripButMalformedTextIsRejected() {
+        val label = "𠮷野家 🌙"
+        val password = "🌙".repeat(63) + "abc"
+        val node = ManualSocksNode(label, "localhost", "1080", "𠮷", password).materialize()
+        val restored = requireNotNull(ManualSocksNode.read(node))
+        assertEquals(label, restored.name)
+        assertEquals(password, restored.password)
+        assertEquals("𠮷", restored.user)
+        for (bad in listOf("\uD800", "\uDC00", "\uDB40\uDC01", "a\u0000b")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ManualSocksNode(bad, "localhost", "1080", "", "").materialize()
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ManualSocksNode(label, "localhost", "1080", "𠮷", password + "d").materialize()
+        }
+    }
     @Test fun roundTripReplacesOnlyExplicitFields() {
         val first = ManualSocksNode("A", "localhost", "1080", "user", "fixture-pass")
         val old = first.materialize() + ("interface-name" to "loopback-fixture") + ("ip-version" to "ipv4")
