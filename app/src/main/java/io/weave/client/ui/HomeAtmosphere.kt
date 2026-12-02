@@ -66,35 +66,31 @@ internal fun ConnectionAura(state: ConnectionState, modifier: Modifier = Modifie
     val breath = if (state == ConnectionState.CONNECTING) connectingBreath() else IdleBreath
     val base = if (dark) 0.22f else 0.34f
     Spacer(
-        modifier = modifier.drawBehind {
-            val s = strength.value * breath.value
-            if (s <= 0.005f) return@drawBehind
+        modifier = modifier.drawWithCache {
             val c = color.value
             val center = Offset(size.width * 0.5f, size.height * 0.3f)
             val radius = size.width * 0.98f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0f to c.copy(alpha = base * s),
-                    0.45f to c.copy(alpha = base * s * 0.42f),
-                    1f to Color.Transparent,
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = center,
-            )
-            // A smaller, warmer counter-light keeps the bloom from reading as a flat spotlight.
             val second = Offset(size.width * 0.86f, size.height * 0.08f)
             val r2 = size.width * 0.55f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(c.copy(alpha = base * s * 0.5f), Color.Transparent),
-                    center = second,
-                    radius = r2,
-                ),
-                radius = r2,
-                center = second,
+            val wash = Brush.radialGradient(
+                0f to c.copy(alpha = base),
+                0.45f to c.copy(alpha = base * 0.42f),
+                1f to Color.Transparent,
+                center = center,
+                radius = radius,
             )
+            val counterLight = Brush.radialGradient(
+                listOf(c.copy(alpha = base * 0.5f), Color.Transparent),
+                center = second,
+                radius = r2,
+            )
+            onDrawBehind {
+                // Opacity can animate at the display rate without rebuilding either shader.
+                val s = strength.value * breath.value
+                if (s <= 0.005f) return@onDrawBehind
+                drawCircle(brush = wash, radius = radius, center = center, alpha = s)
+                drawCircle(brush = counterLight, radius = r2, center = second, alpha = s)
+            }
         },
     )
 }

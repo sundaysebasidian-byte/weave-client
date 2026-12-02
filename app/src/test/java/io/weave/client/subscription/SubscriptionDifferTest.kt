@@ -70,6 +70,13 @@ class SubscriptionDifferTest {
     }
 
     @Test
+    fun `node name and protocol remain independent keys`() {
+        val old = listOf(StoredNode("id", "b\u0000c", "a"))
+        val updated = listOf(ParsedNode("c", "a\u0000b"))
+        assertEquals(SubscriptionDiff(1, 1, 0, 0), SubscriptionDiffer.compare(old, updated))
+    }
+
+    @Test
     fun `single pass matches count maps over mixed overlapping multisets`() {
         val random = kotlin.random.Random(47)
         val names = listOf("A", " A ", "a", "Tokyo", "東京", "東京 ", "", "  ")
@@ -81,7 +88,7 @@ class SubscriptionDifferTest {
             val candidate = List(random.nextInt(80)) {
                 ParsedNode(names.random(random), protocols.random(random))
             }
-            fun key(name: String, protocol: String) = "${protocol.trim().lowercase()}\u0000${name.trim()}"
+            fun key(name: String, protocol: String) = protocol.trim().lowercase() to name.trim()
             val oldCounts = previous.groupingBy { key(it.name, it.protocol) }.eachCount()
             val newCounts = candidate.groupingBy { key(it.name, it.protocol) }.eachCount()
             val keys = oldCounts.keys + newCounts.keys

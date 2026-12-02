@@ -7,6 +7,7 @@ import java.util.List;
 
 /** Loads an encrypted backup without a geometrically growing contiguous buffer. */
 public final class BackupFileReader {
+    private static final int FIRST_CHUNK_SIZE = 4 * 1024;
     private static final int CHUNK_SIZE = 64 * 1024;
 
     private BackupFileReader() {}
@@ -18,9 +19,13 @@ public final class BackupFileReader {
     public static byte[] read(InputStream input, int limit, Runnable checkActive) throws IOException {
         List<byte[]> chunks = new ArrayList<>();
         int size = 0;
+        int first = -1;
         while (size < limit) {
-            byte[] chunk = new byte[Math.min(CHUNK_SIZE, limit - size)];
+            // Small settings backups should not reserve an entire 64 KiB read buffer.
+            int capacity = Math.min(CHUNK_SIZE, Math.max(FIRST_CHUNK_SIZE, size));
+            byte[] chunk = new byte[Math.min(capacity, limit - size)];
             int used = 0;
+            if (first >= 0) chunk[used++] = (byte) first;
             while (used < chunk.length) {
                 checkActive.run();
                 int count = input.read(chunk, used, chunk.length - used);
@@ -38,14 +43,22 @@ public final class BackupFileReader {
             chunks.add(chunk);
             size += used;
             if (used < chunk.length) break;
+            // Do not allocate the next 64 KiB block merely to discover EOF.
+            if (size < limit) {
+                checkActive.run();
+                first = input.read();
+                if (first < 0) break;
+            }
         }
         checkActive.run();
         if (size == limit && input.read() != -1) {
             throw new IllegalStateException("备份文件过大");
         }
+        if (chunks.size() == 1 && chunks.get(0).length == size) return chunks.get(0);
         byte[] result = new byte[size];
         int offset = 0;
         for (byte[] chunk : chunks) {
+            checkActive.run();
             int count = Math.min(chunk.length, size - offset);
             System.arraycopy(chunk, 0, result, offset, count);
             offset += count;

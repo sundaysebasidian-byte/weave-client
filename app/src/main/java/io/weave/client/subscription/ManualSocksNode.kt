@@ -11,7 +11,7 @@ internal class ManualSocksNode(
     val password: String,
 ) {
     fun materialize(previous: Map<String, Any?> = emptyMap()): Map<String, Any?> {
-        require(name.isNotBlank() && name.length <= 64 && name.none(::invalidControl))
+        require(name.isNotBlank() && name.length <= 64 && validText(name))
         val labels = host.split('.')
         require(host.length in 1..253 && labels.all { HOST_LABEL.matches(it) })
         // Numeric hosts must be canonical dotted IPv4, not legacy decimal/octal variants.
@@ -21,7 +21,7 @@ internal class ManualSocksNode(
         require(number != null && number in 1..65535 && number.toString() == port)
         require(password.isEmpty() == user.isEmpty())
         require(listOf(password, user).all {
-            it.toByteArray(Charsets.UTF_8).size <= 255 && it.none(::invalidControl)
+            it.toByteArray(Charsets.UTF_8).size <= 255 && validText(it)
         })
         require(previous.isEmpty() || read(previous) != null && name == previous["name"])
         return LinkedHashMap(previous).apply {
@@ -44,8 +44,16 @@ internal class ManualSocksNode(
         private val EDITABLE_OR_PRESERVED = setOf("name", "type", "server", "port", "udp", "username", "password",
             "interface-name", "ip-version")
         private val HOST_LABEL = Regex("[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
-        private fun invalidControl(c: Char): Boolean = c.isISOControl() ||
-            Character.getType(c) == Character.FORMAT.toInt() || c in '\uD800'..'\uDFFF'
+        private fun validText(text: String): Boolean {
+            var i = 0
+            while (i < text.length) {
+                val point = text.codePointAt(i)
+                if (Character.isISOControl(point) || Character.getType(point) == Character.FORMAT.toInt() ||
+                    point in 0xD800..0xDFFF) return false
+                i += Character.charCount(point)
+            }
+            return true
+        }
 
         /** An editor must never silently drop another top-level field or malformed trailing entry. */
         fun singleEntry(root: Map<String, Any?>): Map<String, Any?> {

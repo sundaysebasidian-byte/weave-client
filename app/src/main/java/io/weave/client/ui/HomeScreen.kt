@@ -296,6 +296,7 @@ internal fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .weaveScrollRefreshRate(scrollState)
                 .verticalScroll(scrollState)
                 .padding(top = topPadding, bottom = capsuleSpace),
         ) {
