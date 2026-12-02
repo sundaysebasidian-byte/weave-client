@@ -54,11 +54,9 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(archive) { load() }
     val enabled = state?.consent?.keepDays ?: 0
     val today = TrafficArchive.today()
-    val view = remember(state, today, viewDays) { state?.let { value ->
-        value.copy(days = value.days.filter { it.epochDay in today - minOf(viewDays, enabled) + 1..today })
-    } }
-    val totals = remember(view) { view?.totals()?.entries?.toList().orEmpty() }
-    val breakdown = remember(view, axis) { view?.days?.filter { it.key.axis == axis }.orEmpty() }
+    val prepared = remember(state, today, viewDays) {
+        state?.let { prepareTrafficEvidence(it, today, viewDays) }
+    }
 
     WeaveToolScreen(title = stringResource(R.string.local_traffic_title), onDismiss = onDismiss, secure = true) {
         LazyColumn(Modifier.fillMaxSize().testTag("traffic-history-list"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -85,7 +83,13 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
-            if (enabled == 0 || view == null) return@LazyColumn
+            if (enabled == 0 || prepared == null) return@LazyColumn
+            val totals = prepared.totals
+            val breakdown = when (axis) {
+                EvidenceAxis.ROUTE -> prepared.routes
+                EvidenceAxis.RULE -> prepared.rules
+                null -> emptyList()
+            }
             item("filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -106,14 +110,14 @@ import kotlinx.coroutines.withContext
             }
             if (totals.isNotEmpty()) item("copy") {
                 TextButton(onClick = {
-                    copySensitiveText(context, "Weave foreground totals", TrafficHistoryCodec.share(view))
+                    copySensitiveText(context, "Weave foreground totals", TrafficHistoryCodec.shareTotals(totals))
                     copied = true
                 }) { Text(stringResource(if (copied) R.string.local_traffic_copied else R.string.local_traffic_copy), translate = false) }
             }
             if (if (axis == null) totals.isEmpty() else breakdown.isEmpty()) item("empty") {
                 Text(stringResource(R.string.local_evidence_empty), translate = false)
             }
-            if (axis == null) items(totals, key = { it.key }) { (day, count) -> TrafficEvidenceRow(day, null, count) }
+            if (axis == null) items(prepared.totalRows, key = { it.key }) { (day, count) -> TrafficEvidenceRow(day, null, count) }
             else items(breakdown, key = { "${it.epochDay}:${it.key.axis}:${it.key.name}" }) {
                 TrafficEvidenceRow(it.epochDay, it.key.name, it.count)
             }

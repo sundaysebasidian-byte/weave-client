@@ -24,6 +24,15 @@ class CoreApiTest {
         assertSame(ordinary, LogRedactor.redact(ordinary))
     }
 
+    @Test fun `single markers do not disable other applicable log redactions`() {
+        assertEquals("password=[redacted]", LogRedactor.redact("password=fixture"))
+        assertEquals("192.0.x.x", LogRedactor.redact("192.0.2.1"))
+        assertEquals("upstream [ipv6]", LogRedactor.redact("upstream 2001:db8::1"))
+        assertEquals("authorization: bearer [redacted]", LogRedactor.redact("authorization: bearer dummy"))
+        assertEquals("https://hostname/path?…", LogRedactor.redact("https://hostname/path#fixture"))
+        assertEquals("https://hostname/path", LogRedactor.redact("https://dummy@hostname/path"))
+    }
+
     @Test fun `common controller reader validates exact status and accepts an empty delete reply`() {
         fun read(response: String, allowed: IntRange = 200..299) =
             readControllerResponse(response.byteInputStream(), 1024, allowed)

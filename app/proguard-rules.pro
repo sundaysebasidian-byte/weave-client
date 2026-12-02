@@ -18,3 +18,13 @@
 # Android returns null for classes R8 moves into the unnamed package, breaking YAML startup.
 # Preserve only library package names; classes/members may still be shrunk and obfuscated.
 -keeppackagenames org.yaml.snakeyaml,org.yaml.snakeyaml.**
+
+# The opt-in Rust bridge uses the JVM's conventional JNI symbol lookup.
+-keepclasseswithmembernames class io.weave.client.subscription.NativeSubscriptionEnvelope {
+    native <methods>;
+}
+
+# Native still-image QR luminance uses name-based JNI lookup.
+-keepclasseswithmembernames,includedescriptorclasses class io.weave.client.subscription.QrLuma {
+    native <methods>;
+}

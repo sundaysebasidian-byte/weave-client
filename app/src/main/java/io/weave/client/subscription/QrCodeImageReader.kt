@@ -16,10 +16,12 @@ class QrCodeImageReader(context: Context) {
     private val appContext = context.applicationContext
 
     /** Decodes a camera preview entirely on-device and releases its native pixel buffer. */
-    suspend fun readBitmap(bitmap: Bitmap): String {
+    suspend fun readBitmap(bitmap: Bitmap): String = readBitmap(bitmap, allowNative = false)
+
+    private suspend fun readBitmap(bitmap: Bitmap, allowNative: Boolean): String {
         try {
             return withContext(Dispatchers.Default) {
-                decodeAndRecycle(bitmap)
+                decodeAndRecycle(bitmap, allowNative)
             }
         } finally {
             // Also cover cancellation before the Default dispatcher starts the decode block.
@@ -55,12 +57,12 @@ class QrCodeImageReader(context: Context) {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }.getOrNull() ?: throw SubscriptionImportException("无法读取所选二维码图片")
 
-        readBitmap(bitmap)
+        readBitmap(bitmap, allowNative = true)
     }
 
-    private suspend fun decodeAndRecycle(bitmap: Bitmap): String {
+    private suspend fun decodeAndRecycle(bitmap: Bitmap, allowNative: Boolean): String {
         return try {
-            decode(bitmap)
+            decode(bitmap, allowNative)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: NotFoundException) {
@@ -74,7 +76,7 @@ class QrCodeImageReader(context: Context) {
         }
     }
 
-    private suspend fun decode(bitmap: Bitmap): String {
+    private suspend fun decode(bitmap: Bitmap, allowNative: Boolean): String {
         val width = bitmap.width
         val height = bitmap.height
         val decodeScope = currentCoroutineContext()
@@ -86,13 +88,7 @@ class QrCodeImageReader(context: Context) {
             val rows = minOf(rowsPerRead, height - firstRow)
             bitmap.getPixels(pixels, 0, width, 0, firstRow, width, rows)
             val offset = firstRow * width
-            repeat(width * rows) { index ->
-                val argb = pixels[index]
-                val red = argb ushr 16 and 0xff
-                val green = argb ushr 8 and 0xff
-                val blue = argb and 0xff
-                luminance[offset + index] = ((red + 2 * green + blue) / 4).toByte()
-            }
+            QrLuma.convert(pixels, luminance, offset, width * rows, if (allowNative) width.toLong() * height else 0L)
         }
         val source = PlanarYUVLuminanceSource(luminance, width, height, 0, 0, width, height, false)
         return QrImageTextDecoder.decode(source)

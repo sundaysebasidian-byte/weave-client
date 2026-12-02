@@ -1,0 +1,9 @@
+# Subscription envelope prototype
+
+Against weave-client commit 3f8d6c1a8955382844473ba9d560b7189f006419. A pure Rust candidate for the composition of withoutSubscriptionWhitespace and decodeSubscriptionEnvelope, not a replacement for SubscriptionImport or an APK change. Does not trim documents, normalize a BOM, interpret nodes, or change fetch/input limits. Feed it UTF-8 representing a valid scalar string; JVM isolated surrogates require rejection or fallback at an eventual bridge. The baseline also rejects them as invalid Base64.
+
+The fast path reads contiguous Base64 quartets; whitespace takes a separate path without materializing a compact copy. Alphabet mixing, partial padding, ignored tail bits, invalid Base64 vs malformed UTF-8 follow the existing decoder. String::from_utf8 reuses the output buffer. Initial reservation is capped; the candidate still expects the existing upstream document size limit.
+
+Reproduce on Linux: cargo test --release; cargo build --release --example probe; python3 validation/compare.py. Requires a Java 21 runtime with source-launch support. No network or customer data required. Oracle.java translates the two Kotlin wrappers and invokes Java's actual Base64/charset decoders. 8,555 unique sequence positions per run, including randomly generated/mutated inputs; not an exhaustive proof. Timings are in milliseconds, medians of 40 measured calls following 20 warmups. Three process-pair repeats in validation/host-results.txt. Ratios are JVM-reference time divided by Rust time.
+
+On this host, median per-run ratios were 2.37x ASCII, 6.47x wrapped ASCII, 3.35x non-ASCII output. No JNI conversion, downstream parsing, Android ART or frame rendering was timed. No device memory/CPU reduction has been verified. Before switching production paths, benchmark real Android ABIs and fallback costs at realistic document sizes, test malformed Kotlin strings, and extend parity through a full import.

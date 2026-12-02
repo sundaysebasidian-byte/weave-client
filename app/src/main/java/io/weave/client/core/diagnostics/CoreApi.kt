@@ -444,13 +444,22 @@ object LogRedactor {
     private val AUTHORIZATION = Regex("""(?i)(authorization\s*:\s*(?:bearer|basic)\s+)\S+""")
 
     fun redact(value: String): String {
-        if (':' !in value && '=' !in value && '.' !in value) return value
-        return value
-            .replace(URL_USER_INFO, "$1")
-            .replace(URL_QUERY, "$1?…")
-            .replace(AUTHORIZATION, "$1[redacted]")
-            .replace(CREDENTIAL, "$1=[redacted]")
-            .replace(IPV4, "$1.$2.x.x")
-            .replace(IPV6, "[ipv6]")
+        // Earlier replacements never introduce a marker absent from the original row.
+        // Keep the replacement order: URL userinfo/query before credentials, then IPs.
+        val colon = ':' in value
+        val dot = '.' in value
+        val equals = '=' in value
+        var redacted = value
+        if (colon) {
+            if ("//" in value) {
+                if ('@' in value) redacted = redacted.replace(URL_USER_INFO, "$1")
+                if ('?' in value || '#' in value) redacted = redacted.replace(URL_QUERY, "$1?…")
+            }
+            redacted = redacted.replace(AUTHORIZATION, "$1[redacted]")
+        }
+        if (equals) redacted = redacted.replace(CREDENTIAL, "$1=[redacted]")
+        if (dot) redacted = redacted.replace(IPV4, "$1.$2.x.x")
+        if (colon) redacted = redacted.replace(IPV6, "[ipv6]")
+        return redacted
     }
 }

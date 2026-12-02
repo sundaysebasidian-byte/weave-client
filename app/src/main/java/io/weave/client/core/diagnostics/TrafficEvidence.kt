@@ -105,9 +105,10 @@ internal object TrafficHistoryCodec {
     fun encode(history: TrafficHistory): String? {
         val consent = history.consent ?: return null
         return buildString {
-            appendLine("${consent.token}|${consent.keepDays}")
+            append(consent.token).append('|').append(consent.keepDays).appendLine()
             for ((epoch, key, count) in history.days) {
-                appendLine("$epoch|${key.axis}|${key.name}|${count.up}|${count.down}|${count.appearances}")
+                append(epoch).append('|').append(key.axis).append('|').append(key.name).append('|')
+                append(count.up).append('|').append(count.down).append('|').append(count.appearances).appendLine()
             }
         }
     }
@@ -133,9 +134,11 @@ internal object TrafficHistoryCodec {
         }.toList())
     }
 
-    fun share(history: TrafficHistory): String = buildString {
+    fun share(history: TrafficHistory): String = shareTotals(history.totals())
+
+    fun shareTotals(totals: Map<Long, TrafficCount>): String = buildString {
         appendLine("Weave foreground sample totals")
-        for ((day, total) in history.totals()) {
+        for ((day, total) in totals) {
             appendLine("${LocalDate.ofEpochDay(day)} up=${total.up} down=${total.down} observed_rows=${total.appearances}")
         }
     }

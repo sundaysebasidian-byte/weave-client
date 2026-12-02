@@ -268,9 +268,8 @@ class SubscriptionPayloadParser {
     }
 
     private fun decodeBase64(payload: String): String {
-        val compact = payload.withoutSubscriptionWhitespace()
         return try {
-            documentText(decodeSubscriptionEnvelope(compact))
+            documentText(decodeWholeSubscriptionEnvelope(payload))
         } catch (_: java.nio.charset.CharacterCodingException) {
             throw SubscriptionImportException("订阅文本不是有效 UTF-8")
         } catch (_: IllegalArgumentException) {

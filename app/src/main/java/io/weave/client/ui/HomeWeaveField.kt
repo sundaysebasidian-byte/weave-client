@@ -244,6 +244,8 @@ internal fun WeaveStrands(
                 val gap = Stroke(2.6.dp.toPx() + 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 val crossingHalf = 9.dp.toPx()
                 val start = -w * 0.03f
+                // Sample coordinates stay fixed through every animation frame; only phase changes.
+                val ghostBases = GhostThreads.map { GhostWaveBasis(start, w - start, step, TAU * it.cycles / w) }
                 val span = w * 1.06f
                 val centre = Offset(w / 2f, cy)
                 val bloomRadius = 34.dp.toPx()
@@ -262,14 +264,16 @@ internal fun WeaveStrands(
 
                     GhostThreads.forEachIndexed { index, g ->
                         val amp = ampMain * g.amplitude * (0.34f + 0.66f * ten) * squeeze
-                        val k = TAU * g.cycles / w
+                        val basis = ghostBases[index]
                         val phase = g.phase - TAU * g.speed * t
+                        val sinPhase = sin(phase)
+                        val cosPhase = kotlin.math.cos(phase)
                         ghostPath.rewind()
                         var x = start
-                        ghostPath.moveTo(x, cy + amp * sin(k * x + phase))
-                        while (x < w - start) {
+                        ghostPath.moveTo(x, cy + amp * basis.sample(0, sinPhase, cosPhase))
+                        for (i in 1 until basis.size()) {
                             x += step
-                            ghostPath.lineTo(x, cy + amp * sin(k * x + phase))
+                            ghostPath.lineTo(x, cy + amp * basis.sample(i, sinPhase, cosPhase))
                         }
                         // Idle, the loose threads are the whole picture, so they carry more ink.
                         val alpha = g.alpha * (1.7f - 0.7f * ten) * (1f - 0.6f * fr)

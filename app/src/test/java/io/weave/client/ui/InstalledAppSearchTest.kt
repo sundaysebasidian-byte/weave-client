@@ -32,4 +32,24 @@ class InstalledAppSearchTest {
         }
         assertEquals(129, reads)
     }
+
+    @Test fun preparedSearchMatchesJvmForMixedUnicodeAndDuplicates() {
+        val labels = listOf("Music Player", "编辑器", "Kelvin", "İstanbul", "ſafe", "Σς", "𐐀", "Café", "Editor")
+        val apps = List(2048) { InstalledApp("com.example.app.${it % 301}", labels[it % labels.size], "X", 0) }
+        val index = InstalledAppSearch(apps)
+        for (q in listOf("missing", "mUSic", "k", "i", "s", "σ", "𐐨", "fé", "编辑", "app.17", "", ".", "tOr")) {
+            assertEquals(matchingInstalledApps(apps, q) {}, index.matching(q) {})
+        }
+    }
+
+    @Test fun cancelledIndexBuildDoesNotPublishPartialKeys() {
+        val apps = List(2048) { InstalledApp("fixture.app$it", "Editor $it", "E", 0) }
+        val index = InstalledAppSearch(apps)
+        index.matching("first") {}
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            index.matching("app") { if (++checks == 2) throw CancellationException() }
+        }
+        assertEquals(listOf(apps.last()), index.matching("EDITOR 2047") {})
+    }
 }

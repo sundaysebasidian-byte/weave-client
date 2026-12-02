@@ -5,6 +5,15 @@ configuration changes may still occur before 1.0.
 
 ## Unreleased
 
+### Android 0.4.4
+
+**Improvements**
+
+- Faster refresh and protocol search in large node lists, while keeping the lightweight path for small collections and favorites.
+- Faster decoding of large, folded subscription imports and large QR images on supported builds. Live camera scanning keeps its existing behavior.
+- Less work for the home animation, app search, and traffic evidence views. Log masking, archive contents, and stored data are unchanged.
+
+
 ### Android v0.4.0
 
 - 可离线查看路由 YAML 差异和潜在规则重叠；策略组绑定失效时阻断对应规则。手动选点建议只引用已有测量。

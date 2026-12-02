@@ -208,6 +208,7 @@ internal fun AppPickerDialog(
     val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     val term = query.trim()
+    val catalogSearch = remember(apps) { InstalledAppSearch(apps) }
     val filtered = when {
         status != InstalledAppsStatus.READY -> null
         term.isEmpty() -> apps
@@ -215,7 +216,7 @@ internal fun AppPickerDialog(
             // Search a large installed-app catalog away from the keyboard's UI thread.
             val scope = remember(apps, term) { Any() }
             val search = remember(scope) {
-                { checkActive: () -> Unit -> matchingInstalledApps(apps, term, checkActive) }
+                { checkActive: () -> Unit -> catalogSearch.matching(term, checkActive) }
             }
             rememberNodeProjection(apps.size, scope, search, debounceMillis = 90)
         }

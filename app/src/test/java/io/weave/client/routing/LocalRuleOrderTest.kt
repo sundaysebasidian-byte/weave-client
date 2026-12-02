@@ -44,4 +44,21 @@ class LocalRuleOrderTest {
         val hints = LocalRuleOrder.explain(listOf(base, nested, ip6, host6))
         assertEquals(mapOf(nested.id to LocalRulePrecedence(0, true), host6.id to LocalRulePrecedence(2, true)), hints)
     }
+    @Test fun largeHomogeneousRulesPreserveTheFirstEnabledMatchingIndex() {
+        for ((kind, shared) in listOf(
+            LocalRuleType.DOMAIN to "repeat.example",
+            LocalRuleType.EXPRESSION to "repeat.example & tcp & port:443",
+        )) {
+            val first = rule(kind, shared)
+            val skip = first.copy(id = UUID.randomUUID().toString(), enabled = false)
+            val matching = first.copy(id = UUID.randomUUID().toString(), action = LocalRuleAction.DIRECT)
+            val background = (0 until 150).map {
+                val domain = "local-$it.example"
+                rule(kind, if (kind == LocalRuleType.DOMAIN) domain else "$domain & tcp & port:443")
+            }
+            val list = listOf(skip, first) + background + matching
+            assertEquals(mapOf(matching.id to LocalRulePrecedence(1, true)), LocalRuleOrder.explain(list))
+            assertEquals(mapOf(matching.id to LocalRulePrecedence(1, true)), LocalRuleOrder.explain(listOf(skip, first, matching)))
+        }
+    }
 }

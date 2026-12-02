@@ -1,0 +1,32 @@
+package io.weave.client.ui
+
+import io.weave.client.core.diagnostics.EvidenceAxis
+import io.weave.client.core.diagnostics.TrafficCount
+import io.weave.client.core.diagnostics.TrafficDay
+import io.weave.client.core.diagnostics.TrafficHistory
+
+internal class TrafficEvidencePresentation(
+    val totals: Map<Long, TrafficCount>,
+    val routes: List<TrafficDay>,
+    val rules: List<TrafficDay>,
+) {
+    val totalRows = totals.entries.toList()
+}
+
+internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDays: Int): TrafficEvidencePresentation {
+    val range = today - minOf(viewDays, history.consent?.keepDays ?: 0) + 1..today
+    val totals = mutableMapOf<Long, TrafficCount>()
+    val routes = mutableListOf<TrafficDay>()
+    val rules = mutableListOf<TrafficDay>()
+    for (row in history.days) {
+        if (row.epochDay !in range) continue
+        when (row.key.axis) {
+            EvidenceAxis.ROUTE -> {
+                routes.add(row)
+                totals[row.epochDay] = totals[row.epochDay]?.plus(row.count) ?: row.count
+            }
+            EvidenceAxis.RULE -> rules.add(row)
+        }
+    }
+    return TrafficEvidencePresentation(totals, routes, rules)
+}
