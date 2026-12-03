@@ -800,7 +800,8 @@ class WeaveVpnService : VpnService() {
         val trust = trustedLanStore.policy()
         hotspotOnly = networkPreferences.lanSharing && trust.hotspotOnly
         if (hotspotOnly && !shutdownRequested && hotspotWatcher == null) {
-            hotspotWatcher = observeHotspotShare(this) { next ->
+            hotspotWatcher = observeHotspotShare(this) { observed ->
+                val next = observed.binding
                 val prior = observedHotspot
                 observedHotspot = next
                 if (hotspotOnly && prior != next) serviceScope.launch { applyTrustedWifiChange(prior) }

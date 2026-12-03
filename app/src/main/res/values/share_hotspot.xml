@@ -11,4 +11,6 @@
     <string name="share_tune_limits">Adjust limits or exit</string>
     <string name="share_make_code">Create pairing code</string>
     <string name="share_revoke">Revoke access</string>
+    <string name="share_hotspot_requires_android16">Hotspot-only sharing needs Android 16 or later. Same Wi-Fi sharing is still available.</string>
+    <string name="share_hotspot_unavailable">Android did not provide hotspot access. Sharing stays paused; try reopening this panel.</string>
 </resources>

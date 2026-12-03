@@ -51,7 +51,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.SharedDevice
 import io.weave.client.core.engine.MihomoConfigAssembler
-import io.weave.client.core.vpn.HotspotBinding
+import io.weave.client.core.vpn.HotspotObservation
+import io.weave.client.core.vpn.HotspotState
 import io.weave.client.core.vpn.observeHotspotShare
 import io.weave.client.core.vpn.LanProxyAddresses
 import io.weave.client.core.vpn.TrustedWifiLink
@@ -122,15 +123,15 @@ internal fun LanProxySharingDialog(
             links = emptyList()
         }
     }
-    var hotspot by remember { mutableStateOf<HotspotBinding?>(null) }
+    var hotspot by remember { mutableStateOf(HotspotObservation(HotspotState.CHECKING)) }
     DisposableEffect(foreground, trust.hotspotOnly, app) {
         var observing = true
         val watcher = if (foreground && trust.hotspotOnly) observeHotspotShare(app) { found ->
             scope.launch { if (observing) hotspot = found }
         } else null
-        onDispose { observing = false; watcher?.close(); hotspot = null }
+        onDispose { observing = false; watcher?.close(); hotspot = HotspotObservation(HotspotState.CHECKING) }
     }
-    val trustedLink = if (trust.hotspotOnly) hotspot else trustedShareLink(trust.wifi, links)
+    val trustedLink = if (trust.hotspotOnly) hotspot.binding else trustedShareLink(trust.wifi, links)
     val active = foreground && enabled && connected && (!trust.restricted || trustedLink != null)
     var addresses by remember { mutableStateOf(emptyList<String>()) }
     var selectedAddress by remember { mutableStateOf<String?>(null) }
@@ -138,6 +139,7 @@ internal fun LanProxySharingDialog(
     var devices by remember { mutableStateOf<List<SharedDevice>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
+    var managingHotspot by remember { mutableStateOf(false) }
     var grantAddress by remember { mutableStateOf<String?>(null) }
 
     var grantLabels by remember { mutableStateOf(emptyMap<String, String>()) }
@@ -225,7 +227,13 @@ internal fun LanProxySharingDialog(
                             !enabled -> R.string.share_off
                             !connected -> R.string.share_connect_first
                             !trustsLoaded -> R.string.local_link_reading
-                            trust.hotspotOnly && trustedLink == null -> R.string.share_hotspot_wait
+                            trust.hotspotOnly && trustedLink == null -> when (hotspot.state) {
+                                HotspotState.UNSUPPORTED -> R.string.share_hotspot_requires_android16
+                                HotspotState.UNAVAILABLE -> R.string.share_hotspot_unavailable
+                                HotspotState.CHECKING -> R.string.local_link_reading
+                                HotspotState.WAITING_FOR_ADDRESS -> R.string.share_wait_ip
+                                else -> R.string.share_hotspot_wait
+                            }
                             trust.restricted && trustedLink == null -> R.string.share_wait_trust
                             address == null -> R.string.share_wait_ip
                             else -> R.string.share_address_ready
@@ -244,6 +252,9 @@ internal fun LanProxySharingDialog(
                                 catch (_: Exception) { failed = true }
                             }
                         }) { Text(stringResource(R.string.share_hotspot_start), translate = false) }
+                    }
+                    if (page == 2 && Build.VERSION.SDK_INT < 36 && !trust.hotspotOnly) item {
+                        Text(stringResource(R.string.share_hotspot_requires_android16), translate = false, style = MaterialTheme.typography.bodySmall)
                     }
                     if (page == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
                         Text(stringResource(R.string.share_trust_api), translate = false)
@@ -343,8 +354,13 @@ internal fun LanProxySharingDialog(
                             )
                         }
                     }
+                    if (page == 1 && trustsLoaded && trust.hotspotOnly) item {
+                        TextButton(onClick = { managingHotspot = true }) {
+                            Text(stringResource(R.string.share_manage_devices), translate = false)
+                        }
+                    }
                     if (page == 1 && active) {
-                        if (address != null) item {
+                        if (address != null && !trust.hotspotOnly) item {
                             TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
                         }
                         item {
@@ -391,9 +407,13 @@ internal fun LanProxySharingDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
     )
     val reloading = enabled && foreground && runtime.state == ConnectionState.CONNECTING
+    if (managingHotspot && foreground && trust.hotspotOnly) {
+        ShareGrantDialog(address, nodes, groups, connected = active && address != null, hotspotOnly = true,
+            runtimeActive = connected || reloading, onDismiss = { managingHotspot = false })
+    }
     grantAddress?.takeIf { reloading || active && it == address }?.let { host ->
         ShareGrantDialog(host, nodes, groups, connected = active && host == address, startCreating = page == 0,
-            hotspotOnly = trust.hotspotOnly, onDismiss = { grantAddress = null })
+            hotspotOnly = trust.hotspotOnly, runtimeActive = connected || reloading, onDismiss = { grantAddress = null })
     }
 }
 

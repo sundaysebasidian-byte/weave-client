@@ -11,4 +11,6 @@
     <string name="share_tune_limits">時間・速度・ノードを変更</string>
     <string name="share_make_code">ペアリングコードを作成</string>
     <string name="share_revoke">アクセスを取り消す</string>
+    <string name="share_hotspot_requires_android16">自分のテザリングだけで共有するには Android 16 以降が必要です。同じ Wi-Fi 内での共有は引き続き使えます。</string>
+    <string name="share_hotspot_unavailable">Android からテザリング情報を取得できないため、共有を一時停止しました。この画面を開き直してください。</string>
 </resources>

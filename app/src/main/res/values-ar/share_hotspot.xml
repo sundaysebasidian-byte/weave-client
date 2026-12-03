@@ -11,4 +11,6 @@
     <string name="share_tune_limits">تعديل المدة أو السرعة أو العقدة</string>
     <string name="share_make_code">إنشاء رمز الإقران</string>
     <string name="share_revoke">إلغاء صلاحية الوصول</string>
+    <string name="share_hotspot_requires_android16">تتطلب المشاركة عبر نقطة الاتصال الشخصية وحدها أندرويد 16 أو أحدث. ما زالت المشاركة عبر شبكة واي فاي نفسها متاحة.</string>
+    <string name="share_hotspot_unavailable">لم يوفّر أندرويد معلومات نقطة الاتصال. تظل المشاركة متوقفة مؤقتًا. حاول فتح هذه اللوحة مجددًا.</string>
 </resources>

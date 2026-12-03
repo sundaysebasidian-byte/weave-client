@@ -11,4 +11,6 @@
     <string name="share_tune_limits">समय, गति और नोड बदलें</string>
     <string name="share_make_code">पेयरिंग कोड बनाएँ</string>
     <string name="share_revoke">पहुँच रद्द करें</string>
+    <string name="share_hotspot_requires_android16">केवल अपने हॉटस्पॉट पर साझा करने के लिए Android 16 या नया चाहिए। एक ही वाई-फ़ाई पर अब भी साझा कर सकते हैं।</string>
+    <string name="share_hotspot_unavailable">Android से हॉटस्पॉट की जानकारी नहीं मिली। साझा करना रुका हुआ है। इस पैनल को फिर खोलें।</string>
 </resources>

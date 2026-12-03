@@ -11,11 +11,11 @@ import java.util.concurrent.TimeUnit
 
 /** Android 16+: observe only an already enabled system hotspot, never start it or enumerate connected clients. */
 @TargetApi(36)
-internal class HotspotShareWatcher(context: Context, private val onChange: (HotspotBinding?) -> Unit) : AutoCloseable {
+internal class HotspotShareWatcher(context: Context, private val onChange: (HotspotObservation) -> Unit) : AutoCloseable {
     private val manager = context.applicationContext.getSystemService(TetheringManager::class.java)
     private val serial = ScheduledThreadPoolExecutor(1)
-    private var names = emptySet<String>()
-    private var latest: HotspotBinding? = null
+    private var names: Set<String>? = null
+    private var latest: HotspotObservation? = null
     @Volatile private var closed = false
     private var registered = false
     private val callback = object : TetheringManager.TetheringEventCallback {
@@ -28,7 +28,7 @@ internal class HotspotShareWatcher(context: Context, private val onChange: (Hots
         try {
             checkNotNull(manager).registerTetheringEventCallback(serial, callback)
             registered = true
-            // Some vendors announce the interface before assigning its gateway. Re-read only that named interface.
+            // Some vendors announce the interface before assigning its gateway. Only while tethering, recheck local address ownership before publishing a binding.
             serial.scheduleWithFixedDelay(::refresh, 2, 5, TimeUnit.SECONDS)
         } catch (e: RuntimeException) {
             close()
@@ -37,12 +37,10 @@ internal class HotspotShareWatcher(context: Context, private val onChange: (Hots
     }
     @Synchronized private fun refresh() {
         if (closed) return
-        val next = runCatching {
-            hotspotBinding(names) { name ->
-                NetworkInterface.getByName(name)?.takeIf { it.isUp && !it.isLoopback }
-                    ?.inetAddresses?.toList().orEmpty()
-            }
-        }.getOrNull()
+        val next = observeHotspotBinding(names ?: return) {
+            val inventory = NetworkInterface.getNetworkInterfaces() ?: throw java.net.SocketException("No interface inventory")
+            inventory.toList().filter { it.isUp }.associate { it.name to it.inetAddresses.toList() }
+        }
         if (latest != next) {
             latest = next
             onChange(next)
@@ -57,5 +55,15 @@ internal class HotspotShareWatcher(context: Context, private val onChange: (Hots
 }
 
 /** Keep references to API 36 types out of older Android call sites. */
-internal fun observeHotspotShare(context: Context, onChange: (HotspotBinding?) -> Unit): AutoCloseable? =
-    if (Build.VERSION.SDK_INT < 36) null else runCatching { HotspotShareWatcher(context, onChange).also { it.start() } }.getOrNull()
+internal fun observeHotspotShare(context: Context, onChange: (HotspotObservation) -> Unit): AutoCloseable? {
+    if (Build.VERSION.SDK_INT < 36) {
+        onChange(HotspotObservation(HotspotState.UNSUPPORTED))
+        return null
+    }
+    return try {
+        HotspotShareWatcher(context, onChange).also { it.start() }
+    } catch (_: RuntimeException) {
+        onChange(HotspotObservation(HotspotState.UNAVAILABLE))
+        null
+    }
+}

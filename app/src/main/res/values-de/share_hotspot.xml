@@ -11,4 +11,6 @@
     <string name="share_tune_limits">Zeitlimit, Tempo und Knoten ändern</string>
     <string name="share_make_code">Kopplungscode erstellen</string>
     <string name="share_revoke">Zugriff entziehen</string>
+    <string name="share_hotspot_requires_android16">Freigabe nur am Hotspot erfordert Android 16 oder neuer. Im selben WLAN ist die Freigabe weiterhin möglich.</string>
+    <string name="share_hotspot_unavailable">Android liefert keine Hotspot-Daten. Die Freigabe bleibt pausiert. Öffne das Fenster erneut.</string>
 </resources>

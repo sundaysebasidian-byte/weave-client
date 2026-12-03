@@ -11,4 +11,6 @@
     <string name="share_tune_limits">調整時長、限速和節點</string>
     <string name="share_make_code">產生配對碼</string>
     <string name="share_revoke">撤銷授權</string>
+    <string name="share_hotspot_requires_android16">僅限熱點分享需要 Android 16 以上；仍可在同一 Wi-Fi 內分享。</string>
+    <string name="share_hotspot_unavailable">系統未提供熱點資訊，分享已暫停。可重新開啟面板再試。</string>
 </resources>

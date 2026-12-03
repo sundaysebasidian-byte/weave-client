@@ -11,4 +11,6 @@
     <string name="share_tune_limits">调整时长、限速和节点</string>
     <string name="share_make_code">生成配对码</string>
     <string name="share_revoke">撤销授权</string>
+    <string name="share_hotspot_requires_android16">仅热点共享需要 Android 16 或更高版本；仍可在同一 Wi-Fi 内共享。</string>
+    <string name="share_hotspot_unavailable">系统没有提供热点信息，共享已暂停。可以重新打开面板再试。</string>
 </resources>

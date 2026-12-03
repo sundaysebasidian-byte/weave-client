@@ -11,4 +11,6 @@
     <string name="share_tune_limits">Настроить время, скорость и узел</string>
     <string name="share_make_code">Создать код сопряжения</string>
     <string name="share_revoke">Отозвать доступ</string>
+    <string name="share_hotspot_requires_android16">Общий доступ только через свою точку доступа требует Android 16 или новее. В одной сети Wi-Fi он по-прежнему доступен.</string>
+    <string name="share_hotspot_unavailable">Android не предоставил сведения о точке доступа. Общий доступ приостановлен. Попробуйте открыть панель ещё раз.</string>
 </resources>

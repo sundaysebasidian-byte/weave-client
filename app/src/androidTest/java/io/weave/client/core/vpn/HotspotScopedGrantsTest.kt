@@ -14,7 +14,8 @@ import org.junit.Test
 
 class HotspotScopedGrantsTest {
     @Test fun onlyEndpointSpecificGuestsMayUseThePersonalHotspot() = runBlocking {
-        check(BuildConfig.APPLICATION_ID.endsWith(".acceptance"))
+        val isolated = InstrumentationRegistry.getArguments().getString("isolatedRoutingTest") == "true"
+        check(BuildConfig.DEBUG && (isolated || BuildConfig.APPLICATION_ID.endsWith(".acceptance")))
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val store = LanShareGrantStore(app)
         val fixture = "192.168.173.1"

@@ -11,4 +11,6 @@
     <string name="share_tune_limits">Modifier la durée, le débit ou le nœud</string>
     <string name="share_make_code">Créer le code d’association</string>
     <string name="share_revoke">Révoquer l’accès</string>
+    <string name="share_hotspot_requires_android16">Le partage limité au point d’accès nécessite Android 16 ou ultérieur. Le partage sur le même Wi-Fi reste disponible.</string>
+    <string name="share_hotspot_unavailable">Android ne fournit pas les informations du point d’accès. Le partage reste en pause. Rouvrez ce panneau pour réessayer.</string>
 </resources>

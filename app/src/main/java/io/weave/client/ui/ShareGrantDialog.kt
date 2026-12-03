@@ -63,12 +63,13 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ShareGrantDialog(
-    address: String,
+    address: String?,
     nodes: List<ProxyNode>,
     groups: List<CustomProxyGroup>,
     connected: Boolean,
     startCreating: Boolean = false,
     hotspotOnly: Boolean = false,
+    runtimeActive: Boolean = connected,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -136,10 +137,11 @@ internal fun ShareGrantDialog(
         if (resumed) tickGrantCountdown(lastExpiry, SystemClock::elapsedRealtime, { tick = it }, { delay(it) })
     }
     val hasRoom = grants.count { it.expiresAtMs > now } < LanShareGrantStore.MAX_GRANTS
-    val active = grants.filter { it.expiresAtMs > now && (if (hotspotOnly) it.hotspotAddress == address else it.hotspotAddress == null) }
-    val visible = if (connected && resumed) active.firstOrNull { it.user == selected } else null
+    val active = grants.filter { it.expiresAtMs > now && (it.hotspotAddress != null) == hotspotOnly }
+    val canPair = connected && address != null && resumed
+    val visible = if (canPair) active.firstOrNull { it.user == selected && (!hotspotOnly || it.hotspotAddress == address) } else null
     var qr by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
-    val qrPayload = visible?.let { lanShareUri(address, it.user to it.password, protocol, LanShareGrantStore.PORT) }
+    val qrPayload = visible?.let { lanShareUri(checkNotNull(address), it.user to it.password, protocol, LanShareGrantStore.PORT) }
     LaunchedEffect(qrPayload) {
         qr = null
         if (qrPayload != null) qr = qrPayload to withContext(Dispatchers.Default) {
@@ -241,7 +243,7 @@ internal fun ShareGrantDialog(
                         }
                     }
                     item {
-                        Button(enabled = connected && epoch != null && !busy && hasRoom, onClick = { label = ""; selected = null; edits = true }) {
+                        Button(enabled = canPair && epoch != null && !busy && hasRoom, onClick = { label = ""; selected = null; edits = true }) {
                             Text("临时授权")
                         }
                     }
@@ -260,17 +262,23 @@ internal fun ShareGrantDialog(
                             Row {
                                 TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
                                     enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
-                                TextButton(onClick = { selected = grant.user }, enabled = connected && !busy) { Text("二维码") }
+                                TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
                                 TextButton(onClick = {
                                     change {
-                                        check(api.revokeSharedGrant(grant.user))
+                                        // Commit first so a restart or returning gateway cannot restore this grant.
                                         withContext(Dispatchers.IO) {
                                             ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
                                         }
                                         if (selected == grant.user) selected = null
-                                        WeaveVpnService.reload(app)
+                                        try {
+                                            if (runtimeActive && !api.revokeSharedGrant(grant.user)) failed = true
+                                        } finally {
+                                            WeaveVpnService.reloadIfRunning(app)
+                                        }
                                     }
-                                }, enabled = connected && !busy) { Text("删除") }
+                                }, enabled = epoch != null && !busy && resumed) {
+                                    Text(if (hotspotOnly) stringResource(R.string.share_revoke) else copy("删除"), translate = false)
+                                }
                             }
                         }
                     }
@@ -289,7 +297,7 @@ internal fun ShareGrantDialog(
                     if (!saved) failed = true
                 }
             }) { Text("保存") }
-            else if (edits) TextButton(enabled = epoch != null && connected && !busy && limits != null && hasRoom, onClick = {
+            else if (edits) TextButton(enabled = epoch != null && canPair && !busy && limits != null && hasRoom, onClick = {
                 val chosenNode = node
                 val chosenGroup = groupId
                 val chosenLabel = label
@@ -297,7 +305,7 @@ internal fun ShareGrantDialog(
                     val grant = withContext(Dispatchers.IO) {
                         ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) {
                             store.create(chosenNode, limits.durationMs, limits.bytesPerSec, chosenGroup, chosenLabel,
-                                hotspotAddress = address.takeIf { hotspotOnly })
+                                hotspotAddress = if (hotspotOnly) checkNotNull(address) else null)
                         }
                     }
                     WeaveVpnService.reload(app)
