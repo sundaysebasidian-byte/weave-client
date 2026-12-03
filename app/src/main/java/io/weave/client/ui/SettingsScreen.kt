@@ -922,7 +922,7 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
         decorationBox = { inner ->
             Row(
                 modifier = Modifier
-                    .height(44.dp)
+                    .height(WeaveUiTokens.minTouchTarget)
                     .clip(RoundedCornerShape(14.dp))
                     .background(container)
                     .border(1.dp, edge, RoundedCornerShape(14.dp))
@@ -938,7 +938,7 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
                     inner()
                 }
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(WeaveUiTokens.minTouchTarget)) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = localizedContentDescription("清除搜索"),
@@ -966,9 +966,10 @@ private fun ThemeSetting(entry: ThemeEntry) {
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = WeaveUiTokens.rowHorizontal + 44.dp, end = WeaveUiTokens.rowHorizontal, bottom = 14.dp)
+                // 48dp targets around the 42dp swatches; offsets keep the circles aligned with the title.
+                .padding(start = WeaveUiTokens.rowHorizontal + 41.dp, end = WeaveUiTokens.rowHorizontal, bottom = 11.dp)
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             WeavePalette.entries.forEach { palette ->
                 val selected = palette == entry.selected
@@ -980,7 +981,7 @@ private fun ThemeSetting(entry: ThemeEntry) {
                 val (paper, ink) = swatchPair(palette)
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(WeaveUiTokens.minTouchTarget)
                         .clip(CircleShape)
                         .selectable(selected = selected, role = Role.RadioButton) { entry.onSelect(palette) }
                         .semantics { contentDescription = localizeWeaveText(palette.label, language) }
@@ -1075,13 +1076,19 @@ private fun ExpandableSettingsGroup(
                         role = Role.Button,
                         onClick = { onExpandedChange(!expanded) },
                     )
-                    .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 14.dp),
+                    .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WeaveIconTile(icon)
-                Spacer(Modifier.width(14.dp))
+                // Same leading tile and gap as the rows it folds, so all titles share one start edge.
+                SettingRowIcon(icon)
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
                     if (activeTitles.isNotEmpty()) {
                         Text(
                             text = copy("已开启") + " · " + activeTitles.joinToString(" · ", transform = copy),
@@ -1099,7 +1106,7 @@ private fun ExpandableSettingsGroup(
                     Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = rotation },
+                    modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { rotationZ = rotation },
                 )
             }
             AnimatedVisibility(
@@ -1152,7 +1159,8 @@ internal fun LinkSetting(
                             onClick = onClick,
                         )
                 } else {
-                    Modifier
+                    // A read-only row is still one entry for TalkBack: title and status together.
+                    Modifier.semantics(mergeDescendants = true) {}
                 },
             )
             .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
@@ -1171,6 +1179,7 @@ internal fun LinkSetting(
                         subtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
+                        lineHeight = 18.sp,
                     )
                 },
             ) { measurables, constraints ->
@@ -1202,8 +1211,8 @@ internal fun LinkSetting(
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
         }
     }
@@ -1367,7 +1376,7 @@ private fun AppearanceGroupLabel(label: String) {
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
-            .padding(top = 4.dp, bottom = 4.dp)
+            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp)
             .semantics { heading() },
     )
 }
@@ -1378,40 +1387,14 @@ private fun AppearanceOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val container by androidx.compose.animation.animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = WeaveMotion.quick(),
-        label = "appearance-option",
+    // The shared choice row: the same selection wash and choice mark as every other picker.
+    WeaveChoiceRow(
+        title = option.label,
+        supporting = option.description,
+        selected = selected,
+        onClick = onClick,
+        trailing = { PaletteSwatch(option) },
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = WeaveUiTokens.minTouchTarget)
-            .clip(RoundedCornerShape(12.dp))
-            .background(container)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(option.label, fontWeight = FontWeight.SemiBold)
-            Text(
-                option.description,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-            )
-        }
-        PaletteSwatch(option)
-        if (selected) {
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                Icons.Rounded.CheckCircle,
-                contentDescription = localizedContentDescription("已选择"),
-                tint = MaterialTheme.colorScheme.secondary,
-            )
-        }
-    }
 }
 
 @Composable
