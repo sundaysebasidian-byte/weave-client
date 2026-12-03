@@ -1,0 +1,16 @@
+<resources>
+    <string name="share_hotspot_start">Раздавать только через мою точку доступа</string>
+    <string name="share_hotspot_scope">Только моя точка доступа</string>
+    <string name="share_hotspot_remove">Снять ограничение по точке доступа</string>
+    <string name="share_hotspot_wait">Включите личную точку доступа Wi-Fi в настройках Android. Общий доступ будет доступен после получения адреса.</string>
+    <string name="share_hotspot_guide">1. Подключите другое устройство к точке доступа с паролем.\n2. Создайте код и отсканируйте его в Weave на другом устройстве.\n3. Выберите добавленный узел, подключитесь и откройте страницу. Одного подключения к Wi-Fi недостаточно.</string>
+    <string name="share_pair_device">Подключить устройство</string>
+    <string name="share_manage_devices">Управление устройствами</string>
+    <string name="share_scan_on_other">На другом устройстве: Weave → Подписки → Добавить → Сканировать QR. Выберите добавленный узел и подключитесь. Не пересылайте код.</string>
+    <string name="share_quick_limits">Доступ: %1$s мин · %2$s КиБ/с на устройство</string>
+    <string name="share_tune_limits">Настроить время, скорость и узел</string>
+    <string name="share_make_code">Создать код сопряжения</string>
+    <string name="share_revoke">Отозвать доступ</string>
+    <string name="share_hotspot_requires_android16">Общий доступ только через свою точку доступа требует Android 16 или новее. В одной сети Wi-Fi он по-прежнему доступен.</string>
+    <string name="share_hotspot_unavailable">Android не предоставил сведения о точке доступа. Общий доступ приостановлен. Попробуйте открыть панель ещё раз.</string>
+</resources>

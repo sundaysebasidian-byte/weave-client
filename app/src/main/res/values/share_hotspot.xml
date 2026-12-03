@@ -1,0 +1,16 @@
+<resources>
+    <string name="share_hotspot_start">Share only on my hotspot</string>
+    <string name="share_hotspot_scope">My hotspot only</string>
+    <string name="share_hotspot_remove">Remove hotspot-only restriction</string>
+    <string name="share_hotspot_wait">Turn on the personal Wi-Fi hotspot in Android settings. Sharing waits until its address is available.</string>
+    <string name="share_hotspot_guide">1. Join your password-protected hotspot on the other device.\n2. Pair one device and scan its code in Weave.\n3. Select the imported exit, connect, and open a page. Joining Wi-Fi alone does not use the proxy.</string>
+    <string name="share_pair_device">Pair a device</string>
+    <string name="share_manage_devices">Manage paired devices</string>
+    <string name="share_scan_on_other">On the other device: Weave → Subscriptions → Add → Scan QR. Select the imported node and connect. Only share this code with that device.</string>
+    <string name="share_quick_limits">Access: %1$s min · %2$s KiB/s per device</string>
+    <string name="share_tune_limits">Adjust limits or exit</string>
+    <string name="share_make_code">Create pairing code</string>
+    <string name="share_revoke">Revoke access</string>
+    <string name="share_hotspot_requires_android16">Hotspot-only sharing needs Android 16 or later. Same Wi-Fi sharing is still available.</string>
+    <string name="share_hotspot_unavailable">Android did not provide hotspot access. Sharing stays paused; try reopening this panel.</string>
+</resources>

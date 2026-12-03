@@ -19,6 +19,7 @@ internal class UnderlyingNetworkMonitor(
     private val onNetworkChanged: (List<Network>) -> Unit,
     private val onUnavailable: (List<Network>) -> Unit,
     private val onPathChanged: (Network) -> Unit = {},
+    private val onBackupAvailable: () -> Unit = {},
 ) {
     private val paths = NetworkPathChanges<Network, List<String>>()
     private val tracker = NetworkAvailabilityTracker<Network>()
@@ -61,7 +62,7 @@ internal class UnderlyingNetworkMonitor(
             synchronized(capabilityLock) {
                 losingUntil[network] = android.os.SystemClock.elapsedRealtime() + maxMsToLive
             }
-            publishCurrent(force = true)
+            publishCurrent()
         }
 
         override fun onLinkPropertiesChanged(
@@ -82,7 +83,7 @@ internal class UnderlyingNetworkMonitor(
                 linkProperties.dnsServers.joinToString { it.hostAddress.orEmpty() },
             )
             val changed = paths.changed(network, snapshot)
-            val networks = publishCurrent(force = changed)
+            val networks = publishCurrent(changedPath = network.takeIf { changed })
             if (changed && networks.firstOrNull() == network) onPathChanged(network)
         }
 
@@ -158,18 +159,24 @@ internal class UnderlyingNetworkMonitor(
     }
 
     private fun update(network: Network, eligible: Boolean) {
-        val transition = tracker.update(network, eligible)
-        // Capabilities can change without the set of networks changing (for example, a network
-        // becomes validated). Publish only when the ordered candidate list really changed, which
-        // avoids a recovery storm while still allowing a validated Wi‑Fi to outrank cellular.
-        publishCurrent(force = transition != NetworkAvailabilityTransition.NONE)
+        tracker.update(network, eligible)
+        publishCurrent()
     }
 
-    private fun publishCurrent(force: Boolean = false): List<Network> {
+    @Synchronized
+    private fun publishCurrent(changedPath: Network? = null): List<Network> {
         if (!registered) return emptyList()
         val networks = orderedNetworks()
-        if (!force && networks == lastPublished) return networks
+        val preferred = networks.firstOrNull()
+        // The VPN service consumes the first network. A backup joining, changing DHCP or
+        // disappearing must not restart a healthy tunnel, particularly on Android 8/9. Keep
+        // reporting changes to the preferred link itself so its VPN metadata can be refreshed.
+        val previous = lastPublished
         lastPublished = networks
+        if (preferred == previous.firstOrNull() && (preferred == null || preferred != changedPath)) {
+            if (networks.size > 1 && networks.any { it !in previous }) onBackupAvailable()
+            return networks
+        }
         if (networks.isEmpty()) {
             onUnavailable(networks)
         } else {
@@ -181,6 +188,7 @@ internal class UnderlyingNetworkMonitor(
     private data class RankedNetwork(
         val network: Network,
         val validated: Boolean,
+        val captive: Boolean,
         val losing: Boolean,
         val preference: Int,
     )
@@ -193,16 +201,19 @@ internal class UnderlyingNetworkMonitor(
             available.mapNotNull { network ->
                 val value = capabilities[network] ?: return@mapNotNull null
                 if (!value.isEligible() || network in blockedNetworks) return@mapNotNull null
-                RankedNetwork(network, value.isValidated(), (losingUntil[network] ?: now) > now,
-                    networkPreference(value))
+                RankedNetwork(network, value.isValidated(),
+                    value.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    (losingUntil[network] ?: now) > now, networkPreference(value))
             }
         }
         return ranked.sortedWith(networkOrder).map { it.network }
     }
 
     private companion object {
-        val networkOrder = compareByDescending<RankedNetwork> { it.validated }
-            .thenBy { it.losing }.thenBy { it.preference }.thenBy { it.network.networkHandle }
+        // A declared login portal is not a replacement internet path; retain it only when
+        // no other path remains. Missing VALIDATED alone does not imply a portal.
+        val networkOrder = compareBy<RankedNetwork> { it.captive }.thenBy { it.losing }
+            .thenByDescending { it.validated }.thenBy { it.preference }.thenBy { it.network.networkHandle }
     }
 
     private fun rememberCapabilities(network: Network, value: NetworkCapabilities) {
@@ -241,7 +252,9 @@ internal class UnderlyingNetworkMonitor(
         this != null &&
             hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-            hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) &&
+            (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P ||
+                hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED))
 
     private fun NetworkCapabilities?.isValidated(): Boolean =
         this != null && hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)

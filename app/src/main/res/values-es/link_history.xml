@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">Historial de conexión</string>
+    <string name="link_history_scope">Mientras Weave está visible, solo registra cambios en el tipo de red predeterminada y en la validación de Android. No guarda nombres de red, direcciones IP ni navegación. Desactivarlo borra el historial. Al usarlo se conservan hasta 64 cambios de los últimos 7 días.</string>
+    <string name="link_history_switch">Registrar en este dispositivo</string>
+    <string name="link_history_read_error">Historial no disponible. Vuelve a intentarlo o bórralo y desactiva el registro.</string>
+    <string name="link_history_disable_clear">Borrar y desactivar</string>
+    <string name="link_history_unavailable">Android no indica la red actual. Las entradas anteriores no son mediciones en tiempo real.</string>
+    <string name="link_history_empty">Aún no hay registros.</string>
+    <string name="link_history_counts">Registros por tipo de red</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">Observaciones recientes</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">Validada</string>
+    <string name="link_history_no">No validada</string>
+    <string name="link_history_unknown">No disponible</string>
+    <string name="link_history_newer">Más recientes</string>
+    <string name="link_history_older">Anteriores</string>
+    <string name="link_history_wifi">Wi-Fi</string>
+    <string name="link_history_cell">Datos móviles</string>
+    <string name="link_history_ethernet">Ethernet</string>
+    <string name="link_history_multiple">Varios tipos de red</string>
+    <string name="link_history_vpn_only">VPN · red subyacente desconocida</string>
+    <string name="link_history_other">Otra red</string>
+    <string name="link_history_no_default">Sin red predeterminada</string>
+    <string name="link_history_boundary">Las barras cuentan observaciones, no tráfico ni tiempo en línea. Weave no puede ver qué registra el operador.</string>
+</resources>

@@ -5,7 +5,7 @@ import io.weave.client.core.vpn.TrustedWifiId
 import io.weave.client.security.AndroidKeystoreSecretBox
 import org.json.JSONObject
 
-internal data class TrustedLanPolicy(val restricted: Boolean, val wifi: TrustedWifiId? = null)
+internal data class TrustedLanPolicy(val restricted: Boolean, val wifi: TrustedWifiId? = null, val hotspotOnly: Boolean = false)
 
 internal class TrustedLanStore(context: Context) {
     private val app = context.applicationContext
@@ -14,12 +14,12 @@ internal class TrustedLanStore(context: Context) {
     fun policy(): TrustedLanPolicy = ProfileStorage.access(app) {
         val cipher = app.crossProcessPreferences(PREFERENCES).getString(PIN, null)
             ?: return@access TrustedLanPolicy(false)
-        val id = runCatching {
+        return@access runCatching {
             val payload = JSONObject(secrets.decrypt(cipher, AAD).toString(Charsets.UTF_8))
-            if (payload.getString("epoch") != ProfileStorage.restoreEpoch(app)) return@runCatching null
-            TrustedWifiId.from(payload.getString("ssid"), payload.getString("bssid"), payload.getInt("security"))
-        }.getOrNull()
-        TrustedLanPolicy(true, id)
+            if (payload.getString("epoch") != ProfileStorage.restoreEpoch(app)) return@runCatching TrustedLanPolicy(true)
+            if (payload.optString("scope") == "hotspot") return@runCatching TrustedLanPolicy(true, hotspotOnly = true)
+            TrustedLanPolicy(true, TrustedWifiId.from(payload.getString("ssid"), payload.getString("bssid"), payload.getInt("security")))
+        }.getOrDefault(TrustedLanPolicy(true))
     }
 
     fun pin(id: TrustedWifiId) = ProfileStorage.access(app) {
@@ -28,6 +28,12 @@ internal class TrustedLanStore(context: Context) {
             .put("ssid", id.ssid)
             .put("bssid", id.bssid)
             .put("security", id.security)
+        val cipher = secrets.encrypt(payload.toString().encodeToByteArray(), AAD)
+        check(app.crossProcessPreferences(PREFERENCES).edit().putString(PIN, cipher).commit())
+    }
+
+    fun pinHotspot() = ProfileStorage.access(app) {
+        val payload = JSONObject().put("epoch", ProfileStorage.restoreEpoch(app)).put("scope", "hotspot")
         val cipher = secrets.encrypt(payload.toString().encodeToByteArray(), AAD)
         check(app.crossProcessPreferences(PREFERENCES).edit().putString(PIN, cipher).commit())
     }

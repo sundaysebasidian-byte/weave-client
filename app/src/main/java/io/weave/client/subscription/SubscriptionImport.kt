@@ -111,17 +111,21 @@ class SubscriptionPayloadParser {
             )
         }
 
-    /** Use the same audited YAML root for metadata and provider serialization. */
-    internal fun prepareClash(input: String, offline: Boolean): Pair<ParsedSubscription, String>? {
-        val document = ClashSubscriptionDocument.unwrap(input)
-        if (looksLikeHtml(document)) return null
-        val root = ClashSubscriptionDocument.readRoot(document) ?: return null
-        if (offline && root.containsKey("proxy-providers")) {
-            throw SubscriptionImportException("离线订阅文件不能下载节点集合")
+    /** Only actual node objects, never source control-plane sections, enter the saved provider. */
+    internal fun prepareClashNodes(
+        nodes: List<Map<String, Any?>>, materialized: Boolean,
+    ): Pair<ParsedSubscription, String> {
+        val metadata = clashMetadata(nodes)
+        var emittedAnchor = false
+        fun noteAnchor() { emittedAnchor = true }
+        val payload = ClashYamlCodec.write(mapOf("proxies" to nodes), if (materialized) ::noteAnchor else null)
+        if (emittedAnchor) {
+            // A repeated child or an override may share collection objects. Expand actual
+            // serialized aliases using the original bounded reader, then write independent data.
+            val detached = ClashYamlCodec.nodes(ClashYamlCodec.read(payload))
+            return clashMetadata(detached) to ClashYamlCodec.write(mapOf("proxies" to detached))
         }
-        if (!root.containsKey("proxies")) return null
-        val nodes = ClashYamlCodec.nodes(root)
-        return clashMetadata(nodes) to ClashYamlCodec.write(mapOf("proxies" to nodes))
+        return metadata to payload
     }
 
     internal fun runtimeNodes(input: String): List<Map<String, Any?>> {
@@ -776,7 +780,7 @@ class SubscriptionPayloadParser {
 
     private fun looksLikeProxyUri(line: String): Boolean = proxyScheme(line.trim()) != null
 
-    private fun rejectHtml(payload: String) {
+    internal fun rejectHtml(payload: String) {
         if (looksLikeHtml(payload)) {
             throw SubscriptionImportException("订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接")
         }

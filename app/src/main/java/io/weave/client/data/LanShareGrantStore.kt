@@ -20,6 +20,8 @@ internal data class LanShareGrant(
     val maxBytesPerSec: Int,
     val groupId: String? = null,
     val label: String = "",
+    /** Non-null grants belong only to the named endpoint of the personal-hotspot mode. */
+    val hotspotAddress: String? = null,
 )
 
 internal class LanShareGrantStore(
@@ -36,7 +38,7 @@ internal class LanShareGrantStore(
 
     fun active(): List<LanShareGrant> = ProfileStorage.access(app) { load() }
 
-    fun create(node: NodeRef?, durationMs: Long, bytesPerSec: Int, groupId: String? = null, label: String = ""): LanShareGrant = ProfileStorage.access(app) {
+    fun create(node: NodeRef?, durationMs: Long, bytesPerSec: Int, groupId: String? = null, label: String = "", hotspotAddress: String? = null): LanShareGrant = ProfileStorage.access(app) {
         val name = requireNotNull(GrantDisplayName.normalize(label))
         require(node == null || groupId == null)
         require(groupId == null || UUID.fromString(groupId).toString() == groupId)
@@ -52,7 +54,7 @@ internal class LanShareGrantStore(
         val password = buildString {
             repeat(24) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
         }
-        LanShareGrant(user, password, node, expiry, bytesPerSec, groupId, name).also { save(bootId, current + it) }
+        LanShareGrant(user, password, node, expiry, bytesPerSec, groupId, name, hotspotAddress).also { save(bootId, current + it) }
     }
 
     /** Local metadata-only change; revoked, expired or previous-boot grants cannot be revived. */
@@ -92,7 +94,8 @@ internal class LanShareGrantStore(
             val group = item.opt("g") as? String
             require(group == null || node == null && UUID.fromString(group).toString() == group)
             LanShareGrant(user, password, node, expiry, rate, group,
-                (item.opt("label") as? String)?.let(GrantDisplayName::normalize).orEmpty())
+                (item.opt("label") as? String)?.let(GrantDisplayName::normalize).orEmpty(),
+                if (item.has("hotspot")) item.getString("hotspot") else null)
         }
     }
 
@@ -101,7 +104,7 @@ internal class LanShareGrantStore(
             for (grant in grants) {
                 val node = grant.node?.let { JSONObject().put("s", it.subscriptionId).put("i", it.nodeId) }
                 put(JSONObject().put("u", grant.user).put("p", grant.password).put("n", node ?: JSONObject.NULL)
-                    .put("g", grant.groupId ?: JSONObject.NULL).apply { if (grant.label.isNotEmpty()) put("label", grant.label) })
+                    .put("g", grant.groupId ?: JSONObject.NULL).apply { if (grant.label.isNotEmpty()) put("label", grant.label); grant.hotspotAddress?.let { put("hotspot", it) } })
             }
         }
         val encrypted = secrets.encrypt(payload.toString().toByteArray(Charsets.UTF_8), AAD)

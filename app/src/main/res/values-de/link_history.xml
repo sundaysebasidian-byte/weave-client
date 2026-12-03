@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">Verbindungsverlauf</string>
+    <string name="link_history_scope">Solange Weave sichtbar ist, werden nur Änderungen des Standardnetztyps und der Android-Verbindungsprüfung gespeichert. Keine Netzwerknamen, IP-Adressen oder aufgerufenen Inhalte. Ausschalten löscht den Verlauf. Bei Nutzung bleiben höchstens 64 Änderungen der letzten 7 Tage erhalten.</string>
+    <string name="link_history_switch">Auf diesem Gerät aufzeichnen</string>
+    <string name="link_history_read_error">Verlauf nicht verfügbar. Erneut versuchen oder löschen und ausschalten.</string>
+    <string name="link_history_disable_clear">Löschen und ausschalten</string>
+    <string name="link_history_unavailable">Android meldet das aktuelle Netz nicht. Frühere Einträge sind keine Live-Messungen.</string>
+    <string name="link_history_empty">Noch keine Einträge.</string>
+    <string name="link_history_counts">Aufzeichnungen nach Netztyp</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">Letzte Beobachtungen</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">Bestätigt</string>
+    <string name="link_history_no">Nicht bestätigt</string>
+    <string name="link_history_unknown">Nicht verfügbar</string>
+    <string name="link_history_newer">Neuere</string>
+    <string name="link_history_older">Ältere</string>
+    <string name="link_history_wifi">WLAN</string>
+    <string name="link_history_cell">Mobilfunk</string>
+    <string name="link_history_ethernet">Ethernet</string>
+    <string name="link_history_multiple">Mehrere Netztypen</string>
+    <string name="link_history_vpn_only">VPN · Netztyp unbekannt</string>
+    <string name="link_history_other">Anderes Netz</string>
+    <string name="link_history_no_default">Kein Standardnetz</string>
+    <string name="link_history_boundary">Die Balken zählen Beobachtungen, nicht Datenvolumen oder Onlinezeit. Weave kennt die Protokolle des Netzbetreibers nicht.</string>
+</resources>

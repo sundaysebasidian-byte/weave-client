@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(io.weave.client.core.diagnostics.ForegroundLinkHistory.from(this))
         vpnPermissionAttempt = VpnPermissionAttempt.restore(savedInstanceState?.getString("vpn_permission_attempt"))
         vpnDisclosureStore = VpnDisclosureStore(this)
         vpnDisclosureAccepted = vpnDisclosureStore.isAccepted()

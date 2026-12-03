@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalUriHandler
@@ -12,6 +15,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +45,7 @@ class SettingsScreenUiTest {
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
         val palettes = mutableListOf<WeavePalette>()
         var openedAppUpdates = 0
+        var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
         val openedLinks = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(root.getExternalFilesDir(null), "qa/settings").apply { mkdirs() }
@@ -50,13 +57,16 @@ class SettingsScreenUiTest {
                 LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE,
                 LocalUriHandler provides links,
             ) {
-                WeaveTheme {
+                WeaveTheme(
+                    palette = palette,
+                    darkTheme = palette.forceDark,
+                ) {
                     Surface(Modifier.fillMaxSize().testTag("qa-viewport")) {
-                        SettingsScreen(NetworkPreferences(), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(0.dp),
+                        SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(0.dp),
                             onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                             onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                             onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = {}, onIpv6ModeSelected = {},
-                            onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it },
+                            onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
                             onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
                             onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
                             onOpenAppUpdates = { openedAppUpdates++ })
@@ -71,8 +81,19 @@ class SettingsScreenUiTest {
 
         compose.onNodeWithText("外观与语言").assertIsDisplayed()
         capture("settings")
-        compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo().performClick()
-        assertEquals(listOf(WeavePalette.WATER_LILIES), palettes)
+        compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("外观").performScrollTo().performClick()
+        compose.onNodeWithText("深色模式").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertEquals(listOf(WeavePalette.WATER_LILIES), palettes) }
+        compose.onNodeWithText("外观").performClick()
+        compose.onNodeWithText("深色模式").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(WeavePalette.WATER_LILIES, WeavePalette.MINIMAL_DARK), palettes)
+        }
+        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        capture("settings-dark")
 
         // A match inside a folded advanced group shows without expanding it.
         compose.onNodeWithTag("settings-search").performTextInput("vpn")
@@ -80,7 +101,9 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("语言").assertDoesNotExist()
         capture("settings-search")
 
-        compose.onNodeWithTag("settings-search").performTextClearance()
+        compose.onNodeWithContentDescription("清除搜索")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("外观与语言").assertIsDisplayed()
         // Use a prefix so the editable search node cannot also match the exact result title.
         compose.onNodeWithTag("settings-search").performTextInput("应用更")
         compose.onNodeWithText("自动更新订阅").assertDoesNotExist()

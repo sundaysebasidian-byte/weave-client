@@ -1,0 +1,103 @@
+package io.weave.client.core.vpn
+
+import android.net.*
+import android.net.NetworkCapabilities as C
+import android.os.Build
+
+private val wifi = Network(10)
+private val cell = Network(20)
+
+private fun caps(network: Network, validated: Boolean = true, suspended: Boolean = false,
+                 vpn: Boolean = false, captive: Boolean = false): C = C(
+    if (network == wifi) C.TRANSPORT_WIFI else C.TRANSPORT_CELLULAR,
+    buildSet {
+        add(C.NET_CAPABILITY_INTERNET); add(C.NET_CAPABILITY_NOT_RESTRICTED)
+        if (!vpn) add(C.NET_CAPABILITY_NOT_VPN)
+        if (validated) add(C.NET_CAPABILITY_VALIDATED)
+        if (captive) add(C.NET_CAPABILITY_CAPTIVE_PORTAL)
+        if (!suspended) add(C.NET_CAPABILITY_NOT_SUSPENDED)
+    },
+)
+
+private class Scenario(api: Int) {
+    val cm = ConnectivityManager()
+    val updates = mutableListOf<Network?>()
+    val pathChanges = mutableListOf<Network>()
+    val monitor = UnderlyingNetworkMonitor(cm, { updates.add(it.first()) },
+        { check(it.isEmpty()); updates.add(null) }, { pathChanges.add(it) })
+    init { Build.VERSION.SDK_INT = api; monitor.start() }
+    fun capabilities(net: Network, value: C = caps(net)) {
+        cm.snapshots[net] = value
+        cm.callbacks.onCapabilitiesChanged(net, value)
+    }
+    fun link(net: Network, iface: String) = cm.callbacks.onLinkPropertiesChanged(net, LinkProperties(iface))
+    fun lost(net: Network) { cm.snapshots.remove(net); cm.callbacks.onLost(net) }
+    fun latest(vararg net: Network) = check(monitor.currentNetworks() == net.toList()) {
+        "expected ${net.toList()}, found ${monitor.currentNetworks()}"
+    }
+}
+
+fun main() {
+    val failures = mutableListOf<String>()
+    fun test(name: String, api: Int = 35, block: Scenario.() -> Unit) {
+        try { Scenario(api).apply(block); println("PASS $name") }
+        catch (e: Exception) { failures += name; println("FAIL $name: ${e.message}") }
+    }
+
+    test("new transport outranks a retiring validated transport only during handover") {
+        capabilities(wifi); capabilities(cell, caps(cell, validated = false))
+        latest(wifi, cell)
+        cm.callbacks.onLosing(wifi, 3000)
+        latest(cell, wifi)
+        lost(cell); latest(wifi) // last resort remains usable
+        lost(wifi); latest(); check(updates.last() == null)
+    }
+    test("confirmed login portal does not steal a usable path or get discarded as last resort") {
+        capabilities(wifi, caps(wifi, validated = false, captive = true))
+        capabilities(cell, caps(cell, validated = false)); latest(cell, wifi)
+        cm.callbacks.onLosing(cell, 3000); latest(cell, wifi)
+        lost(cell); latest(wifi)
+    }
+    test("suspended transport cannot win until resumed, API 28", 28) {
+        capabilities(wifi); capabilities(cell, caps(cell, validated = false))
+        capabilities(wifi, caps(wifi, suspended = true)); latest(cell)
+        capabilities(wifi); latest(wifi, cell)
+    }
+    test("suspended-only and synchronous active fallback both wait") {
+        cm.activeNetwork = wifi
+        capabilities(wifi); capabilities(wifi, caps(wifi, suspended = true))
+        latest(); check(updates.last() == null)
+        capabilities(wifi); latest(wifi)
+    }
+    test("older Android does not require unavailable suspension capability", 27) {
+        capabilities(wifi, caps(wifi, suspended = true)); latest(wifi)
+    }
+    test("secondary link churn does not notify tunnel owner, API 26", 26) {
+        capabilities(wifi); updates.clear()
+        capabilities(cell); latest(wifi, cell)
+        link(cell, "cell0"); link(cell, "cell1")
+        cm.callbacks.onLosing(cell, 2000); lost(cell)
+        check(updates.isEmpty() && pathChanges.isEmpty()) { "spurious owner notifications: $updates" }
+    }
+    test("preferred path update is reported once and identical repeat ignored", 27) {
+        capabilities(wifi); updates.clear()
+        link(wifi, "w0"); link(wifi, "w1"); link(wifi, "w1")
+        check(updates == listOf(wifi)); check(pathChanges == listOf(wifi))
+    }
+    test("blocked and VPN transports stay excluded; unblocking restores the Wi-Fi") {
+        capabilities(wifi); cm.activeNetwork = wifi
+        cm.callbacks.onBlockedStatusChanged(wifi, true); latest()
+        capabilities(cell, caps(cell, vpn = true)); latest()
+        cm.callbacks.onBlockedStatusChanged(wifi, false); latest(wifi)
+    }
+    test("real primary changes including loss still reach service", 26) {
+        capabilities(cell); capabilities(wifi); lost(wifi); lost(cell); lost(cell)
+        check(updates == listOf(cell, wifi, cell, null))
+    }
+    test("initial and unchanged properties do not retrigger after restart") {
+        capabilities(wifi); link(wifi, "old"); monitor.stop(); updates.clear()
+        monitor.start(); link(wifi, "new")
+        check(updates == listOf(wifi) && pathChanges.isEmpty())
+    }
+    check(failures.isEmpty()) { "Failing cases: $failures" }
+}

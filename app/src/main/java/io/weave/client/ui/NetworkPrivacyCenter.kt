@@ -106,7 +106,7 @@ internal data class PrivacyDnsState(
 )
 
 private enum class DiagnosticSection(val label: String?) {
-    OVERVIEW(null), LOCAL("本地策略"), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
+    OVERVIEW(null), HISTORY(null), LOCAL("本地策略"), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
 }
 
 @Composable
@@ -204,7 +204,7 @@ internal fun NetworkPrivacyCenterDialog(
                     items(DiagnosticSection.entries, key = { it.name }) { tab ->
                         androidx.compose.material3.FilterChip(
                             selected = section == tab, onClick = { section = tab },
-                            label = { Text(tab.label?.let(::l) ?: stringResource(R.string.diag_overview)) },
+                            label = { Text(tab.label?.let(::l) ?: stringResource(if (tab == DiagnosticSection.HISTORY) R.string.link_history_title else R.string.diag_overview)) },
                             modifier = Modifier.testTag("diagnostic-" + tab.name),
                         )
                     }
@@ -214,6 +214,7 @@ internal fun NetworkPrivacyCenterDialog(
                     modifier = Modifier.heightIn(max = 650.dp).testTag("network-privacy-list"),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (section == DiagnosticSection.HISTORY) item { LinkHistoryPanel() }
                     if (section == DiagnosticSection.OVERVIEW) item {
                         Text(stringResource(R.string.net_active_disclosure),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

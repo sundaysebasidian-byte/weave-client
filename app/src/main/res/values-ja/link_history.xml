@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">接続履歴</string>
+    <string name="link_history_scope">Weave の表示中に、既定のネットワーク種別と Android による接続確認結果の変化のみを記録します。ネットワーク名、IP、閲覧内容は記録しません。オフにすると履歴を消去します。使用時に直近 7 日間、最大 64 件を保持します。</string>
+    <string name="link_history_switch">この端末に記録</string>
+    <string name="link_history_read_error">履歴を読み書きできません。再試行するか、消去して記録をオフにしてください。</string>
+    <string name="link_history_disable_clear">消去してオフにする</string>
+    <string name="link_history_unavailable">Android から現在のネットワーク情報を取得できません。過去の記録は現在の測定値ではありません。</string>
+    <string name="link_history_empty">記録はまだありません。</string>
+    <string name="link_history_counts">ネットワーク種別ごとの記録数</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">最近の記録</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">確認済み</string>
+    <string name="link_history_no">未確認</string>
+    <string name="link_history_unknown">情報なし</string>
+    <string name="link_history_newer">新しい記録</string>
+    <string name="link_history_older">以前の記録</string>
+    <string name="link_history_wifi">Wi-Fi</string>
+    <string name="link_history_cell">モバイルデータ</string>
+    <string name="link_history_ethernet">イーサネット</string>
+    <string name="link_history_multiple">複数の種別</string>
+    <string name="link_history_vpn_only">VPN（元の回線は不明）</string>
+    <string name="link_history_other">その他</string>
+    <string name="link_history_no_default">既定のネットワークなし</string>
+    <string name="link_history_boundary">グラフは通信量や接続時間ではなく観測回数を示します。Weave ではネットワーク管理者のログを確認できません。</string>
+</resources>

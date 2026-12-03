@@ -236,13 +236,13 @@ internal fun WeaveActionRow(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = if (enabled) Color.Unspecified else disabled)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) Color.Unspecified else disabled)
             if (!supporting.isNullOrBlank()) {
                 Text(
                     supporting,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                 )
             }
         }

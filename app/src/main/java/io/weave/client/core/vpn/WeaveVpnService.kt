@@ -70,6 +70,14 @@ class WeaveVpnService : VpnService() {
             connectivityManager = connectivityManager,
             onNetworkChanged = ::onUnderlyingNetworksChanged,
             onUnavailable = ::onUnderlyingNetworksChanged,
+            onBackupAvailable = {
+                // A new candidate may rescue an already failed connection, but is not a reason
+                // to restart a healthy tunnel with the same preferred physical network.
+                if (!shutdownRequested && lastSuccessfulRuntime != null &&
+                    (VpnRuntimeState.snapshot.value.state == ConnectionState.ERROR ||
+                        engine.state.value == ConnectionState.ERROR)
+                ) scheduleOutboundRecovery()
+            },
             onPathChanged = { network ->
                 serviceScope.launch {
                     if (!shutdownRequested && preferredUnderlyingNetwork == network) {
@@ -86,6 +94,12 @@ class WeaveVpnService : VpnService() {
     private var trustedWifiId: TrustedWifiId? = null
     @Volatile
     private var observedTrustedLinks: List<TrustedWifiLink> = emptyList()
+    @Volatile private var hotspotOnly = false
+    @Volatile private var observedHotspot: HotspotBinding? = null
+    private var hotspotWatcher: AutoCloseable? = null
+    private fun currentShareLink(): ShareBinding? =
+        if (hotspotOnly) observedHotspot else trustedShareLink(trustedWifiId, observedTrustedLinks)
+
     private val trustedWifiWatcher by lazy {
         TrustedWifiWatcher(connectivityManager) { links ->
             val pinned = trustedWifiId
@@ -93,23 +107,25 @@ class WeaveVpnService : VpnService() {
             observedTrustedLinks = links
             val after = trustedShareLink(pinned, links)
             if (before != after) {
-                serviceScope.launch { applyTrustedWifiChange(before, after) }
+                serviceScope.launch { applyTrustedWifiChange(before) }
             }
         }
     }
 
-    private suspend fun applyTrustedWifiChange(before: TrustedWifiLink?, after: TrustedWifiLink?) {
+    private suspend fun applyTrustedWifiChange(before: ShareBinding?) {
         trustedShareChanges.withLock {
             if (shutdownRequested) return
             val api = CoreApi(this)
             if (before != null && !api.suspendTrustedSharing()) {
                 if (lastSuccessfulRuntime?.trustedLink != null) requestTrustedLanReload()
             }
-            if (after == null || after != trustedShareLink(trustedWifiId, observedTrustedLinks)) return
+            // A delayed loss callback must reconcile the newest binding after suspension.
+            val after = currentShareLink() ?: return
             val installedLink = lastSuccessfulRuntime?.trustedLink
-            val sameBindings = installedLink?.id == after.id && installedLink.addresses == after.addresses
+            val sameBindings = if (installedLink is TrustedWifiLink && after is TrustedWifiLink)
+                installedLink.id == after.id && installedLink.addresses == after.addresses else installedLink == after
             if (!startInProgress && sameBindings && api.resumeTrustedSharing()) {
-                if (after != trustedShareLink(trustedWifiId, observedTrustedLinks) && !api.suspendTrustedSharing()) {
+                if (after != currentShareLink() && !api.suspendTrustedSharing()) {
                     requestTrustedLanReload()
                 }
             } else {
@@ -360,6 +376,8 @@ class WeaveVpnService : VpnService() {
         SystemVpnProtection.detach(this)
         io.weave.client.core.diagnostics.AppConnectionTrace.stop()
         underlyingNetworkMonitor.stop()
+        hotspotWatcher?.close()
+        hotspotWatcher = null
         trustedWifiWatcher.close()
         networkRecoveryJob?.cancel()
         outboundRecoveryJob?.cancel()
@@ -676,7 +694,10 @@ class WeaveVpnService : VpnService() {
             } catch (error: Throwable) {
                 if (previous.lanSharing && runCatching {
                         !settingsStore.networkPreferences().lanSharing ||
-                            trustedLanStore.policy().let { it.restricted && trustedShareLink(it.wifi, observedTrustedLinks) != previous.trustedLink }
+                            trustedLanStore.policy().let { policy ->
+                                policy != previous.sharePolicy || policy.restricted &&
+                                    (if (policy.hotspotOnly) observedHotspot else trustedShareLink(policy.wifi, observedTrustedLinks)) != previous.trustedLink
+                            }
                     }.getOrDefault(true)
                 ) {
                     stopAfterSharingDisabled(error)
@@ -707,7 +728,7 @@ class WeaveVpnService : VpnService() {
                 return
             }
 
-            if (previous.lanSharing && (!candidate.lanSharing || previous.trustedLink != candidate.trustedLink)) {
+            if (previous.lanSharing && (!candidate.lanSharing || previous.sharePolicy != candidate.sharePolicy || previous.trustedLink != candidate.trustedLink)) {
                 stopAfterSharingDisabled(candidateFailure)
                 return
             }
@@ -777,6 +798,19 @@ class WeaveVpnService : VpnService() {
         cachedLanguage = settingsStore.language()
         val (mode, defaultTarget, networkPreferences) = settingsStore.runtimeRoutingSnapshot()
         val trust = trustedLanStore.policy()
+        hotspotOnly = networkPreferences.lanSharing && trust.hotspotOnly
+        if (hotspotOnly && !shutdownRequested && hotspotWatcher == null) {
+            hotspotWatcher = observeHotspotShare(this) { observed ->
+                val next = observed.binding
+                val prior = observedHotspot
+                observedHotspot = next
+                if (hotspotOnly && prior != next) serviceScope.launch { applyTrustedWifiChange(prior) }
+            }
+        } else if (!hotspotOnly) {
+            hotspotWatcher?.close()
+            hotspotWatcher = null
+            observedHotspot = null
+        }
         trustedWifiId = trust.wifi.takeIf { networkPreferences.lanSharing }
         if (trustedWifiId != null) {
             runCatching { trustedWifiWatcher.start() }
@@ -784,7 +818,7 @@ class WeaveVpnService : VpnService() {
             trustedWifiWatcher.close()
             observedTrustedLinks = emptyList()
         }
-        val trustedLink = trustedShareLink(trustedWifiId, observedTrustedLinks)
+        val trustedLink = currentShareLink()
         val sharing = networkPreferences.lanSharing && (!trust.restricted || trustedLink != null)
         val routes = if (mode == io.weave.client.domain.RoutingMode.RULE) routeStore.load() else emptyList()
         val installedApps = installedAppMappings(routes.map { it.packageName })
@@ -801,6 +835,7 @@ class WeaveVpnService : VpnService() {
                 networkPreferences = networkPreferences.copy(lanSharing = sharing),
                 additionalSubscriptionIds = setOfNotNull(probeId),
                 trustedShareAddresses = if (trust.restricted) trustedLink?.addresses.orEmpty() else null,
+                hotspotOnlyShare = trust.hotspotOnly,
             ),
             installedApps = installedApps,
             ipMode = networkPreferences.ipv6Mode,
@@ -819,6 +854,7 @@ class WeaveVpnService : VpnService() {
             httpProxyPort = MihomoConfigAssembler.MIXED_PORT.takeIf { networkPreferences.systemHttpProxy },
             lanSharing = sharing,
             trustedLink = trustedLink,
+            sharePolicy = trust,
         )
     }
 
@@ -828,7 +864,7 @@ class WeaveVpnService : VpnService() {
         onStage: (String) -> Unit = {},
     ) {
         val pinnedLink = prepared.trustedLink
-        check(pinnedLink == null || pinnedLink == trustedShareLink(trustedWifiId, observedTrustedLinks)) {
+        check(pinnedLink == null || pinnedLink == currentShareLink()) {
             "The trusted sharing network changed before activation"
         }
         onStage("S03")
@@ -849,7 +885,7 @@ class WeaveVpnService : VpnService() {
                 onTunConsumed = { handedToCore = true },
             ).getOrThrow()
             handedToCore = true
-            if (pinnedLink != null && pinnedLink != trustedShareLink(trustedWifiId, observedTrustedLinks)) {
+            if (pinnedLink != null && pinnedLink != currentShareLink()) {
                 check(CoreApi(this).suspendTrustedSharing()) { "Could not revoke the trusted sharing listeners" }
             }
             onStage("S06")
@@ -1256,6 +1292,7 @@ class WeaveVpnService : VpnService() {
         val bypassPackages: List<String> = emptyList(),
         val httpProxyPort: Int? = null,
         val lanSharing: Boolean = false,
-        val trustedLink: TrustedWifiLink? = null,
+        val trustedLink: ShareBinding? = null,
+        val sharePolicy: io.weave.client.data.TrustedLanPolicy,
     )
 }
