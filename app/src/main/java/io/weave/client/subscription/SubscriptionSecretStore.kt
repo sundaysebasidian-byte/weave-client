@@ -53,6 +53,29 @@ internal class SubscriptionTransferSnapshot(
     val previous: List<StoredSubscriptionSnapshot?>,
 )
 
+// Constructor maintenance and the first catalog projection run synchronously on the
+// same IO thread. Reuse only a successfully authenticated, still-current index; never
+// retain decoded metadata on a store or across startup, suspend, or subsequent reads.
+private class StartupIndexRead {
+    private class Decoded(val envelope: String, val nodes: List<StoredNode>)
+    private val rows = mutableMapOf<SubscriptionSecretStore, MutableMap<String, Decoded>>()
+
+    fun remember(store: SubscriptionSecretStore, id: String, envelope: String, nodes: List<StoredNode>) {
+        rows.getOrPut(store, ::mutableMapOf)[id] = Decoded(envelope, nodes)
+    }
+
+    fun take(store: SubscriptionSecretStore, id: String, envelope: String): List<StoredNode>? =
+        rows[store]?.remove(id)?.takeIf { it.envelope == envelope }?.nodes
+}
+
+private val startupIndexes = ThreadLocal<StartupIndexRead>()
+
+internal fun <T> withValidatedStartupSubscriptionIndexes(read: () -> T): T {
+    if (startupIndexes.get() != null) return read()
+    startupIndexes.set(StartupIndexRead())
+    return try { read() } finally { startupIndexes.remove() }
+}
+
 class SubscriptionSecretStore(
     context: Context,
     private val secretBox: SecretBox = AndroidKeystoreSecretBox(),
@@ -520,19 +543,22 @@ class SubscriptionSecretStore(
         select: (StoredSubscription) -> Boolean = { true },
     ): List<Pair<StoredSubscription, Boolean>> = locked {
         val snapshot = preferences
-        readRecords(snapshot, includeNodes).mapNotNull { record ->
+        val startup = startupIndexes.get().takeIf { includeNodes }
+        readRecords(snapshot, includeNodes, startup).mapNotNull { record ->
             if (!select(record)) return@mapNotNull null
             record to (runCatching { readUrl(record.id, snapshot) }.getOrNull()
                 ?.startsWith("https://", ignoreCase = true) == true)
         }
     }
 
-    private fun readRecords(snapshot: SharedPreferences, includeNodes: Boolean = true): List<StoredSubscription> =
+    private fun readRecords(snapshot: SharedPreferences, includeNodes: Boolean = true,
+        startup: StartupIndexRead? = null): List<StoredSubscription> =
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
-            .mapNotNull { id -> readRecord(id, snapshot, includeNodes) }
+            .mapNotNull { id -> readRecord(id, snapshot, includeNodes, startup) }
             .sortedByFoldedName { it.name }
 
-    private fun readRecord(id: String, snapshot: SharedPreferences, includeNodes: Boolean): StoredSubscription? {
+    private fun readRecord(id: String, snapshot: SharedPreferences, includeNodes: Boolean,
+        startup: StartupIndexRead? = null): StoredSubscription? {
         val name = snapshot.getString(key(id, "name"), null) ?: return null
         val format = snapshot.getString(key(id, "format"), null)
             ?.let { runCatching { SubscriptionFormat.valueOf(it) }.getOrNull() }
@@ -542,7 +568,7 @@ class SubscriptionSecretStore(
             name = name,
             nodeCount = snapshot.getInt(key(id, "nodes"), 0),
             format = format,
-            nodes = if (includeNodes) readNodeMetadata(id, snapshot).sortedByFoldedName { it.name } else emptyList(),
+            nodes = if (includeNodes) readNodeMetadata(id, snapshot, startup).sortedByFoldedName { it.name } else emptyList(),
             hasPayload = payloadFile(id, snapshot).isFile,
             usage = SubscriptionUsage.decode(snapshot.getString(key(id, "usage"), null)),
             updatedAtMillis = snapshot.getLong(key(id, "updated_at"), 0L).takeIf { it > 0L },
@@ -857,9 +883,11 @@ class SubscriptionSecretStore(
             associatedData = "$id:nodes".toByteArray(Charsets.UTF_8),
         )
 
-    private fun readNodeMetadata(id: String, snapshot: SharedPreferences = preferences): List<StoredNode> {
-        val encrypted = snapshot.getString(key(id, "node_metadata_encrypted"), null)
+    private fun readNodeMetadata(id: String, snapshot: SharedPreferences = preferences,
+        startup: StartupIndexRead? = null,
+        encrypted: String? = snapshot.getString(key(id, "node_metadata_encrypted"), null)): List<StoredNode> {
         if (encrypted != null) {
+            startup?.take(this, id, encrypted)?.let { return it }
             return runCatching {
                 secretBox.decrypt(
                     envelope = encrypted,
@@ -898,11 +926,16 @@ class SubscriptionSecretStore(
     private fun repairNodeIndexes() {
         val parser = SubscriptionPayloadParser()
         val snapshot = preferences
+        val startup = startupIndexes.get()
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().forEach { id ->
-            val previous = readNodeMetadata(id, snapshot)
+            val envelope = snapshot.getString(key(id, "node_metadata_encrypted"), null)
+            val previous = readNodeMetadata(id, snapshot, encrypted = envelope)
             if (snapshot.getInt(key(id, "node_index_version"), 0) == NODE_INDEX_VERSION &&
                 previous.size == snapshot.getInt(key(id, "nodes"), 0) && previous.isNotEmpty()
-            ) return@forEach
+            ) {
+                if (envelope != null) startup?.remember(this, id, envelope, previous)
+                return@forEach
+            }
             runCatching {
                 val parsed = parser.parse(readPayload(id, snapshot))
                 check(parsed.nodes.isNotEmpty())

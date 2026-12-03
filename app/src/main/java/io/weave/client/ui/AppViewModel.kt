@@ -51,6 +51,7 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.subscription.SubscriptionGuardException
 import io.weave.client.subscription.SubscriptionUpdate
+import io.weave.client.subscription.withValidatedStartupSubscriptionIndexes
 import io.weave.client.subscription.QrCodeImageReader
 import io.weave.client.transfer.LanTransferClient
 import io.weave.client.transfer.LanTransferCodec
@@ -491,7 +492,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
         // and never sanitize references against an empty, still-loading node list.
         startupJob = viewModelScope.launch {
             profileOwner.withLock {
-                val loaded = withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }
+                val loaded = withContext(Dispatchers.IO) {
+                    probeSafely { withValidatedStartupSubscriptionIndexes { groupProfile.read() } }
+                }
                 loaded.onSuccess {
                     publishGroupProfile(it)
                     subscriptionsLoaded = true

@@ -606,6 +606,60 @@ class SubscriptionStoreIntegrationTest {
         }
     }
 
+    @Test fun startupReusesOneAuthenticatedIndexButLaterReadsStillAuthenticate() = isolated { context ->
+        val box = countingStartupIndexBox()
+        val payload = "proxies: [{name: 日常, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val input = SubscriptionSecretStore(context, box).save("Catalog", "inline://test", payload,
+            SubscriptionPayloadParser().parse(payload))
+        box.nodeReads = 0
+        val reopened = withValidatedStartupSubscriptionIndexes {
+            SubscriptionSecretStore(context, box).also { store ->
+                assertEquals(listOf(input to false), store.listWithRemoteStatus(includeNodes = true))
+                assertEquals(1, box.nodeReads)
+            }
+        }
+        assertEquals(listOf(input to false), reopened.listWithRemoteStatus(includeNodes = true))
+        assertEquals(2, box.nodeReads)
+    }
+
+    @Test fun startupCatalogRejectsAReplacedEncryptedIndexInTheSameScope() = isolated { context ->
+        val box = countingStartupIndexBox()
+        val before = "proxies: [{name: Before, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val after = before.replace("Before", "After")
+        val original = SubscriptionSecretStore(context, box).save("Fixture", "inline://test", before,
+            SubscriptionPayloadParser().parse(before))
+        withValidatedStartupSubscriptionIndexes {
+            val store = SubscriptionSecretStore(context, box)
+            store.save("Fixture", "inline://test", after, SubscriptionPayloadParser().parse(after), original.id)
+            assertEquals("After", store.listWithRemoteStatus(includeNodes = true).single().first.nodes.single().name)
+        }
+    }
+
+    @Test fun startupCatalogStillRepairsCorruptCurrentIndexAndRetainsPayload() = isolated { context ->
+        val box = countingStartupIndexBox()
+        val payload = "proxies: [{name: Kept, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val saved = SubscriptionSecretStore(context, box).save("Fixture", "inline://test", payload,
+            SubscriptionPayloadParser().parse(payload))
+        assertTrue(context.crossProcessPreferences("encrypted_subscriptions_v1").edit()
+            .putString("subscription.${saved.id}.node_metadata_encrypted", "unreadable")
+            .commit())
+        withValidatedStartupSubscriptionIndexes {
+            val reopened = SubscriptionSecretStore(context, box)
+            assertEquals(saved.nodes, reopened.listWithRemoteStatus(includeNodes = true).single().first.nodes)
+            assertEquals(payload, reopened.readPayload(saved.id))
+        }
+    }
+
+    private class StartupIndexCountingBox(private val delegate: SecretBox) : SecretBox by delegate {
+        var nodeReads = 0
+        override fun decrypt(envelope: String, associatedData: ByteArray): ByteArray {
+            if (associatedData.toString(Charsets.UTF_8).endsWith(":nodes")) nodeReads++
+            return delegate.decrypt(envelope, associatedData)
+        }
+    }
+
+    private fun countingStartupIndexBox() = StartupIndexCountingBox(AndroidKeystoreSecretBox())
+
     @Test fun brokenNodeIndexIsRebuiltFromRetainedEncryptedPayload() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val payload = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"
