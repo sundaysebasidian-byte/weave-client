@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,9 +30,13 @@ class LinkHistoryUiTest {
         var state by mutableStateOf(LinkHistoryView(loaded = true))
         var clears = 0
         compose.setContent {
-            WeaveTheme { LinkHistoryContent(state, enable = {
-                state = LinkHistoryView(loaded = true, enabled = it, entries = if (it) journal.entries() else emptyList())
-            }, clear = { clears++; state = state.copy(entries = emptyList()) }, retry = {}) }
+            WeaveTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LinkHistoryContent(state, enable = {
+                        state = LinkHistoryView(loaded = true, enabled = it, entries = if (it) journal.entries() else emptyList())
+                    }, clear = { clears++; state = state.copy(entries = emptyList()) }, retry = {})
+                }
+            }
         }
         compose.onNodeWithTag("link-history-toggle").assertIsOff().performClick()
         compose.onNodeWithTag("link-history-toggle").assertIsOn()
@@ -42,9 +50,9 @@ class LinkHistoryUiTest {
                 }
             } finally { image.recycle() }
         }
-        compose.onNodeWithTag("link-history-clear").performClick()
+        compose.onNodeWithTag("link-history-clear").performScrollTo().performClick()
         compose.onNodeWithTag("link-history-count-WIFI").assertDoesNotExist()
-        compose.onNodeWithTag("link-history-toggle").performClick().assertIsOff()
+        compose.onNodeWithTag("link-history-toggle").performScrollTo().performClick().assertIsOff()
         compose.runOnIdle { assertEquals(1, clears) }
     }
 }

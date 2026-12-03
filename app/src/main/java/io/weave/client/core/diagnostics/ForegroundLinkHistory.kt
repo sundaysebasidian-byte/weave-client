@@ -30,6 +30,23 @@ internal data class LinkHistoryView(
 internal class ForegroundLinkHistory internal constructor(context: Context) : DefaultLifecycleObserver {
     private val manager by lazy { context.getSystemService(ConnectivityManager::class.java) }
     private val archive by lazy { AtomicFile(File(context.noBackupFilesDir, "local-link-timeline.v1")) }
+    private val consent by lazy { AtomicFile(File(context.noBackupFilesDir, "local-link-consent.v1")) }
+    private val storage = object : LinkHistoryArchive.Storage {
+        override fun hasConsent() = readFile(consent, 32) == "enabled-v1\n"
+        override fun setConsent(enabled: Boolean) {
+            if (enabled) writeFile(consent, "enabled-v1\n")
+            else try {
+                eraseFile(consent)
+            } catch (_: IOException) {
+                // If unlink fails but replacement still works, persist an explicit tombstone.
+                writeFile(consent, "disabled-v1\n")
+            }
+        }
+        override fun readHistory() = readFile(archive)
+        override fun writeHistory(data: String) = writeFile(archive, data)
+        override fun eraseHistory() = eraseFile(archive)
+    }
+    private val access = LinkHistoryArchive(storage)
     private val states = MutableStateFlow(LinkHistoryView())
     val view = states.asStateFlow()
     private val queue = Channel<() -> Unit>(Channel.UNLIMITED)
@@ -56,8 +73,14 @@ internal class ForegroundLinkHistory internal constructor(context: Context) : De
         try { manager?.unregisterNetworkCallback(old) } catch (_: RuntimeException) { /* already retired */ }
     }
     private fun storageFailed() { retire(); timeline = null; failed = true; publish() }
-    private fun readArchive(): String? = try { archive.openRead().use { input ->
-        val bytes = ByteArray(8193)
+    private fun eraseFile(file: AtomicFile) {
+        file.delete()
+        // Android may recover AtomicFile's prior backup: verify it is also absent.
+        try { file.openRead().use { }; throw IOException("File was not erased") }
+        catch (e: FileNotFoundException) { if (file.baseFile.exists()) throw e }
+    }
+    private fun readFile(file: AtomicFile, maxBytes: Int = 8192): String? = try { file.openRead().use { input ->
+        val bytes = ByteArray(maxBytes + 1)
         var n = 0
         while (n < bytes.size) {
             val read = input.read(bytes, n, bytes.size - n)
@@ -67,21 +90,21 @@ internal class ForegroundLinkHistory internal constructor(context: Context) : De
         if (n == bytes.size) throw IOException("Oversized history")
         String(bytes, 0, n, Charsets.US_ASCII)
     } } catch (e: FileNotFoundException) {
-        if (archive.baseFile.exists()) throw e
+        if (file.baseFile.exists()) throw e
         null
     }
-    private fun save(value: LinkTimeline) {
-        val encoded = value.encode()
-        val stream = archive.startWrite()
-        try { stream.write(encoded.toByteArray(Charsets.US_ASCII)); archive.finishWrite(stream) }
-        catch (e: IOException) { archive.failWrite(stream); throw e }
+    private fun save(value: LinkTimeline) = storage.writeHistory(value.encode())
+    private fun writeFile(file: AtomicFile, encoded: String) {
+        val stream = file.startWrite()
+        try { stream.write(encoded.toByteArray(Charsets.US_ASCII)); file.finishWrite(stream) }
+        catch (e: IOException) { file.failWrite(stream); throw e }
         // finishWrite can log instead of throwing on some Android file-system failures.
-        if (readArchive() != encoded) throw IOException("History write not confirmed")
+        if (readFile(file) != encoded) throw IOException("History write not confirmed")
     }
     private fun reload() {
         retire()
         try {
-            timeline = readArchive()?.let(LinkTimeline::decode)
+            timeline = access.load()
             failed = false
             timeline?.let { if (it.prune(now())) save(it) }
             publish()
@@ -94,12 +117,8 @@ internal class ForegroundLinkHistory internal constructor(context: Context) : De
         if (!failed && (timeline != null) == enabled) return@trySend
         retire()
         try {
-            val fresh = if (enabled) LinkTimeline() else null
-            if (fresh != null) save(fresh) else {
-                archive.delete()
-                // AtomicFile can recover the previous file from its backup; verify via openRead.
-                if (readArchive() != null) throw IOException("History was not erased")
-            }
+            timeline = null
+            val fresh = if (enabled) access.enable() else { access.disable(); null }
             timeline = fresh; failed = false; publish(); register()
         } catch (_: IOException) { storageFailed() } catch (_: SecurityException) { storageFailed() }
     } }

@@ -31,6 +31,8 @@ class LinkHistoryStorageTest {
         val journal = ForegroundLinkHistory(ctx)
         suspend fun waitFor(predicate: (LinkHistoryView) -> Boolean) = withTimeout(10000) { journal.view.first(predicate) }
         try {
+            // This fixture explicitly opted in. The archive alone must never enable recording.
+            File(dir, "local-link-consent.v1").writeText("enabled-v1\n")
             file.writeText("invalid\n")
             journal.onStart(owner)
             assertFalse(waitFor { it.loadError }.enabled)
@@ -43,11 +45,14 @@ class LinkHistoryStorageTest {
             journal.setEnabled(false)
             waitFor { !it.enabled && !it.loadError }
             assertFalse(file.exists())
+            // Simulate an old archive surviving the wipe; a new process must ignore and erase it.
+            file.writeText("WEAVE_LINK_TIMELINE_1\n1,WIFI,YES\n")
             val reopened = ForegroundLinkHistory(ctx)
             reopened.onStart(owner)
             val off = withTimeout(10000) { reopened.view.first { it.loaded } }
             assertFalse(off.enabled)
             assertTrue(off.entries.isEmpty())
+            assertFalse(file.exists())
             reopened.onStop(owner)
         } finally {
             journal.onStop(owner)
