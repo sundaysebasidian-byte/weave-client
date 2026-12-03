@@ -35,8 +35,8 @@ internal data class TrustedWifiId(val ssid: String, val bssid: String, val secur
 internal data class TrustedWifiLink(
     val id: TrustedWifiId,
     val networkHandle: Long,
-    val addresses: List<String>,
-)
+    override val addresses: List<String>,
+) : ShareBinding
 
 internal fun trustedShareLink(
     configured: TrustedWifiId?,

@@ -17,6 +17,8 @@ data class VpnRuntimeSnapshot(
      */
     val replayed: Boolean = false,
     val installedTunIpMode: Ipv6Mode? = null,
+    /** Exact credentials configured on this runtime; not an assertion of network reachability. */
+    val configuredGrantReceipts: Set<String> = emptySet(),
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
@@ -68,9 +70,15 @@ object VpnRuntimeState {
                 ConnectionState.CONNECTING -> if (previous.state == ConnectionState.DISCONNECTED) NetworkPathStatus.STARTING else NetworkPathStatus.RECOVERING
                 else -> NetworkPathStatus.INACTIVE
             },
+            configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
         )
         if (state != ConnectionState.CONNECTED) mutableExitName.value = null
+    }
+
+    @Synchronized internal fun reportGrantReceipts(receipts: Set<String>) {
+        val current = mutableSnapshot.value
+        if (current.state == ConnectionState.CONNECTED) mutableSnapshot.value = current.copy(configuredGrantReceipts = receipts)
     }
 
     @Synchronized internal fun reportInstalledTunIpMode(mode: Ipv6Mode?) {

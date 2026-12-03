@@ -37,6 +37,9 @@ data class AssembledMihomoConfig(
     val yaml: String,
     val usableSubscriptions: Int,
     val requiredNodeGroups: Set<String>,
+    /** Identities in this exact private runtime config, never passwords. */
+    val installedShareGrantUsers: Set<String> = emptySet(),
+    val configuredGrantReceipts: Set<String> = emptySet(),
 )
 
 /**
@@ -69,6 +72,7 @@ class MihomoConfigAssembler(
         networkPreferences: NetworkPreferences = NetworkPreferences(),
         additionalSubscriptionIds: Set<String> = emptySet(),
         trustedShareAddresses: List<String>? = null,
+        hotspotOnlyShare: Boolean = false,
     ): AssembledMihomoConfig = secretStore.withRuntimeSnapshot { catalog ->
         val subscriptions = catalog.records()
         val usable = subscriptions.filter { it.hasPayload }
@@ -88,12 +92,14 @@ class MihomoConfigAssembler(
         }
         val byId = usable.associateBy(StoredSubscription::id)
         val shareAddresses = if (networkPreferences.lanSharing) {
-            (trustedShareAddresses ?: LanProxyAddresses.current(appContext)).take(8)
+            (trustedShareAddresses ?: if (hotspotOnlyShare) emptyList() else LanProxyAddresses.current(appContext)).take(8)
         } else emptyList()
-        val openLegacyShare = networkPreferences.lanSharing && trustedShareAddresses == null
+        val openLegacyShare = networkPreferences.lanSharing && !hotspotOnlyShare && trustedShareAddresses == null
         val restrictedShare = networkPreferences.lanSharing && trustedShareAddresses != null && shareAddresses.isNotEmpty()
         val shareGrants = if (shareAddresses.isEmpty()) emptyList() else {
-            runCatching { LanShareGrantStore(appContext).active() }.getOrDefault(emptyList())
+            runCatching { LanShareGrantStore(appContext).active() }.getOrDefault(emptyList()).filter { grant ->
+                if (hotspotOnlyShare) grant.hotspotAddress in shareAddresses else grant.hotspotAddress == null
+            }
         }
         val savedGroups = if (mode == RoutingMode.DIRECT && shareGrants.none { it.groupId != null }) emptyList()
             else customGroupStore.list()
@@ -238,6 +244,7 @@ class MihomoConfigAssembler(
         val localRules = io.weave.client.routing.LocalRuleCompiler.compile(localDraft, ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId })
 
         val requiredNodeGroups = linkedSetOf<String>()
+        val grantReceipts = mutableSetOf<String>()
         val yaml = buildString {
             appendLine("mode: rule")
             // Mihomo warning logs can include host/SNI context from failed dials. Keep only
@@ -264,21 +271,27 @@ class MihomoConfigAssembler(
                 appendLine("allow-lan: false")
                 appendLine("bind-address: 127.0.0.1")
             }
-            if (restrictedShare || shareGrants.isNotEmpty()) {
+            if ((restrictedShare && !hotspotOnlyShare) || shareGrants.isNotEmpty()) {
                 val listeners = buildList {
-                    fun addListeners(prefix: String, port: Int, users: List<Map<String, String>>) {
+                    fun addListeners(prefix: String, port: Int, credentials: (String) -> List<Map<String, String>>) {
                         shareAddresses.distinct().forEachIndexed { index, address ->
-                            add(mapOf("name" to "$prefix-$index", "type" to "mixed", "listen" to address,
+                            val users = credentials(address)
+                            if (users.isNotEmpty()) add(mapOf("name" to "$prefix-$index", "type" to "mixed", "listen" to address,
                                 "port" to port, "udp" to false, "users" to users))
                         }
                     }
-                    if (restrictedShare) {
+                    if (restrictedShare && !hotspotOnlyShare) {
                         val (user, password) = lanCredentials()
-                        addListeners("weave-share-trusted", MIXED_PORT, listOf(mapOf("username" to user, "password" to password)))
+                        addListeners("weave-share-trusted", MIXED_PORT) { listOf(mapOf("username" to user, "password" to password)) }
                     }
                     if (shareGrants.isNotEmpty()) {
-                        val users = shareGrants.map { mapOf("username" to it.user, "password" to it.password) }
-                        addListeners(if (restrictedShare) "weave-share-trusted-grants" else "weave-share-grants", LanShareGrantStore.PORT, users)
+                        addListeners(if (restrictedShare) "weave-share-trusted-grants" else "weave-share-grants", LanShareGrantStore.PORT) { address ->
+                            shareGrants.filter { !hotspotOnlyShare || it.hotspotAddress == address }
+                                .map {
+                                    grantReceipts += io.weave.client.core.share.ConfiguredGrant.receipt(address, it.user, it.password)
+                                    mapOf("username" to it.user, "password" to it.password)
+                                }
+                        }
                     }
                 }
                 appendLine(ClashYamlCodec.write(mapOf("listeners" to listeners)).trimEnd())
@@ -569,7 +582,7 @@ class MihomoConfigAssembler(
             rules.forEach { appendLine("  - ${yamlString(it)}") }
         }
 
-        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups)
+        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups, shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts)
     }
 
     private fun validateTarget(

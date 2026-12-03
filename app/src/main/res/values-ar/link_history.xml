@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">سجل الاتصال</string>
+    <string name="link_history_scope">أثناء عرض Weave تُحفظ فقط تغيّرات نوع الشبكة الافتراضية وحالة تحقق Android من الاتصال. لا تُحفظ أسماء الشبكات أو عناوين IP أو سجل التصفح. يؤدي إيقاف التسجيل إلى مسح السجل. عند الاستخدام تُحفظ آخر 64 ملاحظة على الأكثر خلال 7 أيام.</string>
+    <string name="link_history_switch">التسجيل على هذا الجهاز</string>
+    <string name="link_history_read_error">السجل غير متاح. حاول مجددًا أو امسح السجل وأوقف التسجيل.</string>
+    <string name="link_history_disable_clear">مسح وإيقاف التسجيل</string>
+    <string name="link_history_unavailable">تعذر على Android الإبلاغ عن الشبكة الحالية. السجلات السابقة ليست قياسات آنية.</string>
+    <string name="link_history_empty">لا توجد سجلات بعد.</string>
+    <string name="link_history_counts">عدد السجلات بحسب نوع الشبكة</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">أحدث السجلات</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">تم التحقق</string>
+    <string name="link_history_no">لم يتم التحقق</string>
+    <string name="link_history_unknown">غير متاح</string>
+    <string name="link_history_newer">الأحدث</string>
+    <string name="link_history_older">الأقدم</string>
+    <string name="link_history_wifi">واي فاي</string>
+    <string name="link_history_cell">بيانات الهاتف</string>
+    <string name="link_history_ethernet">إيثرنت</string>
+    <string name="link_history_multiple">أنواع متعددة</string>
+    <string name="link_history_vpn_only">VPN · الشبكة الأساسية غير معروفة</string>
+    <string name="link_history_other">شبكة أخرى</string>
+    <string name="link_history_no_default">لا توجد شبكة افتراضية</string>
+    <string name="link_history_boundary">تُظهر الأشرطة عدد الملاحظات، لا حجم البيانات أو مدة الاتصال. لا يستطيع Weave الاطلاع على سجلات مشغّل الشبكة.</string>
+</resources>

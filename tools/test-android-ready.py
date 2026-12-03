@@ -26,9 +26,22 @@ class ReadinessTests(unittest.TestCase):
             elapsed += seconds
 
         def run(args, **kwargs):
-            round_index, command_index = divmod(len(calls), 7)
+            commands = (
+                ("getprop", "ro.kernel.qemu"), ("getprop", "sys.boot_completed"),
+                ("pidof", "system_server"), ("cmd", "package", "path", "android"),
+                ("am", "get-current-user"), ("dumpsys", "activity", "-a", "processes"),
+                ("pidof", "system_server"),
+            )
+            round_index = elapsed // 2
+            state = states[min(round_index, len(states) - 1)]
+            start = next((i for i in range(len(calls) - 1, -1, -1)
+                          if tuple(calls[i][6:]) == commands[0]), -1)
+            command_index = 0 if tuple(args[6:]) == commands[0] else len(calls) - start
             calls.append(args)
-            value = states[min(round_index, len(states) - 1)][command_index]
+            self.assertEqual(commands[command_index], tuple(args[6:]))
+            if state[:2] != ("1", "1"):
+                self.assertLess(command_index, 2, "cold-boot poll must not call into Android services")
+            value = state[command_index]
             if isinstance(value, Exception):
                 raise value
             return subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
@@ -38,7 +51,7 @@ class ReadinessTests(unittest.TestCase):
                 patch.object(readiness.subprocess, "run", side_effect=run):
             readiness.wait_ready("test-adb", "emulator-5580", 5041, timeout, pid)
         self.assertTrue(all(call[:5] == ["test-adb", "-P", "5041", "-s", "emulator-5580"] for call in calls))
-        return len(calls) // 7
+        return sum(tuple(call[6:]) == ("getprop", "ro.kernel.qemu") for call in calls)
 
     def test_boot_flag_does_not_replace_package_and_activity_services(self):
         ready = self.ready
@@ -59,6 +72,13 @@ class ReadinessTests(unittest.TestCase):
         ready = self.ready
         self.assertEqual(5, self.run_states([(*ready[:6], "3348"),
             (*ready[:5], "mBooted=true", ready[6]), (*ready[:5], "", ready[6]), ready, ready]))
+
+    def test_cold_boot_never_queries_binder_and_resets_after_restart(self):
+        cold = ("1", "0", "", "", "", "", "")
+        not_emulator = ("0", "1", "", "", "", "", "")
+        self.assertEqual(6, self.run_states([
+            not_emulator, cold, self.ready, cold, self.ready, self.ready,
+        ]))
 
     def test_missing_services_fail_with_bounded_wait(self):
         with self.assertRaisesRegex(RuntimeError, "Timed out"):

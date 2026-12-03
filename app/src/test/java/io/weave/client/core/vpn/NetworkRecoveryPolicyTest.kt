@@ -16,6 +16,18 @@ class NetworkRecoveryPolicyTest {
     }
 
     @Test
+    fun `disconnect after grant expiry rebuilds the working VPN without the expired listener`() {
+        val previouslyInstalled = setOf("expired-guest", "active-guest")
+        val installed = NetworkRecoveryPolicy.runtimeForRetry(previouslyInstalled, true) { setOf("active-guest") }
+        assertEquals(setOf("active-guest"), installed)
+        assertEquals(emptySet<String>(), NetworkRecoveryPolicy.runtimeForRetry(installed, true) { emptySet() })
+        assertTrue(runCatching {
+            NetworkRecoveryPolicy.runtimeForRetry(previouslyInstalled, true) { error("profile temporarily unavailable") }
+        }.isFailure)
+        assertEquals("normal-vpn", NetworkRecoveryPolicy.runtimeForRetry("normal-vpn", false) { error("no grant reads") })
+    }
+
+    @Test
     fun `schedule is copied so callers cannot mutate the policy`() {
         val first = NetworkRecoveryPolicy.retryDelays()
         first[0] = Long.MAX_VALUE

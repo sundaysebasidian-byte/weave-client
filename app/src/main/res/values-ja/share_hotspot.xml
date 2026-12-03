@@ -1,0 +1,20 @@
+<resources>
+    <string name="share_hotspot_start">自分のアクセスポイントだけで共有</string>
+    <string name="share_hotspot_scope">自分のアクセスポイントのみ</string>
+    <string name="share_hotspot_remove">アクセスポイントの制限を解除</string>
+    <string name="share_hotspot_wait">Android の設定で Wi-Fi テザリングをオンにしてください。アドレスを取得したらペアリングできます。</string>
+    <string name="share_hotspot_guide">1. 相手の端末をパスワード付きのアクセスポイントに接続します。\n2. 端末をペアリングし、相手の Weave でコードを読み取ります。\n3. 読み込んだノードを選んで接続し、ページを開きます。Wi-Fi 接続だけではプロキシは使われません。</string>
+    <string name="share_pair_device">端末をペアリング</string>
+    <string name="share_manage_devices">ペアリングした端末を管理</string>
+    <string name="share_scan_on_other">相手の端末で Weave → サブスクリプション → 追加 → QR コードをスキャン。読み込んだノードを選んで接続します。コードを転送しないでください。</string>
+    <string name="share_quick_limits">有効時間：%1$s 分・端末ごとに %2$s KiB/s</string>
+    <string name="share_tune_limits">時間・速度・ノードを変更</string>
+    <string name="share_make_code">ペアリングコードを作成</string>
+    <string name="share_revoke">アクセスを取り消す</string>
+    <string name="share_hotspot_requires_android16">自分のテザリングだけで共有するには Android 16 以降が必要です。同じ Wi-Fi 内での共有は引き続き使えます。</string>
+    <string name="share_hotspot_unavailable">Android からテザリング情報を取得できないため、共有を一時停止しました。この画面を開き直してください。</string>
+    <string name="share_grant_checking">このデバイスをペアリングできるか確認中…</string>
+    <string name="share_grant_not_applied">アクセス権は保存されましたが、接続はまだ確認されていません。</string>
+    <string name="share_grant_retry">再適用して確認</string>
+    <string name="share_grant_configured">このデバイスでの設定は完了しました。他のデバイスからの接続はテストしていません。</string>
+</resources>

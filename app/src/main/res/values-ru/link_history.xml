@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">История подключений</string>
+    <string name="link_history_scope">Пока Weave открыт на экране, сохраняются только изменения типа сети по умолчанию и результата проверки Android. Имена сетей, IP-адреса и история просмотра не сохраняются. Отключение удаляет историю. При использовании остаётся до 64 изменений за последние 7 дней.</string>
+    <string name="link_history_switch">Записывать на устройстве</string>
+    <string name="link_history_read_error">История недоступна. Повторите попытку или удалите историю и отключите запись.</string>
+    <string name="link_history_disable_clear">Удалить и отключить</string>
+    <string name="link_history_unavailable">Android не сообщает текущую сеть. Старые записи не отражают её текущее состояние.</string>
+    <string name="link_history_empty">Записей пока нет.</string>
+    <string name="link_history_counts">Количество записей по типам сети</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">Последние наблюдения</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">Проверено</string>
+    <string name="link_history_no">Не подтверждено</string>
+    <string name="link_history_unknown">Нет данных</string>
+    <string name="link_history_newer">Новее</string>
+    <string name="link_history_older">Старее</string>
+    <string name="link_history_wifi">Wi-Fi</string>
+    <string name="link_history_cell">Мобильная сеть</string>
+    <string name="link_history_ethernet">Ethernet</string>
+    <string name="link_history_multiple">Несколько типов сети</string>
+    <string name="link_history_vpn_only">VPN · основная сеть неизвестна</string>
+    <string name="link_history_other">Другая сеть</string>
+    <string name="link_history_no_default">Нет сети по умолчанию</string>
+    <string name="link_history_boundary">Полосы показывают число записей, а не трафик или время в сети. Weave не видит журналов оператора.</string>
+</resources>

@@ -2,7 +2,7 @@
 
 **[简体中文（主要阅读版本）](PRIVACY.zh-CN.md)** · English
 
-Last updated: 2026-11-23
+Last updated: 2026-12-03
 
 This notice describes the local-first Android client in this repository. A
 distributor that changes Weave, adds analytics, or operates a hosted service
@@ -34,6 +34,8 @@ backup.
 
 Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
 
+Optional **Network & privacy → Link history** records only while Weave is visible. Each state change stores the minute, the default network type Android reports (such as Wi-Fi or mobile) and whether Android validated connectivity. No SSID, BSSID, IP, domain, packet contents, location, or Wi-Fi scan is collected for this history. The chart counts observations, not traffic or time online; it cannot show what a network operator logs. At most 64 entries are kept in app-private no-backup storage, with entries older than seven days pruned on use. Nothing is sent. Clear the entries or turn recording off to erase the archive.
+
 Live QR scanning requests the camera only after the user chooses Scan. Camera frames are
 decoded on the device, are not photographed or saved, and are not uploaded. Analysis stops
 when the scanner closes or the app leaves the foreground. After a code is accepted, a
@@ -44,6 +46,8 @@ for precise location permission to reveal that access point's Wi-Fi identity.
 Weave stores the selected SSID, BSSID and security type locally in encrypted
 storage for that setting. It does not obtain GPS coordinates or upload the access
 point identity. Sharing pauses when Android cannot provide the complete identity.
+
+In personal-hotspot mode, a pairing QR contains a temporary proxy address and credentials. Anyone who can reach that hotspot and holds a copy can use it until expiry or revocation. A device label is a reminder, not proof of hardware identity. This QR is not the encrypted file-transfer link described below.
 
 To implement routing, the Android VPN process can access packet metadata, DNS
 requests, the local UID/package attribution of a connection, and the proxy rule
