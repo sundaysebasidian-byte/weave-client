@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HotspotBindingTest {
+    @Test fun staleShareConfigCannotBeRetainedOnFailedReloadOrRestoredOnRollback() {
+        val before = setOf("fixture-1", "fixture-2")
+        assertFalse(shareGrantSnapshotAuthorized(before) { setOf("fixture-2", "fixture-3") })
+        assertFalse(shareGrantSnapshotAuthorized(before) { emptySet() })
+        assertFalse(shareGrantSnapshotAuthorized(before) { throw java.io.IOException("fixture") })
+        assertTrue(shareGrantSnapshotAuthorized(before) { before + "fixture-3" })
+        assertTrue(shareGrantSnapshotAuthorized(emptySet()) { error("no listener requires a store read") })
+    }
+
     @Test fun noHotspotOrAmbiguousHotspotsCannotBecomeBindings() {
         listOf(emptySet(), setOf("guest1","guest2"), setOf("")).forEach {
             assertNull(hotspotBinding(it) { error("Other interfaces must not be enumerated") })

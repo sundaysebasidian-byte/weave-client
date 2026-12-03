@@ -267,15 +267,19 @@ internal fun ShareGrantDialog(
                                     TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
                                     TextButton(onClick = {
                                         change {
-                                            // Commit first so a restart or returning gateway cannot restore this grant.
-                                            withContext(Dispatchers.IO) {
-                                                ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
-                                            }
-                                            if (selected == grant.user) selected = null
-                                            try {
-                                                if (runtimeActive && !api.revokeSharedGrant(grant.user)) failed = true
-                                            } finally {
-                                                WeaveVpnService.reloadIfRunning(app)
+                                            // Finish a committed revocation even if the dialog is dismissed.
+                                            withContext(kotlinx.coroutines.NonCancellable) {
+                                                withContext(Dispatchers.IO) {
+                                                    ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
+                                                }
+                                                if (selected == grant.user) selected = null
+                                                if (runtimeActive && !runCatching { api.revokeSharedGrant(grant.user) }.getOrDefault(false)) {
+                                                    // Do not leave an unacknowledged credential active pending a reload.
+                                                    WeaveVpnService.stop(app)
+                                                    failed = true
+                                                } else {
+                                                    WeaveVpnService.reloadIfRunning(app)
+                                                }
                                             }
                                         }
                                     }, enabled = epoch != null && !busy && resumed) {

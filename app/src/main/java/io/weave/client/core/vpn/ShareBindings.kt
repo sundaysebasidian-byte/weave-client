@@ -47,3 +47,7 @@ internal fun observeHotspotBinding(
         HotspotObservation(HotspotState.UNAVAILABLE)
     }
 }
+
+/** An encrypted-store failure, expiry or removal must never authorize retaining an old listener. */
+internal fun shareGrantSnapshotAuthorized(installed: Set<String>, activeUsers: () -> Set<String>): Boolean =
+    installed.isEmpty() || try { activeUsers().containsAll(installed) } catch (_: Exception) { false }

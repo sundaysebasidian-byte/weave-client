@@ -124,7 +124,7 @@ class WeaveVpnService : VpnService() {
             val installedLink = lastSuccessfulRuntime?.trustedLink
             val sameBindings = if (installedLink is TrustedWifiLink && after is TrustedWifiLink)
                 installedLink.id == after.id && installedLink.addresses == after.addresses else installedLink == after
-            if (!startInProgress && sameBindings && api.resumeTrustedSharing()) {
+            if (!startInProgress && sameBindings && lastSuccessfulRuntime?.let(::shareGrantsStillAuthorized) == true && api.resumeTrustedSharing()) {
                 if (after != currentShareLink() && !api.suspendTrustedSharing()) {
                     requestTrustedLanReload()
                 }
@@ -693,7 +693,7 @@ class WeaveVpnService : VpnService() {
                 throw cancelled
             } catch (error: Throwable) {
                 if (previous.lanSharing && runCatching {
-                        !settingsStore.networkPreferences().lanSharing ||
+                        !settingsStore.networkPreferences().lanSharing || !shareGrantsStillAuthorized(previous) ||
                             trustedLanStore.policy().let { policy ->
                                 policy != previous.sharePolicy || policy.restricted &&
                                     (if (policy.hotspotOnly) observedHotspot else trustedShareLink(policy.wifi, observedTrustedLinks)) != previous.trustedLink
@@ -728,7 +728,8 @@ class WeaveVpnService : VpnService() {
                 return
             }
 
-            if (previous.lanSharing && (!candidate.lanSharing || previous.sharePolicy != candidate.sharePolicy || previous.trustedLink != candidate.trustedLink)) {
+            if (previous.lanSharing && (!candidate.lanSharing || previous.sharePolicy != candidate.sharePolicy ||
+                    previous.trustedLink != candidate.trustedLink || !shareGrantsStillAuthorized(previous))) {
                 stopAfterSharingDisabled(candidateFailure)
                 return
             }
@@ -750,6 +751,9 @@ class WeaveVpnService : VpnService() {
                     tunGeneration,
                 )
             } else {
+                // A partially launched rollback must not leave its listeners active.
+                engine.stop()
+                lastSuccessfulRuntime = null
                 recoveryVault.recordFailure("candidate_and_rollback_failed")
                 recoveryVault.enableSafeMode("候选配置与上一份配置均无法启动")
                 VpnRuntimeState.update(
@@ -858,6 +862,11 @@ class WeaveVpnService : VpnService() {
         )
     }
 
+    private fun shareGrantsStillAuthorized(runtime: PreparedRuntime): Boolean =
+        shareGrantSnapshotAuthorized(runtime.assembled.installedShareGrantUsers) {
+            io.weave.client.data.LanShareGrantStore(this).active().mapTo(mutableSetOf()) { it.user }
+        }
+
     private suspend fun launchPreparedRuntime(
         prepared: PreparedRuntime,
         alreadyValidated: Boolean = false,
@@ -870,6 +879,7 @@ class WeaveVpnService : VpnService() {
         onStage("S03")
         if (!alreadyValidated) engine.validate(prepared.assembled.yaml).getOrThrow()
         onStage("S04")
+        check(shareGrantsStillAuthorized(prepared)) { "Sharing authorization changed before activation" }
         val tunFd = establishTun(prepared)
         var handedToCore = false
         try {
@@ -890,6 +900,11 @@ class WeaveVpnService : VpnService() {
             }
             onStage("S06")
             awaitSystemVpnRoute()
+            if (!shareGrantsStillAuthorized(prepared)) {
+                // May have changed during native startup; never advertise or retain stale listeners.
+                engine.stop()
+                error("Sharing authorization changed during activation")
+            }
         } finally {
             if (!handedToCore) {
                 // Builder.establish() transfers ownership through detachFd(). If validation or

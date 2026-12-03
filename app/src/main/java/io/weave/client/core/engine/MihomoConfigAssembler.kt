@@ -37,6 +37,8 @@ data class AssembledMihomoConfig(
     val yaml: String,
     val usableSubscriptions: Int,
     val requiredNodeGroups: Set<String>,
+    /** Identities in this exact private runtime config, never passwords. */
+    val installedShareGrantUsers: Set<String> = emptySet(),
 )
 
 /**
@@ -575,7 +577,7 @@ class MihomoConfigAssembler(
             rules.forEach { appendLine("  - ${yamlString(it)}") }
         }
 
-        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups)
+        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups, shareGrants.mapTo(mutableSetOf()) { it.user })
     }
 
     private fun validateTarget(
