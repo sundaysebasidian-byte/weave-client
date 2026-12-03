@@ -12,7 +12,8 @@ sealed interface QrSubscriptionInput {
  */
 class QrSubscriptionDecoder {
     fun isRemoteLink(value: String): Boolean = runCatching {
-        URI(value.trim()).scheme?.lowercase(java.util.Locale.ROOT).let {
+        val uri = URI(value.trim())
+        !WeaveShareQr.isInlineHttp(uri) && uri.scheme?.lowercase(java.util.Locale.ROOT).let {
             it == "https" || it == "http" || it in WRAPPER_SCHEMES
         }
     }.getOrDefault(false)
@@ -24,6 +25,7 @@ class QrSubscriptionDecoder {
 
         val uri = runCatching { URI(value) }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
+        if (uri != null && WeaveShareQr.isInlineHttp(uri)) return QrSubscriptionInput.InlinePayload(value)
         if (scheme == "http") {
             throw SubscriptionImportException("二维码订阅地址必须使用 HTTPS")
         }

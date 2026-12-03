@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">仅共享到我的热点</string>
+    <string name="share_hotspot_scope">仅限我的热点</string>
+    <string name="share_hotspot_remove">解除仅限热点（先关闭共享）</string>
+    <string name="share_hotspot_wait">请先在系统设置中打开个人热点。获取到热点地址后即可配对。</string>
+    <string name="share_hotspot_guide">1. 让另一台设备连上你有密码的个人热点。\n2. 点「配对设备」，在对方的 Weave 中扫码。\n3. 在对方设备选择导入的节点并连接，打开网页检查。只连 Wi-Fi 不会使用代理。</string>
+    <string name="share_pair_device">配对设备</string>
+    <string name="share_manage_devices">管理已配对设备</string>
+    <string name="share_scan_on_other">另一台设备：Weave → 订阅 → 添加 → 扫描二维码。选择导入的节点并连接。请勿转发此码。</string>
+    <string name="share_quick_limits">授权 %1$s 分钟 · 每台设备限速 %2$s KiB/s</string>
+    <string name="share_tune_limits">调整时长、限速和节点</string>
+    <string name="share_make_code">生成配对码</string>
+    <string name="share_revoke">撤销授权</string>
+</resources>

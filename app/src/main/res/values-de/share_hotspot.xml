@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">Nur über meinen Hotspot teilen</string>
+    <string name="share_hotspot_scope">Nur mein Hotspot</string>
+    <string name="share_hotspot_remove">Hotspot-Beschränkung aufheben</string>
+    <string name="share_hotspot_wait">Aktiviere den persönlichen WLAN-Hotspot in den Android-Einstellungen. Die Freigabe wartet auf seine Adresse.</string>
+    <string name="share_hotspot_guide">1. Verbinde das andere Gerät mit deinem passwortgeschützten Hotspot.\n2. Kopple es und scanne den Code in Weave.\n3. Wähle den importierten Knoten, verbinde dich und öffne eine Seite. WLAN allein aktiviert den Proxy nicht.</string>
+    <string name="share_pair_device">Gerät koppeln</string>
+    <string name="share_manage_devices">Gekoppelte Geräte verwalten</string>
+    <string name="share_scan_on_other">Auf dem anderen Gerät: Weave → Abonnements → Hinzufügen → QR-Code scannen. Wähle den importierten Knoten und verbinde dich. Gib den Code nicht weiter.</string>
+    <string name="share_quick_limits">Zugriff: %1$s Min. · %2$s KiB/s je Gerät</string>
+    <string name="share_tune_limits">Zeitlimit, Tempo und Knoten ändern</string>
+    <string name="share_make_code">Kopplungscode erstellen</string>
+    <string name="share_revoke">Zugriff entziehen</string>
+</resources>

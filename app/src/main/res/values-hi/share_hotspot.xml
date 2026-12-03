@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">सिर्फ़ मेरे हॉटस्पॉट पर शेयर करें</string>
+    <string name="share_hotspot_scope">सिर्फ़ मेरा हॉटस्पॉट</string>
+    <string name="share_hotspot_remove">हॉटस्पॉट की पाबंदी हटाएँ</string>
+    <string name="share_hotspot_wait">Android सेटिंग में अपना वाई-फ़ाई हॉटस्पॉट चालू करें। पता मिलने के बाद पेयर कर सकते हैं।</string>
+    <string name="share_hotspot_guide">1. दूसरे डिवाइस को पासवर्ड वाले हॉटस्पॉट से जोड़ें।\n2. डिवाइस पेयर करें और उसके Weave ऐप में कोड स्कैन करें।\n3. इंपोर्ट किया गया नोड चुनें, कनेक्ट करें और कोई पेज खोलें। केवल वाई-फ़ाई से जुड़ने पर प्रॉक्सी चालू नहीं होता।</string>
+    <string name="share_pair_device">डिवाइस पेयर करें</string>
+    <string name="share_manage_devices">पेयर किए गए डिवाइस प्रबंधित करें</string>
+    <string name="share_scan_on_other">दूसरे डिवाइस पर: Weave → सदस्यताएँ → जोड़ें → QR स्कैन करें। इंपोर्ट किया गया नोड चुनें और कनेक्ट करें। कोड किसी और को न भेजें।</string>
+    <string name="share_quick_limits">पहुँच: %1$s मिनट · हर डिवाइस के लिए %2$s KiB/s</string>
+    <string name="share_tune_limits">समय, गति और नोड बदलें</string>
+    <string name="share_make_code">पेयरिंग कोड बनाएँ</string>
+    <string name="share_revoke">पहुँच रद्द करें</string>
+</resources>

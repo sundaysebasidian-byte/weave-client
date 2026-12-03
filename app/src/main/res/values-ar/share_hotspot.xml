@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">المشاركة على نقطة اتصالي فقط</string>
+    <string name="share_hotspot_scope">نقطة اتصالي فقط</string>
+    <string name="share_hotspot_remove">إلغاء تقييد المشاركة بنقطة الاتصال</string>
+    <string name="share_hotspot_wait">شغّل نقطة اتصال Wi-Fi الشخصية من إعدادات Android. يمكنك الإقران بعد الحصول على عنوانها.</string>
+    <string name="share_hotspot_guide">١. صِل الجهاز الآخر بنقطة اتصـالك المحمية بكلمة مرور.\n٢. أقرِن الجهاز وامسح الرمز في تطبيق Weave عليه.\n٣. حدّد العقدة المستوردة واتصل ثم افتح صفحة. الاتصال بشبكة Wi-Fi وحده لا يفعّل الوكيل.</string>
+    <string name="share_pair_device">إقران جهاز</string>
+    <string name="share_manage_devices">إدارة الأجهزة المقترنة</string>
+    <string name="share_scan_on_other">على الجهاز الآخر: Weave ← الاشتراكات ← إضافة ← مسح رمز QR. حدّد العقدة المستوردة ثم اتصل. لا تشارك الرمز مع أي جهاز آخر.</string>
+    <string name="share_quick_limits">الوصول: %1$s دقيقة · %2$s KiB/s لكل جهاز</string>
+    <string name="share_tune_limits">تعديل المدة أو السرعة أو العقدة</string>
+    <string name="share_make_code">إنشاء رمز الإقران</string>
+    <string name="share_revoke">إلغاء صلاحية الوصول</string>
+</resources>

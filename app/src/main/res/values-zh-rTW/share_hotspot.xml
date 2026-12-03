@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">僅共享到我的熱點</string>
+    <string name="share_hotspot_scope">僅限我的熱點</string>
+    <string name="share_hotspot_remove">解除僅限熱點（先關閉共享）</string>
+    <string name="share_hotspot_wait">請先在系統設定中開啟個人熱點。取得熱點位址後即可配對。</string>
+    <string name="share_hotspot_guide">1. 讓另一部裝置連上你設有密碼的個人熱點。\n2. 點「配對裝置」，在對方的 Weave 中掃碼。\n3. 在對方裝置選擇匯入的節點並連線，開啟網頁檢查。只連 Wi-Fi 不會使用代理。</string>
+    <string name="share_pair_device">配對裝置</string>
+    <string name="share_manage_devices">管理已配對裝置</string>
+    <string name="share_scan_on_other">另一部裝置：Weave → 訂閱 → 新增 → 掃描 QR 碼。選擇匯入的節點並連線。請勿轉傳此碼。</string>
+    <string name="share_quick_limits">授權 %1$s 分鐘 · 每部裝置限速 %2$s KiB/s</string>
+    <string name="share_tune_limits">調整時長、限速和節點</string>
+    <string name="share_make_code">產生配對碼</string>
+    <string name="share_revoke">撤銷授權</string>
+</resources>

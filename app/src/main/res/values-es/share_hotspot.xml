@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_hotspot_start">Compartir solo en mi punto de acceso</string>
+    <string name="share_hotspot_scope">Solo mi punto de acceso</string>
+    <string name="share_hotspot_remove">Quitar la restricción del punto de acceso</string>
+    <string name="share_hotspot_wait">Activa tu punto de acceso Wi-Fi en los ajustes de Android. El uso compartido espera a que tenga una dirección.</string>
+    <string name="share_hotspot_guide">1. Conecta el otro dispositivo al punto de acceso protegido con contraseña.\n2. Vincúlalo y escanea el código en Weave.\n3. Selecciona el nodo importado, conecta y abre una página. El Wi-Fi por sí solo no activa el proxy.</string>
+    <string name="share_pair_device">Vincular dispositivo</string>
+    <string name="share_manage_devices">Gestionar dispositivos vinculados</string>
+    <string name="share_scan_on_other">En el otro dispositivo: Weave → Suscripciones → Añadir → Escanear QR. Selecciona el nodo importado y conecta. No reenvíes el código.</string>
+    <string name="share_quick_limits">Acceso: %1$s min · %2$s KiB/s por dispositivo</string>
+    <string name="share_tune_limits">Ajustar duración, velocidad o nodo</string>
+    <string name="share_make_code">Crear código de vinculación</string>
+    <string name="share_revoke">Revocar acceso</string>
+</resources>
