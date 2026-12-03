@@ -1,5 +1,9 @@
 package io.weave.client.transfer
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,6 +65,31 @@ class BackupCodecTest {
         val contents = linkedMapOf("a-empty.json" to "", "b-small.json" to "x", "c-empty.json" to "")
         val encrypted = BackupCodec.encrypt(contents, passphrase.copyOf(), iterations = 100_000)
         assertEquals(contents, BackupCodec.decrypt(encrypted, passphrase.copyOf()))
+    }
+
+    @Test fun allAsciiBytesIncludingControlsRoundTripExactly() {
+        val value = (0..127).joinToString("") { it.toChar().toString() }.repeat(128)
+        val entries = mapOf("fixture.json" to value, "literal.json" to ("\uFFFD" + "xy🚇".repeat(4097) + "\uFFFD"))
+        assertEquals(entries, BackupCodec.decrypt(BackupCodec.encrypt(entries, passphrase, 100_000), passphrase))
+    }
+
+    @Test fun streamingExportLeavesTheCallerStreamOpenAndProducesACompleteArchive() {
+        val dest = object : ByteArrayOutputStream() {
+            override fun close() = error("caller owns the destination")
+        }
+        BackupCodec.encryptTo(dest, entries, passphrase, 100_000)
+        assertEquals(entries, BackupCodec.decrypt(dest.toByteArray(), passphrase))
+    }
+
+    @Test fun storageFullAtTheFinalByteDoesNotReportSuccessfulExport() {
+        val limit = BackupCodec.encrypt(entries, passphrase, 100_000).size - 1
+        val dest = object : OutputStream() {
+            var count = 0
+            override fun write(value: Int) {
+                if (++count > limit) throw IOException("synthetic full destination")
+            }
+        }
+        assertThrows(IOException::class.java) { BackupCodec.encryptTo(dest, entries, passphrase, 100_000) }
     }
 
     private fun assertFails(message: String, block: () -> Unit) {

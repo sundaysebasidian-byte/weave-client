@@ -412,6 +412,7 @@ internal fun LanTransferDialog(
     var selectedIds by remember {
         mutableStateOf<Set<String>>(emptySet())
     }
+    val copyLanguage = LocalWeaveLanguage.current
     val availableIds = remember(subscriptions) { subscriptions.mapTo(linkedSetOf()) { it.id } }
     LaunchedEffect(availableIds) { selectedIds = selectedIds.intersect(availableIds) }
     var scannerError by remember { mutableStateOf<String?>(null) }
@@ -599,11 +600,9 @@ internal fun LanTransferDialog(
                             state = state,
                             qrBitmap = qrBitmap,
                             onCopy = {
-                                copySensitiveText(
-                                    context = context,
-                                    label = "Weave 一次性局域网链接",
-                                    value = state.exportLink,
-                                )
+                                if (!copySensitiveText(context, "Weave 一次性局域网链接", state.exportLink)) {
+                                    android.widget.Toast.makeText(context, localizeWeaveText("无法写入剪贴板，请重试", copyLanguage), android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             },
                             onStopExport = onStopExport,
                         )
@@ -848,24 +847,38 @@ private fun LanExportActiveSection(
 }
 
 /** Marks one-time transfer keys as sensitive and removes our copy after a short grace period. */
-internal fun copySensitiveText(context: Context, label: String, value: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+internal fun copySensitiveText(context: Context, label: String, value: String): Boolean {
+    val clipboard: ClipboardManager
     val copy = SensitiveClipboardCopy()
-    val clip = ClipData.newPlainText(label, value).apply {
-        description.extras = PersistableBundle().apply {
-            // Compatibility literal is consumed by Android 13+ and many older OEM clipboard UIs.
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
-            putString(SensitiveClipboardCopy.EXTRA_COPY_TOKEN, copy.token())
+    try {
+        clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val clip = ClipData.newPlainText(label, value).apply {
+            description.extras = PersistableBundle().apply {
+                // Compatibility literal is consumed by Android 13+ and many older OEM clipboard UIs.
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                putString(SensitiveClipboardCopy.EXTRA_COPY_TOKEN, copy.token())
+            }
         }
+        clipboard.setPrimaryClip(clip)
+    } catch (_: SecurityException) {
+        return false
     }
-    clipboard.setPrimaryClip(clip)
+    fun ownsCurrentClip(): Boolean = copy.owns(
+        clipboard.primaryClipDescription?.extras?.getString(SensitiveClipboardCopy.EXTRA_COPY_TOKEN),
+    )
+
+    // Android can deny the write without throwing. Confirm only our metadata, never clipboard text.
+    val confirmed = try {
+        ownsCurrentClip()
+    } catch (_: SecurityException) {
+        false
+    }
+
+    // Even an unverifiable write might have succeeded. Retry ownership at expiry; no other clip
+    // is eligible to be cleared. Android offers only separate, best-effort check and clear calls.
     Handler(Looper.getMainLooper()).postDelayed({
-        // Background clipboard reads can be denied by newer Android versions or OEM policy.
-        // Checking copy metadata and clearing it are separate, best-effort Android calls.
         runCatching {
-            val currentToken = clipboard.primaryClipDescription
-                ?.extras?.getString(SensitiveClipboardCopy.EXTRA_COPY_TOKEN)
-            if (copy.owns(currentToken)) {
+            if (ownsCurrentClip()) {
                 if (Build.VERSION.SDK_INT >= 28) {
                     clipboard.clearPrimaryClip()
                 } else {
@@ -874,6 +887,7 @@ internal fun copySensitiveText(context: Context, label: String, value: String) {
             }
         }
     }, SENSITIVE_CLIPBOARD_TTL_MS)
+    return confirmed
 }
 
 private const val SENSITIVE_CLIPBOARD_TTL_MS = 60_000L
