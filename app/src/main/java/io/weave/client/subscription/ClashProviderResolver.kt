@@ -26,22 +26,34 @@ internal class ClashProviderResolver(
     private val fetch: suspend (String) -> SubscriptionFetchResult,
     private val urlPolicy: SubscriptionUrlPolicy = SubscriptionUrlPolicy(),
 ) {
-    data class Resolution(val payload: String, val rootNodes: Int?, val providerNodes: Int, val collections: Int)
+    class Expansion(
+        val nodes: List<Map<String, Any?>>,
+        val rootNodes: Int,
+        val providerNodes: Int,
+        val collections: Int,
+        // Reusing a downloaded child with different overrides may share nested map/list objects.
+        val reusedChild: Boolean,
+    )
 
-    suspend fun resolve(input: String, source: String): String = resolveDetailed(input, source).payload
-
-    suspend fun resolveDetailed(input: String, source: String): Resolution {
+    suspend fun resolve(input: String, source: String): String {
         currentCoroutineContext().ensureActive()
         val document = ClashSubscriptionDocument.unwrap(input)
-        val root = ClashSubscriptionDocument.readRootWithKey(document, "proxy-providers")
-            ?: return Resolution(input, null, 0, 0)
+        val root = ClashSubscriptionDocument.readRootWithKey(document, "proxy-providers") ?: return input
+        val expansion = expand(root, document, source) ?: return input
+        return ClashYamlCodec.write(mapOf("proxies" to expansion.nodes))
+    }
+
+    /** Caller supplies the result of the same bounded decode used to inspect the root nodes. */
+    suspend fun expand(root: Map<String, Any?>, document: String, source: String): Expansion? {
+        if (!root.containsKey("proxy-providers")) return null
         val providers = root["proxy-providers"] as? Map<*, *>
             ?: throw SubscriptionImportException("订阅节点集合格式无效")
-        if (providers.isEmpty()) return Resolution(input, null, 0, 0)
+        if (providers.isEmpty()) return null
         requireImport(providers.size <= MAX_PROVIDERS, "订阅引用的节点集合过多")
         val output = ClashYamlCodec.nodes(root).toMutableList()
         val rootCount = output.size
         val downloaded = mutableMapOf<URI, List<Map<String, Any?>>>()
+        var reusedChild = false
         var remainingBytes = MAX_TOTAL_BYTES - (utf8SizeUpTo(document, MAX_TOTAL_BYTES)
             ?: throw SubscriptionImportException("节点集合总大小超过限制"))
 
@@ -67,6 +79,7 @@ internal class ClashProviderResolver(
                         .getOrElse { throw SubscriptionImportException("节点集合地址格式无效") }
                     val uri = urlPolicy.validate(resolved)
                     requireImport(uri.toString() != source, "节点集合不能引用订阅自身")
+                    if (uri in downloaded) reusedChild = true
                     downloaded.getOrPut(uri) {
                         val response = fetch(uri.toString())
                         remainingBytes -= utf8SizeUpTo(response.body, remainingBytes)
@@ -107,11 +120,12 @@ internal class ClashProviderResolver(
         // exact objects only; preserve distinct nodes instead of merging by display name.
         val uniqueRoot = output.take(rootCount).distinct()
         val uniqueAll = output.distinct()
-        return Resolution(
-            ClashYamlCodec.write(mapOf("proxies" to uniqueAll)),
+        return Expansion(
+            uniqueAll,
             uniqueRoot.size,
             uniqueAll.size - uniqueRoot.size,
             providers.size,
+            reusedChild,
         )
     }
 
@@ -172,9 +186,10 @@ internal object ClashYamlCodec {
                     null, is String, is Number, is Boolean -> value
                     is Map<*, *> -> {
                         check(visiting.add(value))
-                        val result = value.entries.associate { (key, child) ->
+                        val result = LinkedHashMap<String, Any?>(value.size + value.size / 3 + 1)
+                        for ((key, child) in value) {
                             check(key is String)
-                            key to copy(child, depth + 1)
+                            result[key] = copy(child, depth + 1)
                         }
                         visiting.remove(value)
                         result
@@ -200,7 +215,11 @@ internal object ClashYamlCodec {
         val value = root["proxies"]
         val list = value as? List<*> ?: return nodeList(value)
         val tail = list.indexOfFirst { it !is Map<*, *> }
-        if (tail <= 0) return nodeList(value)
+        // read() already detached this list; scanning it proved every element is a map.
+        // The legacy sublist below must still be copied so the discarded rule tail can be freed.
+        @Suppress("UNCHECKED_CAST")
+        if (tail < 0) return list as List<Map<String, Any?>>
+        if (tail == 0) return nodeList(value)
         // Pre-alpha70's line-based sanitizer removed an unindented `rules:` heading but
         // retained its `- DOMAIN,...` lines. YAML then attached thousands of rule strings to
         // the preceding proxies sequence. Old metadata skipped them; strict startup rejected

@@ -96,6 +96,53 @@ class SubscriptionPreparationTest {
         assertEquals(SubscriptionImportCounts(1, 2, 2, 3), prepared.counts)
     }
 
+    @Test fun `reused child with different overrides retains independent nested settings and stored bytes`() = runBlocking<Unit> {
+        val child = """proxies:
+            |  - {name: "Edge", type: http, server: fixture.invalid, port: 8080, headers: {X-Test: [first, second]}}
+            """.trimMargin()
+        val source = "https://example.test/main"
+        val manifest = """proxy-providers:
+            |  a: {type: http, url: ./nodes, override: {additional-prefix: "A "}}
+            |  b: {type: http, url: ./nodes, override: {additional-prefix: "B "}}
+            """.trimMargin()
+        var fetches = 0
+        val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = {
+            fetches++
+            SubscriptionFetchResult(child, URI(it), null)
+        }), parser)
+        val prepared = pipeline.prepare(manifest, source)
+        assertEquals(1, fetches)
+        assertEquals(SubscriptionImportCounts(0, 2, 2, 2), prepared.counts)
+        assertEquals(listOf("A Edge", "B Edge"), prepared.second.nodes.map { it.name })
+        // The reference path reopens materialized YAML and canonically writes just node objects.
+        val expected = "proxies:\n" + listOf("A Edge", "B Edge").joinToString("") {
+            "- name: $it\n  type: http\n  server: fixture.invalid\n  port: 8080\n  headers:\n    X-Test:\n    - first\n    - second\n"
+        }
+        assertEquals(expected, prepared.first)
+        assertEquals(prepared.second, parser.parse(prepared.first))
+    }
+
+    @Test fun `canonical checkpoint and source with discarded controls have identical reopened node metadata`() = runBlocking<Unit> {
+        val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = { error("No network") }), parser)
+        val canonical = "proxies:\n- name: Oslo\n  type: http\n  server: fixture.example\n  port: 80\n"
+        val expected = parser.parse(canonical)
+        for (input in listOf(canonical, canonical + "mode: global\n", canonical.replace("Oslo", "'Oslo'"))) {
+            val result = pipeline.prepareOffline(input)
+            assertEquals(canonical, result.first)
+            assertEquals(expected, result.second)
+            assertEquals(SubscriptionImportCounts(1, 0, 0, 1), result.counts)
+        }
+    }
+
+    @Test fun `file mode rejects both empty and populated provider sections without fetch`() = runBlocking<Unit> {
+        val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = { error("Offline must never fetch") }), parser)
+        for (spec in listOf("{}", "{one: {type: http, url: https://fixture.invalid/nodes}}")) {
+            assertThrowsSuspending(SubscriptionImportException::class.java) {
+                pipeline.prepareOffline("proxies: []\nproxy-providers: $spec")
+            }
+        }
+    }
+
     @Test fun `CMFA request identifies Meta flavor matching the pinned core version`() {
         val lock = sequenceOf(java.io.File("../core-lock.properties"), java.io.File("core-lock.properties")).first { it.isFile }
         val version = java.util.Properties().apply { lock.inputStream().use { load(it) } }.getProperty("cmfa.version")

@@ -111,18 +111,9 @@ class SubscriptionPayloadParser {
             )
         }
 
-    /** Use the same audited YAML root for metadata and provider serialization. */
-    internal fun prepareClash(input: String, offline: Boolean): Pair<ParsedSubscription, String>? {
-        val document = ClashSubscriptionDocument.unwrap(input)
-        if (looksLikeHtml(document)) return null
-        val root = ClashSubscriptionDocument.readRoot(document) ?: return null
-        if (offline && root.containsKey("proxy-providers")) {
-            throw SubscriptionImportException("离线订阅文件不能下载节点集合")
-        }
-        if (!root.containsKey("proxies")) return null
-        val nodes = ClashYamlCodec.nodes(root)
-        return clashMetadata(nodes) to ClashYamlCodec.write(mapOf("proxies" to nodes))
-    }
+    /** Only actual node objects, never source control-plane sections, enter the saved provider. */
+    internal fun prepareClashNodes(nodes: List<Map<String, Any?>>): Pair<ParsedSubscription, String> =
+        clashMetadata(nodes) to ClashYamlCodec.write(mapOf("proxies" to nodes))
 
     internal fun runtimeNodes(input: String): List<Map<String, Any?>> {
         val document = ClashSubscriptionDocument.unwrap(input)
@@ -776,7 +767,7 @@ class SubscriptionPayloadParser {
 
     private fun looksLikeProxyUri(line: String): Boolean = proxyScheme(line.trim()) != null
 
-    private fun rejectHtml(payload: String) {
+    internal fun rejectHtml(payload: String) {
         if (looksLikeHtml(payload)) {
             throw SubscriptionImportException("订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接")
         }

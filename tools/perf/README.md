@@ -10,3 +10,18 @@ The script does not seed the screen or assert the visible route. Verify before e
 For subscription import, separately measure from tapping Import to last result on screen, label cold-process and cache-warm runs; use identical representative URL formats, Unicode, duplicates and 100/1k/10k-size synthetic fixtures. For search, compare from last key event to first frame containing correct final result at 512/2k/10k items; keep debounce costs inside interactive results, but exclude them in clearly labeled pure-function measurements. Check bit-for-bit or semantic output parity before timing. Use first-frame and fully-displayed startup separately, same profile state. Summarize per-run medians, P95/P99 frametimes and missed-deadline ratio on panel at 60/120Hz separately. Use repeated round-trip drain measurements for sustained CPU. Report ratios only from matched valid metrics. Device CPU load, memory and end-to-end speed are not inferred from host timings.
 
 Host Kotlin microbenchmark: from this directory, run sh fetch-compiler.sh followed by sh host-search.sh /absolute/path/to/baseline. Compiler artifacts are Maven Central coordinates pinned to the app's Compose-plugin Kotlin version; SHA-256 manifest pins the exact downloaded bytes. Do not commit downloaded jars. Only the unmodified production search function and its InstalledApp data type are compiled into the host benchmark. Input mixes ASCII, Unicode, hits and misses; prebuilt records, warm HotSpot and an empty cancellation callback explicitly exclude app loading, UI, debounce, JNI conversion and index construction. Host baseline averages are per query over fixed mixed batches (median of 51 batch averages), not per-query latency percentiles. Rust candidate comparison must use precisely the same fixture and queries and include bridge/materialization cost where relevant.
+
+## Subscription preparation
+
+`SubscriptionPreparationBench.kt` benchmarks the production offline/remote preparation entry
+points on the host JVM. Give its main method a round count and one of `block`, `json`, or
+`canonical-checkpoint`. Every round imports a 256-node ordinary subscription, a 256-node inline
+collection, a 128-node fixture with a fake download callback, a 96-node offline file and a
+32-node URI list. All inputs are synthetic. Per call it records elapsed nanoseconds, allocated
+bytes and a SHA-256 of the resulting provider text, metadata, counts and format.
+Compile production sources and this file in the same Kotlin module, with the app's SnakeYAML
+and coroutine dependencies. The allocation counter needs a HotSpot JDK. Compare identical
+fixture digests and toolchains, alternate baseline/candidate within the same VM using isolated
+application class loaders, warm both, and report the median total of each five-call round.
+These measurements exclude network, encrypted persistence, the Android UI and device startup.
+Do not extrapolate them to a percentage for the entire app or a device.
