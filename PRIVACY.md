@@ -47,6 +47,8 @@ Weave stores the selected SSID, BSSID and security type locally in encrypted
 storage for that setting. It does not obtain GPS coordinates or upload the access
 point identity. Sharing pauses when Android cannot provide the complete identity.
 
+In personal-hotspot mode, a pairing QR contains a temporary proxy address and credentials. Anyone who can reach that hotspot and holds a copy can use it until expiry or revocation. A device label is a reminder, not proof of hardware identity. This QR is not the encrypted file-transfer link described below.
+
 To implement routing, the Android VPN process can access packet metadata, DNS
 requests, the local UID/package attribution of a connection, and the proxy rule
 that matched it. Weave does not upload that information to a Weave
