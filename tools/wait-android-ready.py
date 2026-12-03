@@ -13,23 +13,29 @@ def wait_ready(adb, serial, port, timeout, emulator_pid=None):
     stable = 0
     stable_pid = None
     last_state = None
+    def query(*command):
+        try:
+            result = subprocess.run([adb, "-P", str(port), "-s", serial, "shell", *command],
+                                    capture_output=True, text=True, timeout=5, check=False)
+            return result.stdout.strip() if result.returncode == 0 else ""
+        except subprocess.TimeoutExpired:
+            return ""
+
     while time.monotonic() < deadline:
         if emulator_pid is not None:
             try:
                 os.kill(emulator_pid, 0)
             except ProcessLookupError:
                 raise RuntimeError("The test emulator exited before its services became ready")
-        values = []
-        for command in (("getprop", "ro.kernel.qemu"), ("getprop", "sys.boot_completed"),
-                        ("pidof", "system_server"), ("cmd", "package", "path", "android"),
-                        ("am", "get-current-user"), ("dumpsys", "activity", "-a", "processes"),
-                        ("pidof", "system_server")):
-            try:
-                result = subprocess.run([adb, "-P", str(port), "-s", serial, "shell", *command],
-                                        capture_output=True, text=True, timeout=5, check=False)
-                values.append(result.stdout.strip() if result.returncode == 0 else "")
-            except subprocess.TimeoutExpired:
-                values.append("")
+        values = [query("getprop", "ro.kernel.qemu"), query("getprop", "sys.boot_completed")]
+        # Do not load system_server with Binder traffic while Android is cold-booting.
+        if values == ["1", "1"]:
+            values.extend(query(*command) for command in (
+                ("pidof", "system_server"), ("cmd", "package", "path", "android"),
+                ("am", "get-current-user"), ("dumpsys", "activity", "-a", "processes"),
+                ("pidof", "system_server")))
+        else:
+            values.extend([""] * 5)
         # Binder services can be published before SystemServer finishes startup.
         # sys.boot_completed can also remain set across a system_server restart.
         flags = dict(re.findall(r"\b(mProcessesReady|mSystemReady|mBooted|mBooting)=(true|false)\b", values[5]))
