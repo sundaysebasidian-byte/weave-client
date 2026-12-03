@@ -131,6 +131,8 @@ awk '
 quality_cases=(
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
   io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation
+  io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls
+  io.weave.client.core.diagnostics.LinkHistoryStorageTest#corruptHistoryIsNotConsentAndCanBeErasedBeforeRestart
   io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials
   io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected
   io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun
@@ -180,7 +182,7 @@ if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { prin
   exit 1
 fi
 quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
-"${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e class "$quality_filter" \
+"${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true -e class "$quality_filter" \
   "$component" > "$results/quality-regressions.txt" 2>&1
 grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt"
 awk -v expected="$quality_filter" '
@@ -210,3 +212,6 @@ done
 
 "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
 test -s "$results/connection-actions.png"
+
+"${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
+test -s "$results/link-history.png"
