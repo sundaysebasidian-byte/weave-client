@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
 @Composable internal fun TrafficEvidenceScreen(archive: TrafficArchive, finishPending: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val copyLanguage = LocalWeaveLanguage.current
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val currentFinish by rememberUpdatedState(finishPending)
     var state by remember(archive) { mutableStateOf<TrafficHistory?>(null) }
     var busy by remember(archive) { mutableStateOf(true) }
@@ -59,7 +61,7 @@ import kotlinx.coroutines.withContext
     }
 
     WeaveToolScreen(title = stringResource(R.string.local_traffic_title), onDismiss = onDismiss, secure = true) {
-        LazyColumn(Modifier.fillMaxSize().testTag("traffic-history-list"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        LazyColumn(Modifier.fillMaxSize().weaveScrollRefreshRate(listState).testTag("traffic-history-list"), state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("retention") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,8 +112,8 @@ import kotlinx.coroutines.withContext
             }
             if (totals.isNotEmpty()) item("copy") {
                 TextButton(onClick = {
-                    copySensitiveText(context, "Weave foreground totals", TrafficHistoryCodec.shareTotals(totals))
-                    copied = true
+                    copied = copySensitiveText(context, "Weave foreground totals", TrafficHistoryCodec.shareTotals(totals))
+                    if (!copied) android.widget.Toast.makeText(context, localizeWeaveText("无法写入剪贴板，请重试", copyLanguage), android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text(stringResource(if (copied) R.string.local_traffic_copied else R.string.local_traffic_copy), translate = false) }
             }
             if (if (axis == null) totals.isEmpty() else breakdown.isEmpty()) item("empty") {

@@ -1,6 +1,7 @@
 package io.weave.client.transfer
 
 import java.io.ByteArrayInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -84,7 +85,8 @@ object BackupCodec {
         // The ZIP directory and payload stream through AES-GCM into the caller's bounded sink.
         val output = BoundedOutput(destination, MAX_BACKUP_BYTES)
         output.write(header)
-        ZipOutputStream(CipherOutputStream(output, cipher)).use { stream ->
+        // Coalesce the small ZIP header/directory writes before invoking the cipher provider.
+        ZipOutputStream(BufferedOutputStream(CipherOutputStream(output, cipher))).use { stream ->
             val writer = OutputStreamWriter(stream, Charsets.UTF_8.newEncoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT))
             // Writer.write(String) may materialize an array the size of a whole archive entry.
@@ -185,11 +187,22 @@ object BackupCodec {
 
     /** Decode only the written prefix without making a second full copy of the entry bytes. */
     private class ArchiveTextOutput : ByteArrayOutputStream() {
-        fun decodeUtf8(): String = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(buf, 0, count))
-            .toString()
+        fun decodeUtf8(): String {
+            // Machine-generated JSON is often entirely ASCII. Check both ends first so
+            // a Unicode label late in an otherwise ASCII entry takes the normal path.
+            var left = 0
+            var right = count - 1
+            while (left <= right) {
+                if (buf[left++] < 0 || buf[right--] < 0) {
+                    return Charsets.UTF_8.newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(buf, 0, count))
+                        .toString()
+                }
+            }
+            return String(buf, 0, count, Charsets.US_ASCII)
+        }
     }
 
     private class BoundedOutput(private val sink: OutputStream, private val limit: Int) : OutputStream() {

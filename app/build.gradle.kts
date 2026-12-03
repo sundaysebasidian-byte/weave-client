@@ -28,8 +28,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 128
-        versionName = "0.4.6"
+        versionCode = 129
+        versionName = "0.4.7"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())
@@ -164,9 +164,9 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.06.00"))
-    // Keep the existing AndroidX runtime versions; SDK 37 is needed by the HTTPS client.
-    implementation("androidx.core:core:1.18.0")
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    // SDK 37 is needed by the HTTPS client.
+    implementation("androidx.core:core:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
@@ -189,7 +189,7 @@ dependencies {
     // RFC 8032 policy verification must work even when Android provides no Ed25519 JCA services.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestRuntimeOnly("androidx.test.espresso:espresso-core:3.7.0")

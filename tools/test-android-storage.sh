@@ -139,6 +139,8 @@ quality_cases=(
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
+  io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess
+  io.weave.client.ui.SensitiveClipboardAccessTest#policyDeniedClipboardDoesNotCrashOrReportSuccess
   io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal
   io.weave.client.ui.LocalEvidenceJourneyTest#resolverHistorySavesOnlyAfterAnExplicitClickAndClears
   io.weave.client.ui.LocalEvidenceJourneyTest#linkRefreshChangesOnlyLocalEvidence

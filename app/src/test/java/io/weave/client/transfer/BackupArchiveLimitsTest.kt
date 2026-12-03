@@ -53,6 +53,16 @@ class BackupArchiveLimitsTest {
         rejected { BackupCodec.decrypt(envelope(zip), password) }
     }
 
+    @Test fun `late incomplete multibyte character is not accepted after a long ASCII prefix`() {
+        val zip = archive {
+            putNextEntry(ZipEntry("settings.json"))
+            write(ByteArray(32 * 1024) { 65 })
+            write(byteArrayOf(0xe2.toByte(), 0x82.toByte()))
+            closeEntry()
+        }
+        rejected { BackupCodec.decrypt(envelope(zip), password) }
+    }
+
     @Test fun `authenticated non zip data is not accepted as an empty archive`() {
         rejected { BackupCodec.decrypt(envelope("not a zip archive".toByteArray()), password) }
     }
