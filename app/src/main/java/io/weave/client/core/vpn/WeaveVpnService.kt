@@ -70,6 +70,14 @@ class WeaveVpnService : VpnService() {
             connectivityManager = connectivityManager,
             onNetworkChanged = ::onUnderlyingNetworksChanged,
             onUnavailable = ::onUnderlyingNetworksChanged,
+            onBackupAvailable = {
+                // A new candidate may rescue an already failed connection, but is not a reason
+                // to restart a healthy tunnel with the same preferred physical network.
+                if (!shutdownRequested && lastSuccessfulRuntime != null &&
+                    (VpnRuntimeState.snapshot.value.state == ConnectionState.ERROR ||
+                        engine.state.value == ConnectionState.ERROR)
+                ) scheduleOutboundRecovery()
+            },
             onPathChanged = { network ->
                 serviceScope.launch {
                     if (!shutdownRequested && preferredUnderlyingNetwork == network) {
