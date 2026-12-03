@@ -9,6 +9,22 @@ import org.junit.Test
 class VpnRuntimeStateTest {
     @After fun reset() { VpnRuntimeState.update(ConnectionState.DISCONNECTED) }
 
+    @Test fun `generic connected and a rollback cannot confirm a newly saved grant`() {
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        VpnRuntimeState.reportGrantReceipts(setOf("candidate"))
+        assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
+        VpnRuntimeState.update(ConnectionState.CONNECTED)
+        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
+        VpnRuntimeState.update(ConnectionState.CONNECTED)
+        assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
+        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        assertFalse("candidate" in VpnRuntimeState.snapshot.value.configuredGrantReceipts)
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
+    }
+
     @Test fun `tunnel start is not reachability evidence`() {
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         VpnRuntimeState.update(ConnectionState.CONNECTING)
