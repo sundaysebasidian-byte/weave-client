@@ -248,36 +248,39 @@ internal fun ShareGrantDialog(
                         }
                     }
                     items(active, key = LanShareGrant::user) { grant ->
-                        Column {
-                            val shortId = "#" + grant.user.substringAfter('-').take(8)
-                            Text(listOf(grant.label, shortId).filter(String::isNotEmpty).joinToString(" · "),
-                                fontWeight = FontWeight.SemiBold, translate = false)
-                            val rawName = grant.node?.let(names::get)
-                            val displayName = remember(rawName) { rawName?.let(NodeDisplayName::core) }
-                            Text(grant.groupId?.let { groupNames[it] ?: copy("策略组引用的节点已不存在") }
-                                ?: displayName ?: copy("自动选择"), translate = false)
-                            val remaining = (grant.expiresAtMs - now + 999) / 1_000
-                            Text("$remaining s · ${Formatter.formatShortFileSize(context, grant.maxBytesPerSec.toLong())}/s",
-                                translate = false)
-                            Row {
-                                TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
-                                    enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
-                                TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
-                                TextButton(onClick = {
-                                    change {
-                                        // Commit first so a restart or returning gateway cannot restore this grant.
-                                        withContext(Dispatchers.IO) {
-                                            ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
+                        androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
+                            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                val shortId = "#" + grant.user.substringAfter('-').take(8)
+                                Text(listOf(grant.label, shortId).filter(String::isNotEmpty).joinToString(" · "),
+                                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, translate = false)
+                                val rawName = grant.node?.let(names::get)
+                                val displayName = remember(rawName) { rawName?.let(NodeDisplayName::core) }
+                                Text(grant.groupId?.let { groupNames[it] ?: copy("策略组引用的节点已不存在") }
+                                    ?: displayName ?: copy("自动选择"), translate = false, color = MaterialTheme.colorScheme.primary)
+                                val remaining = (grant.expiresAtMs - now + 999) / 1_000
+                                Text("$remaining s · ${Formatter.formatShortFileSize(context, grant.maxBytesPerSec.toLong())}/s",
+                                    translate = false, style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                FlowRow {
+                                    TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
+                                        enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
+                                    TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
+                                    TextButton(onClick = {
+                                        change {
+                                            // Commit first so a restart or returning gateway cannot restore this grant.
+                                            withContext(Dispatchers.IO) {
+                                                ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
+                                            }
+                                            if (selected == grant.user) selected = null
+                                            try {
+                                                if (runtimeActive && !api.revokeSharedGrant(grant.user)) failed = true
+                                            } finally {
+                                                WeaveVpnService.reloadIfRunning(app)
+                                            }
                                         }
-                                        if (selected == grant.user) selected = null
-                                        try {
-                                            if (runtimeActive && !api.revokeSharedGrant(grant.user)) failed = true
-                                        } finally {
-                                            WeaveVpnService.reloadIfRunning(app)
-                                        }
+                                    }, enabled = epoch != null && !busy && resumed) {
+                                        Text(if (hotspotOnly) stringResource(R.string.share_revoke) else copy("删除"), translate = false)
                                     }
-                                }, enabled = epoch != null && !busy && resumed) {
-                                    Text(if (hotspotOnly) stringResource(R.string.share_revoke) else copy("删除"), translate = false)
                                 }
                             }
                         }

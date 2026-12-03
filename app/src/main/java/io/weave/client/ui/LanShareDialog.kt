@@ -217,7 +217,7 @@ internal fun LanProxySharingDialog(
                 LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
                     modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min = WeaveUiTokens.minTouchTarget), verticalAlignment = Alignment.CenterVertically) {
                             Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             WeaveSwitch(enabled, onToggle)
                         }
@@ -238,8 +238,15 @@ internal fun LanProxySharingDialog(
                             address == null -> R.string.share_wait_ip
                             else -> R.string.share_address_ready
                         }
-                        Text(stringResource(status), translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                        val tone = when (status) {
+                            R.string.share_address_ready -> WeaveStatusTone.PROGRESS
+                            R.string.share_off, R.string.local_link_reading -> WeaveStatusTone.NEUTRAL
+                            else -> WeaveStatusTone.CAUTION
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
+                            if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                     if (page == 0 && Build.VERSION.SDK_INT >= 36 && trustsLoaded && !enabled && !trust.restricted) item {
                         androidx.compose.material3.Button(onClick = {
@@ -364,40 +371,48 @@ internal fun LanProxySharingDialog(
                             TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
                         }
                         item {
-                            Text("实时连接", fontWeight = FontWeight.Bold)
-                            if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                            if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (devices?.isEmpty() == true) Text("暂无连接")
-                            if (!deviceReadFailed && devices == null) Text("等待连接数据")
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("实时连接", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    devices?.takeIf { it.isNotEmpty() }?.let { WeaveCountBadge(it.size.toString(), translate = false) }
+                                }
+                                if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                                if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (devices?.isEmpty() == true) Text("暂无连接")
+                                if (!deviceReadFailed && devices == null) Text("等待连接数据")
+                            }
                         }
                         items(devices.orEmpty(), key = { it.key.listKey }) { device ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
-                                    device.key.grantLabel).joinToString(" · ")
-                                Text(source, translate = false, style = MaterialTheme.typography.titleSmall)
-                                Text("↳ Weave → ${device.exits.joinToString(" / ").ifEmpty { "—" }}", translate = false,
-                                    color = MaterialTheme.colorScheme.primary)
-                                val configuration = LocalResources.current.configuration
-                                val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                                val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
-                                val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
-                                Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false)
-                                TextButton(enabled = !disconnecting, onClick = {
-                                    disconnecting = true
-                                    failed = false
-                                    scope.launch {
-                                        try {
-                                            failed = !api.disconnectSharedDevice(device.key)
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            failed = true
-                                        } finally {
-                                            disconnecting = false
+                            androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
+                                        device.key.grantLabel).joinToString(" · ")
+                                    Text(source, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text("↳ Weave → ${device.exits.joinToString(" / ").ifEmpty { "—" }}", translate = false,
+                                        color = MaterialTheme.colorScheme.primary)
+                                    val configuration = LocalResources.current.configuration
+                                    val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                    val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
+                                    val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
+                                    Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false,
+                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(enabled = !disconnecting, onClick = {
+                                        disconnecting = true
+                                        failed = false
+                                        scope.launch {
+                                            try {
+                                                failed = !api.disconnectSharedDevice(device.key)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                failed = true
+                                            } finally {
+                                                disconnecting = false
+                                            }
                                         }
-                                    }
-                                }) { Text("断开") }
+                                    }) { Text("断开") }
+                                }
                             }
                         }
                     }

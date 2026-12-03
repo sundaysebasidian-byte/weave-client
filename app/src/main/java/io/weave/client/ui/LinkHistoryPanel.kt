@@ -1,8 +1,6 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -15,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -46,7 +43,8 @@ internal fun LinkHistoryContent(state: LinkHistoryView, enable: (Boolean) -> Uni
     Column(Modifier.fillMaxWidth().testTag("link-history"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.link_history_scope), style = MaterialTheme.typography.bodySmall)
         if (!state.loaded) {
-            Text(stringResource(R.string.local_link_reading)); return@Column
+            WeaveStateBlock(stringResource(R.string.local_link_reading), loading = true, translate = false)
+            return@Column
         }
         if (state.loadError) {
             Text(stringResource(R.string.link_history_read_error), color = MaterialTheme.colorScheme.error)
@@ -71,17 +69,17 @@ internal fun LinkHistoryContent(state: LinkHistoryView, enable: (Boolean) -> Uni
         }
         val rows = state.entries
         if (rows.isEmpty()) {
-            Text(stringResource(R.string.link_history_empty)); return@Column
+            WeaveStateBlock(stringResource(R.string.link_history_empty), translate = false)
+            return@Column
         }
         val counts = remember(rows) { rows.groupingBy { it.transport }.eachCount().entries.sortedByDescending { it.value } }
         Text(stringResource(R.string.link_history_counts), style = MaterialTheme.typography.titleSmall)
         for ((kind, count) in counts) {
             val name = stringResource(linkName(kind))
-            Text(stringResource(R.string.link_history_count, name, count), Modifier.testTag("link-history-count-" + kind.name),
-                style = MaterialTheme.typography.bodySmall)
-            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)) {
-                Box(Modifier.fillMaxWidth(count.toFloat() / rows.size).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.link_history_count, name, count), Modifier.testTag("link-history-count-" + kind.name),
+                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                WeaveMeterBar(count.toFloat() / rows.size, Modifier.fillMaxWidth(), height = 6.dp)
             }
         }
         Text(stringResource(R.string.link_history_timeline), style = MaterialTheme.typography.titleSmall)
