@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">连接历史</string>
+    <string name="link_history_scope">仅在 Weave 位于前台时，记录默认网络类型和安卓联网验证状态的变化。不记录 Wi-Fi 名称、IP 或访问内容。关闭即清空；使用时仅保留近 7 天内最多 64 次变化。</string>
+    <string name="link_history_switch">在本机记录</string>
+    <string name="link_history_read_error">无法读取或保存记录。可重试，或清除数据并关闭记录。</string>
+    <string name="link_history_disable_clear">清除并关闭</string>
+    <string name="link_history_unavailable">安卓暂未报告当前网络。下方旧记录不代表当前状态。</string>
+    <string name="link_history_empty">还没有记录。</string>
+    <string name="link_history_counts">各网络类型的记录次数</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">最近记录</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">已验证联网</string>
+    <string name="link_history_no">未验证联网</string>
+    <string name="link_history_unknown">无验证信息</string>
+    <string name="link_history_newer">更新记录</string>
+    <string name="link_history_older">更早记录</string>
+    <string name="link_history_wifi">Wi-Fi</string>
+    <string name="link_history_cell">移动数据</string>
+    <string name="link_history_ethernet">以太网</string>
+    <string name="link_history_multiple">多种网络</string>
+    <string name="link_history_vpn_only">VPN（底层网络未知）</string>
+    <string name="link_history_other">其他网络</string>
+    <string name="link_history_no_default">无默认网络</string>
+    <string name="link_history_boundary">图表统计本机记录次数，不代表流量或在线时长；Weave 无法查看网络管理方的日志。</string>
+</resources>

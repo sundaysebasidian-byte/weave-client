@@ -2,7 +2,7 @@
 
 **[简体中文（主要阅读版本）](PRIVACY.zh-CN.md)** · English
 
-Last updated: 2026-11-23
+Last updated: 2026-12-03
 
 This notice describes the local-first Android client in this repository. A
 distributor that changes Weave, adds analytics, or operates a hosted service
@@ -33,6 +33,8 @@ the VPN disclosure acknowledgement are stored locally and excluded from Android
 backup.
 
 Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
+
+Optional **Network & privacy → Link history** records only while Weave is visible. Each state change stores the minute, the default network type Android reports (such as Wi-Fi or mobile) and whether Android validated connectivity. No SSID, BSSID, IP, domain, packet contents, location, or Wi-Fi scan is collected for this history. The chart counts observations, not traffic or time online; it cannot show what a network operator logs. At most 64 entries are kept in app-private no-backup storage, with entries older than seven days pruned on use. Nothing is sent. Clear the entries or turn recording off to erase the archive.
 
 Live QR scanning requests the camera only after the user chooses Scan. Camera frames are
 decoded on the device, are not photographed or saved, and are not uploaded. Analysis stops

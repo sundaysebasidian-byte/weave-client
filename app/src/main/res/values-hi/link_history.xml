@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">कनेक्शन इतिहास</string>
+    <string name="link_history_scope">Weave स्क्रीन पर खुला होने पर केवल डिफ़ॉल्ट नेटवर्क के प्रकार और Android की कनेक्टिविटी जाँच में बदलाव दर्ज होते हैं। नेटवर्क के नाम, IP पते या ब्राउज़िंग गतिविधि दर्ज नहीं होती। बंद करने पर इतिहास मिट जाता है। उपयोग करते समय पिछले 7 दिनों के अधिकतम 64 बदलाव रखे जाते हैं।</string>
+    <string name="link_history_switch">इस डिवाइस पर दर्ज करें</string>
+    <string name="link_history_read_error">इतिहास उपलब्ध नहीं है। फिर कोशिश करें या इतिहास मिटाकर रिकॉर्डिंग बंद करें।</string>
+    <string name="link_history_disable_clear">मिटाएँ और बंद करें</string>
+    <string name="link_history_unavailable">Android वर्तमान नेटवर्क की जानकारी नहीं दे पाया। पुरानी प्रविष्टियाँ वर्तमान स्थिति नहीं दिखातीं।</string>
+    <string name="link_history_empty">अभी कोई रिकॉर्ड नहीं है।</string>
+    <string name="link_history_counts">नेटवर्क प्रकार के अनुसार रिकॉर्ड</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">हाल के रिकॉर्ड</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">सत्यापित</string>
+    <string name="link_history_no">सत्यापित नहीं</string>
+    <string name="link_history_unknown">उपलब्ध नहीं</string>
+    <string name="link_history_newer">नए रिकॉर्ड</string>
+    <string name="link_history_older">पुराने रिकॉर्ड</string>
+    <string name="link_history_wifi">वाई-फ़ाई</string>
+    <string name="link_history_cell">मोबाइल डेटा</string>
+    <string name="link_history_ethernet">ईथरनेट</string>
+    <string name="link_history_multiple">एक से अधिक प्रकार</string>
+    <string name="link_history_vpn_only">VPN · मूल नेटवर्क अज्ञात</string>
+    <string name="link_history_other">अन्य नेटवर्क</string>
+    <string name="link_history_no_default">कोई डिफ़ॉल्ट नेटवर्क नहीं</string>
+    <string name="link_history_boundary">बार केवल रिकॉर्ड की संख्या दिखाते हैं, डेटा मात्रा या ऑनलाइन समय नहीं। Weave नेटवर्क ऑपरेटर के लॉग नहीं देख सकता।</string>
+</resources>

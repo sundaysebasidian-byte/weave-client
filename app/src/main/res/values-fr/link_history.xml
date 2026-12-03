@@ -1,0 +1,26 @@
+<resources>
+    <string name="link_history_title">Historique réseau</string>
+    <string name="link_history_scope">Lorsque Weave est visible, seuls les changements de type de réseau par défaut et de validation par Android sont conservés. Aucun nom de réseau, adresse IP ou contenu consulté. La désactivation efface cet historique. À chaque utilisation, seuls les 64 derniers changements sur 7 jours sont conservés.</string>
+    <string name="link_history_switch">Enregistrer sur cet appareil</string>
+    <string name="link_history_read_error">Historique indisponible. Réessayez ou effacez-le et désactivez l’enregistrement.</string>
+    <string name="link_history_disable_clear">Effacer et désactiver</string>
+    <string name="link_history_unavailable">Android ne signale pas le réseau actuel. Les anciennes entrées ne sont pas des mesures en direct.</string>
+    <string name="link_history_empty">Aucune observation.</string>
+    <string name="link_history_counts">Observations par type de réseau</string>
+    <string name="link_history_count">%1$s · %2$d</string>
+    <string name="link_history_timeline">Observations récentes</string>
+    <string name="link_history_entry">%1$s · %2$s · %3$s</string>
+    <string name="link_history_yes">Validé</string>
+    <string name="link_history_no">Non validé</string>
+    <string name="link_history_unknown">Indisponible</string>
+    <string name="link_history_newer">Plus récentes</string>
+    <string name="link_history_older">Plus anciennes</string>
+    <string name="link_history_wifi">Wi-Fi</string>
+    <string name="link_history_cell">Données mobiles</string>
+    <string name="link_history_ethernet">Ethernet</string>
+    <string name="link_history_multiple">Plusieurs types</string>
+    <string name="link_history_vpn_only">VPN · réseau sous-jacent inconnu</string>
+    <string name="link_history_other">Autre réseau</string>
+    <string name="link_history_no_default">Aucun réseau par défaut</string>
+    <string name="link_history_boundary">Les barres comptent des observations, pas le trafic ni le temps de connexion. Weave ne peut pas consulter les journaux de l’opérateur.</string>
+</resources>
