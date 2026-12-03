@@ -593,8 +593,9 @@ class WeaveVpnService : VpnService() {
                     // the native core a clean boundary before the new TUN starts.
                     engine.stop()
                     uidAttributionCache.clear()
-                    launchPreparedRuntime(runtime)
-                    Result.success(Unit)
+                    val current = NetworkRecoveryPolicy.runtimeForRetry(runtime, runtime.lanSharing || runtime.sharePolicy.restricted, ::prepareCurrentRuntime)
+                    launchPreparedRuntime(current)
+                    Result.success(current)
                 } catch (cancelled: CancellationException) {
                     finishOperation()
                     throw cancelled
@@ -606,8 +607,10 @@ class WeaveVpnService : VpnService() {
                     return@launch
                 }
 
-                if (result.isSuccess) {
-                    publishConnected(runtime, "网络已恢复，代理已重新连接", tunGeneration)
+                val recovered = result.getOrNull()
+                if (recovered != null) {
+                    lastSuccessfulRuntime = recovered
+                    publishConnected(recovered, "网络已恢复，代理已重新连接", tunGeneration)
                     finishOperation()
                     return@launch
                 }
