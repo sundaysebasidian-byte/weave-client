@@ -13,4 +13,8 @@
     <string name="share_revoke">पहुँच रद्द करें</string>
     <string name="share_hotspot_requires_android16">केवल अपने हॉटस्पॉट पर साझा करने के लिए Android 16 या नया चाहिए। एक ही वाई-फ़ाई पर अब भी साझा कर सकते हैं।</string>
     <string name="share_hotspot_unavailable">Android से हॉटस्पॉट की जानकारी नहीं मिली। साझा करना रुका हुआ है। इस पैनल को फिर खोलें।</string>
+    <string name="share_grant_checking">जाँचा जा रहा है कि यह डिवाइस पेयर हो सकता है या नहीं…</string>
+    <string name="share_grant_not_applied">ऐक्सेस सहेजा गया है, लेकिन कनेक्शन की पुष्टि नहीं हुई है।</string>
+    <string name="share_grant_retry">फिर से लागू करें और जाँचें</string>
+    <string name="share_grant_configured">इस डिवाइस पर सेटअप हो गया है। दूसरे डिवाइस से कनेक्शन की जाँच नहीं हुई है।</string>
 </resources>

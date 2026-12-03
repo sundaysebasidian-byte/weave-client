@@ -320,7 +320,12 @@ internal fun ShareGrantDialog(
                                                 if (selected == grant.user) selected = null
                                                 if (runtimeActive && !runCatching { api.revokeSharedGrant(grant.user) }.getOrDefault(false)) {
                                                     // Do not leave an unacknowledged credential active pending a reload.
-                                                    WeaveVpnService.stop(app)
+                                                    try {
+                                                        WeaveVpnService.stop(app)
+                                                    } catch (_: IllegalStateException) {
+                                                        // UI may have gone into the background after committing the removal.
+                                                        app.stopService(android.content.Intent(app, WeaveVpnService::class.java))
+                                                    }
                                                     failed = true
                                                 } else {
                                                     WeaveVpnService.reloadIfRunning(app)

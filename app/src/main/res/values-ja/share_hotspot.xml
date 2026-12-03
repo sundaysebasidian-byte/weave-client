@@ -13,4 +13,8 @@
     <string name="share_revoke">アクセスを取り消す</string>
     <string name="share_hotspot_requires_android16">自分のテザリングだけで共有するには Android 16 以降が必要です。同じ Wi-Fi 内での共有は引き続き使えます。</string>
     <string name="share_hotspot_unavailable">Android からテザリング情報を取得できないため、共有を一時停止しました。この画面を開き直してください。</string>
+    <string name="share_grant_checking">このデバイスをペアリングできるか確認中…</string>
+    <string name="share_grant_not_applied">アクセス権は保存されましたが、接続はまだ確認されていません。</string>
+    <string name="share_grant_retry">再適用して確認</string>
+    <string name="share_grant_configured">このデバイスでの設定は完了しました。他のデバイスからの接続はテストしていません。</string>
 </resources>

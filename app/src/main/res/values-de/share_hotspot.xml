@@ -13,4 +13,8 @@
     <string name="share_revoke">Zugriff entziehen</string>
     <string name="share_hotspot_requires_android16">Freigabe nur am Hotspot erfordert Android 16 oder neuer. Im selben WLAN ist die Freigabe weiterhin möglich.</string>
     <string name="share_hotspot_unavailable">Android liefert keine Hotspot-Daten. Die Freigabe bleibt pausiert. Öffne das Fenster erneut.</string>
+    <string name="share_grant_checking">Kopplung dieses Geräts wird geprüft…</string>
+    <string name="share_grant_not_applied">Zugriff gespeichert, Verbindung noch nicht bestätigt.</string>
+    <string name="share_grant_retry">Erneut anwenden und prüfen</string>
+    <string name="share_grant_configured">Auf diesem Gerät eingerichtet. Die Verbindung von einem anderen Gerät wurde nicht getestet.</string>
 </resources>

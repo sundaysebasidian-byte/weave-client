@@ -33,7 +33,14 @@ class HotspotScopedGrantsTest {
                     .mapTo(mutableSetOf()) { ConfiguredGrant.receipt(fixture, it.user, it.password) } else emptySet()
                 if (hotspot) assertEquals(expected, built.configuredGrantReceipts)
                 MihomoEngineAdapter(app).validate(built.yaml).getOrThrow()
-                return ClashYamlCodec.read(built.yaml)
+                val parsed = ClashYamlCodec.read(built.yaml)
+                val listeners = parsed["listeners"] as? List<*> ?: emptyList<Any?>()
+                val actual = listeners.filterIsInstance<Map<*, *>>()
+                    .filter { (it["port"] as? Number)?.toInt() == LanShareGrantStore.PORT }
+                    .flatMap { (it["users"] as? List<*>).orEmpty() }.filterIsInstance<Map<*, *>>()
+                    .mapTo(mutableSetOf()) { it["username"] as String }
+                assertEquals(actual, built.installedShareGrantUsers)
+                return parsed
             }
             val live = config(listOf(fixture), true)
             assertEquals(false, live["allow-lan"])

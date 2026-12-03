@@ -13,4 +13,8 @@
     <string name="share_revoke">Отозвать доступ</string>
     <string name="share_hotspot_requires_android16">Общий доступ только через свою точку доступа требует Android 16 или новее. В одной сети Wi-Fi он по-прежнему доступен.</string>
     <string name="share_hotspot_unavailable">Android не предоставил сведения о точке доступа. Общий доступ приостановлен. Попробуйте открыть панель ещё раз.</string>
+    <string name="share_grant_checking">Проверяем, можно ли связать это устройство…</string>
+    <string name="share_grant_not_applied">Доступ сохранён, но подключение ещё не подтверждено.</string>
+    <string name="share_grant_retry">Применить снова и проверить</string>
+    <string name="share_grant_configured">На этом устройстве всё настроено. Подключение с другого устройства не проверялось.</string>
 </resources>

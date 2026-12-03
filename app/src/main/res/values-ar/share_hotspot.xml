@@ -13,4 +13,8 @@
     <string name="share_revoke">إلغاء صلاحية الوصول</string>
     <string name="share_hotspot_requires_android16">تتطلب المشاركة عبر نقطة الاتصال الشخصية وحدها أندرويد 16 أو أحدث. ما زالت المشاركة عبر شبكة واي فاي نفسها متاحة.</string>
     <string name="share_hotspot_unavailable">لم يوفّر أندرويد معلومات نقطة الاتصال. تظل المشاركة متوقفة مؤقتًا. حاول فتح هذه اللوحة مجددًا.</string>
+    <string name="share_grant_checking">جارٍ التحقق من إمكانية إقران هذا الجهاز…</string>
+    <string name="share_grant_not_applied">تم حفظ إذن الوصول، لكن لم يتأكد الاتصال بعد.</string>
+    <string name="share_grant_retry">إعادة التطبيق والتحقق</string>
+    <string name="share_grant_configured">تم الإعداد على هذا الجهاز. لم يُختبر الاتصال من جهاز آخر.</string>
 </resources>

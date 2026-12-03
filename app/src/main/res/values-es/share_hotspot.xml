@@ -13,4 +13,8 @@
     <string name="share_revoke">Revocar acceso</string>
     <string name="share_hotspot_requires_android16">Compartir solo en tu punto de acceso requiere Android 16 o posterior. Puedes seguir compartiendo en la misma red Wi-Fi.</string>
     <string name="share_hotspot_unavailable">Android no ha facilitado los datos del punto de acceso. La conexión compartida sigue en pausa. Vuelve a abrir este panel.</string>
+    <string name="share_grant_checking">Comprobando si este dispositivo se puede vincular…</string>
+    <string name="share_grant_not_applied">Acceso guardado, pero la conexión no está confirmada.</string>
+    <string name="share_grant_retry">Volver a aplicar y comprobar</string>
+    <string name="share_grant_configured">Configurado en este dispositivo. No se ha probado la conexión desde otro dispositivo.</string>
 </resources>
