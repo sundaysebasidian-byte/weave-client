@@ -122,6 +122,21 @@ class SubscriptionPreparationTest {
         assertEquals(prepared.second, parser.parse(prepared.first))
     }
 
+    @Test fun `inline collection override cannot introduce shared aliases into stored nodes`() = runBlocking<Unit> {
+        // Preserve the original storage representation even for unconventional override values.
+        val manifest = """proxy-providers:
+            |  local:
+            |    type: inline
+            |    payload: [{name: a, type: http}, {name: b, type: http}]
+            |    override: {udp: [true]}
+            """.trimMargin()
+        val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = { error("No fetch") }), parser)
+        val saved = pipeline.prepare(manifest, "https://fixture.example/root")
+        val expected = "proxies:\n" + listOf("a", "b").joinToString("") { "- name: $it\n  type: http\n  udp:\n  - true\n" }
+        assertEquals(expected, saved.first)
+        assertEquals(parser.parse(expected), saved.second)
+    }
+
     @Test fun `canonical checkpoint and source with discarded controls have identical reopened node metadata`() = runBlocking<Unit> {
         val pipeline = SubscriptionPreparation(ClashProviderResolver(fetch = { error("No network") }), parser)
         val canonical = "proxies:\n- name: Oslo\n  type: http\n  server: fixture.example\n  port: 80\n"

@@ -30,18 +30,9 @@ internal class SubscriptionPreparation(private val resolver: ClashProviderResolv
         }
         val expanded = if (source != null && root != null) resolver.expand(root, document, source) else null
         val nodes = expanded?.nodes ?: root?.takeIf { it.containsKey("proxies") }?.let(ClashYamlCodec::nodes)
-        val (parsed, normalized) = when {
-            // Distinct overrides on a reused child can make the writer emit YAML aliases. Retain
-            // the bounded alias expansion and independent persisted objects of the original pipeline.
-            expanded?.reusedChild == true -> {
-                val intermediate = ClashYamlCodec.write(mapOf("proxies" to expanded.nodes))
-                parser.prepareClashNodes(ClashYamlCodec.nodes(ClashYamlCodec.read(intermediate)))
-            }
-            nodes != null -> parser.prepareClashNodes(nodes)
-            else -> {
-                val metadata = parser.parse(input)
-                metadata to parser.normalizeForMihomo(input, metadata)
-            }
+        val (parsed, normalized) = if (nodes != null) parser.prepareClashNodes(nodes, expanded != null) else {
+            val metadata = parser.parse(input)
+            metadata to parser.normalizeForMihomo(input, metadata)
         }
         // Exports/checkpoints often already are our exact canonical text. Only reuse the
         // bounded source parse if the writer produced character-for-character identical data.

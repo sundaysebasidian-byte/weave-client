@@ -112,8 +112,21 @@ class SubscriptionPayloadParser {
         }
 
     /** Only actual node objects, never source control-plane sections, enter the saved provider. */
-    internal fun prepareClashNodes(nodes: List<Map<String, Any?>>): Pair<ParsedSubscription, String> =
-        clashMetadata(nodes) to ClashYamlCodec.write(mapOf("proxies" to nodes))
+    internal fun prepareClashNodes(
+        nodes: List<Map<String, Any?>>, materialized: Boolean,
+    ): Pair<ParsedSubscription, String> {
+        val metadata = clashMetadata(nodes)
+        var emittedAnchor = false
+        fun noteAnchor() { emittedAnchor = true }
+        val payload = ClashYamlCodec.write(mapOf("proxies" to nodes), if (materialized) ::noteAnchor else null)
+        if (emittedAnchor) {
+            // A repeated child or an override may share collection objects. Expand actual
+            // serialized aliases using the original bounded reader, then write independent data.
+            val detached = ClashYamlCodec.nodes(ClashYamlCodec.read(payload))
+            return clashMetadata(detached) to ClashYamlCodec.write(mapOf("proxies" to detached))
+        }
+        return metadata to payload
+    }
 
     internal fun runtimeNodes(input: String): List<Map<String, Any?>> {
         val document = ClashSubscriptionDocument.unwrap(input)

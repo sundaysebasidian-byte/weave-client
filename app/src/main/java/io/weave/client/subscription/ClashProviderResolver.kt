@@ -31,8 +31,6 @@ internal class ClashProviderResolver(
         val rootNodes: Int,
         val providerNodes: Int,
         val collections: Int,
-        // Reusing a downloaded child with different overrides may share nested map/list objects.
-        val reusedChild: Boolean,
     )
 
     suspend fun resolve(input: String, source: String): String {
@@ -53,7 +51,6 @@ internal class ClashProviderResolver(
         val output = ClashYamlCodec.nodes(root).toMutableList()
         val rootCount = output.size
         val downloaded = mutableMapOf<URI, List<Map<String, Any?>>>()
-        var reusedChild = false
         var remainingBytes = MAX_TOTAL_BYTES - (utf8SizeUpTo(document, MAX_TOTAL_BYTES)
             ?: throw SubscriptionImportException("节点集合总大小超过限制"))
 
@@ -79,7 +76,6 @@ internal class ClashProviderResolver(
                         .getOrElse { throw SubscriptionImportException("节点集合地址格式无效") }
                     val uri = urlPolicy.validate(resolved)
                     requireImport(uri.toString() != source, "节点集合不能引用订阅自身")
-                    if (uri in downloaded) reusedChild = true
                     downloaded.getOrPut(uri) {
                         val response = fetch(uri.toString())
                         remainingBytes -= utf8SizeUpTo(response.body, remainingBytes)
@@ -125,7 +121,6 @@ internal class ClashProviderResolver(
             uniqueRoot.size,
             uniqueAll.size - uniqueRoot.size,
             providers.size,
-            reusedChild,
         )
     }
 
@@ -144,7 +139,7 @@ internal class ClashProviderResolver(
 
 /** Data-only YAML with bounded aliases/depth/expansion and no reflective deserialization. */
 internal object ClashYamlCodec {
-    private fun yaml(): Yaml {
+    private fun yaml(onAnchor: (() -> Unit)? = null): Yaml {
         val loader = LoaderOptions().apply {
             isAllowDuplicateKeys = false
             // A large legitimate subscription can merge the same defaults into hundreds of
@@ -156,6 +151,13 @@ internal object ClashYamlCodec {
         val dumper = DumperOptions().apply {
             defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
             isAllowUnicode = true
+            if (onAnchor != null) {
+                val standard = anchorGenerator
+                anchorGenerator = org.yaml.snakeyaml.serializer.AnchorGenerator { node ->
+                    onAnchor()
+                    standard.nextAnchor(node)
+                }
+            }
         }
         val resolver = object : Resolver() {
             override fun addImplicitResolvers() {
@@ -274,5 +276,5 @@ internal object ClashYamlCodec {
         return list.map { it as? Map<String, Any?> ?: throw SubscriptionImportException("节点字段格式无效") }
     }
 
-    fun write(value: Map<String, Any?>): String = yaml().dump(value)
+    fun write(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String = yaml(onAnchor).dump(value)
 }
