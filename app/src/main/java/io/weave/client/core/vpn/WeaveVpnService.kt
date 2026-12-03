@@ -708,6 +708,7 @@ class WeaveVpnService : VpnService() {
                     ConnectionState.CONNECTED,
                     "新配置未通过校验，已继续使用原连接：${safeError(error)}",
                 )
+                reportAppliedGrants(tunGeneration, previous)
                 reportInstalledTunMode(tunGeneration, retainedIpMode.takeIf { preferredUnderlyingNetwork != null })
                 return
             }
@@ -937,6 +938,12 @@ class WeaveVpnService : VpnService() {
         if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
     }
 
+    private fun reportAppliedGrants(generation: Long, prepared: PreparedRuntime) = synchronized(lifecycleLock) {
+        if (!shutdownRequested && generation == commandGeneration) {
+            VpnRuntimeState.reportGrantReceipts(prepared.assembled.configuredGrantReceipts)
+        }
+    }
+
     private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long) {
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
@@ -950,6 +957,7 @@ class WeaveVpnService : VpnService() {
         VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
             io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK else io.weave.client.domain.NetworkPathStatus.TUN_READY)
         reportInstalledTunMode(tunGeneration, prepared.ipMode)
+        reportAppliedGrants(tunGeneration, prepared)
     }
 
     private fun notifyStatus(status: String, speed: String? = null) {

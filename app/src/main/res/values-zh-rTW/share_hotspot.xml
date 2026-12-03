@@ -13,4 +13,8 @@
     <string name="share_revoke">撤銷授權</string>
     <string name="share_hotspot_requires_android16">僅限熱點分享需要 Android 16 以上；仍可在同一 Wi-Fi 內分享。</string>
     <string name="share_hotspot_unavailable">系統未提供熱點資訊，分享已暫停。可重新開啟面板再試。</string>
+    <string name="share_grant_checking">正在確認此裝置能否配對…</string>
+    <string name="share_grant_not_applied">授權已儲存，但連線尚未確認。</string>
+    <string name="share_grant_retry">重新套用並檢查</string>
+    <string name="share_grant_configured">此裝置已套用設定，尚未驗證其他裝置能否連線。</string>
 </resources>

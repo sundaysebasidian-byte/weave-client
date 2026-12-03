@@ -39,6 +39,7 @@ internal object CoreIpc {
     private const val KEY_MESSAGE = "message"
     private const val KEY_PATH = "path"
     private const val KEY_TUN_IP_MODE = "tun_ip_mode"
+    private const val KEY_GRANT_RECEIPTS = "configured_grants"
     private const val KEY_ITEMS = "items"
     private const val HEALTH_NAMES = "names"
     private const val HEALTH_PROTOCOLS = "protocols"
@@ -51,6 +52,7 @@ internal object CoreIpc {
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
         putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
+        if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
         putLockdown(lockdown)
     }
 
@@ -59,6 +61,7 @@ internal object CoreIpc {
         message = bundle.getString(KEY_MESSAGE),
         revision = bundle.getLong(KEY_REVISION),
         pathStatus = enumValue(bundle.getString(KEY_PATH), NetworkPathStatus.INACTIVE),
+        configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
         installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
     )
 

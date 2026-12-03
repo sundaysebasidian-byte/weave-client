@@ -1,6 +1,7 @@
 package io.weave.client.core.vpn
 
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.core.share.ConfiguredGrant
 import io.weave.client.BuildConfig
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.engine.MihomoEngineAdapter
@@ -28,6 +29,9 @@ class HotspotScopedGrantsTest {
             suspend fun config(addresses: List<String>?, hotspot: Boolean): Map<String, Any?> {
                 val built = assembler.assemble(emptyList(), RoutingMode.DIRECT,
                     networkPreferences = NetworkPreferences(lanSharing = true), trustedShareAddresses = addresses, hotspotOnlyShare = hotspot)
+                val expected = if (hotspot && fixture in addresses.orEmpty()) store.active().filter { it.hotspotAddress == fixture }
+                    .mapTo(mutableSetOf()) { ConfiguredGrant.receipt(fixture, it.user, it.password) } else emptySet()
+                if (hotspot) assertEquals(expected, built.configuredGrantReceipts)
                 MihomoEngineAdapter(app).validate(built.yaml).getOrThrow()
                 return ClashYamlCodec.read(built.yaml)
             }

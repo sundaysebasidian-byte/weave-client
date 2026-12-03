@@ -44,6 +44,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.core.diagnostics.CoreApi
+import io.weave.client.core.share.confirmLocalGrant
+import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.LanShareGrant
 import io.weave.client.data.LanShareGrantStore
@@ -138,8 +140,44 @@ internal fun ShareGrantDialog(
     }
     val hasRoom = grants.count { it.expiresAtMs > now } < LanShareGrantStore.MAX_GRANTS
     val active = grants.filter { it.expiresAtMs > now && (it.hotspotAddress != null) == hotspotOnly }
+    val savedSelection = active.firstOrNull { it.user == selected }
     val canPair = connected && address != null && resumed
-    val visible = if (canPair) active.firstOrNull { it.user == selected && (!hotspotOnly || it.hotspotAddress == address) } else null
+    val requested = if (canPair) savedSelection?.takeIf { !hotspotOnly || it.hotspotAddress == address } else null
+    // A connected VPN may still be running the previous config. Never generate or render
+    // credentials merely because a reload was queued, even when reopening an existing grant.
+    val runtime by VpnRuntimeState.snapshot.collectAsState()
+    var attempt by remember { mutableStateOf(0) }
+    val receipt = remember(address, requested?.user, requested?.password) {
+        if (address != null && requested != null) io.weave.client.core.share.ConfiguredGrant.receipt(address, requested.user, requested.password) else null
+    }
+    val configured = receipt != null && receipt in runtime.configuredGrantReceipts
+    var confirmed by remember(receipt, configured, runtime.revision, attempt) { mutableStateOf(false) }
+    var checking by remember(receipt, configured, runtime.revision, attempt) { mutableStateOf(true) }
+    LaunchedEffect(receipt, configured, runtime.revision, attempt) {
+        val grant = requested ?: return@LaunchedEffect
+        val host = address ?: return@LaunchedEffect
+        if (!configured) {
+            delay(1_800)
+            checking = false
+            return@LaunchedEffect
+        }
+        if (!hotspotOnly) {
+            // Standard Wi-Fi QR describes the applied configuration, not a successful connection.
+            // This remains usable on Android 8/9, which lack VPN socket owner attribution.
+            checking = false
+            return@LaunchedEffect
+        }
+        repeat(3) { index ->
+            if (index > 0) delay(450L * index)
+            if (confirmLocalGrant(app, host, grant)) {
+                confirmed = true
+                checking = false
+                return@LaunchedEffect
+            }
+        }
+        checking = false
+    }
+    val visible = requested?.takeIf { configured && (!hotspotOnly || confirmed) && it.expiresAtMs > SystemClock.elapsedRealtime() }
     var qr by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
     val qrPayload = visible?.let { lanShareUri(checkNotNull(address), it.user to it.password, protocol, LanShareGrantStore.PORT) }
     LaunchedEffect(qrPayload) {
@@ -225,9 +263,16 @@ internal fun ShareGrantDialog(
                             enabled = !busy, translateTitle = false)
                     }
                 } else {
+                    if (savedSelection != null && visible == null) item {
+                        Text(stringResource(if (requested != null && checking) R.string.share_grant_checking else R.string.share_grant_not_applied), translate = false)
+                        if (!checking && canPair) TextButton(onClick = {
+                            attempt++
+                            change { WeaveVpnService.reload(app) }
+                        }, enabled = !busy) { Text(stringResource(R.string.share_grant_retry), translate = false) }
+                    }
                     if (visible != null) {
                         item {
-                            if (hotspotOnly) Text(stringResource(R.string.share_scan_on_other), translate = false)
+                            Text(stringResource(if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
                             Text("$address · ${LanShareGrantStore.PORT} · HTTP / SOCKS5", translate = false)
                             Text("${copy("用户名")} · ${visible.user}", translate = false)
                             Text("${copy("密码")} · ${visible.password}", translate = false)
@@ -315,9 +360,12 @@ internal fun ShareGrantDialog(
                                 hotspotAddress = if (hotspotOnly) checkNotNull(address) else null)
                         }
                     }
-                    WeaveVpnService.reload(app)
+                    // Refresh the list before dispatch: a failed dispatch must not hide the newly saved
+                    // device or invite a duplicate. Retry reapplies the same saved grant.
+                    grants = withContext(Dispatchers.IO) { store.active() }
                     selected = grant.user
                     edits = false
+                    WeaveVpnService.reload(app)
                 }
             }) { Text(if (hotspotOnly) stringResource(R.string.share_make_code) else copy("保存"), translate = false) }
         },

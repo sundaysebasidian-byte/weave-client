@@ -39,6 +39,7 @@ data class AssembledMihomoConfig(
     val requiredNodeGroups: Set<String>,
     /** Identities in this exact private runtime config, never passwords. */
     val installedShareGrantUsers: Set<String> = emptySet(),
+    val configuredGrantReceipts: Set<String> = emptySet(),
 )
 
 /**
@@ -243,6 +244,7 @@ class MihomoConfigAssembler(
         val localRules = io.weave.client.routing.LocalRuleCompiler.compile(localDraft, ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId })
 
         val requiredNodeGroups = linkedSetOf<String>()
+        val grantReceipts = mutableSetOf<String>()
         val yaml = buildString {
             appendLine("mode: rule")
             // Mihomo warning logs can include host/SNI context from failed dials. Keep only
@@ -285,7 +287,10 @@ class MihomoConfigAssembler(
                     if (shareGrants.isNotEmpty()) {
                         addListeners(if (restrictedShare) "weave-share-trusted-grants" else "weave-share-grants", LanShareGrantStore.PORT) { address ->
                             shareGrants.filter { !hotspotOnlyShare || it.hotspotAddress == address }
-                                .map { mapOf("username" to it.user, "password" to it.password) }
+                                .map {
+                                    grantReceipts += io.weave.client.core.share.ConfiguredGrant.receipt(address, it.user, it.password)
+                                    mapOf("username" to it.user, "password" to it.password)
+                                }
                         }
                     }
                 }
@@ -577,7 +582,7 @@ class MihomoConfigAssembler(
             rules.forEach { appendLine("  - ${yamlString(it)}") }
         }
 
-        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups, shareGrants.mapTo(mutableSetOf()) { it.user })
+        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups, shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts)
     }
 
     private fun validateTarget(

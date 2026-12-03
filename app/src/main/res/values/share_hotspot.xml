@@ -13,4 +13,8 @@
     <string name="share_revoke">Revoke access</string>
     <string name="share_hotspot_requires_android16">Hotspot-only sharing needs Android 16 or later. Same Wi-Fi sharing is still available.</string>
     <string name="share_hotspot_unavailable">Android did not provide hotspot access. Sharing stays paused; try reopening this panel.</string>
+    <string name="share_grant_checking">Checking whether this device can pair…</string>
+    <string name="share_grant_not_applied">Access saved, but the connection has not been confirmed.</string>
+    <string name="share_grant_retry">Reapply and check</string>
+    <string name="share_grant_configured">Configured on this device. Connection from another device has not been tested.</string>
 </resources>
