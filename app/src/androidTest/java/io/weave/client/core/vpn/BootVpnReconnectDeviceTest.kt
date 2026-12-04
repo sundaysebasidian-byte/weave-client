@@ -57,6 +57,50 @@ class BootVpnReconnectDeviceTest {
         assertTrue(settings.canResumeAfterBoot())
     }
 
+    @Test fun manualStopImmediatelyFollowedByStartKeepsTheNewSession() = runBlocking {
+        val settings = disposableSettings("weaveRapidStartStop")
+        val oldMode = settings.routingMode()
+        settings.setRoutingMode(RoutingMode.DIRECT)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                try {
+                    connected(scenario)
+                    val before = VpnRuntimeState.snapshot.value
+                    check(before.systemAlwaysOn == false) { "Use a disposable API 29+ AVD without system Always-on" }
+                    scenario.onActivity {
+                        WeaveVpnService.stop(it)
+                        WeaveVpnService.start(it)
+                        WeaveVpnService.start(it)
+                    }
+                    val resumed = withTimeout(40_000) {
+                        VpnRuntimeState.snapshot.first { it.revision > before.revision &&
+                            (it.state == ConnectionState.CONNECTED || it.state == ConnectionState.ERROR) }
+                    }
+                    assertEquals(resumed.message, ConnectionState.CONNECTED, resumed.state)
+                    scenario.onActivity {
+                        val cm = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.net.ConnectivityManager::class.java)
+                        assertTrue(cm.getNetworkCapabilities(cm.activeNetwork)
+                            ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true)
+                    }
+                } finally {
+                    scenario.onActivity { WeaveVpnService.stop(it) }
+                    withTimeout(20_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                }
+            }
+        } finally {
+            settings.setRoutingMode(oldMode)
+        }
+    }
+
+    /** Setup only. The host must reboot offline with system Always-on and observe without launching the app. */
+    @Test fun prepareSystemOwnedOfflineBootWithAppAutoResumeDisabled() {
+        val settings = disposableSettings("weaveSystemAlwaysOnSetup")
+        settings.setRoutingMode(RoutingMode.DIRECT)
+        settings.setReconnectAfterBoot(false)
+        settings.setResumableConnection(false)
+        assertFalse(settings.canResumeAfterBoot())
+    }
+
     private fun disposableSettings(argument: String): RuntimeSettingsStore {
         assumeTrue(InstrumentationRegistry.getArguments().getString(argument) == "true")
         check(Build.HARDWARE == "ranchu")

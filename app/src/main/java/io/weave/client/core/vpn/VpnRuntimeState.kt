@@ -19,6 +19,8 @@ data class VpnRuntimeSnapshot(
     val installedTunIpMode: Ipv6Mode? = null,
     /** Exact credentials configured on this runtime; not an assertion of network reachability. */
     val configuredGrantReceipts: Set<String> = emptySet(),
+    /** System policy sampled from the live service; unknown on older Android or after unbinding. */
+    val systemAlwaysOn: Boolean? = null,
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =

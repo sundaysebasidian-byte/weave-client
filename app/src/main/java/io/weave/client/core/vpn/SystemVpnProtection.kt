@@ -13,6 +13,10 @@ object SystemVpnProtection {
         if (service.get() === value) service.clear()
     }
 
+    /** Authoritative only inside the active VPN service; the UI receives this over CoreIpc. */
+    internal fun activeAlwaysOn(): Boolean? =
+        if (Build.VERSION.SDK_INT >= 29) service.get()?.let { runCatching { it.isAlwaysOn }.getOrNull() } else null
+
     fun lockdownEnabled(): Boolean? {
         if (Build.VERSION.SDK_INT < 29) return null
         // In the UI process the service lives in `:vpn`; use the value it last reported.

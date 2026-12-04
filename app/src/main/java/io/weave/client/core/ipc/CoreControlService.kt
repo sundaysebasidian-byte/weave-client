@@ -115,7 +115,7 @@ class CoreControlService : Service() {
     }
 
     private fun stateBundle(): Bundle =
-        CoreIpc.encodeState(VpnRuntimeState.snapshot.value, SystemVpnProtection.lockdownEnabled())
+        CoreIpc.encodeState(VpnRuntimeState.snapshot.value, SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn())
 
     private fun broadcastState() {
         if (clients.isEmpty()) return
