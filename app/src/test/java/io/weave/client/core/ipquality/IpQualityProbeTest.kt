@@ -154,7 +154,7 @@ class IpQualityProbeTest {
         }
         assertTrue(disconnected.get())
 
-        val cancelledDisconnect = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancelledDisconnect = kotlinx.coroutines.CompletableDeferred<Unit>()
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()
         val gate = java.util.concurrent.CountDownLatch(1)
         val cancelTransport = UrlConnectionIpQualityTransport(
@@ -162,7 +162,7 @@ class IpQualityProbeTest {
                 object : java.net.HttpURLConnection(url) {
                     override fun connect() {}
                     override fun disconnect() {
-                        cancelledDisconnect.set(true)
+                        cancelledDisconnect.complete(Unit)
                         gate.countDown()
                     }
                     override fun usingProxy(): Boolean = false
@@ -180,7 +180,7 @@ class IpQualityProbeTest {
         started.await()
         job.cancel()
         kotlinx.coroutines.withTimeout(1_500) { job.join() }
-        assertTrue(cancelledDisconnect.get())
+        kotlinx.coroutines.withTimeout(1_500) { cancelledDisconnect.await() }
     }
 
     @Test

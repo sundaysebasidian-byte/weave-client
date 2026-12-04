@@ -8,7 +8,8 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import io.weave.client.core.diagnostics.useWithinDeadline
+import io.weave.client.core.diagnostics.DiagnosticBusyException
+import io.weave.client.core.diagnostics.diagnosticRequest
 import io.weave.client.subscription.BoundedJsonReader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -148,7 +149,7 @@ class IpQualityProbe(
             ipv6Mode = ipv6Mode,
         )
         val completed = results.count { it.completed } + latency.sumOf { it.successfulSamples }
-        val total = results.size + latency.sumOf { it.attemptedSamples }
+        val total = results.size + latencyJobs.size * LATENCY_SAMPLES
         IpQualityReport(
             generatedAtEpochMillis = now,
             ipv4 = ipv4,
@@ -176,12 +177,12 @@ class IpQualityProbe(
         throw cancelled
     } catch (error: Exception) {
         currentCoroutineContext().ensureActive()
-        ProbeResult(label, value = null, completed = false, error = error.safeMessage())
+        ProbeResult(label, value = null, completed = false, error = error.safeMessage(), skipped = error is DiagnosticBusyException)
     }
 
     private suspend fun probeLatencySeries(provider: String, endpoint: String): IpQualityLatency {
         val samples = buildList {
-            repeat(3) {
+            repeat(LATENCY_SAMPLES) {
                 currentCoroutineContext().ensureActive()
                 add(probeLatency(provider, endpoint))
             }
@@ -196,9 +197,13 @@ class IpQualityProbe(
             latencyMs = delays.midpoint(),
             p95Ms = delays.lastOrNull()?.takeIf { delays.size >= 2 },
             jitterMs = steps.roundedMean(),
-            state = if (delays.size == samples.size) IpQualityState.VERIFIED else IpQualityState.ATTENTION,
+            state = when {
+                delays.size == samples.size -> IpQualityState.VERIFIED
+                samples.all { it.state == IpQualityState.NOT_TESTED } -> IpQualityState.NOT_TESTED
+                else -> IpQualityState.ATTENTION
+            },
             detail = if (delays.isNotEmpty()) "HTTPS 端点可达" else samples.last().detail,
-            attemptedSamples = samples.size,
+            attemptedSamples = samples.sumOf { it.attemptedSamples },
             successfulSamples = delays.size,
         )
     }
@@ -214,7 +219,11 @@ class IpQualityProbe(
         throw cancelled
     } catch (error: Exception) {
         currentCoroutineContext().ensureActive()
-        IpQualityLatency(provider, null, IpQualityState.ATTENTION, "端点不可达：${error.safeMessage()}")
+        if (error is DiagnosticBusyException) {
+            IpQualityLatency(provider, null, IpQualityState.NOT_TESTED, error.safeMessage(), attemptedSamples = 0)
+        } else {
+            IpQualityLatency(provider, null, IpQualityState.ATTENTION, "端点不可达：${error.safeMessage()}")
+        }
     }
 
     private fun buildChecks(
@@ -235,6 +244,7 @@ class IpQualityProbe(
                 state = when {
                     ipv4 != null && ipv6Mode == Ipv6Mode.IPV6_ONLY -> IpQualityState.ATTENTION
                     ipv4 != null -> IpQualityState.VERIFIED
+                    ipv4Probe?.skipped == true -> IpQualityState.NOT_TESTED
                     ipv6Mode == Ipv6Mode.IPV6_ONLY && ipv4Probe?.completed == false -> IpQualityState.UNKNOWN
                     else -> IpQualityState.ATTENTION
                 },
@@ -248,6 +258,7 @@ class IpQualityProbe(
                 state = when {
                     ipv6 != null && ipv6Mode == Ipv6Mode.IPV4_ONLY -> IpQualityState.ATTENTION
                     ipv6 != null -> IpQualityState.VERIFIED
+                    ipv6Probe?.skipped == true -> IpQualityState.NOT_TESTED
                     ipv6Probe?.completed == false -> IpQualityState.UNKNOWN
                     else -> IpQualityState.NOT_TESTED
                 },
@@ -301,6 +312,7 @@ class IpQualityProbe(
                 title = "HTTPS 可达性",
                 state = when {
                     latency.isEmpty() -> IpQualityState.UNKNOWN
+                    latency.all { it.attemptedSamples == 0 } -> IpQualityState.NOT_TESTED
                     latency.all { it.state == IpQualityState.VERIFIED } -> IpQualityState.VERIFIED
                     latency.any { it.latencyMs != null } -> IpQualityState.ATTENTION
                     else -> IpQualityState.ATTENTION
@@ -347,10 +359,12 @@ class IpQualityProbe(
         val value: Any?,
         val completed: Boolean,
         val error: String?,
+        val skipped: Boolean = false,
     )
 
     private companion object {
         const val DEFAULT_TIMEOUT_MILLIS = 4_000
+        const val LATENCY_SAMPLES = 3
         const val IPV4_ENDPOINT = "https://api4.ipify.org?format=json"
         const val IPV6_ENDPOINT = "https://api6.ipify.org?format=json"
         const val IPWHO_ENDPOINT = "https://ipwho.is/"
@@ -367,23 +381,23 @@ internal class UrlConnectionIpQualityTransport(
     override suspend fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        val started = nanoTime()
-        val deadlineNanos = started + timeoutMillis.toLong() * 1_000_000L
-        val connection = (open(uri.toURL()) as? HttpURLConnection)
-            ?: error("无法创建 HTTPS 连接")
-        return connection.useWithinDeadline(timeoutMillis) {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = timeoutMillis
-            connection.readTimeout = timeoutMillis
-            connection.requestMethod = "GET"
-            connection.useCaches = false
-            connection.setRequestProperty("Cookie", "")
-            connection.setRequestProperty("Accept", "application/json, text/plain, */*")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("User-Agent", "Weave-IP-Quality/0.3")
-            val status = connection.responseCode
+        return diagnosticRequest(timeoutMillis, open = {
+            (open(uri.toURL()) as? HttpURLConnection) ?: error("无法创建 HTTPS 连接")
+        }) {
+            val started = nanoTime()
+            val deadlineNanos = started + timeoutMillis.toLong() * 1_000_000L
+            instanceFollowRedirects = false
+            connectTimeout = timeoutMillis
+            readTimeout = timeoutMillis
+            requestMethod = "GET"
+            useCaches = false
+            setRequestProperty("Cookie", "")
+            setRequestProperty("Accept", "application/json, text/plain, */*")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "Weave-IP-Quality/0.3")
+            val status = responseCode
             val body = if (status in 200..299 && status != 204) {
-                connection.inputStream.use { readBounded(it, deadlineNanos) }.toString(Charsets.UTF_8)
+                inputStream.use { readBounded(it, deadlineNanos) }.toString(Charsets.UTF_8)
             } else ""
             IpQualityHttpResponse(
                 statusCode = status,
@@ -422,7 +436,16 @@ object IpQualityParsers {
     }
 
     private fun Map<*, *>?.text(key: String): String? =
-        (this?.get(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        (this?.get(key) as? String)?.displayValue()
+
+    private fun String.displayValue(): String? = trim().takeIf { value ->
+        value.length in 1..160 && value.none {
+            it.isISOControl() || when (it.category) {
+                CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR -> true
+                else -> false
+            }
+        }
+    }
 
     fun ipFromJson(raw: String, expectedFamily: IpFamily? = null): String? =
         objectOrNull(raw).text("ip")?.let(IpAddressValidator::publicIpOrNull)
@@ -455,7 +478,7 @@ object IpQualityParsers {
         if (ip == null) return null
         return IpQualityMetadata(
             ip = ip,
-            country = raw.lineValue("loc"),
+            country = raw.lineValue("loc")?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } },
             region = null,
             city = null,
             asn = null,
@@ -467,7 +490,7 @@ object IpQualityParsers {
             tor = null,
             hosting = null,
             anonymous = null,
-            edgeLocation = raw.lineValue("colo"),
+            edgeLocation = raw.lineValue("colo")?.takeIf { it.length == 3 && it.all { c -> c in 'A'..'Z' } },
         )
     }
 
@@ -551,6 +574,7 @@ private fun List<Int>.roundedMean(): Int? =
 
 // Never render a transport exception message: it can contain a URL, credentials or a hostname.
 private fun Throwable.safeMessage(): String = when (this) {
+    is DiagnosticBusyException -> "诊断尚在收尾，请稍后重试"
     is java.net.SocketTimeoutException -> "超时"
     is java.net.UnknownHostException -> "域名解析失败"
     is javax.net.ssl.SSLException -> "TLS 握手失败"

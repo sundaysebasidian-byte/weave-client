@@ -98,4 +98,14 @@ class NetworkEvidenceContractTest {
         assertEquals(false, typed?.proxy)
         assertNull(IpQualityParsers.metadataFromIpWho("""{"ip":"8.8.8.8","success":"false"}"""))
     }
+
+    @Test fun decodedControlCharactersCannotBecomeProviderDisplayText() {
+        val result = IpQualityParsers.metadataFromIpWho(
+            """{"ip":"8.8.8.8","city":"New\nYork","region":"A\u202EB","country":"日本","connection":{"isp":"Cable Co."}}""",
+        )
+        assertNull(result?.city)
+        assertNull(result?.region)
+        assertEquals("日本", result?.country)
+        assertEquals("Cable Co.", result?.isp)
+    }
 }

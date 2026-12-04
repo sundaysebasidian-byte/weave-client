@@ -127,14 +127,14 @@ class CommonEndpointProbeTest {
     }
 
     @Test fun `cancelling common endpoint probe disconnects in flight connection`() = runBlocking {
-        val disconnected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val disconnected = kotlinx.coroutines.CompletableDeferred<Unit>()
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
         val gate = java.util.concurrent.CountDownLatch(1)
         val transport = UrlConnectionCommonEndpointTransport { url ->
             object : java.net.HttpURLConnection(url) {
                 override fun connect() {}
                 override fun disconnect() {
-                    disconnected.set(true)
+                    disconnected.complete(Unit)
                     gate.countDown()
                 }
                 override fun usingProxy(): Boolean = false
@@ -151,7 +151,7 @@ class CommonEndpointProbeTest {
         entered.await()
         job.cancel()
         kotlinx.coroutines.withTimeout(1_500) { job.join() }
-        assertTrue(disconnected.get())
+        kotlinx.coroutines.withTimeout(1_500) { disconnected.await() }
     }
 
     @Test fun `an unexpected login page at the 204 endpoint is not a successful probe`() = runBlocking {

@@ -146,11 +146,12 @@ class CommonEndpointProbe(
         currentCoroutineContext().ensureActive()
         CommonEndpointResult(
             endpoint = endpoint,
-            state = CommonEndpointState.ATTENTION,
+            state = if (error is DiagnosticBusyException) CommonEndpointState.UNKNOWN else CommonEndpointState.ATTENTION,
             latencyMs = null,
             statusCode = null,
             detail = error.safeEndpointMessage(),
             failure = when (error) {
+                is DiagnosticBusyException -> null
                 is java.net.SocketTimeoutException -> EndpointFailure.TIMEOUT
                 is java.net.UnknownHostException -> EndpointFailure.DNS
                 is java.net.ConnectException -> EndpointFailure.CONNECTION
@@ -161,6 +162,7 @@ class CommonEndpointProbe(
     }
 
     private fun Throwable.safeEndpointMessage(): String = when (this) {
+        is DiagnosticBusyException -> "诊断尚在收尾，请稍后重试"
         is java.net.SocketTimeoutException -> "连接超时"
         is java.net.UnknownHostException -> "域名解析失败"
         is java.net.ConnectException -> "连接被拒绝"
@@ -212,28 +214,28 @@ internal class UrlConnectionCommonEndpointTransport(
     override suspend fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        val startedAtNanos = System.nanoTime()
-        val connection = (open(uri.toURL()) as? HttpURLConnection)
-            ?: error("无法创建 HTTPS 连接")
-        return connection.useWithinDeadline(timeoutMillis) {
+        return diagnosticRequest(timeoutMillis, open = {
+            (open(uri.toURL()) as? HttpURLConnection) ?: error("无法创建 HTTPS 连接")
+        }) {
+            val startedAtNanos = System.nanoTime()
             // Do not follow redirects (especially HTTPS → HTTP). A 3xx response already proves
             // that the current route reached the service, and avoiding the second request keeps
             // the probe bounded and prevents cookies or page content from entering the flow.
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = timeoutMillis
-            connection.readTimeout = timeoutMillis
-            connection.requestMethod = "GET"
-            connection.useCaches = false
+            instanceFollowRedirects = false
+            connectTimeout = timeoutMillis
+            readTimeout = timeoutMillis
+            requestMethod = "GET"
+            useCaches = false
             // Avoid downloading a page. Servers that ignore Range are disconnected immediately
             // after the status line, so a probe cannot retain a large response in memory.
-            connection.setRequestProperty("Range", "bytes=0-0")
-            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.1")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("Cookie", "")
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            connection.setRequestProperty("User-Agent", "Weave-Connectivity-Probe/1")
+            setRequestProperty("Range", "bytes=0-0")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.1")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Cookie", "")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", "Weave-Connectivity-Probe/1")
             CommonEndpointHttpResponse(
-                statusCode = connection.responseCode,
+                statusCode = responseCode,
                 elapsedMillis = ((System.nanoTime() - startedAtNanos) / 1_000_000L)
                     .coerceAtLeast(0L),
             )
