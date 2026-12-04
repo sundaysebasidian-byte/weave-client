@@ -7,7 +7,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -32,6 +31,7 @@ data class CommonEndpoint(
     val host: String,
     val url: String,
     val kind: CommonEndpointKind = CommonEndpointKind.REACHABILITY,
+    val expectedStatus: Int? = null,
 )
 
 data class CommonEndpointResult(
@@ -64,7 +64,7 @@ data class CommonEndpointHttpResponse(
 )
 
 fun interface CommonEndpointHttpTransport {
-    fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse
+    suspend fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse
 }
 
 /**
@@ -109,16 +109,13 @@ class CommonEndpointProbe(
     }
 
     private suspend fun probe(endpoint: CommonEndpoint): CommonEndpointResult = try {
-        val response = if (transport is UrlConnectionCommonEndpointTransport) {
-            transport.getCancellable(endpoint.url, timeoutMillis, currentCoroutineContext()[Job])
-        } else {
-            transport.get(endpoint.url, timeoutMillis)
-        }
+        val response = transport.get(endpoint.url, timeoutMillis)
         val status = response.statusCode
         val state = when {
             // A 2xx response proves that this request reached the service. A 401/403/
             // 429 is still useful evidence, but is shown as restricted because login, region and
             // rate-limit policy can prevent the actual page from being usable.
+            status in 200..299 && endpoint.expectedStatus != null && status != endpoint.expectedStatus -> CommonEndpointState.ATTENTION
             status in 200..299 -> CommonEndpointState.VERIFIED
             // A redirect proves the host answered, but for a region-sensitive entry point it
             // does not prove that the service/content is available in the current region.
@@ -133,6 +130,7 @@ class CommonEndpointProbe(
             latencyMs = response.elapsedMillis.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt(),
             statusCode = status,
             detail = when {
+                status in 200..299 && state == CommonEndpointState.ATTENTION -> "HTTP $status · 预期 HTTP ${endpoint.expectedStatus}"
                 status in 200..299 -> "HTTP $status · 可达"
                 status in 300..399 && endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY ->
                     "HTTP $status · 入口已响应，但地区可用性需复核"
@@ -180,7 +178,7 @@ class CommonEndpointProbe(
             CommonEndpoint("x", "X", "x.com", "https://x.com/"),
             CommonEndpoint("tiktok", "TikTok", "tiktok.com", "https://www.tiktok.com/"),
             CommonEndpoint("youtube", "YouTube", "youtube.com", "https://www.youtube.com/"),
-            CommonEndpoint("google", "Google", "google.com", "https://www.google.com/generate_204"),
+            CommonEndpoint("google", "Google", "google.com", "https://www.google.com/generate_204", expectedStatus = 204),
             CommonEndpoint("gpt", "GPT", "chatgpt.com", "https://chatgpt.com/"),
             CommonEndpoint("claude", "Claude", "claude.ai", "https://claude.ai/"),
             CommonEndpoint(
@@ -211,21 +209,13 @@ class CommonEndpointProbe(
 internal class UrlConnectionCommonEndpointTransport(
     private val open: (java.net.URL) -> java.net.URLConnection = java.net.URL::openConnection,
 ) : CommonEndpointHttpTransport {
-    override fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse =
-        getCancellable(url, timeoutMillis, job = null)
-
-    internal fun getCancellable(url: String, timeoutMillis: Int, job: Job?): CommonEndpointHttpResponse {
+    override suspend fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        if (job?.isCancelled == true) throw CancellationException("Common endpoint probe cancelled")
         val startedAtNanos = System.nanoTime()
         val connection = (open(uri.toURL()) as? HttpURLConnection)
             ?: error("无法创建 HTTPS 连接")
-        val cancelHandle = job?.invokeOnCompletion { cause ->
-            if (cause != null) runCatching { connection.disconnect() }
-        }
-        return try {
-            if (job?.isCancelled == true) throw CancellationException("Common endpoint probe cancelled")
+        return connection.useWithinDeadline(timeoutMillis) {
             // Do not follow redirects (especially HTTPS → HTTP). A 3xx response already proves
             // that the current route reached the service, and avoiding the second request keeps
             // the probe bounded and prevents cookies or page content from entering the flow.
@@ -247,9 +237,6 @@ internal class UrlConnectionCommonEndpointTransport(
                 elapsedMillis = ((System.nanoTime() - startedAtNanos) / 1_000_000L)
                     .coerceAtLeast(0L),
             )
-        } finally {
-            cancelHandle?.dispose()
-            connection.disconnect()
         }
     }
 }

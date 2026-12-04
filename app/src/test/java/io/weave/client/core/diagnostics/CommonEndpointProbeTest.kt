@@ -150,7 +150,38 @@ class CommonEndpointProbeTest {
         }
         entered.await()
         job.cancel()
-        job.join()
+        kotlinx.coroutines.withTimeout(1_500) { job.join() }
         assertTrue(disconnected.get())
+    }
+
+    @Test fun `an unexpected login page at the 204 endpoint is not a successful probe`() = runBlocking {
+        val report = CommonEndpointProbe(CommonEndpointHttpTransport { _, _ ->
+            CommonEndpointHttpResponse(200, 1)
+        }).run()
+        val google = report.results.single { it.endpoint.id == "google" }
+        assertEquals(CommonEndpointState.ATTENTION, google.state)
+        assertEquals(200, google.statusCode)
+        assertEquals(report.results.size - 1, report.availableCount)
+    }
+
+    @Test fun `wall clock deadline closes live connections even without a socket timeout`() = runBlocking {
+        val closed = java.util.concurrent.atomic.AtomicInteger()
+        val transport = UrlConnectionCommonEndpointTransport { url ->
+            val stop = java.util.concurrent.CountDownLatch(1)
+            object : java.net.HttpURLConnection(url) {
+                override fun connect() {}
+                override fun disconnect() {
+                    if (stop.count != 0L) { stop.countDown(); closed.incrementAndGet() }
+                }
+                override fun usingProxy() = false
+                override fun getResponseCode(): Int {
+                    stop.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    throw java.io.IOException("read interrupted")
+                }
+            }
+        }
+        val report = kotlinx.coroutines.withTimeout(2_000) { CommonEndpointProbe(transport, 70).run() }
+        assertEquals(report.results.size, closed.get())
+        assertTrue(report.results.all { it.failure == EndpointFailure.TIMEOUT && it.statusCode == null })
     }
 }

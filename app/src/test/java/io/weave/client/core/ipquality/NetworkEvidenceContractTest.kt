@@ -71,4 +71,31 @@ class NetworkEvidenceContractTest {
         listOf("8", "123456789", "0x08080808", "0.1.2.3", "999.8.8.8", "008.8.8.8", "face")
             .forEach { assertNull(it, IpAddressValidator.publicIpOrNull(it)) }
     }
+
+    @Test fun malformedOrMisplacedJsonIsNotExitEvidence() {
+        listOf(
+            """<html>{"ip":"8.8.8.8"}</html>""",
+            """{"error":{"ip":"8.8.8.8"}}""",
+            """{"ip":"8.8.8.8","ip":"1.1.1.1"}""",
+            """{"ip":"8.8.8.8"} trailing""",
+            """{"ip":"8.8.8.8" """,
+        ).forEach { assertNull(it, IpQualityParsers.ipFromJson(it)) }
+    }
+
+    @Test fun securityTagsRequireTypedFieldsInTheProvidersSecurityObject() {
+        val missing = IpQualityParsers.metadataFromIpWho(
+            """{"ip":"8.8.8.8","comment":{"proxy":false,"vpn":false,"tor":false,"hosting":false}}""",
+        )
+        assertNotNull(missing)
+        assertNull(missing!!.proxy)
+        assertNull(missing.hosting)
+        val typed = IpQualityParsers.metadataFromIpWho(
+            """{"ip":"8.8.8.8","connection":{"asn":15169,"org":"A \"B\""},"security":{"vpn":"false","proxy":false}}""",
+        )
+        assertEquals("15169", typed?.asn)
+        assertEquals("A \"B\"", typed?.organization)
+        assertNull(typed?.vpn)
+        assertEquals(false, typed?.proxy)
+        assertNull(IpQualityParsers.metadataFromIpWho("""{"ip":"8.8.8.8","success":"false"}"""))
+    }
 }

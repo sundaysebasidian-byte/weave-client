@@ -834,7 +834,7 @@ class SubscriptionPayloadParser {
 }
 
 /** Strict, bounded RFC 8259 JSON parser (pure JVM, supports `\/` and `\uXXXX` escapes). */
-private class BoundedJsonReader private constructor(private val input: String) {
+internal class BoundedJsonReader private constructor(private val input: String) {
     private var index = 0
     private var remaining = MAX_NODES
 

@@ -8,7 +8,8 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import io.weave.client.core.diagnostics.useWithinDeadline
+import io.weave.client.subscription.BoundedJsonReader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -80,7 +81,7 @@ data class IpQualityHttpResponse(
 )
 
 fun interface IpQualityHttpTransport {
-    fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse
+    suspend fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse
 }
 
 /**
@@ -166,7 +167,7 @@ class IpQualityProbe(
         endpoint: String,
         parser: (String) -> Any?,
     ): ProbeResult = try {
-        val response = getCancellable(endpoint, timeoutMillis)
+        val response = transport.get(endpoint, timeoutMillis)
         require(response.statusCode in 200..299) { "HTTP ${response.statusCode}" }
         val value = parser(response.body)
             ?: throw IllegalArgumentException("响应内容不完整")
@@ -204,7 +205,7 @@ class IpQualityProbe(
 
     private suspend fun probeLatency(provider: String, endpoint: String): IpQualityLatency = try {
         // Two concurrent series, each bounded to three short probes; no background polling.
-        val response = getCancellable(endpoint, minOf(timeoutMillis, 1500))
+        val response = transport.get(endpoint, minOf(timeoutMillis, 1500))
         require(response.statusCode == 204 && response.body.isEmpty()) { "HTTP 204 expected" }
         require(response.elapsedMillis in 0L..Int.MAX_VALUE.toLong())
         val latency = response.elapsedMillis.toInt()
@@ -215,13 +216,6 @@ class IpQualityProbe(
         currentCoroutineContext().ensureActive()
         IpQualityLatency(provider, null, IpQualityState.ATTENTION, "端点不可达：${error.safeMessage()}")
     }
-
-    private suspend fun getCancellable(url: String, timeoutMillis: Int): IpQualityHttpResponse =
-        if (transport is UrlConnectionIpQualityTransport) {
-            transport.getCancellable(url, timeoutMillis, currentCoroutineContext()[Job])
-        } else {
-            transport.get(url, timeoutMillis)
-        }
 
     private fun buildChecks(
         results: List<ProbeResult>,
@@ -370,22 +364,14 @@ internal class UrlConnectionIpQualityTransport(
     private val open: (java.net.URL) -> java.net.URLConnection = java.net.URL::openConnection,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : IpQualityHttpTransport {
-    override fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse =
-        getCancellable(url, timeoutMillis, job = null)
-
-    internal fun getCancellable(url: String, timeoutMillis: Int, job: Job?): IpQualityHttpResponse {
+    override suspend fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        if (job?.isCancelled == true) throw CancellationException("IP quality probe cancelled")
         val started = nanoTime()
-        val deadlineNanos = started + timeoutMillis.toLong().coerceAtLeast(1L) * 2_000_000L
+        val deadlineNanos = started + timeoutMillis.toLong() * 1_000_000L
         val connection = (open(uri.toURL()) as? HttpURLConnection)
             ?: error("无法创建 HTTPS 连接")
-        val cancelHandle = job?.invokeOnCompletion { cause ->
-            if (cause != null) runCatching { connection.disconnect() }
-        }
-        return try {
-            if (job?.isCancelled == true) throw CancellationException("IP quality probe cancelled")
+        return connection.useWithinDeadline(timeoutMillis) {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = timeoutMillis
             connection.readTimeout = timeoutMillis
@@ -397,16 +383,13 @@ internal class UrlConnectionIpQualityTransport(
             connection.setRequestProperty("User-Agent", "Weave-IP-Quality/0.3")
             val status = connection.responseCode
             val body = if (status in 200..299 && status != 204) {
-                connection.inputStream.use { readBounded(it, deadlineNanos, job) }.toString(Charsets.UTF_8)
+                connection.inputStream.use { readBounded(it, deadlineNanos) }.toString(Charsets.UTF_8)
             } else ""
             IpQualityHttpResponse(
                 statusCode = status,
                 body = body,
                 elapsedMillis = ((nanoTime() - started) / 1_000_000L).coerceAtLeast(0L),
             )
-        } finally {
-            cancelHandle?.dispose()
-            connection.disconnect()
         }
     }
 
@@ -414,12 +397,11 @@ internal class UrlConnectionIpQualityTransport(
         const val MAX_BODY_BYTES = 128 * 1024
     }
 
-    private fun readBounded(input: java.io.InputStream, deadlineNanos: Long, job: Job?): ByteArray {
+    private fun readBounded(input: java.io.InputStream, deadlineNanos: Long): ByteArray {
         val output = java.io.ByteArrayOutputStream(8 * 1024)
         val buffer = ByteArray(8 * 1024)
         var total = 0
         while (true) {
-            if (job?.isCancelled == true) throw CancellationException("IP quality probe cancelled")
             if (nanoTime() >= deadlineNanos) throw SocketTimeoutException("probe overall deadline exceeded")
             val count = input.read(buffer)
             if (count < 0) break
@@ -433,27 +415,38 @@ internal class UrlConnectionIpQualityTransport(
 }
 
 object IpQualityParsers {
-    fun ipFromJson(raw: String, expectedFamily: IpFamily? = null): String? = extractString(raw, "ip")
-        ?.let(IpAddressValidator::publicIpOrNull)
-        ?.takeIf { expectedFamily == null || (':' in it) == (expectedFamily == IpFamily.IPV6) }
+    private fun objectOrNull(raw: String): Map<String, Any?>? = try {
+        BoundedJsonReader.parseObject(raw)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun Map<*, *>?.text(key: String): String? =
+        (this?.get(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun ipFromJson(raw: String, expectedFamily: IpFamily? = null): String? =
+        objectOrNull(raw).text("ip")?.let(IpAddressValidator::publicIpOrNull)
+            ?.takeIf { expectedFamily == null || (':' in it) == (expectedFamily == IpFamily.IPV6) }
 
     fun metadataFromIpWho(raw: String): IpQualityMetadata? {
-        val ip = ipFromJson(raw)
-        val success = extractBoolean(raw, "success")
-        if (success == false || ip == null) return null
+        val root = objectOrNull(raw) ?: return null
+        if ("success" in root && root["success"] != true) return null
+        val ip = root.text("ip")?.let(IpAddressValidator::publicIpOrNull) ?: return null
+        val connection = root["connection"] as? Map<*, *>
+        val security = root["security"] as? Map<*, *>
         return IpQualityMetadata(
             ip = ip,
-            country = extractString(raw, "country"),
-            region = extractString(raw, "region"),
-            city = extractString(raw, "city"),
-            asn = extractString(raw, "asn") ?: extractNumberString(raw, "asn"),
-            organization = extractString(raw, "org"),
-            isp = extractString(raw, "isp"),
-            proxy = extractBoolean(raw, "proxy"),
-            vpn = extractBoolean(raw, "vpn"),
-            tor = extractBoolean(raw, "tor"),
-            hosting = extractBoolean(raw, "hosting"),
-            anonymous = extractBoolean(raw, "anonymous"),
+            country = root.text("country"),
+            region = root.text("region"),
+            city = root.text("city"),
+            asn = connection.text("asn") ?: (connection?.get("asn") as? Long)?.toString(),
+            organization = connection.text("org"),
+            isp = connection.text("isp"),
+            proxy = security?.get("proxy") as? Boolean,
+            vpn = security?.get("vpn") as? Boolean,
+            tor = security?.get("tor") as? Boolean,
+            hosting = security?.get("hosting") as? Boolean,
+            anonymous = security?.get("anonymous") as? Boolean,
         )
     }
 
@@ -477,26 +470,6 @@ object IpQualityParsers {
             edgeLocation = raw.lineValue("colo"),
         )
     }
-
-    private fun extractString(raw: String, key: String): String? {
-        val escapedKey = Regex.escape(key)
-        val match = Regex("\\\"$escapedKey\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").find(raw)
-            ?: return null
-        return match.groupValues[1].replace("\\\\\\\"", "\\\"").trim().takeIf(String::isNotBlank)
-    }
-
-    private fun extractBoolean(raw: String, key: String): Boolean? {
-        val match = Regex("\\\"${Regex.escape(key)}\\\"\\s*:\\s*(true|false)", RegexOption.IGNORE_CASE)
-            .find(raw) ?: return null
-        return match.groupValues[1].equals("true", ignoreCase = true)
-    }
-
-    private fun extractNumberString(raw: String, key: String): String? =
-        Regex("\\\"${Regex.escape(key)}\\\"\\s*:\\s*(-?[0-9]+)")
-            .find(raw)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.takeIf(String::isNotBlank)
 
     private fun String.lineValue(key: String): String? = lineSequence()
         .firstOrNull { it.startsWith("$key=") }

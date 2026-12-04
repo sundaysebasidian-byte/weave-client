@@ -1,7 +1,9 @@
 package io.weave.client.core.diagnostics
 
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.NetworkCapabilities
+import android.os.Build
 import java.net.Inet4Address
 import java.net.Inet6Address
 
@@ -15,23 +17,34 @@ internal sealed interface AndroidLinkEvidence {
         val ipv4Address: Boolean?,
         val ipv6Address: Boolean?,
         val dnsServerCount: Int?,
+        val captivePortal: Boolean? = null,
+        val privateDnsActive: Boolean? = null,
     ) : AndroidLinkEvidence
 }
 
 internal fun readAndroidLinkEvidence(manager: ConnectivityManager?): AndroidLinkEvidence {
     if (manager == null) return AndroidLinkEvidence.Unavailable
     return readDefaultLinkSnapshot({ manager.activeNetwork }) { network ->
-        val caps = manager.getNetworkCapabilities(network)
-        val link = manager.getLinkProperties(network)
-        if (caps == null && link == null) return@readDefaultLinkSnapshot null
-        AndroidLinkEvidence.Available(
-            validatedByAndroid = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-            vpnTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-            ipv4Address = link?.linkAddresses?.any { it.address is Inet4Address },
-            ipv6Address = link?.linkAddresses?.any { it.address is Inet6Address },
-            dnsServerCount = link?.dnsServers?.size,
-        )
+        describeAndroidLink(manager.getNetworkCapabilities(network), manager.getLinkProperties(network))
     }
+}
+
+/** A portal flag is a system observation; false is not proof of unrestricted access. */
+internal fun describeAndroidLink(
+    caps: NetworkCapabilities?,
+    link: LinkProperties?,
+    sdk: Int = Build.VERSION.SDK_INT,
+): AndroidLinkEvidence.Available? {
+    if (caps == null && link == null) return null
+    return AndroidLinkEvidence.Available(
+        validatedByAndroid = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        vpnTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        ipv4Address = link?.linkAddresses?.any { it.address is Inet4Address },
+        ipv6Address = link?.linkAddresses?.any { it.address is Inet6Address },
+        dnsServerCount = link?.dnsServers?.size,
+        captivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+        privateDnsActive = if (sdk >= Build.VERSION_CODES.P) link?.isPrivateDnsActive else null,
+    )
 }
 
 /** 'No default exposed to this app' is not proof of no physical network. */

@@ -150,7 +150,7 @@ class IpQualityProbeTest {
             nanoTime = { now },
         )
         org.junit.Assert.assertThrows(java.net.SocketTimeoutException::class.java) {
-            slowTransport.get("https://example.test/slow", timeoutMillis = 100)
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) { slowTransport.get("https://example.test/slow", timeoutMillis = 100) }
         }
         assertTrue(disconnected.get())
 
@@ -179,7 +179,7 @@ class IpQualityProbeTest {
         }
         started.await()
         job.cancel()
-        job.join()
+        kotlinx.coroutines.withTimeout(1_500) { job.join() }
         assertTrue(cancelledDisconnect.get())
     }
 
