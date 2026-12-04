@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Weave · 在线体验 / Interactive demo</title>
+<link rel="icon" href="weave-icon.png"><link rel="stylesheet" href="style.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<a href="#screen" class="skip" id="skip">跳至操作区</a>
+<header><div class="mast"><a class="brand" href="./"><img alt="" width="34" height="34" src="weave-icon.png">Weave</a><span class="badge" id="badge">在线体验</span><div class="spacer"></div><button id="lang" type="button">English</button><button id="theme" type="button"></button></div></header>
+<main><h1 id="title">连接工作台</h1><p id="disclosure">本地模拟 · 不建立 VPN，也不检测你的网络。</p>
+<nav id="nav" aria-label="体验导航"></nav>
+<div class="layout"><section id="screen" tabindex="-1" aria-labelledby="viewTitle"></section>
+<aside><h2 id="scenarioTitle">网络场景</h2><div id="scenarios"></div><h2 id="traceTitle">本次记录</h2><ol id="recent"></ol><button id="reset" type="button" class="bare">重置体验</button></aside></div>
+</main><div id="notify" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript>请启用 JavaScript 体验模拟连接。 Enable JavaScript to try the demo.</noscript>
+</body></html>
