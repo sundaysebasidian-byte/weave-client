@@ -10,7 +10,7 @@ class WeaveStrandGeometryTest {
     @Test fun emptyOrUnorderedBoundsEmitOnlyTheMove() {
         for ((start, end) in listOf(0f to 0f, 0f to Float.NaN, Float.NaN to 10f)) {
             var calls = 0
-            writePairedWeaveStrands(start, end, 4f, 10f, 1f, 1f, 1f, 1f, 0f, 2f, 0f) { first, _, _, _ ->
+            writePairedWeaveStrands(start, end, 4f, 10f, 1f, 1f, 1f, 1f, 0f, 2f, 0f, floatArrayOf()) { first, _, _, _ ->
                 check(first && ++calls == 1)
             }
             assertEquals(1, calls)
@@ -28,7 +28,8 @@ class WeaveStrandGeometryTest {
             val rippleK = tau * 3f / width
             val ripple = amp * 0.12f
             val drop = width * 0.16f
-            for (reveal in listOf(0.002f, 0.48f, 1f)) for (fr in listOf(0f, 0.3f, 1f)) {
+            val grid = fixedStrandWaves(start, start + width * 1.06f, step, k)
+            for (reveal in listOf(0f, 0.002f, 0.48f, 0.99999994f, 1f)) for (fr in listOf(0f, 0.3f, 1f)) {
                 for (phase in listOf(-23.71f, 0f, 4.3f)) {
                     val end = start + width * 1.06f * reveal
                     fun single(x: Float, sign: Float): Float {
@@ -42,7 +43,7 @@ class WeaveStrandGeometryTest {
                     var nextX = start
                     var finished = false
                     val tipY = writePairedWeaveStrands(start, end, step, cy, amp, k,
-                        ripple, rippleK, phase, drop, fr * h * 0.22f) { first, x, a, b ->
+                        ripple, rippleK, phase, drop, fr * h * 0.22f, grid) { first, x, a, b ->
                         check(!finished)
                         assertEquals(nextX.toRawBits(), x.toRawBits())
                         assertEquals(x == start, first)

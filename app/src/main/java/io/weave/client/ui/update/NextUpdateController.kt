@@ -21,6 +21,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
+/** Which user-selected action a verified archive belongs to. Never persisted across process death. */
+internal enum class NextApkAction { INSTALL, SAVE }
+
 /** UI-process only. Nothing runs at boot or in the tunnel service. */
 internal class NextUpdateController(
     private val context: Context,
@@ -44,6 +47,8 @@ internal class NextUpdateController(
     var enabled by mutableStateOf(true); private set
     var busy by mutableStateOf(false); private set
     var staged by mutableStateOf(false); private set
+    var verifiedAction by mutableStateOf<NextApkAction?>(null); private set
+    private var confirmationLaunchedFor: Int? = null
     var installSessionId by mutableStateOf<Int?>(null); private set
     var pendingConfirm by mutableStateOf<Pair<Int, Intent>?>(null); private set
     var status by mutableStateOf<String?>(null); private set
@@ -131,18 +136,29 @@ internal class NextUpdateController(
         if (notice === shown) notice = null
     }
 
-    fun download() {
+    fun prepare(action: NextApkAction) {
         val candidate = release ?: return
-        if (busy || !eligible || staged) return
+        if (busy || !eligible || installSessionId != null || verifiedAction != null) return
+        if (staged) {
+            verifiedAction = action
+            return
+        }
         runOperation {
             status = "DOWNLOADING"
             try {
                 temp = downloadApk(context, candidate)
                 staged = true
                 status = "VERIFIED"
+                verifiedAction = action
             } catch (_: IOException) { status = "VERIFY_FAILED" }
               catch (_: SecurityException) { status = "VERIFY_FAILED" }
         }
+    }
+
+    /** A UI recreation, a return from Settings, or another resume must not replay this action. */
+    fun takeVerifiedAction(): NextApkAction? {
+        if (busy || !staged) return null
+        return verifiedAction.also { verifiedAction = null }
     }
 
     /** Hands the verified APK to Android's installer, which asks the person to confirm. */
@@ -155,6 +171,7 @@ internal class NextUpdateController(
         }
         if (busy || !staged || installSessionId != null) return
         pendingConfirm = null
+        confirmationLaunchedFor = null
         NextInstallResults.clear()
         runOperation {
             status = "INSTALLING"
@@ -170,6 +187,7 @@ internal class NextUpdateController(
     fun installResult(result: NextInstallResults.Result) {
         if (result.sessionId != installSessionId) return
         if (result.status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            if (confirmationLaunchedFor == result.sessionId) return
             val confirm = result.confirmIntent
             if (confirm != null) {
                 pendingConfirm = result.sessionId to confirm
@@ -190,10 +208,9 @@ internal class NextUpdateController(
 
     /** Clears the pending installer prompt once launched, or abandons the session if launch failed. */
     fun consumePendingConfirm(sessionId: Int, launched: Boolean) {
-        if (pendingConfirm?.first == sessionId) {
-            pendingConfirm = null
-            NextInstallResults.clear()
-        }
+        if (pendingConfirm?.first != sessionId || installSessionId != sessionId) return
+        pendingConfirm = null
+        if (launched) confirmationLaunchedFor = sessionId
         if (!launched) {
             runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
             installResult(NextInstallResults.Result(sessionId, PackageInstaller.STATUS_FAILURE))
@@ -239,6 +256,7 @@ internal class NextUpdateController(
     }
 
     private fun clearTemp() {
+        verifiedAction = null
         temp?.delete(); temp = null; staged = false
     }
 

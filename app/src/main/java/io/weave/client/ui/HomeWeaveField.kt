@@ -247,6 +247,8 @@ internal fun WeaveStrands(
                 // Sample coordinates stay fixed through every animation frame; only phase changes.
                 val ghostBases = GhostThreads.map { GhostWaveBasis(start, w - start, step, TAU * it.cycles / w) }
                 val span = w * 1.06f
+                val k = TAU * 2f / w
+                val regularWaves = fixedStrandWaves(start, start + span, step, k)
                 val centre = Offset(w / 2f, cy)
                 val bloomRadius = 34.dp.toPx()
                 // Once the knot has settled, all frames use the same gradient and shader.
@@ -283,7 +285,6 @@ internal fun WeaveStrands(
                     val reveal = progress.value
                     val end = start + span * reveal
                     val amp = ampMain * (0.12f + 0.88f * ten) * squeeze
-                    val k = TAU * 2f / w
                     val rippleK = TAU * 3f / w
                     val ripplePhase = -TAU * 0.42f * t
                     val ripple = amp * 0.12f
@@ -292,7 +293,7 @@ internal fun WeaveStrands(
                         pathA.rewind()
                         pathB.rewind()
                         val tipY = writePairedWeaveStrands(
-                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f,
+                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f, regularWaves,
                         ) { first, x, a, b ->
                             if (first) {
                                 pathA.moveTo(x, a)

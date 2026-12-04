@@ -20,13 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -132,39 +132,36 @@ internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean
         Modifier.connectingActionOrbit(scheme.primary, angle)
     } else Modifier
     // The orbit wraps the disc's other effects, so it is still drawn last.
-    return then(orbitModifier).drawWithContent {
+    return then(orbitModifier).drawWithCache {
         val radius = size.minDimension / 2f
+        if (radius <= 0f) return@drawWithCache onDrawWithContent { drawContent() }
         val center = Offset(size.width / 2f, size.height / 2f)
-        val l = lit.value
-        if (l > 0f) {
-            // While connected the disc keeps a quiet pool of its own light under it.
-            val r = radius * 1.75f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.45f to glow.copy(alpha = 0.30f * l),
-                    1f to Color.Transparent,
-                    center = center,
-                    radius = r,
-                ),
-                radius = r,
-                center = center,
-            )
+        val poolRadius = radius * 1.75f
+        val pool = Brush.radialGradient(
+            0.45f to glow.copy(alpha = 0.30f), 1f to Color.Transparent,
+            center = center, radius = poolRadius,
+        )
+        val haloRadius = radius * 1.25f
+        val haloBrush = Brush.radialGradient(
+            listOf(glow.copy(alpha = 0.32f), Color.Transparent),
+            center = center, radius = haloRadius,
+        )
+        val ringWidth = 2.dp.toPx()
+        onDrawWithContent {
+            val l = lit.value
+            if (l > 0f) drawCircle(pool, poolRadius, center, alpha = l)
+            val h = halo.value
+            if (h > 0f && h < 1f) {
+                // Scale a fixed shader about the disc centre; do not allocate a shader per frame.
+                val expansion = 1f + 1.6f * h
+                scale(expansion, pivot = center) {
+                    drawCircle(haloBrush, haloRadius, center, alpha = 1f - h)
+                }
+                drawCircle(glow.copy(alpha = 0.55f * (1f - h)), radius * expansion, center,
+                    style = Stroke(ringWidth * (1f - h * 0.6f)))
+            }
+            drawContent()
         }
-        val h = halo.value
-        if (h > 0f && h < 1f) {
-            val spread = radius * (1f + 1.6f * h)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(glow.copy(alpha = 0.32f * (1f - h)), Color.Transparent),
-                    center = center,
-                    radius = spread * 1.25f,
-                ),
-                radius = spread * 1.25f,
-                center = center,
-            )
-            drawCircle(glow.copy(alpha = 0.55f * (1f - h)), spread, center, style = Stroke(2.dp.toPx() * (1f - h * 0.6f)))
-        }
-        drawContent()
     }
 }
 

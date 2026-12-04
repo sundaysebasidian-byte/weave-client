@@ -164,24 +164,48 @@ class CommonEndpointProbeTest {
         assertEquals(report.results.size - 1, report.availableCount)
     }
 
-    @Test fun `wall clock deadline closes live connections even without a socket timeout`() = runBlocking {
-        val closed = java.util.concurrent.atomic.AtomicInteger()
+    @Test fun `wall clock deadline closes a live read that ignores interruption`() = runBlocking {
+        val reading = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val stop = java.util.concurrent.CountDownLatch(1)
         val transport = UrlConnectionCommonEndpointTransport { url ->
-            val stop = java.util.concurrent.CountDownLatch(1)
             object : java.net.HttpURLConnection(url) {
                 override fun connect() {}
                 override fun disconnect() {
-                    if (stop.count != 0L) { stop.countDown(); closed.incrementAndGet() }
+                    stop.countDown()
+                    closed.complete(Unit)
                 }
                 override fun usingProxy() = false
                 override fun getResponseCode(): Int {
-                    stop.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    reading.complete(Unit)
+                    val limit = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                    while (stop.count != 0L) {
+                        val remaining = limit - System.nanoTime()
+                        if (remaining <= 0L) break
+                        try {
+                            stop.await(remaining, java.util.concurrent.TimeUnit.NANOSECONDS)
+                        } catch (_: InterruptedException) {
+                            // Model a platform read that only unblocks when the socket closes.
+                        }
+                    }
                     throw java.io.IOException("read interrupted")
                 }
             }
         }
-        val report = kotlinx.coroutines.withTimeout(2_000) { CommonEndpointProbe(transport, 70).run() }
-        assertEquals(report.results.size, closed.get())
-        assertTrue(report.results.all { it.failure == EndpointFailure.TIMEOUT && it.statusCode == null })
+        val result = kotlinx.coroutines.CompletableDeferred<Throwable?>()
+        val job = launch {
+            result.complete(runCatching { transport.get("https://example.test/", 750) }.exceptionOrNull())
+        }
+        try {
+            kotlinx.coroutines.withTimeout(2_000) {
+                reading.await()
+                assertTrue(result.await() is SocketTimeoutException)
+                // Closing is deliberately asynchronous; wait for evidence rather than racing it.
+                closed.await()
+            }
+        } finally {
+            stop.countDown()
+            job.cancel()
+        }
     }
 }

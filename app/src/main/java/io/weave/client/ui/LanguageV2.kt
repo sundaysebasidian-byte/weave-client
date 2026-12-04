@@ -236,12 +236,12 @@ internal val V2_TRANSLATIONS: Map<String, SupplementalTranslation> = mapOf(
         "Version disponible",
         "Verfügbare Version",
     ),
-    "下载并验证" to SupplementalTranslation(
-        "Download and verify",
-        "下載並驗證",
-        "ダウンロードして検証",
-        "Télécharger et vérifier",
-        "Herunterladen und prüfen",
+    "下载并安装" to SupplementalTranslation(
+        "Download and install",
+        "下載並安裝",
+        "ダウンロードしてインストール",
+        "Télécharger et installer",
+        "Herunterladen und installieren",
     ),
     "保存安装包" to SupplementalTranslation(
         "Save APK",
@@ -264,12 +264,12 @@ internal val V2_TRANSLATIONS: Map<String, SupplementalTranslation> = mapOf(
         "APK vérifié. Vous pouvez l’installer maintenant.",
         "APK geprüft. Du kannst es jetzt installieren.",
     ),
-    "请在系统设置中允许 Weave 安装应用，然后返回点「安装更新」。" to SupplementalTranslation(
-        "Allow Weave to install apps in system settings, then come back and tap Install update.",
-        "請在系統設定中允許 Weave 安裝應用程式，然後返回點「安裝更新」。",
-        "システム設定で Weave にアプリのインストールを許可してから戻り、「アップデートをインストール」をタップしてください。",
-        "Autorisez Weave à installer des applis dans les réglages système, puis revenez et touchez Installer la mise à jour.",
-        "Erlaube Weave in den Systemeinstellungen, Apps zu installieren, und tippe dann auf Update installieren.",
+    "请在系统设置中允许 Weave 安装应用。" to SupplementalTranslation(
+        "Allow Weave to install apps in system settings.",
+        "請在系統設定中允許 Weave 安裝應用程式。",
+        "システム設定で Weave にアプリのインストールを許可してください。",
+        "Autorisez Weave à installer des applications dans les réglages système.",
+        "Erlaube Weave in den Systemeinstellungen, Apps zu installieren.",
     ),
     "正在打开系统安装确认。" to SupplementalTranslation(
         "Opening Android’s install confirmation.",
