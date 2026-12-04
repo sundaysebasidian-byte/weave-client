@@ -6,4 +6,5 @@
     <string name="diag_android_active">Actif</string>
     <string name="diag_android_inactive">Inactif</string>
     <string name="diag_android_unknown">Inconnu</string>
+    <string name="diag_system_always_on">VPN permanent</string>
 </resources>

@@ -6,4 +6,5 @@
     <string name="diag_android_active">有効</string>
     <string name="diag_android_inactive">無効</string>
     <string name="diag_android_unknown">不明</string>
+    <string name="diag_system_always_on">常時接続 VPN</string>
 </resources>

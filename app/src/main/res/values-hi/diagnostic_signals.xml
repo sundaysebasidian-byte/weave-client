@@ -6,4 +6,5 @@
     <string name="diag_android_active">सक्रिय</string>
     <string name="diag_android_inactive">निष्क्रिय</string>
     <string name="diag_android_unknown">अज्ञात</string>
+    <string name="diag_system_always_on">हमेशा चालू VPN</string>
 </resources>

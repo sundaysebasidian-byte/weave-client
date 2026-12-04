@@ -6,4 +6,5 @@
     <string name="diag_android_active">Активен</string>
     <string name="diag_android_inactive">Неактивен</string>
     <string name="diag_android_unknown">Неизвестно</string>
+    <string name="diag_system_always_on">Постоянный VPN</string>
 </resources>

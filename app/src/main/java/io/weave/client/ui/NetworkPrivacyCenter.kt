@@ -127,6 +127,7 @@ internal fun NetworkPrivacyCenterDialog(
     dns: PrivacyDnsState = PrivacyDnsState(),
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
+    systemAlwaysOn: Boolean? = null,
 ) {
     val context = LocalContext.current
     val language = LocalWeaveLanguage.current
@@ -333,7 +334,10 @@ internal fun NetworkPrivacyCenterDialog(
 
                         item {
                             TextButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
-                                Text(l("系统 VPN 设置"))
+                                Text(
+                                    if (systemAlwaysOn == true) stringResource(R.string.diag_system_always_on) +
+                                        " · " + l("系统 VPN 设置") else l("系统 VPN 设置"),
+                                )
                             }
                         }
                     }

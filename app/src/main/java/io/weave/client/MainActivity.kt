@@ -513,6 +513,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disconnectVpn() {
+        if (VpnRuntimeState.snapshot.value.systemAlwaysOn == true) {
+            openSystemVpnSettings()
+            return
+        }
         vpnPermissionAttempt = vpnPermissionAttempt.retire()
         permissionRequestJob?.cancel()
         grantedConnectionJob?.cancel()
