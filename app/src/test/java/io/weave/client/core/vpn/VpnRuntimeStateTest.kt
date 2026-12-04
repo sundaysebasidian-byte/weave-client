@@ -60,4 +60,15 @@ class VpnRuntimeStateTest {
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         assertFalse(VpnRuntimeState.acceptsEvidence(VpnRuntimeState.snapshot.value.revision))
     }
+
+    @Test fun `system ownership survives transient status changes but clears when disconnected`() {
+        VpnRuntimeState.mirror(VpnRuntimeSnapshot(state = ConnectionState.CONNECTED, systemManagedSession = true))
+        assertNull(VpnRuntimeState.snapshot.value.systemAlwaysOn)
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        VpnRuntimeState.update(ConnectionState.ERROR)
+        assertTrue(VpnRuntimeState.snapshot.value.systemManagedSession)
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        assertFalse(VpnRuntimeState.snapshot.value.systemManagedSession)
+    }
 }

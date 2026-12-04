@@ -513,7 +513,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disconnectVpn() {
-        if (VpnRuntimeState.snapshot.value.systemAlwaysOn == true) {
+        if (VpnRuntimeState.snapshot.value.systemManagedSession) {
             openSystemVpnSettings()
             return
         }

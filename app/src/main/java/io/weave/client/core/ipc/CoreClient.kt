@@ -130,7 +130,9 @@ object CoreClient {
     private fun resetMirror() {
         binding.clear()
         stateMirror.reset()
-        VpnRuntimeState.mirror(VpnRuntimeState.snapshot.value.copy(systemAlwaysOn = null, installedTunIpMode = null))
+        VpnRuntimeState.mirror(VpnRuntimeState.snapshot.value.copy(
+            systemAlwaysOn = null, systemManagedSession = false, installedTunIpMode = null,
+        ))
         connected.value = false
         lockdownEnabled = null
         failPending()

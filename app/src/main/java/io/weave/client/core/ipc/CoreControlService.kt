@@ -14,12 +14,14 @@ import io.weave.client.core.engine.MihomoEngineAdapter
 import io.weave.client.core.ipc.CoreIpc.putLockdown
 import io.weave.client.core.vpn.SystemVpnProtection
 import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.domain.ConnectionState
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -37,7 +39,8 @@ class CoreControlService : Service() {
         super.onCreate()
         messenger = Messenger(Handler(Looper.getMainLooper()) { message -> handle(message); true })
         scope.launch(Dispatchers.Main.immediate) {
-            VpnRuntimeState.snapshot.collect { broadcastState() }
+            combine(VpnRuntimeState.snapshot, SystemVpnProtection.policyChanges) { _, _ -> Unit }
+                .collect { broadcastState() }
         }
     }
 
@@ -114,8 +117,12 @@ class CoreControlService : Service() {
         }
     }
 
-    private fun stateBundle(): Bundle =
-        CoreIpc.encodeState(VpnRuntimeState.snapshot.value, SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn())
+    private fun stateBundle(): Bundle {
+        val snapshot = VpnRuntimeState.snapshot.value
+        val managed = snapshot.state != ConnectionState.DISCONNECTED && SystemVpnProtection.hasSystemManagedSession()
+        return CoreIpc.encodeState(snapshot.copy(systemManagedSession = managed),
+            SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn())
+    }
 
     private fun broadcastState() {
         if (clients.isEmpty()) return

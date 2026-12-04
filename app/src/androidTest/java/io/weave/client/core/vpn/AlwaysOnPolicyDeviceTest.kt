@@ -16,7 +16,18 @@ class AlwaysOnPolicyDeviceTest {
         for (always in listOf(true, false, null)) {
             val bundle = CoreIpc.encodeState(VpnRuntimeSnapshot(), false, always)
             assertEquals(always, CoreIpc.decodeState(bundle).systemAlwaysOn)
+            assertFalse(CoreIpc.decodeState(bundle).systemManagedSession)
         }
+        val legacy = VpnRuntimeSnapshot(state = ConnectionState.CONNECTED, systemManagedSession = true)
+        val connected = CoreIpc.decodeState(CoreIpc.encodeState(legacy, lockdown = null))
+        assertNull(connected.systemAlwaysOn)
+        assertTrue(connected.systemManagedSession)
+        val disconnected = CoreIpc.decodeState(CoreIpc.encodeState(
+            legacy.copy(state = ConnectionState.DISCONNECTED), lockdown = null,
+        ))
+        assertFalse(disconnected.systemManagedSession)
+        val stale = CoreIpc.encodeState(legacy, lockdown = null).apply { putString("state", "DISCONNECTED") }
+        assertFalse(CoreIpc.decodeState(stale).systemManagedSession)
     }
 
     @Test fun notificationOnlyOffersDisconnectForUserControlledConnections() {
