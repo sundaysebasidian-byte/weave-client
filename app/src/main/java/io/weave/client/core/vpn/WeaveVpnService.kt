@@ -152,6 +152,7 @@ class WeaveVpnService : VpnService() {
     private val uidAttributionCache = SocketUidAttributionCache()
     private val lifecycleLock = Any()
     private val automaticStart = AutomaticVpnStart()
+    private val startOwnership = VpnStartOwnership()
     // Commands delivered during a manual stop must run after teardown, not race it.
     private var queuedStartAfterStop: Intent? = null
     private var runtimeWorker: Job? = null
@@ -246,10 +247,16 @@ class WeaveVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val platformAlwaysOn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlwaysOn
-        // Android's VPN settings own a system always-on session. A stale notification or
-        // widget must not retract that policy; onRevoke still takes precedence.
-        val action = intent?.action?.takeUnless { it == ACTION_STOP && platformAlwaysOn }
+        // AOSP 8/9 uses SERVICE_INTERFACE for startAlwaysOnVpn; our own entry points use
+        // explicit app actions. A null intent is also delivered on sticky app restarts.
+        val platform = platformAlwaysOn()
+        val explicitSystemStart = intent?.action == SERVICE_INTERFACE
+        val systemManaged = synchronized(lifecycleLock) {
+            if (!shutdownRequested) startOwnership.observeStart(explicitSystemStart)
+            startOwnership.isSystemManaged(platform)
+        }
+        if (explicitSystemStart) automaticStart.changed()
+        val action = intent?.action?.takeUnless { it == ACTION_STOP && systemManaged }
         if (action == ACTION_STOP) {
             val stopGeneration = synchronized(lifecycleLock) {
                 queuedStartAfterStop = null
@@ -271,14 +278,14 @@ class WeaveVpnService : VpnService() {
         }
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
         val bootResume = action == ACTION_RESUME_AFTER_BOOT
-        val automatic = bootResume || action == null || action == SERVICE_INTERFACE || platformAlwaysOn
+        val automatic = bootResume || action == null || explicitSystemStart || systemManaged
         val connected = lastSuccessfulRuntime != null &&
             VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
             latestStartId = startId // even an ignored reload advances Android's start-id
             if (shutdownRequested && !reloading) {
                 // A stale app boot broadcast must not undo a manual disconnect.
-                if (!bootResume || platformAlwaysOn) {
+                if (!bootResume || systemManaged) {
                     queuedStartAfterStop = if (intent == null) Intent() else Intent(intent)
                 }
                 return@synchronized 0
@@ -360,6 +367,7 @@ class WeaveVpnService : VpnService() {
     override fun onRevoke() {
         Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         val revokeGeneration = synchronized(lifecycleLock) {
+            startOwnership.clear()
             queuedStartAfterStop = null
             shutdownRequested = true
             VpnRuntimeState.reportInstalledTunIpMode(null)
@@ -379,6 +387,7 @@ class WeaveVpnService : VpnService() {
 
     override fun onDestroy() {
         synchronized(lifecycleLock) {
+            startOwnership.clear()
             shutdownRequested = true
             VpnRuntimeState.reportInstalledTunIpMode(null)
         }
@@ -671,7 +680,7 @@ class WeaveVpnService : VpnService() {
             if (recoveryVault.snapshot().safeMode) fail(RuntimeFailure.SAFE_MODE)
             if (!engine.isAvailable) fail(RuntimeFailure.CORE_UNAVAILABLE)
             fun permitted() = prepare(this) == null && (!bootResume ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlwaysOn) || settingsStore.canResumeAfterBoot())
+                startOwnership.isSystemManaged(platformAlwaysOn()) || settingsStore.canResumeAfterBoot())
             suspend fun attempt(): PreparedRuntime {
                 startupStage = "S02"
                 val runtime = prepareCurrentRuntime()
@@ -1214,14 +1223,21 @@ class WeaveVpnService : VpnService() {
             if (commandGeneration != generation) return@withContext
             engine.stop()
             withContext(Dispatchers.Main.immediate) finish@{
-                if (commandGeneration != generation) return@finish
-                uidAttributionCache.clear()
-                VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
+                val candidate = synchronized(lifecycleLock) {
+                    if (commandGeneration != generation) return@finish
+                    queuedStartAfterStop
+                }
+                // Binder can race onRevoke(), which increments the generation. Never call
+                // prepare() under the lifecycle lock or reuse its result for a changed command.
+                val consent = candidate != null && prepare(this@WeaveVpnService) == null
                 val restart = synchronized(lifecycleLock) {
-                    val pending = queuedStartAfterStop?.takeIf { prepare(this@WeaveVpnService) == null }
+                    if (commandGeneration != generation) return@finish
+                    val pending = candidate?.takeIf { consent && queuedStartAfterStop === it }
                     queuedStartAfterStop = null
                     lastSuccessfulRuntime = null
                     startInProgress = false
+                    uidAttributionCache.clear()
+                    VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
                     if (pending != null) shutdownRequested = false
                     pending
                 }
@@ -1247,11 +1263,14 @@ class WeaveVpnService : VpnService() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    private fun platformAlwaysOn(): Boolean? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isAlwaysOn else null
+
     private fun buildNotification(status: String, detail: String? = null, exit: String? = null): Notification =
         connectionNotification(
             this, cachedLanguage, status, detail, exit,
             connectedSince = if (status == connectedStatus) connectedAtMillis else 0L,
-            canDisconnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isAlwaysOn,
+            canDisconnect = !startOwnership.isSystemManaged(platformAlwaysOn()),
         )
 
     companion object {
