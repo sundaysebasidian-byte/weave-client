@@ -1217,7 +1217,7 @@ internal fun SubscriptionManagerDialog(
                                 },
                             )
                             Text(
-                                "HTTP 探测结果，不等同于 ICMP/UDP 丢包率；少量样本仅供参考。",
+                                stringResource(R.string.subscription_probe_loss),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp,
@@ -1274,7 +1274,7 @@ internal fun SubscriptionManagerDialog(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                                 Text(
-                                    "只展示当前内核实际测到的字段；未测项目保持“—”，不估算 DNS、TLS 或带宽。",
+                                    stringResource(R.string.subscription_probe_blank),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,

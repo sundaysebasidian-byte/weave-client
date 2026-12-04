@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">アプリ内 WebView のみを検査します。Chrome や他のアプリのプライバシー状態は示しません。</string>
+    <string name="privacy_external_browser">WebView は Chrome や Firefox の拡張機能、Secure DNS、WebRTC ポリシーを再現しません。以下のページはシステムブラウザーで開きます。</string>
+    <string name="privacy_local_probe">端末内の WebRTC 候補のみを収集します。外部 STUN サーバーは使わず、結果はメモリ内だけに保持します。</string>
+    <string name="privacy_no_candidates">WebRTC 候補が見つかりません。漏えいの有無は不明です。</string>
+    <string name="privacy_route_retest">結果は測定時の出口を示します。ノードやネットワーク変更後は再測定してください。更新中の前回結果は今回の成功を意味しません。</string>
+    <string name="privacy_site_prompt">完全検査を実行すると、X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook、Disney+ への現在の出口からの接続性を確認します。</string>
+    <string name="privacy_report_storage">結果は端末のメモリ内だけに表示され、レポートはアップロードされません。第三者の地域、ASN、プロキシラベル、ブラウザー指紋項目には誤判があり得ます</string>
+    <string name="privacy_redirect">リダイレクトは最終宛先への到達を証明しません</string>
+    <string name="privacy_dns_external">DNS リークは端末内のコードだけで正確に判定できません。独立した権威 DNS サービスが問い合わせ元を観測する必要があります。下の外部テストが実際の DNS リーク検証です。</string>
+    <string name="import_connect_check">解析成功は到達性の証明ではありません。接続後に出口をテストしてください。</string>
+    <string name="trace_retry">コアの接続証拠を取得できません。接続後に再試行してください。設定からの推測は表示しません。</string>
+    <string name="trace_scope">アプリの帰属、プロトコル、ポートのみ記録し、アドレスは保存しません。コアの最終ルール一致を示すものではありません。</string>
+    <string name="profile_recovery_hint">設定の読み込みまたは復元が完了していません。既存のデータと復元記録は保持され、設定はリセットされません。空き容量を確認して再試行してください。解決しない場合は修復のためアプリのデータを保持してください。</string>
+    <string name="subscription_probe_loss">HTTP プローブ結果であり、ICMP/UDP パケット損失率ではありません。少数のサンプルは参考値です。</string>
+    <string name="subscription_probe_blank">実行中のコアが実測した項目だけを表示し、未測定項目は「—」のままにします。DNS、TLS、帯域幅は推定しません。</string>
+    <string name="routing_chain_path">作成後はデフォルト出口やアプリのルートで選べます。チェーンの経路：この端末 → 入口ノード → メンバーノード → 目的のサイト。</string>
+    <string name="share_credentials_warning">信頼できるローカルネットワークで使用してください。プロキシ認証はローカル通信を暗号化しません。使い終わったら共有をオフにします。</string>
+    <string name="qr_scan_hint">QR コードに向けてください。タップでピント調整。写真は撮影・保存しません。</string>
+    <string name="settings_vpn_lock">Android の VPN 設定で「常時接続 VPN」と「VPN 未接続時の通信をブロック」をオンにします。</string>
+    <string name="privacy_asn_estimate">この出口の地域、ASN、プロキシ分類は第三者による推定です。</string>
+    <string name="rules_empty_help">ドメインまたは IP 範囲を追加し、直接接続・プロキシ・ブロックから選びます。</string>
+    <string name="privacy_local_clear">確認した端末設定には警告がありません。</string>
+    <string name="settings_release_update_help">Android ARM64 版は GitHub で更新を確認します。自動確認は「アプリ更新」でオフにできます。手動でダウンロードし、Android でインストールを承認してください。</string>
+    <string name="karing_manual_hint">Karing からの直接インポートは利用できません。以下の別のインポート方法を選んでください。</string>
+</resources>

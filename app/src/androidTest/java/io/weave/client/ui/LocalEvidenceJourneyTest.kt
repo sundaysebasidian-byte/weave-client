@@ -87,6 +87,29 @@ class LocalEvidenceJourneyTest {
         assertEquals(2,reads.get())
     }
 
+    @Test fun androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            AndroidLinkEvidenceRow(1L, null) {
+                AndroidLinkEvidence.Available(
+                    validatedByAndroid = false, vpnTransport = false, ipv4Address = true,
+                    ipv6Address = null, dnsServerCount = 1, captivePortal = true, privateDnsActive = null,
+                )
+            }
+        }
+        val seen = ctx.getString(R.string.diag_android_portal_present)
+        compose.waitUntil(8_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(seen)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(ctx.getString(R.string.diag_android_portal)).assertExists()
+        compose.onNodeWithText(ctx.getString(R.string.diag_android_private_dns)).assertExists()
+        compose.onNode(
+            androidx.compose.ui.test.hasText(ctx.getString(R.string.diag_android_unknown)) and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("android-private-dns")),
+        ).assertExists()
+        compose.onNodeWithText(ctx.getString(R.string.diag_android_inactive)).assertDoesNotExist()
+    }
+
     @Test fun trafficConsentWideningAndReenableCannotRestoreOldRows() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.cacheDir,"local-traffic-${UUID.randomUUID()}").apply { check(mkdir()) }

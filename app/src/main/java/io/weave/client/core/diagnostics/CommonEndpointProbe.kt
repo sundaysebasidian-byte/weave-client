@@ -7,7 +7,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -32,6 +31,7 @@ data class CommonEndpoint(
     val host: String,
     val url: String,
     val kind: CommonEndpointKind = CommonEndpointKind.REACHABILITY,
+    val expectedStatus: Int? = null,
 )
 
 data class CommonEndpointResult(
@@ -64,7 +64,7 @@ data class CommonEndpointHttpResponse(
 )
 
 fun interface CommonEndpointHttpTransport {
-    fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse
+    suspend fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse
 }
 
 /**
@@ -109,16 +109,13 @@ class CommonEndpointProbe(
     }
 
     private suspend fun probe(endpoint: CommonEndpoint): CommonEndpointResult = try {
-        val response = if (transport is UrlConnectionCommonEndpointTransport) {
-            transport.getCancellable(endpoint.url, timeoutMillis, currentCoroutineContext()[Job])
-        } else {
-            transport.get(endpoint.url, timeoutMillis)
-        }
+        val response = transport.get(endpoint.url, timeoutMillis)
         val status = response.statusCode
         val state = when {
             // A 2xx response proves that this request reached the service. A 401/403/
             // 429 is still useful evidence, but is shown as restricted because login, region and
             // rate-limit policy can prevent the actual page from being usable.
+            status in 200..299 && endpoint.expectedStatus != null && status != endpoint.expectedStatus -> CommonEndpointState.ATTENTION
             status in 200..299 -> CommonEndpointState.VERIFIED
             // A redirect proves the host answered, but for a region-sensitive entry point it
             // does not prove that the service/content is available in the current region.
@@ -133,6 +130,7 @@ class CommonEndpointProbe(
             latencyMs = response.elapsedMillis.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt(),
             statusCode = status,
             detail = when {
+                status in 200..299 && state == CommonEndpointState.ATTENTION -> "HTTP $status · 预期 HTTP ${endpoint.expectedStatus}"
                 status in 200..299 -> "HTTP $status · 可达"
                 status in 300..399 && endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY ->
                     "HTTP $status · 入口已响应，但地区可用性需复核"
@@ -148,11 +146,12 @@ class CommonEndpointProbe(
         currentCoroutineContext().ensureActive()
         CommonEndpointResult(
             endpoint = endpoint,
-            state = CommonEndpointState.ATTENTION,
+            state = if (error is DiagnosticBusyException) CommonEndpointState.UNKNOWN else CommonEndpointState.ATTENTION,
             latencyMs = null,
             statusCode = null,
             detail = error.safeEndpointMessage(),
             failure = when (error) {
+                is DiagnosticBusyException -> null
                 is java.net.SocketTimeoutException -> EndpointFailure.TIMEOUT
                 is java.net.UnknownHostException -> EndpointFailure.DNS
                 is java.net.ConnectException -> EndpointFailure.CONNECTION
@@ -163,6 +162,7 @@ class CommonEndpointProbe(
     }
 
     private fun Throwable.safeEndpointMessage(): String = when (this) {
+        is DiagnosticBusyException -> "诊断尚在收尾，请稍后重试"
         is java.net.SocketTimeoutException -> "连接超时"
         is java.net.UnknownHostException -> "域名解析失败"
         is java.net.ConnectException -> "连接被拒绝"
@@ -180,7 +180,7 @@ class CommonEndpointProbe(
             CommonEndpoint("x", "X", "x.com", "https://x.com/"),
             CommonEndpoint("tiktok", "TikTok", "tiktok.com", "https://www.tiktok.com/"),
             CommonEndpoint("youtube", "YouTube", "youtube.com", "https://www.youtube.com/"),
-            CommonEndpoint("google", "Google", "google.com", "https://www.google.com/generate_204"),
+            CommonEndpoint("google", "Google", "google.com", "https://www.google.com/generate_204", expectedStatus = 204),
             CommonEndpoint("gpt", "GPT", "chatgpt.com", "https://chatgpt.com/"),
             CommonEndpoint("claude", "Claude", "claude.ai", "https://claude.ai/"),
             CommonEndpoint(
@@ -211,45 +211,34 @@ class CommonEndpointProbe(
 internal class UrlConnectionCommonEndpointTransport(
     private val open: (java.net.URL) -> java.net.URLConnection = java.net.URL::openConnection,
 ) : CommonEndpointHttpTransport {
-    override fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse =
-        getCancellable(url, timeoutMillis, job = null)
-
-    internal fun getCancellable(url: String, timeoutMillis: Int, job: Job?): CommonEndpointHttpResponse {
+    override suspend fun get(url: String, timeoutMillis: Int): CommonEndpointHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        if (job?.isCancelled == true) throw CancellationException("Common endpoint probe cancelled")
-        val startedAtNanos = System.nanoTime()
-        val connection = (open(uri.toURL()) as? HttpURLConnection)
-            ?: error("无法创建 HTTPS 连接")
-        val cancelHandle = job?.invokeOnCompletion { cause ->
-            if (cause != null) runCatching { connection.disconnect() }
-        }
-        return try {
-            if (job?.isCancelled == true) throw CancellationException("Common endpoint probe cancelled")
+        return diagnosticRequest(timeoutMillis, open = {
+            (open(uri.toURL()) as? HttpURLConnection) ?: error("无法创建 HTTPS 连接")
+        }) {
+            val startedAtNanos = System.nanoTime()
             // Do not follow redirects (especially HTTPS → HTTP). A 3xx response already proves
             // that the current route reached the service, and avoiding the second request keeps
             // the probe bounded and prevents cookies or page content from entering the flow.
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = timeoutMillis
-            connection.readTimeout = timeoutMillis
-            connection.requestMethod = "GET"
-            connection.useCaches = false
+            instanceFollowRedirects = false
+            connectTimeout = timeoutMillis
+            readTimeout = timeoutMillis
+            requestMethod = "GET"
+            useCaches = false
             // Avoid downloading a page. Servers that ignore Range are disconnected immediately
             // after the status line, so a probe cannot retain a large response in memory.
-            connection.setRequestProperty("Range", "bytes=0-0")
-            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.1")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("Cookie", "")
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            connection.setRequestProperty("User-Agent", "Weave-Connectivity-Probe/1")
+            setRequestProperty("Range", "bytes=0-0")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.1")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Cookie", "")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", "Weave-Connectivity-Probe/1")
             CommonEndpointHttpResponse(
-                statusCode = connection.responseCode,
+                statusCode = responseCode,
                 elapsedMillis = ((System.nanoTime() - startedAtNanos) / 1_000_000L)
                     .coerceAtLeast(0L),
             )
-        } finally {
-            cancelHandle?.dispose()
-            connection.disconnect()
         }
     }
 }

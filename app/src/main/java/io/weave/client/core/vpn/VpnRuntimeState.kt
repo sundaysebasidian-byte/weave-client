@@ -19,6 +19,10 @@ data class VpnRuntimeSnapshot(
     val installedTunIpMode: Ipv6Mode? = null,
     /** Exact credentials configured on this runtime; not an assertion of network reachability. */
     val configuredGrantReceipts: Set<String> = emptySet(),
+    /** System policy sampled from the live service; unknown on older Android or after unbinding. */
+    val systemAlwaysOn: Boolean? = null,
+    /** Positive ownership for app controls only; false also covers unknown or inactive sessions. */
+    val systemManagedSession: Boolean = false,
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
@@ -72,6 +76,7 @@ object VpnRuntimeState {
             },
             configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
+            systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
         )
         if (state != ConnectionState.CONNECTED) mutableExitName.value = null
     }

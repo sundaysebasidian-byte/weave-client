@@ -131,6 +131,13 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
+  io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
+  io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#stateDistinguishesAlwaysOnFromLockdownAndUnknown
+  io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#notificationOnlyOffersDisconnectForUserControlledConnections
+  io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown
+  io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate
+  io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
   io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation
   io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls

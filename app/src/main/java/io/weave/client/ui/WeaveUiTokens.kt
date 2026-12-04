@@ -42,6 +42,8 @@ internal object WeaveUiTokens {
     val cardPadding: Dp = 18.dp
     val sectionLabelHorizontal: Dp = 24.dp
     val itemGap: Dp = 10.dp
+    val evidenceTileRadius: Dp = 12.dp
+    val evidenceMeterHeight: Dp = 5.dp
 
     /** The connection capsule pinned above the navigation dock on Home. */
     val capsuleHeight: Dp = 64.dp

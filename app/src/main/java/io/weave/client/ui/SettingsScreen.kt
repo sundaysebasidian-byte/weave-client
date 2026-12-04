@@ -761,7 +761,7 @@ internal fun SettingsScreen(
                 "本机存储" to "订阅地址和正文使用 Android Keystore AES-256-GCM 加密；敏感文件不参与系统备份。",
                 "运行时" to "配置只在应用私有目录中短期解密，断开或失败后清理。应用不启用外部控制端口。",
                 "网络" to "订阅只接受 HTTPS 或你主动选择的本地文件；DNS 使用 DoH/DoT，应用自发的 53、853 和已知公共 DoH 旁路会被拒绝。",
-                "系统断网保护" to "请在 Android VPN 设置中开启 Always-on 与“阻止无 VPN 连接”；Weave 不伪造系统开关状态。",
+                "系统断网保护" to stringResource(R.string.settings_vpn_lock),
                 "遥测" to "当前版本没有广告、统计或第三方崩溃上报 SDK，也不上传访问域名、节点地址和应用规则。",
                 "本地发行边界" to DistributionProfile.disclosure,
                 "责任边界" to "你选择的订阅提供方和代理节点仍可能看到来源 IP、连接时间与部分流量元数据。",
@@ -788,7 +788,7 @@ internal fun SettingsScreen(
                 "AndroidX" to "Apache-2.0。用于 Android UI、生命周期和系统兼容。",
                 "系统相机 / ZXing" to "相机扫码使用系统相机预览；二维码内容由随包 ZXing 本机识别，Weave 不把二维码内容发送到自己的服务器。",
                 "对应源码" to "每个公开发行版应在同一 GitHub Release 附近提供对应源码、构建说明、校验和与第三方清单。",
-                "发行配置" to "本仓库采用 local-open-source 配置。官方 Android ARM64 版可查询 GitHub；可在应用更新中关闭自动检查。安装包仅在你点击后下载，安装须由你在 Android 中确认。",
+                "发行配置" to stringResource(R.string.settings_release_update_help),
             ),
             onDismiss = { showOpenSourceDetails = false },
         )

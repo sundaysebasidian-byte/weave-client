@@ -1220,6 +1220,7 @@ fun WeaveApp(
             diagnosticDashboard.routingMode, diagnosticDashboard.defaultRouteTarget,
             diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
         NetworkPrivacyCenterDialog(
+            systemAlwaysOn = probeRuntime.systemAlwaysOn,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
             onCancel = { viewModel.clearIpQualityState(); browserProbeRequest = null },
             downloadState = downloadState,

@@ -1,0 +1,10 @@
+<resources>
+    <string name="diag_android_portal">네트워크 로그인</string>
+    <string name="diag_android_private_dns">비공개 DNS</string>
+    <string name="diag_android_portal_present">로그인 감지</string>
+    <string name="diag_android_not_reported">보고되지 않음</string>
+    <string name="diag_android_active">활성</string>
+    <string name="diag_android_inactive">비활성</string>
+    <string name="diag_android_unknown">알 수 없음</string>
+    <string name="diag_system_always_on">항상 켜진 VPN</string>
+</resources>

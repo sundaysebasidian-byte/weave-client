@@ -1,0 +1,10 @@
+<resources>
+    <string name="diag_android_portal">Вход в сеть</string>
+    <string name="diag_android_private_dns">Частный DNS</string>
+    <string name="diag_android_portal_present">Обнаружен вход</string>
+    <string name="diag_android_not_reported">Не сообщается</string>
+    <string name="diag_android_active">Активен</string>
+    <string name="diag_android_inactive">Неактивен</string>
+    <string name="diag_android_unknown">Неизвестно</string>
+    <string name="diag_system_always_on">Постоянный VPN</string>
+</resources>

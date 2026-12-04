@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">Getestet wird nur die integrierte WebView, nicht Chrome oder andere Apps.</string>
+    <string name="privacy_external_browser">Die WebView bildet Erweiterungen, Secure DNS oder WebRTC-Richtlinien von Chrome und Firefox nicht ab. Die folgenden Seiten werden im Systembrowser geöffnet.</string>
+    <string name="privacy_local_probe">Erfasst lokale WebRTC-Kandidaten ohne externen STUN-Server. Ergebnisse bleiben im Arbeitsspeicher.</string>
+    <string name="privacy_no_candidates">Keine WebRTC-Kandidaten gefunden. Ob ein Leck vorliegt, ist unklar.</string>
+    <string name="privacy_route_retest">Ergebnisse gelten für den Ausgang zum Messzeitpunkt. Nach Knoten- oder Netzwechsel erneut testen. Während der Aktualisierung sichtbare alte Ergebnisse bestätigen keinen neuen Erfolg.</string>
+    <string name="privacy_site_prompt">Starten Sie die vollständige Prüfung, um die Erreichbarkeit von X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook und Disney+ über den aktuellen Ausgang zu testen.</string>
+    <string name="privacy_report_storage">Ergebnisse werden nur im lokalen Speicher angezeigt und Berichte nicht hochgeladen; Angaben Dritter zu Region, ASN, Proxy-Kennzeichnungen und Browser-Fingerabdruck können falsch sein.</string>
+    <string name="privacy_redirect">Eine Weiterleitung bestätigt nicht die Erreichbarkeit des Ziels</string>
+    <string name="privacy_dns_external">Ein DNS-Leak lässt sich nicht allein durch lokalen Code zuverlässig bestimmen; ein unabhängiger autoritativer DNS-Dienst muss die Anfragequelle beobachten. Der externe Test unten führt die tatsächliche DNS-Leak-Prüfung durch.</string>
+    <string name="import_connect_check">Erfolgreiches Einlesen belegt keine Erreichbarkeit. Prüfe den Ausgang nach dem Verbinden.</string>
+    <string name="trace_retry">Core-Nachweis nicht verfügbar. Verbinden und erneut versuchen; keine Vermutungen als Ersatz.</string>
+    <string name="trace_scope">Erfasst nur App-Zuordnung, Protokoll und Port, keine Adressen. Belegt nicht die endgültige Regel des Kerns.</string>
+    <string name="profile_recovery_hint">Einstellungen konnten nicht gelesen oder wiederhergestellt werden. Daten und Wiederherstellungsprotokolle bleiben erhalten; nichts wird zurückgesetzt. Prüfen Sie den freien Speicher und versuchen Sie es erneut. Bei weiteren Fehlern bewahren Sie die App-Daten zur Reparatur auf.</string>
+    <string name="subscription_probe_loss">HTTP-Proben, kein ICMP/UDP-Paketverlust; kleine Stichproben sind nur Anhaltspunkte.</string>
+    <string name="subscription_probe_blank">Nur vom laufenden Core gemessene Felder werden angezeigt; ungetestete bleiben „—“.</string>
+    <string name="routing_chain_path">Nach dem Erstellen als Standardausgang oder für eine App wählbar. Eine Kette: Telefon → Eingangsknoten → Mitgliedsknoten → Website.</string>
+    <string name="share_credentials_warning">Nutze ein vertrauenswürdiges lokales Netz. Die Proxy-Anmeldung verschlüsselt die lokale Verbindung nicht. Schalte die Freigabe danach aus.</string>
+    <string name="qr_scan_hint">Auf den QR-Code richten; zum Fokussieren tippen. Es werden keine Fotos aufgenommen oder gespeichert.</string>
+    <string name="settings_vpn_lock">Aktiviere in den VPN-Einstellungen von Android dauerhaftes VPN und das Blockieren von Verbindungen ohne VPN.</string>
+    <string name="privacy_asn_estimate">Region, ASN und Proxy-Einstufung für diesen Ausgang sind Schätzungen von Drittanbietern.</string>
+    <string name="rules_empty_help">Füge eine Domain oder einen IP-Bereich hinzu und wähle Direkt, Proxy oder Blockieren.</string>
+    <string name="privacy_local_clear">Keine Warnungen in den geprüften lokalen Einstellungen.</string>
+    <string name="settings_release_update_help">Die Android-ARM64-Version sucht auf GitHub nach Updates. Automatische Prüfungen lassen sich unter App-Updates abschalten. Lade das Paket manuell herunter und bestätige die Installation in Android.</string>
+    <string name="karing_manual_hint">Direkter Import aus Karing ist nicht verfügbar. Wähle unten eine andere Importmethode.</string>
+</resources>

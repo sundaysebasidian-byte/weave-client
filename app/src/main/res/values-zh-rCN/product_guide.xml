@@ -13,7 +13,7 @@
     <string name="share_hide_pairing">隐藏配对信息</string>
     <string name="guide_connect">导入订阅，在连接页选择出口，点击连接并允许 Android 建立 VPN。</string>
     <string name="guide_routes">在规则模式下长按类别即可添加应用。长按已有应用可沿用它的具体出口。轻点应用可以修改规则。</string>
-    <string name="guide_privacy">连接后运行完整检测，再点分类查看结果。切换网络或出口后请重新检测。</string>
+    <string name="guide_privacy">连接后运行完整检测，点开分类查看结果。换网络或节点后请重测。</string>
     <string name="guide_share">两台设备加入同一 Wi-Fi，主机连接 Weave。访客可使用临时授权。在接收端的代理客户端扫码，或手动填写主机、端口、用户名和密码。</string>
-    <string name="guide_dns">内核使用当前解析器查询 example.com。应答仅验证这次查询，其他应用可能使用不同的 DNS 路径。</string>
+    <string name="guide_dns">内核用当前解析器查询 example.com。结果仅适用于这次查询。</string>
 </resources>

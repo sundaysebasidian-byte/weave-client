@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">Solo se analiza el componente WebView de esta aplicación. El resultado no indica el nivel de privacidad de Chrome ni de otras aplicaciones.</string>
+    <string name="privacy_external_browser">WebView no refleja las extensiones ni la configuración de DNS seguro o de WebRTC de Chrome y Firefox. Las siguientes páginas se abrirán en el navegador del sistema.</string>
+    <string name="privacy_local_probe">Se recopilan candidatos WebRTC locales sin un servidor STUN externo. Los resultados solo se guardan en memoria.</string>
+    <string name="privacy_no_candidates">No se encontraron candidatos WebRTC. No se ha podido determinar si hay fugas.</string>
+    <string name="privacy_route_retest">Los resultados corresponden a la salida en el momento de la prueba. Si cambias de nodo o de red, repite la prueba. Los resultados anteriores se muestran mientras se actualizan, pero no indican una nueva comprobación satisfactoria.</string>
+    <string name="privacy_site_prompt">Ejecuta la prueba completa para comprobar si puedes llegar desde la salida actual a X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook y Disney+.</string>
+    <string name="privacy_report_storage">Los resultados solo se muestran en la memoria del dispositivo y no se suben informes. Los datos de región, ASN, indicadores de proxy y huella del navegador que aportan terceros pueden ser imprecisos.</string>
+    <string name="privacy_redirect">Una redirección no confirma que el destino final sea accesible</string>
+    <string name="privacy_dns_external">El dispositivo no puede determinar por sí solo si hay una fuga de DNS. Un servidor DNS autoritativo independiente debe comprobar de dónde provienen las consultas. Usa la prueba externa de abajo para verificarlo.</string>
+    <string name="import_connect_check">Leer la configuración no prueba que el destino sea accesible. Prueba la salida tras conectarte.</string>
+    <string name="trace_retry">No se pudieron consultar las conexiones del motor. Conéctate y vuelve a intentarlo. No se muestran suposiciones basadas en la configuración.</string>
+    <string name="trace_scope">Solo se registra la aplicación, el protocolo y el puerto; no se guardan las direcciones de destino. Estos datos no indican qué regla acabó aplicando el núcleo.</string>
+    <string name="profile_recovery_hint">No se pudo leer ni recuperar la configuración. Se conservaron los datos y los registros de recuperación; no se restablecerán los ajustes. Comprueba el espacio disponible y vuelve a intentarlo. Si el problema continúa, conserva los datos de la aplicación para poder repararlos.</string>
+    <string name="subscription_probe_loss">Estos resultados corresponden a sondeos HTTP; no miden la pérdida de paquetes ICMP o UDP. Con pocas muestras, son solo orientativos.</string>
+    <string name="subscription_probe_blank">Solo se muestran los datos medidos por el núcleo activo. Los campos sin medición aparecen como «—». No se estiman DNS, TLS ni ancho de banda.</string>
+    <string name="routing_chain_path">Una vez creado, puedes elegirlo como salida predeterminada o en las rutas por aplicación. Una cadena de proxy sigue este camino: este teléfono → nodo de entrada → nodo del grupo → sitio de destino.</string>
+    <string name="share_credentials_warning">Usa una red local de confianza. El inicio de sesión del proxy no cifra el enlace local. Desactiva el uso compartido al terminar.</string>
+    <string name="qr_scan_hint">Apunta al código QR para leerlo. Toca la imagen para enfocar. No se tomarán ni guardarán fotos.</string>
+    <string name="settings_vpn_lock">En los ajustes de VPN de Android, activa la VPN siempre activa y el bloqueo de conexiones sin VPN.</string>
+    <string name="privacy_asn_estimate">La región, el ASN y el tipo de proxy de esta salida son estimaciones de terceros.</string>
+    <string name="rules_empty_help">Añade un dominio o rango IP y elige conexión directa, proxy o bloqueo.</string>
+    <string name="privacy_local_clear">Sin avisos en los ajustes locales comprobados.</string>
+    <string name="settings_release_update_help">La versión Android ARM64 busca actualizaciones en GitHub. Puedes desactivar la comprobación automática en Actualizaciones de la aplicación. Descarga el paquete manualmente y confirma la instalación en Android.</string>
+    <string name="karing_manual_hint">La importación directa desde Karing no está disponible. Elige otro método a continuación.</string>
+</resources>

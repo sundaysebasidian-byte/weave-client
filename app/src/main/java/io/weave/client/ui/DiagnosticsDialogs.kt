@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -298,7 +302,7 @@ private fun IpQualityDialog(
                 }
                 item {
                     Text(
-                        "检测结果反映当前 VPN 出口，不等同于网站信誉或绝对匿名性。地区、ASN 和代理标签来自第三方信息服务，可能存在误判。",
+                        stringResource(R.string.privacy_asn_estimate),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,

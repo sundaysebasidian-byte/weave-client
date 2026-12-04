@@ -34,6 +34,8 @@ internal object CoreIpc {
     const val KEY_SUBSCRIPTION_ID = "subscription_id"
     const val KEY_REVISION = "revision"
     const val KEY_LOCKDOWN = "lockdown"
+    internal const val KEY_ALWAYS_ON = "always_on"
+    private const val KEY_SYSTEM_MANAGED_SESSION = "system_managed_session"
 
     private const val KEY_STATE = "state"
     private const val KEY_MESSAGE = "message"
@@ -46,24 +48,33 @@ internal object CoreIpc {
     private const val HEALTH_STATS = "stats"
     private const val HEALTH_COLUMNS = 6
 
-    fun encodeState(snapshot: VpnRuntimeSnapshot, lockdown: Boolean?): Bundle = Bundle().apply {
+    fun encodeState(snapshot: VpnRuntimeSnapshot, lockdown: Boolean?, alwaysOn: Boolean? = null): Bundle = Bundle().apply {
         putString(KEY_STATE, snapshot.state.name)
         putString(KEY_MESSAGE, snapshot.message)
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
         putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
         if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
+        if (alwaysOn != null) putBoolean(KEY_ALWAYS_ON, alwaysOn)
+        if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
+            putBoolean(KEY_SYSTEM_MANAGED_SESSION, true)
+        }
         putLockdown(lockdown)
     }
 
-    fun decodeState(bundle: Bundle): VpnRuntimeSnapshot = VpnRuntimeSnapshot(
-        state = enumValue(bundle.getString(KEY_STATE), ConnectionState.DISCONNECTED),
-        message = bundle.getString(KEY_MESSAGE),
-        revision = bundle.getLong(KEY_REVISION),
-        pathStatus = enumValue(bundle.getString(KEY_PATH), NetworkPathStatus.INACTIVE),
-        configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
-        installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
-    )
+    fun decodeState(bundle: Bundle): VpnRuntimeSnapshot {
+        val state = enumValue(bundle.getString(KEY_STATE), ConnectionState.DISCONNECTED)
+        return VpnRuntimeSnapshot(
+            state = state,
+            message = bundle.getString(KEY_MESSAGE),
+            revision = bundle.getLong(KEY_REVISION),
+            pathStatus = enumValue(bundle.getString(KEY_PATH), NetworkPathStatus.INACTIVE),
+            systemAlwaysOn = bundle.getBoolean(KEY_ALWAYS_ON).takeIf { bundle.containsKey(KEY_ALWAYS_ON) },
+            systemManagedSession = state != ConnectionState.DISCONNECTED && bundle.getBoolean(KEY_SYSTEM_MANAGED_SESSION),
+            configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
+            installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
+        )
+    }
 
     fun Bundle.putLockdown(value: Boolean?) = putInt(KEY_LOCKDOWN, when (value) {
         null -> -1

@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -311,7 +315,7 @@ internal fun LocalRouteRulesDialog(
                 if (state.rules.isEmpty()) {
                     item {
                         WeaveStateBlock(
-                            title = "还没有本地规则。你可以先添加广告域名、家庭过滤域名或需要直连的企业网段。",
+                            title = stringResource(R.string.rules_empty_help),
                             icon = Icons.Rounded.Policy,
                         )
                     }

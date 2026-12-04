@@ -1629,6 +1629,7 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
     "连接 VPN 后才能测试常用站点" to SupplementalTranslation("Connect the VPN before testing common sites", "連線 VPN 後才能測試常用網站", "よく使うサイトを検査するには VPN に接続してください", "Connectez le VPN avant de tester les sites courants", "Verbinde das VPN, bevor du gängige Websites testest"),
     "常用站点检测失败" to SupplementalTranslation("Common site test failed", "常用網站檢測失敗", "よく使うサイトの検査に失敗しました", "Échec du test des sites courants", "Test gängiger Websites fehlgeschlagen"),
     "域名解析失败" to SupplementalTranslation("Domain resolution failed", "網域解析失敗", "ドメイン解決に失敗しました", "Échec de la résolution du domaine", "Domänenauflösung fehlgeschlagen"),
+    "诊断尚在收尾，请稍后重试" to SupplementalTranslation("Previous checks are still finishing. Try again shortly.", "診斷尚未結束，請稍後再試。", "前の診断が終了処理中です。少し待ってから再試行してください。", "Les vérifications précédentes se terminent. Réessayez dans un instant.", "Die vorherigen Prüfungen werden noch abgeschlossen. Versuche es gleich erneut."),
     "暂时不可达" to SupplementalTranslation("Temporarily unreachable", "暫時無法到達", "一時的に到達できません", "Temporairement inaccessible", "Vorübergehend nicht erreichbar"),
     "可达" to SupplementalTranslation("Reachable", "可達", "到達可能", "Accessible", "Erreichbar"),
     "入口可用" to SupplementalTranslation("Entry reachable", "入口可用", "入口に到達可能", "Point d’entrée accessible", "Einstieg erreichbar"),

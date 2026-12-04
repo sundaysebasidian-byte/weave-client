@@ -13,7 +13,7 @@
     <string name="share_hide_pairing">Hide pairing details</string>
     <string name="guide_connect">Import a subscription, choose an exit on the connection screen, then connect and approve the Android VPN prompt.</string>
     <string name="guide_routes">In rule mode, hold a category to add an app. Hold an existing app to reuse its exact exit. Tap an app to edit its rule.</string>
-    <string name="guide_privacy">Connect, run the full check, then open a result category. Repeat after changing networks or exits.</string>
+    <string name="guide_privacy">Connect, run a full check and tap a category. Retest after switching networks or nodes.</string>
     <string name="guide_share">Join the same Wi-Fi and connect Weave on the host. For a guest, create a temporary grant. In a compatible proxy client, scan its QR code or enter the host, port, username and password.</string>
-    <string name="guide_dns">The core queries example.com using its active resolvers. An answer confirms this query only. Other apps may use a different DNS path.</string>
+    <string name="guide_dns">The core queries example.com with its active resolvers. The result applies to that query only.</string>
 </resources>

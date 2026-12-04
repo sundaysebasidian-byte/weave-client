@@ -355,7 +355,7 @@ internal fun LanProxySharingDialog(
                                 }
                             }
                             Text(
-                                "在可信局域网使用。代理认证没有加密局域网链路。用完请关闭共享。",
+                                stringResource(R.string.share_credentials_warning),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )

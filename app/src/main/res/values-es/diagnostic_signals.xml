@@ -1,0 +1,10 @@
+<resources>
+    <string name="diag_android_portal">Acceso a la red</string>
+    <string name="diag_android_private_dns">DNS privado</string>
+    <string name="diag_android_portal_present">Inicio de sesión detectado</string>
+    <string name="diag_android_not_reported">Sin informar</string>
+    <string name="diag_android_active">Activo</string>
+    <string name="diag_android_inactive">Inactivo</string>
+    <string name="diag_android_unknown">Desconocido</string>
+    <string name="diag_system_always_on">VPN siempre activa</string>
+</resources>

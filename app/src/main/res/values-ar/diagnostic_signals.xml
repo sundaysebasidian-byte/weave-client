@@ -1,0 +1,10 @@
+<resources>
+    <string name="diag_android_portal">تسجيل الدخول إلى الشبكة</string>
+    <string name="diag_android_private_dns">DNS الخاص</string>
+    <string name="diag_android_portal_present">تم اكتشاف تسجيل الدخول</string>
+    <string name="diag_android_not_reported">لم يُبلَّغ عنه</string>
+    <string name="diag_android_active">نشط</string>
+    <string name="diag_android_inactive">غير نشط</string>
+    <string name="diag_android_unknown">غير معروف</string>
+    <string name="diag_system_always_on">VPN دائم التشغيل</string>
+</resources>
