@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The 2×2 home screen widget: the connection state as a headline, the routing mode and exit
- * while connected, and one button that connects or disconnects. It lives in `:vpn`, next to the
- * authoritative runtime state, and redraws only when that state or the reported exit changes.
+ * while connected, and a shortcut that either controls Weave or opens Android VPN settings.
+ * It lives in `:vpn` and redraws when runtime state, exit, or session ownership changes.
  */
 class WeaveStatusWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -53,13 +53,16 @@ class WeaveStatusWidget : AppWidgetProvider() {
         private const val REQUEST_OPEN_WIDGET = 1123
         private const val REQUEST_CONNECT = 21
         private const val REQUEST_DISCONNECT = 22
+        private const val REQUEST_SYSTEM_SETTINGS = 23
 
         /** Starts one process-wide observer; later calls are no-ops. */
         fun observe(context: Context) {
             if (!observing.compareAndSet(false, true)) return
             val app = context.applicationContext
             scope.launch {
-                combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName) { snapshot, exit -> snapshot.state to exit }
+                combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges) { snapshot, exit, _ ->
+                    Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
+                }
                     .distinctUntilChanged()
                     .collect { refresh(app) }
             }
@@ -82,7 +85,7 @@ class WeaveStatusWidget : AppWidgetProvider() {
             val settings = RuntimeSettingsStore(context)
             val language = settings.language()
             val connected = state == ConnectionState.CONNECTED
-            val active = connected || state == ConnectionState.CONNECTING
+            val action = VpnShortcutAction.forSession(state, SystemVpnProtection.hasSystemManagedSession())
             val views = RemoteViews(context.packageName, R.layout.widget_status)
             views.setTextViewText(
                 R.id.widget_status,
@@ -123,29 +126,13 @@ class WeaveStatusWidget : AppWidgetProvider() {
             }
             views.setContentDescription(
                 R.id.widget_power,
-                context.getString(if (active) R.string.action_disconnect else R.string.action_connect),
-            )
-            views.setOnClickPendingIntent(
-                R.id.widget_power,
-                if (active) {
-                    PendingIntent.getService(
-                        context,
-                        REQUEST_DISCONNECT,
-                        Intent(context, WeaveVpnService::class.java).setAction(WeaveVpnService.ACTION_STOP),
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
-                } else {
-                    // Connecting may need VPN consent, which only an activity can ask for.
-                    PendingIntent.getActivity(
-                        context,
-                        REQUEST_CONNECT,
-                        Intent(context, MainActivity::class.java)
-                            .setAction(MainActivity.ACTION_CONNECT)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
+                when (action) {
+                    VpnShortcutAction.SYSTEM_SETTINGS -> localizeWeaveText("打开 VPN 设置", language)
+                    VpnShortcutAction.DISCONNECT -> context.getString(R.string.action_disconnect)
+                    VpnShortcutAction.CONNECT -> context.getString(R.string.action_connect)
                 },
             )
+            views.setOnClickPendingIntent(R.id.widget_power, powerPendingIntent(context, action))
             views.setOnClickPendingIntent(
                 R.id.widget_root,
                 PendingIntent.getActivity(
@@ -157,5 +144,26 @@ class WeaveStatusWidget : AppWidgetProvider() {
             )
             return views
         }
+
+        internal fun powerPendingIntent(context: Context, action: VpnShortcutAction): PendingIntent {
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            return when (action) {
+                VpnShortcutAction.SYSTEM_SETTINGS -> PendingIntent.getActivity(
+                    context, REQUEST_SYSTEM_SETTINGS, systemVpnSettingsIntent(), flags,
+                )
+                VpnShortcutAction.DISCONNECT -> PendingIntent.getService(
+                    context, REQUEST_DISCONNECT,
+                    Intent(context, WeaveVpnService::class.java).setAction(WeaveVpnService.ACTION_STOP), flags,
+                )
+                // Connecting may need VPN consent, which only an activity can ask for.
+                VpnShortcutAction.CONNECT -> PendingIntent.getActivity(
+                    context, REQUEST_CONNECT,
+                    Intent(context, MainActivity::class.java)
+                        .setAction(MainActivity.ACTION_CONNECT)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags,
+                )
+            }
+        }
+
     }
 }

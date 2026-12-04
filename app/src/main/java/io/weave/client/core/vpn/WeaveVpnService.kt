@@ -256,6 +256,10 @@ class WeaveVpnService : VpnService() {
             startOwnership.isSystemManaged(platform)
         }
         if (explicitSystemStart) automaticStart.changed()
+        if (explicitSystemStart || (systemManaged && intent?.action == ACTION_STOP)) {
+            // A launcher may still hold a click action drawn before Android changed ownership.
+            SystemVpnProtection.changed()
+        }
         val action = intent?.action?.takeUnless { it == ACTION_STOP && systemManaged }
         if (action == ACTION_STOP) {
             val stopGeneration = synchronized(lifecycleLock) {
@@ -375,6 +379,7 @@ class WeaveVpnService : VpnService() {
             ++commandGeneration
         }
         automaticStart.changed()
+        SystemVpnProtection.changed()
         networkRecoveryJob?.cancel()
         outboundRecoveryJob?.cancel()
         serviceScope.launch {
@@ -1265,6 +1270,9 @@ class WeaveVpnService : VpnService() {
 
     private fun platformAlwaysOn(): Boolean? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isAlwaysOn else null
+
+    internal fun hasSystemManagedSession(): Boolean =
+        !shutdownRequested && startOwnership.isSystemManaged(platformAlwaysOn())
 
     private fun buildNotification(status: String, detail: String? = null, exit: String? = null): Notification =
         connectionNotification(

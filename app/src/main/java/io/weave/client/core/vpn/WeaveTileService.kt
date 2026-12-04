@@ -12,6 +12,8 @@ import io.weave.client.MainActivity
 import io.weave.client.R
 import io.weave.client.WeaveLocales
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.WeaveLanguage
+import io.weave.client.ui.localizeWeaveText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,9 +35,11 @@ class WeaveTileService : TileService() {
         super.onStartListening()
         observer?.cancel()
         observer = scope.launch {
-            kotlinx.coroutines.flow.combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName) { snapshot, exit ->
-                snapshot.state to exit
-            }.distinctUntilChanged().collect { (state, exit) -> render(state, exit) }
+            kotlinx.coroutines.flow.combine(
+                VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges,
+            ) { snapshot, exit, _ ->
+                Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
+            }.distinctUntilChanged().collect { (state, exit, managed) -> render(state, exit, managed) }
         }
     }
 
@@ -52,9 +56,13 @@ class WeaveTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        when (VpnRuntimeState.snapshot.value.state) {
-            ConnectionState.CONNECTED, ConnectionState.CONNECTING -> WeaveVpnService.stop(this)
-            else -> if (VpnService.prepare(this) == null) {
+        val action = VpnShortcutAction.forSession(
+            VpnRuntimeState.snapshot.value.state, SystemVpnProtection.hasSystemManagedSession(),
+        )
+        when (action) {
+            VpnShortcutAction.SYSTEM_SETTINGS -> open(systemVpnSettingsIntent())
+            VpnShortcutAction.DISCONNECT -> WeaveVpnService.stop(this)
+            VpnShortcutAction.CONNECT -> if (VpnService.prepare(this) == null) {
                 runCatching { WeaveVpnService.start(this) }.onFailure { openApp() }
             } else {
                 // VPN consent needs an activity; the app shows its disclosure before asking.
@@ -64,9 +72,13 @@ class WeaveTileService : TileService() {
     }
 
     /** Connected, the subtitle names the exit once the core reports it. */
-    private fun render(state: ConnectionState, exit: String?) {
+    private fun render(state: ConnectionState, exit: String?, managed: Boolean) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_label)
+        tile.contentDescription = if (managed) {
+            val label = localizeWeaveText("打开 VPN 设置", WeaveLanguage.fromSystem(resources.configuration.locales[0]))
+            "${tile.label} · $label"
+        } else tile.label
         tile.state = when (state) {
             ConnectionState.CONNECTED -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
@@ -83,11 +95,11 @@ class WeaveTileService : TileService() {
         tile.updateTile()
     }
 
+    private fun openApp() = open(Intent(this, MainActivity::class.java)
+        .setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun openApp() {
-        val intent = Intent(this, MainActivity::class.java)
-            .setAction(MainActivity.ACTION_CONNECT)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun open(intent: Intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
