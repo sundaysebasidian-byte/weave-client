@@ -4,7 +4,7 @@
     <string name="diag_android_portal_present">检测到登录页</string>
     <string name="diag_android_not_reported">未报告</string>
     <string name="diag_android_active">已启用</string>
-    <string name="diag_android_inactive">未启用</string>
+    <string name="diag_android_inactive">当前未使用</string>
     <string name="diag_android_unknown">未知</string>
     <string name="diag_system_always_on">始终开启 VPN</string>
 </resources>

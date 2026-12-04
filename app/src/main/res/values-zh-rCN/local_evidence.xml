@@ -1,6 +1,6 @@
 <resources>
     <string name="local_link_reading">正在读取安卓网络状态…</string>
-    <string name="local_link_no_default">没有默认网络。检查 Wi-Fi 或移动数据后刷新。</string>
+    <string name="local_link_no_default">Android 未报告默认网络。检查 Wi-Fi 或移动数据后刷新。</string>
     <string name="local_link_unknown">无法判断当前默认网络状态。</string>
     <string name="local_link_validated">安卓已验证当前默认网络。</string>
     <string name="local_link_not_validated">安卓尚未验证当前默认网络。</string>

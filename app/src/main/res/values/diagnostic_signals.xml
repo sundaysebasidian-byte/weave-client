@@ -4,7 +4,7 @@
     <string name="diag_android_portal_present">Sign-in detected</string>
     <string name="diag_android_not_reported">Not reported</string>
     <string name="diag_android_active">Active</string>
-    <string name="diag_android_inactive">Inactive</string>
+    <string name="diag_android_inactive">Not in use</string>
     <string name="diag_android_unknown">Unknown</string>
     <string name="diag_system_always_on">Always-on VPN</string>
 </resources>
