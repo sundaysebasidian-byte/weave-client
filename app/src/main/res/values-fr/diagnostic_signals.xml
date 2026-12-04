@@ -1,0 +1,9 @@
+<resources>
+    <string name="diag_android_portal">Connexion au réseau</string>
+    <string name="diag_android_private_dns">DNS privé</string>
+    <string name="diag_android_portal_present">Portail détecté</string>
+    <string name="diag_android_not_reported">Non signalé</string>
+    <string name="diag_android_active">Actif</string>
+    <string name="diag_android_inactive">Inactif</string>
+    <string name="diag_android_unknown">Inconnu</string>
+</resources>

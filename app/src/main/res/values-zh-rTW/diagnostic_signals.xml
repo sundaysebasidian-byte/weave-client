@@ -1,0 +1,9 @@
+<resources>
+    <string name="diag_android_portal">網路登入</string>
+    <string name="diag_android_private_dns">私人 DNS</string>
+    <string name="diag_android_portal_present">偵測到登入頁</string>
+    <string name="diag_android_not_reported">未回報</string>
+    <string name="diag_android_active">已啟用</string>
+    <string name="diag_android_inactive">未啟用</string>
+    <string name="diag_android_unknown">未知</string>
+</resources>

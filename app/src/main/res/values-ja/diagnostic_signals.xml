@@ -1,0 +1,9 @@
+<resources>
+    <string name="diag_android_portal">ネットワーク認証</string>
+    <string name="diag_android_private_dns">プライベート DNS</string>
+    <string name="diag_android_portal_present">ログインを検出</string>
+    <string name="diag_android_not_reported">報告なし</string>
+    <string name="diag_android_active">有効</string>
+    <string name="diag_android_inactive">無効</string>
+    <string name="diag_android_unknown">不明</string>
+</resources>

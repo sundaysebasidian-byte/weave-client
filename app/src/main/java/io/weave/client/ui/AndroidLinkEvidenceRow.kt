@@ -1,7 +1,10 @@
 package io.weave.client.ui
 
 import android.net.ConnectivityManager
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import io.weave.client.core.diagnostics.AndroidLinkEvidence
@@ -55,11 +60,36 @@ internal fun AndroidLinkEvidenceRow(
             if (link != null) {
                 Text("VPN: ${label(link.vpnTransport)}  ·  IPv4: ${label(link.ipv4Address)}  ·  IPv6: ${label(link.ipv6Address)}", translate = false)
                 Text(stringResource(R.string.net_dns_count, link.dnsServerCount?.toString() ?: "—"), translate = false)
+                AndroidLinkSignal(
+                    R.string.diag_android_portal,
+                    when (link.captivePortal) {
+                        true -> R.string.diag_android_portal_present
+                        false -> R.string.diag_android_not_reported
+                        null -> R.string.diag_android_unknown
+                    },
+                )
+                AndroidLinkSignal(
+                    R.string.diag_android_private_dns,
+                    when (link.privateDnsActive) {
+                        true -> R.string.diag_android_active
+                        false -> R.string.diag_android_inactive
+                        null -> R.string.diag_android_unknown
+                    },
+                )
             }
             Text(stringResource(R.string.local_link_scope), style = MaterialTheme.typography.bodySmall, translate = false)
             TextButton(enabled = snapshot != null, onClick = { refresh++ }) {
                 Text(stringResource(R.string.local_link_refresh), translate = false)
             }
         }
+    }
+}
+
+/** Labeled separately from probe results; Android is the evidence source, not a leak test. */
+@Composable
+private fun AndroidLinkSignal(label: Int, value: Int) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, translate = false)
+        Text(stringResource(value), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, translate = false)
     }
 }
