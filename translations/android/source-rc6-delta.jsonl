@@ -104,3 +104,4 @@
 {"id":"新公钥指纹","en":"New key fingerprint"}
 {"id":"确认指纹并换钥","en":"Confirm fingerprint and change key"}
 {"id":"核对新公钥","en":"Review new key"}
+{"id":"诊断尚在收尾，请稍后重试","en":"Previous checks are still finishing. Try again shortly."}

@@ -1413,6 +1413,7 @@
 {"id":"新公钥指纹","text":"새 키 지문"}
 {"id":"确认指纹并换钥","text":"지문 확인 후 키 변경"}
 {"id":"核对新公钥","text":"새 공개 키 검토"}
+{"id":"诊断尚在收尾，请稍后重试","text":"이전 진단을 마무리하고 있습니다. 잠시 후 다시 시도하세요."}
 {"id": "dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose", "text": "{message} [{code}]"}
 {"id": "dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1", "text": "DNS 우회 방지"}
 {"id": "dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose", "text": "{transport} · {profile} · {explanation}"}
