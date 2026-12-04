@@ -63,7 +63,7 @@ function diagnostics(){
  [tr("内置网页 · WebRTC","In-app page · WebRTC"),!online?unavailable:limited?tr("未能判定","Inconclusive"):tr("未见公网地址","No public address seen"),online&&!limited?"ok":"none"]
  ];return '<div class="sectionhead"><h2 id="viewTitle" tabindex="-1">'+tr("网络与隐私","Network & privacy")+'</h2><button class="cta" id="run" '+(pending?'aria-disabled="true"':"")+'>'+(pending?tr("检测中…","Checking…"):done?tr("再次检测","Run again"):tr("运行检测","Run checks"))+'</button></div><dl class="checks">'+checks.map(([name,result,status])=>'<div class="check"><dt><span class="'+(done?status:"none")+'">'+icon(done?status:"none")+'</span>'+name+'</dt><dd>'+(done?result:pending?tr("进行中","Checking"):needsTunnel?tr("先连接","Connect first"):wait)+'</dd></div>').join("")+'</dl>'
 }
-function history(){return '<div class="sectionhead"><h2 id="viewTitle" tabindex="-1">'+tr("连接记录","Connection history")+'</h2></div>'+graph(s.sample.length?s.sample:Array(22).fill(0))+'<ol>'+logRows(40)+'</ol>'}
+function history(){return '<div class="sectionhead"><h2 id="viewTitle" tabindex="-1">'+tr("连接记录","Connection history")+'</h2></div>'+(s.sample.length?graph(s.sample):'<p class="empty">'+tr("暂无下载采样","No download samples yet")+'</p>')+'<ol>'+logRows(40)+'</ol>'}
 function render(){
  let focus=document.activeElement?.id, dark=themeOverride??media.matches;
  document.documentElement.lang=lang?"en":"zh-CN";document.documentElement.dataset.mode=dark?"dark":"light";
