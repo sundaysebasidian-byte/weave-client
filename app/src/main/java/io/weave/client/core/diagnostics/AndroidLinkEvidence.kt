@@ -43,7 +43,9 @@ internal fun describeAndroidLink(
         ipv6Address = link?.linkAddresses?.any { it.address is Inet6Address },
         dnsServerCount = link?.dnsServers?.size,
         captivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
-        privateDnsActive = if (sdk >= Build.VERSION_CODES.P) link?.isPrivateDnsActive else null,
+        privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && sdk >= Build.VERSION_CODES.P) {
+            link?.isPrivateDnsActive
+        } else null,
     )
 }
 
