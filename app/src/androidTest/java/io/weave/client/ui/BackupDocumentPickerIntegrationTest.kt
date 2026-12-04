@@ -74,7 +74,9 @@ class BackupDocumentPickerIntegrationTest {
                 input: I, options: ActivityOptionsCompat?) {
                 val request = contract.createIntent(application, input)
                 assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)
-                assertTrue(request.hasCategory(Intent.CATEGORY_OPENABLE))
+                // OpenDocument supplies MIME input as an extra and does not add CATEGORY_OPENABLE.
+                assertEquals("*/*", request.type)
+                assertEquals(listOf("*/*"), request.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toList())
                 assertNull(pickerRequest)
                 pickerRequest = requestCode
                 pickerCalls++
