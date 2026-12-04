@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +41,7 @@ internal fun ProfileRecoveryScreen(failed: Boolean, onRetry: () -> Unit, onVpnSe
                 Text(if (failed) "无法打开本机配置" else "正在检查本机配置", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() })
                 if (failed) {
-                    Text("配置读取或恢复未完成。原数据和恢复记录已保留，应用不会重置配置。请检查可用存储空间后重试；若持续失败，请保留应用数据以便修复。")
+                    Text(stringResource(R.string.profile_recovery_hint))
                     Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("profile-retry")) { Text("重试") }
                 } else {
                     CircularProgressIndicator()

@@ -145,7 +145,7 @@ internal fun ClientExportImportDialog(
                         PreviewSummary(preview)
                         Text("此时尚未保存。确认后仅导入节点，原客户端的分流、DNS 和策略组不会迁移。",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("解析成功不代表出口可达；连接后再进行检测。",
+                        Text(stringResource(R.string.import_connect_check),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = onReset, enabled = !busy,
                             modifier = Modifier.testTag("client-import-edit")) { Text("重新选择内容") }
@@ -353,7 +353,7 @@ private fun KaringSourceCard(installed: Boolean?, supported: Boolean, busy: Bool
                     .testTag("client-source-karing-backup"),
             ) { Text("选择 Karing 备份文件", textAlign = TextAlign.Center) }
         } else {
-            SourceNote("Karing 没有公开的订阅列表接口，其备份格式仍在核实，暂不支持直接选择订阅。可先用下方的其他导入方式。")
+            SourceNote(stringResource(R.string.karing_manual_hint))
         }
     }
 }
@@ -481,7 +481,7 @@ private fun BatchPreview(
         )
         Text("此时尚未保存。确认后仅导入节点，原客户端的分流、DNS 和策略组不会迁移。",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        Text("解析成功不代表出口可达；连接后再进行检测。",
+        Text(stringResource(R.string.import_connect_check),
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         TextButton(onClick = onReset, enabled = !busy) { Text("重新选择来源") }
     }

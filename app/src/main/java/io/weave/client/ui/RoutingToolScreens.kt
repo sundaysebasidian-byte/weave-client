@@ -407,7 +407,7 @@ internal fun CustomGroupsScreen(
                 item {
                     EmptyState(
                         title = "还没有自定义策略组",
-                        body = "新建后可在默认出口或应用分流中选择。链式代理的路径为：本机 → 入口节点 → 成员节点 → 目标网站。",
+                        body = stringResource(R.string.routing_chain_path),
                     )
                 }
             }

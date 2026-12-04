@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">يقتصر الفحص على WebView داخل التطبيق ولا يبيّن حالة الخصوصية في Chrome أو التطبيقات الأخرى.</string>
+    <string name="privacy_external_browser">لا يعكس WebView إضافات Chrome أو Firefox ولا إعداداتهما لـ Secure DNS أو WebRTC. تُفتح الصفحات التالية في متصفح النظام.</string>
+    <string name="privacy_local_probe">يجمع الاختبار عناوين WebRTC المحلية دون خادم STUN خارجي. تبقى النتائج في الذاكرة.</string>
+    <string name="privacy_no_candidates">لم يُعثر على عناوين WebRTC مرشحة. حالة التسرب غير معروفة.</string>
+    <string name="privacy_route_retest">النتائج تخص نقطة الخروج وقت القياس. أعد الاختبار بعد تغيير العُقدة أو الشبكة. بقاء النتائج السابقة أثناء التحديث لا يعني نجاح الاختبار الجديد.</string>
+    <string name="privacy_site_prompt">شغّل الفحص الكامل للتحقق من إمكانية الوصول من نقطة الخروج الحالية إلى X وTikTok وYouTube وGoogle وGPT وClaude وNetflix وFacebook وDisney+.</string>
+    <string name="privacy_report_storage">تُعرض النتائج في ذاكرة الجهاز فقط ولا تُرفع التقارير. قد تكون معلومات المنطقة وASN ومؤشرات الوكيل وبيانات بصمة المتصفح من الجهات الخارجية غير دقيقة.</string>
+    <string name="privacy_redirect">إعادة التوجيه لا تثبت إمكانية الوصول إلى الوجهة النهائية</string>
+    <string name="privacy_dns_external">لا يكفي الفحص على الجهاز للحكم بدقة على تسرّب DNS؛ يجب أن يرصد خادم DNS مرجعي مستقل مصدر الاستعلامات. الاختبار الخارجي أدناه هو ما يتحقق من التسرّب فعليًا.</string>
+    <string name="import_connect_check">نجاح قراءة الإعدادات لا يثبت إمكانية الوصول. اختبر نقطة الخروج بعد الاتصال.</string>
+    <string name="trace_retry">تعذّرت قراءة الاتصالات من المحرك. اتصل ثم أعد المحاولة؛ لا نعرض توقعات من الإعدادات بدل النتائج.</string>
+    <string name="trace_scope">يسجل التطبيق المرتبط بالاتصال والبروتوكول والمنفذ فقط، من دون حفظ عناوين الوجهة. لا يبيّن القاعدة النهائية التي طبقها المحرك.</string>
+    <string name="profile_recovery_hint">تعذّرت قراءة الإعدادات أو استعادتها. احتُفظ بالبيانات وسجل الاستعادة، ولن تُعاد الإعدادات إلى وضعها الافتراضي. تحقق من المساحة المتاحة وأعد المحاولة. إذا استمرت المشكلة، احتفظ ببيانات التطبيق لإصلاحها.</string>
+    <string name="subscription_probe_loss">هذه نتيجة فحص HTTP وليست قياسًا لفقد حزم ICMP/UDP. النتائج من عينات قليلة تقريبية.</string>
+    <string name="subscription_probe_blank">لا تُعرض إلا الحقول التي قاسها المحرك أثناء تشغيله. تظهر علامة «—» لما لم يُختبر، ولا تُقدَّر نتائج DNS أو TLS أو النطاق الترددي.</string>
+    <string name="routing_chain_path">بعد الإنشاء، يمكنك اختيار المجموعة كنقطة خروج افتراضية أو لمسار تطبيق. يبدأ مسار الوكيل المتسلسل من هذا الجهاز، ثم عُقدة الدخول، فعُقدة المجموعة، وصولًا إلى الموقع.</string>
+    <string name="share_credentials_warning">استخدم شبكة محلية موثوقة. لا يؤدي تسجيل الدخول إلى الوكيل إلى تشفير الاتصال المحلي. أوقف المشاركة عند الانتهاء.</string>
+    <string name="qr_scan_hint">وجّه الكاميرا نحو رمز QR. اضغط على المعاينة لضبط التركيز. لا يُلتقط ولا يُحفظ أي تصوير.</string>
+    <string name="settings_vpn_lock">في إعدادات VPN في Android، فعّل الاتصال الدائم وحظر الاتصالات بدون VPN.</string>
+    <string name="privacy_asn_estimate">المنطقة وASN وتصنيف الوكيل لهذا المخرج تقديرات من جهات خارجية.</string>
+    <string name="rules_empty_help">أضف نطاقًا أو مجال عناوين IP، ثم اختر الاتصال المباشر أو الوكيل أو الحظر.</string>
+    <string name="privacy_local_clear">لا توجد تحذيرات في الإعدادات المحلية التي فُحصت.</string>
+    <string name="settings_release_update_help">يتحقق إصدار Android ARM64 من التحديثات عبر GitHub. يمكن إيقاف التحقق التلقائي في تحديثات التطبيق. نزّل الحزمة يدويًا وأكّد التثبيت في Android.</string>
+    <string name="karing_manual_hint">الاستيراد المباشر من Karing غير متاح. اختر طريقة أخرى أدناه.</string>
+</resources>

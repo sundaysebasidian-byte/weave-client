@@ -340,7 +340,7 @@ internal fun NetworkPrivacyCenterDialog(
                     if (section == DiagnosticSection.EXIT) {
                         item { DiagnosticsSectionTitle(l("IP 出口质量"), Icons.Rounded.Language) }
                         item {
-                            Text(l("结果仅代表检测当时的出口；切换节点或网络后请重测。刷新期间保留上次结果，不代表本次成功。"),
+                            Text(stringResource(R.string.privacy_route_retest),
                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (ipQualityState.running && ipQualityState.report == null) {
@@ -428,7 +428,7 @@ internal fun NetworkPrivacyCenterDialog(
                         } else if (!endpointState.running) {
                             item {
                                 Text(
-                                    l("运行完整检测后测试 X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook 和 Disney+ 的当前出口连通性。"),
+                                    stringResource(R.string.privacy_site_prompt),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     lineHeight = 17.sp,
@@ -441,7 +441,7 @@ internal fun NetworkPrivacyCenterDialog(
                             item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
                             item {
                                 DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
-                                Text(l("仅检测应用内 WebView，不代表 Chrome 或其他应用的隐私状态。"),
+                                Text(stringResource(R.string.privacy_view_scope),
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             item { BrowserIdentitySummary(browser, language) }
@@ -468,7 +468,7 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
                         Text(
-                            l("结果只在本机内存中展示，不上传检测报告；第三方地区、ASN、代理标签和浏览器指纹字段都可能存在误判。"),
+                            stringResource(R.string.privacy_report_storage),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 16.sp,
@@ -576,7 +576,7 @@ private fun DiagnosticsSummary(
                     if (report.attentionCount > 0) {
                         "有 ${report.attentionCount} 项本地配置需要注意；未知项必须外部复核"
                     } else {
-                        "本地配置未发现注意项；这不是对外部网络的绝对安全承诺"
+                        stringResource(R.string.privacy_local_clear)
                     },
                 ),
                 color = if (report.attentionCount > 0) {
@@ -810,7 +810,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
             fontSize = 11.sp, lineHeight = 16.sp)
     }
     if (result?.statusCode?.let { it in 300..399 } == true) {
-        Text(localizeWeaveText("重定向不代表最终站点可达", language), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(stringResource(R.string.privacy_redirect), color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp, lineHeight = 16.sp)
     }
     }
@@ -825,7 +825,7 @@ private fun BrowserCandidatesSummary(result: BrowserPrivacyResult, language: io.
         when {
             !result.webrtcSupported -> Text(l("当前 WebView 不支持 RTCPeerConnection，结果未知。"), fontSize = 12.sp)
             result.candidates.isEmpty() -> Text(
-                l("未取得 ICE 候选。可能是 STUN 被阻止、网络超时或浏览器策略限制；不能单独据此判定无泄漏。"),
+                stringResource(R.string.privacy_no_candidates),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 lineHeight = 17.sp,

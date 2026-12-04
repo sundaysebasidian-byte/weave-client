@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -107,7 +111,7 @@ internal fun BrowserPrivacyLabDialog(
             ) {
                 item {
                     Text(
-                        localized("本次检测只在内存中运行。WebRTC 会向 stun.l.google.com:19302 发送一次 ICE 探测；不上传检测报告。"),
+                        stringResource(R.string.privacy_local_probe),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -178,7 +182,7 @@ internal fun BrowserPrivacyLabDialog(
                     } else if (report.candidates.isEmpty()) {
                         item {
                             Text(
-                                localized("未取得 ICE 候选。可能是 STUN 被阻止、网络超时或浏览器策略限制；不能单独据此判定无泄漏。"),
+                                stringResource(R.string.privacy_no_candidates),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
@@ -215,7 +219,7 @@ internal fun BrowserPrivacyLabDialog(
                 }
                 item {
                     Text(
-                        localized("WebView 不能代表 Chrome、Firefox 的扩展、Secure DNS 或 WebRTC 策略。以下页面会交给系统浏览器打开。"),
+                        stringResource(R.string.privacy_external_browser),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
@@ -223,7 +227,7 @@ internal fun BrowserPrivacyLabDialog(
                 }
                 item {
                     Text(
-                        localized("DNS 泄漏不能仅靠本机代码准确判定；必须由独立权威 DNS 服务观察查询来源。下方外部测试才是实际 DNS 泄漏验证。"),
+                        stringResource(R.string.privacy_dns_external),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 17.sp,

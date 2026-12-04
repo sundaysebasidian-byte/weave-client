@@ -1,10 +1,10 @@
 <resources>
     <string name="link_history_title">Link history</string>
-    <string name="link_history_scope">While Weave is visible, record only changes to the default network type and Android’s connectivity check. No network names, IP addresses or browsing activity. Turning this off erases the history. When in use, only the last 7 days and up to 64 changes are kept.</string>
+    <string name="link_history_scope">While Weave is open, it records changes to network type and Android’s connectivity check. No Wi-Fi names, IPs or browsing history. Keeps up to 64 changes for 7 days. Turning it off erases them.</string>
     <string name="link_history_switch">Record on this device</string>
     <string name="link_history_read_error">History is unavailable. Retry or erase it and turn recording off.</string>
     <string name="link_history_disable_clear">Erase and turn off</string>
-    <string name="link_history_unavailable">Android could not report the current network. Earlier entries are not live measurements.</string>
+    <string name="link_history_unavailable">Current network unknown. Showing history.</string>
     <string name="link_history_empty">No observations yet.</string>
     <string name="link_history_counts">Recorded changes by network type</string>
     <string name="link_history_count">%1$s · %2$d</string>
@@ -13,7 +13,7 @@
     <string name="link_history_yes">Validated</string>
     <string name="link_history_no">Not validated</string>
     <string name="link_history_unknown">Not available</string>
-    <string name="link_history_newer">Newer</string>
+    <string name="link_history_newer">Newer entries</string>
     <string name="link_history_older">Older</string>
     <string name="link_history_wifi">Wi-Fi</string>
     <string name="link_history_cell">Mobile data</string>
@@ -22,5 +22,5 @@
     <string name="link_history_vpn_only">VPN · underlying network unknown</string>
     <string name="link_history_other">Other network</string>
     <string name="link_history_no_default">No default network</string>
-    <string name="link_history_boundary">The bars count observations, not bytes or time online. Weave cannot see what the network operator logs.</string>
+    <string name="link_history_boundary">The chart counts changes recorded on this device. Network operator logs are not visible.</string>
 </resources>

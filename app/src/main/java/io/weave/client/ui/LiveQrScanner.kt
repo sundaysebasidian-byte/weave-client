@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.util.Size
@@ -179,7 +183,7 @@ internal fun LiveQrScannerWindow(
                         Box(modifier = Modifier.align(Alignment.Center).size(aperture)
                             .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(22.dp)))
                     }
-                    Text(help ?: "对准二维码即可识别；轻点画面可对焦，不会拍照或保存图片",
+                    Text(help ?: stringResource(R.string.qr_scan_hint),
                         color = if (help == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                     if (onToggleTorch != null) TextButton(onClick = onToggleTorch) {
                         Icon(Icons.Rounded.FlashOn, null)

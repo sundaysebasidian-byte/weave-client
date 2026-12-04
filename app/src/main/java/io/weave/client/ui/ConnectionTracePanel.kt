@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import io.weave.client.R
+
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
@@ -95,13 +99,13 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
                 coreBusy = false
             }
         }) { Text(l("读取实际命中")) }
-        if (coreError) Text(l("无法读取内核连接；请连接后重试，不使用配置推测代替结果。"), fontSize = 12.sp)
+        if (coreError) Text(stringResource(R.string.trace_retry), fontSize = 12.sp)
         coreEntries.forEach { entry ->
             Text("${entry.app} · ${entry.protocol}\n${entry.rule} · ${entry.chain.joinToString(" ← ")}", fontSize = 12.sp)
         }
         if (!coreError && snapshotRevision > 0 && coreEntries.isEmpty()) Text(l("当前无活跃连接证据"), fontSize = 12.sp)
         Text(l("应用连接记录"), style = MaterialTheme.typography.titleSmall)
-        Text(l("仅记录应用归属、协议和端口，不保存访问地址；不代表内核最终命中规则。"),
+        Text(stringResource(R.string.trace_scope),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row {
             TextButton(enabled = bound, onClick = {

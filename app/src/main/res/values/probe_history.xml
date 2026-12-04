@@ -6,7 +6,7 @@
   <string name="probe_history_off">Off</string>
   <string name="probe_history_day">1 day</string>
   <string name="probe_history_week">7 days</string>
-  <string name="probe_history_off_detail">History is off. Choose a retention period to keep future manual checks on this device.</string>
+  <string name="probe_history_off_detail">Recording is off. Choose a retention period to save future checks on this device.</string>
   <string name="probe_history_clear">Clear all history</string>
   <string name="probe_history_delete_warning">This removes the saved checks for all nodes on this device.</string>
   <string name="probe_history_error">Could not read or change probe history.</string>

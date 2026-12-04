@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">Seule la WebView intégrée est testée, pas Chrome ni les autres applications.</string>
+    <string name="privacy_external_browser">WebView ne représente pas les extensions, le DNS sécurisé ni les politiques WebRTC de Chrome ou Firefox. Les pages suivantes s’ouvrent dans le navigateur système.</string>
+    <string name="privacy_local_probe">Ce test recueille les candidats WebRTC locaux sans serveur STUN externe. Les résultats restent en mémoire.</string>
+    <string name="privacy_no_candidates">Aucun candidat WebRTC trouvé. Impossible de conclure sur une fuite.</string>
+    <string name="privacy_route_retest">Résultats de la sortie au moment du test. Retestez après un changement de nœud ou de réseau. Les anciens résultats restent visibles pendant l’actualisation, sans confirmer un nouveau succès.</string>
+    <string name="privacy_site_prompt">Lancez le contrôle complet pour tester l’accessibilité de X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook et Disney+ depuis la sortie actuelle.</string>
+    <string name="privacy_report_storage">Les résultats restent en mémoire locale et les rapports ne sont pas envoyés ; les régions, ASN, étiquettes proxy et champs d’empreinte du navigateur tiers peuvent être inexacts.</string>
+    <string name="privacy_redirect">Une redirection ne confirme pas l’accès à la destination finale</string>
+    <string name="privacy_dns_external">Une fuite DNS ne peut pas être déterminée précisément par le seul code local ; un service DNS faisant autorité indépendant doit observer la source des requêtes. Le test externe ci-dessous réalise la vérification réelle.</string>
+    <string name="import_connect_check">L’analyse ne prouve pas la connectivité. Testez la sortie après connexion.</string>
+    <string name="trace_retry">Preuve indisponible. Connectez-vous et réessayez ; aucune déduction de configuration ne la remplace.</string>
+    <string name="trace_scope">Enregistre l’application, le protocole et le port, pas les adresses. Cela ne prouve pas la règle finale du moteur.</string>
+    <string name="profile_recovery_hint">La lecture ou la restauration des paramètres a échoué. Les données et journaux de restauration sont conservés, sans réinitialisation. Vérifiez l’espace libre et réessayez. Si le problème persiste, conservez les données pour réparation.</string>
+    <string name="subscription_probe_loss">Résultats HTTP, pas une mesure de perte ICMP/UDP ; petit échantillon indicatif.</string>
+    <string name="subscription_probe_blank">Seuls les champs réellement mesurés par le noyau sont affichés ; les éléments non testés restent « — ».</string>
+    <string name="routing_chain_path">Une fois créé, choisissez-le comme sortie par défaut ou pour une app. Une chaîne : ce téléphone → nœud d’entrée → nœud membre → site.</string>
+    <string name="share_credentials_warning">Utilisez un réseau local de confiance. L’authentification du proxy ne chiffre pas la liaison locale. Désactivez le partage après utilisation.</string>
+    <string name="qr_scan_hint">Visez le QR code ; touchez pour faire la mise au point. Aucune photo n’est prise ni enregistrée.</string>
+    <string name="settings_vpn_lock">Dans les paramètres VPN Android, activez le VPN permanent et le blocage des connexions sans VPN.</string>
+    <string name="privacy_asn_estimate">La région, l’ASN et le type de proxy de cette sortie sont estimés par des tiers.</string>
+    <string name="rules_empty_help">Ajoutez un domaine ou une plage IP, puis choisissez l’accès direct, le proxy ou le blocage.</string>
+    <string name="privacy_local_clear">Aucun avertissement pour les réglages locaux vérifiés.</string>
+    <string name="settings_release_update_help">La version Android ARM64 vérifie les mises à jour sur GitHub. Vous pouvez désactiver la vérification automatique dans les mises à jour de l’application. Téléchargez le paquet puis confirmez son installation dans Android.</string>
+    <string name="karing_manual_hint">L’import direct depuis Karing est indisponible. Choisissez une autre méthode ci-dessous.</string>
+</resources>

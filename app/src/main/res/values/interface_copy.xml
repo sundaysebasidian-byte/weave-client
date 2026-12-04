@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">Tested: Weave’s built-in browser</string>
+    <string name="privacy_external_browser">Open a test in your system browser to check its DNS and WebRTC settings.</string>
+    <string name="privacy_local_probe">Collects local WebRTC candidates without an external STUN server. Results stay in memory.</string>
+    <string name="privacy_no_candidates">No WebRTC candidates found. Leak status is unknown.</string>
+    <string name="privacy_route_retest">Retest after switching nodes or networks. Previous results stay visible during refresh.</string>
+    <string name="privacy_site_prompt">Run a full check to see which sites respond.</string>
+    <string name="privacy_report_storage">Reports stay in memory and are not uploaded. Region, ASN, proxy and browser labels are estimates.</string>
+    <string name="privacy_redirect">Redirect received. Destination not verified.</string>
+    <string name="privacy_dns_external">An external DNS test shows which resolver sent your browser’s queries.</string>
+    <string name="import_connect_check">After importing, connect to test the exit.</string>
+    <string name="trace_retry">Active connections are unavailable. Connect the VPN and try again.</string>
+    <string name="trace_scope">Records app, protocol and port only. Addresses are not saved; final rule matches are not checked.</string>
+    <string name="profile_recovery_hint">Your configuration and recovery records are intact. Check free space and retry. If it still fails, keep the app data.</string>
+    <string name="subscription_probe_loss">Counts HTTP requests in this run. Network packet loss was not measured.</string>
+    <string name="subscription_probe_blank">A dash means not measured.</string>
+    <string name="routing_chain_path">Device → entry node → member node → site. Use the group as your default exit or in an app rule.</string>
+    <string name="share_credentials_warning">Share only on a trusted network. Proxy sign-in does not encrypt the local connection. Turn sharing off when done.</string>
+    <string name="qr_scan_hint">Point at a QR code. Tap to focus. No image is saved.</string>
+    <string name="settings_vpn_lock">In Android VPN settings, enable Always-on VPN and Block connections without VPN.</string>
+    <string name="privacy_asn_estimate">Region, ASN and proxy labels are third-party estimates for this exit.</string>
+    <string name="rules_empty_help">Add a domain or IP range, then choose Direct, Proxy or Block.</string>
+    <string name="privacy_local_clear">No warnings in the local settings checked.</string>
+    <string name="settings_release_update_help">The Android ARM64 edition checks GitHub for updates. Turn off automatic checks in App updates. Download manually and confirm installation in Android.</string>
+    <string name="karing_manual_hint">Direct import from Karing is unavailable. Choose another import method below.</string>
+</resources>

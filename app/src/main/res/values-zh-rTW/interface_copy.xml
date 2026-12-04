@@ -1,0 +1,26 @@
+<resources>
+    <string name="privacy_view_scope">僅檢測應用程式內 WebView，不代表 Chrome 或其他應用程式的隱私狀態。</string>
+    <string name="privacy_external_browser">WebView 不能代表 Chrome、Firefox 的擴充功能、Secure DNS 或 WebRTC 策略。以下頁面將由系統瀏覽器開啟。</string>
+    <string name="privacy_local_probe">僅收集本機 WebRTC 候選位址，不使用外部 STUN 伺服器。結果只在記憶體中顯示。</string>
+    <string name="privacy_no_candidates">未取得 WebRTC 候選位址，無法判斷是否洩漏。</string>
+    <string name="privacy_route_retest">結果僅代表檢測當時的出口；切換節點或網路後請重測。更新期間保留上次結果，不代表本次成功。</string>
+    <string name="privacy_site_prompt">執行完整檢測後測試 X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook 與 Disney+ 的目前出口連通性。</string>
+    <string name="privacy_report_storage">結果只在本機記憶體中顯示，不會上傳檢測報告；第三方地區、ASN、代理標籤與瀏覽器指紋欄位可能有誤判。</string>
+    <string name="privacy_redirect">重新導向不代表最終站點可達</string>
+    <string name="privacy_dns_external">DNS 洩漏無法僅靠本機程式碼準確判定；必須由獨立權威 DNS 服務觀察查詢來源。下方外部測試才是實際 DNS 洩漏驗證。</string>
+    <string name="import_connect_check">解析成功不代表出口可達；連線後再進行檢測。</string>
+    <string name="trace_retry">無法讀取核心連線；請連線後重試，不以設定推測代替結果。</string>
+    <string name="trace_scope">僅記錄應用歸屬、協定及連接埠，不儲存位址；不代表核心最終命中規則。</string>
+    <string name="profile_recovery_hint">設定讀取或還原未完成。原資料和還原記錄已保留，應用程式不會重設設定。請檢查可用儲存空間後重試；若持續失敗，請保留應用程式資料以便修復。</string>
+    <string name="subscription_probe_loss">HTTP 探測結果，不等同於 ICMP/UDP 丟包率；少量樣本僅供參考。</string>
+    <string name="subscription_probe_blank">只顯示目前核心實際測得的欄位；未測項目保持「—」，不估算 DNS、TLS 或頻寬。</string>
+    <string name="routing_chain_path">新增後可在預設出口或應用分流中選擇。鏈式代理的路徑為：本機 → 入口節點 → 成員節點 → 目標網站。</string>
+    <string name="share_credentials_warning">請使用可信任的區域網路。代理驗證不會加密區域網路連線。使用完請關閉共享。</string>
+    <string name="qr_scan_hint">對準 QR Code 即可辨識；輕點畫面對焦，不會拍照或儲存圖片</string>
+    <string name="settings_vpn_lock">在 Android 的 VPN 設定中開啟「永遠開啟 VPN」和「封鎖未使用 VPN 的連線」。</string>
+    <string name="privacy_asn_estimate">此出口的地區、ASN 和代理標籤由第三方估算，僅供參考。</string>
+    <string name="rules_empty_help">新增網域或 IP 網段，再選擇直連、代理或封鎖。</string>
+    <string name="privacy_local_clear">已檢查的本機設定未見警告。</string>
+    <string name="settings_release_update_help">Android ARM64 版從 GitHub 檢查更新，可在「應用程式更新」關閉自動檢查。請手動下載並在系統中確認安裝。</string>
+    <string name="karing_manual_hint">暫不支援直接從 Karing 匯入。請選擇下方其他匯入方式。</string>
+</resources>
