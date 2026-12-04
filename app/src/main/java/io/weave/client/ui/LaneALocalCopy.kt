@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import java.util.Locale
 
 /** New app-owned labels scoped to configuration and module reviews. */
 @Composable
@@ -15,15 +14,8 @@ internal fun rememberLaneACopy(): (String) -> String {
     }
 }
 
-internal fun laneALocalize(text: String, tag: String): String {
-    val variant = Locale.forLanguageTag(tag)
-    val column = when (variant.language) {
-        "zh" -> if (variant.script == "Hant" || variant.country in setOf("TW", "HK", "MO")) 1 else 0
-        "ja" -> 3; "fr" -> 4; "de" -> 5; "es" -> 6; "ko" -> 7; "ar" -> 8; "hi" -> 9; "ru" -> 10
-        else -> 2
-    }
-    return laneACopyRows[text]?.get(column) ?: text
-}
+internal fun laneALocalize(text: String, tag: String): String =
+    laneACopyRows[text]?.get(reviewLocaleColumn(tag)) ?: text
 
 private val laneACopyRows = """
 模块变更预览|模組變更預覽|Module changes|モジュールの変更|Modifications du module|Moduländerungen|Cambios del módulo|모듈 변경 사항|تغييرات الوحدة|मॉड्यूल बदलाव|Изменения модуля

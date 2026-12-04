@@ -10,7 +10,10 @@ import sys
 def verify(adb, port, serial, results, product_id, test_id):
     if os.environ.get("WEAVE_ISOLATED_EMULATOR") != "1" or not serial.startswith("emulator-"):
         raise ValueError("Code verification requires an explicitly disposable emulator")
-    if product_id not in ("io.weave.client", "io.weave.client.next") or test_id != product_id + ".test":
+    packages = ("io.weave.client", "io.weave.client.next")
+    if os.environ.get("WEAVE_ISOLATED_BACKUP_FIXTURE") == "1":
+        packages = ("io.weave.client.next.acceptance",)
+    if product_id not in packages or test_id != product_id + ".test":
         raise ValueError("Unexpected debug/test APK identities")
     results.mkdir(parents=True, exist_ok=True)
     status = {}

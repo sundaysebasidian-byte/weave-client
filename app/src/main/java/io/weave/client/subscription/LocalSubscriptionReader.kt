@@ -1,6 +1,8 @@
 package io.weave.client.subscription
 
 import java.io.InputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Reads a user-selected local subscription without granting the app broad storage access.
@@ -8,14 +10,24 @@ import java.io.InputStream
 class LocalSubscriptionReader(
     private val maxBytes: Int = DEFAULT_MAX_BYTES,
 ) {
-    fun read(input: InputStream): String {
+    fun read(input: InputStream): String = read(input) {}
+
+    /** Existing provider reads may block; abandon any later chunks as soon as one returns. */
+    internal suspend fun readCancellable(input: InputStream): String {
+        val owner = currentCoroutineContext()
+        return read(input) { owner.ensureActive() }
+    }
+
+    private fun read(input: InputStream, checkActive: () -> Unit): String {
         val output = LocalSubscriptionBuffer(minOf(maxBytes, 32 * 1024))
         val buffer = ByteArray(8 * 1024)
         var total = 0
         while (true) {
+            checkActive()
             var read = input.read(buffer)
             if (read < 0) break
             if (read == 0) {
+                checkActive()
                 val next = input.read()
                 if (next < 0) break
                 buffer[0] = next.toByte()
@@ -27,11 +39,14 @@ class LocalSubscriptionReader(
             output.write(buffer, 0, read)
             total += read
         }
-        return runCatching {
+        checkActive()
+        val text = runCatching {
             output.decodeUtf8().removePrefix("\uFEFF")
         }.getOrElse {
             throw SubscriptionImportException("订阅内容不是有效 UTF-8")
         }
+        checkActive()
+        return text
     }
 
     private companion object {

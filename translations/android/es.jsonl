@@ -122,7 +122,7 @@
 {"id":"下移","text":"Mover hacia abajo"}
 {"id":"下载","text":"Descargar"}
 {"id":"下载并保存","text":"Descargar y guardar"}
-{"id":"下载并验证","text":"Descargar y verificar"}
+{"id":"下载并安装","text":"Descargar e instalar"}
 {"id":"下载或验证失败，未保留安装包。请检查网络后重试。","text":"Ha fallado la descarga o la verificación. No se ha guardado el paquete de instalación. Comprueba la conexión y vuelve a intentarlo."}
 {"id":"下载测速失败","text":"Ha fallado la prueba de velocidad de descarga"}
 {"id":"下载测速（最多 1 MiB）","text":"Prueba de velocidad de descarga (hasta 1 MiB)"}
@@ -1321,7 +1321,7 @@
 {"id":"订阅互传","text":"Transferir suscripciones"}
 {"id":"安装更新","text":"Instalar actualización"}
 {"id":"安装包已验证，可以直接安装。","text":"Paquete de instalación verificado. Ya puedes instalarlo."}
-{"id":"请在系统设置中允许 Weave 安装应用，然后返回点「安装更新」。","text":"Permite que Weave instale apps en la configuración del sistema y luego vuelve y toca Instalar actualización."}
+{"id":"请在系统设置中允许 Weave 安装应用。","text":"Permite que Weave instale apps en la configuración del sistema."}
 {"id":"正在打开系统安装确认。","text":"Abriendo la confirmación de instalación de Android."}
 {"id":"安装未完成。可以重试，或保存安装包后手动安装。","text":"No se completó la instalación. Vuelve a intentarlo o guarda el paquete e instálalo manualmente."}
 {"id":"活动连接会立即断开。","text":"Las conexiones activas se cerrarán de inmediato."}

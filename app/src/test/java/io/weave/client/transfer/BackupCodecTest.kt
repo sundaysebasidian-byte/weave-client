@@ -97,4 +97,22 @@ class BackupCodecTest {
         assertTrue("expected BackupException, got $error", error is BackupException)
         assertEquals(message, error!!.message)
     }
+
+    @Test fun noTruncatedCopyOfAnExportCanYieldPartiallyRestoredEntries() {
+        // Valid synthetic local exports only, with no real configuration or keystore.
+        val original = entries + ("notes.json" to "{\"label\":\"档案 🐈\"}")
+        for (format in 1..2) {
+            val complete = BackupCodec.encrypt(original, passphrase.copyOf(), iterations = 100_000, formatVersion = format)
+            assertEquals(original, BackupCodec.decrypt(complete, passphrase.copyOf()))
+            val cuts = listOf(0, 1, 4, 5, 9, 36, 37, 52, 53, complete.size / 2,
+                complete.size - 33, complete.size - 17, complete.size - 16,
+                complete.size - 15, complete.size - 2, complete.size - 1).distinct()
+            for (cut in cuts) {
+                check(cut in 0 until complete.size)
+                assertThrows("format=$format bytes=$cut", BackupException::class.java) {
+                    BackupCodec.decrypt(complete.copyOf(cut), passphrase.copyOf())
+                }
+            }
+        }
+    }
 }

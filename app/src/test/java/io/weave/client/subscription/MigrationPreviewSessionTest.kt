@@ -149,4 +149,37 @@ class MigrationPreviewSessionTest {
         assertEquals("chrome", node["client-fingerprint"])
     }
 
+
+    @Test fun reviewedLocalPayloadSurvivesLateOldCompletionOnlyUnderTheCurrentToken() = runBlocking<Unit> {
+        val checked = listOf(prepared(), prepared(clash.replace("name: fixture", "name: second fixture")))
+        for (seed in 0 until 72) {
+            var nanos = 0L
+            val session = MigrationPreviewSession { nanos }
+            val gate = MigrationRequestGate()
+            val previousTicket = gate.begin(session::clear).first
+            val previous = gate.publish(previousTicket) {
+                session.prepare("Same document name", "local://fixture", checked[seed % 2])
+            }
+            val ticket = gate.begin(session::clear).first
+            val selected = checked[1 - seed % 2]
+            val current = gate.publish(ticket) {
+                session.prepare("Same document name", "local://fixture", selected)
+            }
+            if (seed % 2 == 0) {
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    gate.publish(previousTicket) { error("Retired async completion reached publication") }
+                }
+            } else gate.ifCurrent(previousTicket) { error("Retired save reached current preview") }
+            assertThrows(IllegalArgumentException::class.java) { session.consume(previous.token) }
+            // Close to expiry and after expiry must be distinct. Prepare the same data each time.
+            nanos = 300_000_000_000L + seed % 3 - 1
+            if (nanos < 300_000_000_000L) {
+                val reviewed = session.consume(current.token)
+                assertSame(selected, reviewed.prepared)
+                assertEquals(current.counts, reviewed.prepared.counts)
+                assertEquals(current.protocols, reviewed.prepared.second.protocols)
+            }
+            assertThrows(IllegalArgumentException::class.java) { session.consume(current.token) }
+        }
+    }
 }

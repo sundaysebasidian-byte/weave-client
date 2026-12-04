@@ -1,0 +1,37 @@
+fixture_group	android_release	source_row	case	remaining_acceptance
+android_system_fixture	0.4.9	1	b	Run each real surface with Android-managed session on an approved fixture; do not change permission settings here.
+android_system_fixture	0.4.7	1	a	Exercise denial on a dedicated app/profile with no real clipboard text.
+android_system_fixture	0.4.7	1	b	Use isolated OS clipboard fixtures, including replacement by another app.
+android_system_fixture	0.4.6	4	a	Dedicated fixture of malformed saved permission marker, not a real profile.
+android_app_and_local_file_fixture	0.4.9	3	a	Prove callback cancellation and resume timing in an app fixture.
+android_app_and_local_file_fixture	0.4.3	2	a	Run with the provider deliberately absent on a disposable Android fixture.
+android_app_and_local_file_fixture	0.4.3	2	b	Use synthetic source and document provider for selection, cancel and retry.
+android_app_and_local_file_fixture	0.4.3	3	g	Exercise actual repository Save, activity recreation and reopened output for a reviewed local fixture with identical titles, checking unique selected node IDs and counts after restart; do not infer Android persistence from synthetic file callbacks.
+android_app_and_local_file_fixture	0.4.1	3	d	Actual isolated restore UI must reject a truncated selection without changing existing records.
+android_render_or_gesture_fixture	0.4.6	2	b	Run the actual animated first/second open and capture measured motion.
+android_render_or_gesture_fixture	0.4.3	1	a	Capture actual success-transition layout in Android UI tests.
+android_render_or_gesture_fixture	0.4.3	2	c	Visual acceptance on real Android with font/viewport combinations.
+android_render_or_gesture_fixture	0.4.0-rc6	1	a	Device test with deterministic pending connection simulation.
+android_render_or_gesture_fixture	0.4.0-rc6	2	a	Compare semantic indicators and screenshot ranges on the relevant screen.
+android_render_or_gesture_fixture	0.4.0-rc6	3	a	Compare identical viewport crop/coordinates on all three tabs.
+android_render_or_gesture_fixture	0.4.0-rc6	4	a	Run actual Compose callback replacement inside the same retained view plus drag.
+android_render_or_gesture_fixture	0.4.0-rc6	6	a	Physical UI gesture or fixture screenshot test with just-below-threshold in both directions.
+separate_offline_parser_fixture	0.4.5	2	a	Use existing official fixtures in a distinct local parser task; no live probes.
+separate_offline_parser_fixture	0.4.5	1	b	Separately authorized synthetic local round trip through configuration entry points.
+separate_offline_parser_fixture	0.4.3	3	a	Run existing pure fixture where suitable in the designated protocol test task.
+separate_offline_parser_fixture	0.4.3	3	b	Run existing pure fixture where suitable in the designated protocol test task.
+separate_offline_parser_fixture	0.4.3	3	c	Run existing pure fixture where suitable in the designated protocol test task.
+separate_offline_parser_fixture	0.4.3	3	d	Run existing pure fixture where suitable in the designated protocol test task.
+separate_offline_parser_fixture	0.4.3	3	e	Run existing pure fixture where suitable in the designated protocol test task.
+separate_offline_parser_fixture	0.4.3	3	f	Recover exact test cases from implementation history before assigning verification.
+controlled_network_or_runtime_fixture	0.4.9	1	a	Dedicated device with controlled network loss and reboot; keep separated from this offline work.
+controlled_network_or_runtime_fixture	0.4.9	2	a	Dedicated platform service lifecycle acceptance with controlled endpoints.
+controlled_network_or_runtime_fixture	0.4.9	3	b	Controlled portal fixture; don't infer from offline display assertions.
+controlled_network_or_runtime_fixture	0.4.9	3	c	Verify actual parsing and UI outcomes in a separately authorized controlled transport task.
+controlled_network_or_runtime_fixture	0.4.8	1	a	Hardware/OS test with real handover.
+controlled_network_or_runtime_fixture	0.4.8	2	a	Run authorized local grant lifecycle acceptance with synthetic devices.
+controlled_network_or_runtime_fixture	0.4.8	2	b	Dedicated expiry plus reconnect fixture with no real secrets.
+controlled_network_or_runtime_fixture	0.4.1	2	c	Trace timeout cause to presented state against a scoped local fixture.
+controlled_network_or_runtime_fixture	0.4.0	1	a	Offline saved-rule model only; actual rule execution/egress remains a distinct controlled test.
+separate_update_fixture	0.4.3	4	b	Verify notification eligibility and persistence in authorized updater testing.
+separate_update_fixture	0.4.1	2	b	Run exact established offline update fixture separately.

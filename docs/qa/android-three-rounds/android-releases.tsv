@@ -1,0 +1,27 @@
+release	source	explicit_fix_rows	coverage_scope
+weave-next-v0.4.9	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.9	3	explicit section
+weave-next-v0.4.8	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.8	2	explicit section
+weave-next-v0.4.7	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.7	1	explicit section
+weave-next-v0.4.6	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.6	4	explicit section
+weave-next-v0.4.5	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.5	3	explicit section
+weave-next-v0.4.4	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.4	0	manual narrative/notes review required
+weave-next-v0.4.3	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.3	4	explicit section
+weave-next-v0.4.2	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.2	0	manual narrative/notes review required
+weave-next-v0.4.1	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.1	4	explicit section
+weave-next-v0.4.0	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0	1	explicit section
+weave-next-v0.4.0-rc15	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc15	0	manual narrative/notes review required
+weave-next-v0.4.0-rc14	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc14	0	manual narrative/notes review required
+weave-next-v0.4.0-rc13	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc13	0	manual narrative/notes review required
+weave-next-v0.4.0-rc12	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc12	0	manual narrative/notes review required
+weave-next-v0.4.0-rc11	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc11	0	manual narrative/notes review required
+weave-next-v0.4.0-rc10	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc10	0	manual narrative/notes review required
+weave-next-v0.4.0-rc7	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc7	0	manual narrative/notes review required
+weave-next-v0.4.0-rc6	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc6	6	explicit section
+weave-next-v0.4.0-rc5	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.0-rc5	0	manual narrative/notes review required
+v0.4.0-rc4	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.4.0-rc4	0	manual narrative/notes review required
+v0.4.0-experience-preview5	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.4.0-experience-preview5	0	manual narrative/notes review required
+v0.4.0-alpha1	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.4.0-alpha1	0	manual narrative/notes review required
+v0.3.0-alpha83	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.3.0-alpha83	0	manual narrative/notes review required
+v0.3.0-alpha77	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.3.0-alpha77	0	manual narrative/notes review required
+v0.3.0-alpha60	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.3.0-alpha60	0	manual narrative/notes review required
+v0.3.0-alpha50	https://github.com/sundaysebasidian-byte/weave-client/releases/tag/v0.3.0-alpha50	0	manual narrative/notes review required

@@ -1,6 +1,7 @@
 package io.weave.client.subscription
 
 import java.util.Base64
+import kotlin.random.Random
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -202,5 +203,36 @@ proxies: []
         }
         assertEquals("订阅内容超过大小限制", error.message)
         assertThrows(IllegalArgumentException::class.java) { session.consume(accepted.token) }
+    }
+
+    @Test fun batchReviewKeepsSelectedDocumentIdentityWhenDisplayNamesAreEqual() = runBlocking {
+        val available = listOf(1, 2, 3, 4)
+        for (seed in 0 until 32) {
+            val reads = mutableListOf<Int>()
+            val order = available.shuffled(Random(seed))
+            val chosen = (order.take(1 + seed % order.size)).reversed().toSet()
+            val records = order.map { id ->
+                ClientSourceRecord(ClientSourceEntry("id-$id", "Same display name"), "local://fixture-$id") {
+                    reads += id
+                    payload.replace("name: fixture", "name: '文𠮷-$id'")
+                }
+            }
+            val source = ClientSourceSession()
+            val review = MigrationBatchSession()
+            val catalogue = source.prepare("Documents", records)
+            val selection = source.select(catalogue.token, chosen.map { "id-$it" }.toSet())
+            assertTrue("selection must not read documents", reads.isEmpty())
+            val batch = review.prepare(selection.map {
+                PreparedSourceMigration(it.entry.name, it.source, pipeline.prepareOffline(it.read()))
+            })
+            assertEquals("seed=$seed", order.filter(chosen::contains), reads)
+            val accepted = review.consume(batch.token)
+            assertEquals(reads.map { "local://fixture-$it" }, accepted.map { it.source })
+            assertEquals(reads.map { "文𠮷-$it" }, accepted.map {
+                SubscriptionPayloadParser().parse(it.prepared.first).nodes.single().name
+            })
+            assertEquals(batch.entries.map { it.counts }, accepted.map { it.prepared.counts })
+            assertThrows(IllegalArgumentException::class.java) { review.consume(batch.token) }
+        }
     }
 }

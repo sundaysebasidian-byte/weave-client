@@ -1,0 +1,5 @@
+number	test_class	test	result
+1	io.weave.client.ui.CustomGroupRecommendationOwnershipUiTest	publishedRatingsBelongOnlyToTheCurrentSetup	passed
+2	io.weave.client.ui.CustomGroupRecommendationOwnershipUiTest	lateResultCannotCrossAProfileReplacement	passed
+3	io.weave.client.ui.CustomGroupRestoreOwnershipUiTest	explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup	passed
+4	io.weave.client.ui.CustomGroupRestoreOwnershipUiTest	editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess	passed

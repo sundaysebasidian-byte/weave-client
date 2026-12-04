@@ -1,5 +1,7 @@
 package io.weave.client.subscription
 
+import io.weave.client.domain.NodeDisplayName
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -53,5 +55,33 @@ class ManualSocksNodeTest {
             assertThrows(IllegalArgumentException::class.java) { ManualSocksNode("A", "localhost", port, "", "").materialize() }
         }
         assertThrows(IllegalArgumentException::class.java) { ManualSocksNode("A","localhost","1080","", "secret").materialize() }
+    }
+
+    @Test fun displayedManualLabelSurvivesYamlNormalizationAndStoredIndexRoundTrip() = runBlocking {
+        val preparation = SubscriptionPreparation(
+            ClashProviderResolver(fetch = { error("Offline export should not fetch") }), SubscriptionPayloadParser(),
+        )
+        for (scalar in listOf("𠮷", "𡺄", "🌙", "🧶", "🧑🏽", "𐐷")) {
+            for (tail in listOf("尾", ": #quoted", " · 末", " \\U0001F319")) {
+                for (padding in listOf(0, 64 - 1 - scalar.length - tail.length)) {
+                    val label = "名" + "甲".repeat(padding) + scalar + tail
+                    val editor = ManualSocksNode(label, "localhost", "1080", "", "")
+                    val input = ClashYamlCodec.write(mapOf("proxies" to listOf(editor.materialize())))
+                    val prepared = preparation.prepareOffline(input)
+                    val parsed = prepared.second.nodes.single()
+                    val diagnostic = "scalar=$scalar tail=$tail UTF-16 units=${label.length}"
+                    assertEquals(diagnostic, label, parsed.name)
+                    val raw = ManualSocksNode.singleEntry(ClashYamlCodec.read(prepared.first))
+                    assertEquals(diagnostic, label, ManualSocksNode.read(raw)?.name)
+                    val indexed = StoredNode("fixture-node", parsed.name, parsed.protocol)
+                    val decoded = requireNotNull(decodeStoredSubscriptionNode(encodeStoredSubscriptionNode(indexed)))
+                    val record = StoredSubscription("fixture", label, 1, prepared.second.format, listOf(decoded),
+                        hasPayload = true, manualNode = true)
+                    val visible = projectStoredSubscriptionNodes(listOf(record)).single()
+                    assertEquals(diagnostic, label, NodeDisplayName.core(visible.name))
+                    assertEquals(indexed.id, visible.id)
+                }
+            }
+        }
     }
 }

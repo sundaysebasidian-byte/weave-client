@@ -15,7 +15,7 @@ internal suspend fun finishReviewedClientImport(
     state: MutableStateFlow<ClientImportState>,
     active: ClientImportState,
     batch: Boolean,
-    save: suspend () -> List<Subscription>,
+    save: suspend (onCommitted: (List<Subscription>) -> Unit) -> List<Subscription>,
     onSaved: (List<Subscription>) -> Unit,
     readNodes: suspend (List<Subscription>) -> List<ProxyNode>,
     onNodes: (List<ProxyNode>) -> Unit,
@@ -27,7 +27,9 @@ internal suspend fun finishReviewedClientImport(
     var nodesRefreshed = false
     try {
         val subscriptions = try {
-            save()
+            // The writer reports its received commit to us before dispatcher return. Cancellation
+            // can suppress that return to Main, but must not misrepresent a known saved import.
+            save { savedSubscriptions = it }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

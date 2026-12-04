@@ -1,0 +1,9 @@
+run	suite	tests	failures	errors	skipped
+1	io.weave.client.core.diagnostics.CommonEndpointProbeTest	11	0	0	0
+1	io.weave.client.ui.NodeHealthIndexTest	5	0	0	0
+2	io.weave.client.core.diagnostics.CommonEndpointProbeTest	11	0	0	0
+2	io.weave.client.ui.NodeHealthIndexTest	5	0	0	0
+3	io.weave.client.core.diagnostics.CommonEndpointProbeTest	11	0	0	0
+3	io.weave.client.ui.NodeHealthIndexTest	5	0	0	0
+4	io.weave.client.core.diagnostics.CommonEndpointProbeTest	11	0	0	0
+4	io.weave.client.ui.NodeHealthIndexTest	5	0	0	0

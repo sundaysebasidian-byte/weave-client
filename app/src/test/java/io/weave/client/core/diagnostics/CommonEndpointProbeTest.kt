@@ -43,6 +43,7 @@ class CommonEndpointProbeTest {
         assertTrue(report.results.isNotEmpty())
         assertTrue(report.results.all { it.state == CommonEndpointState.ATTENTION })
         assertTrue(report.results.all { it.latencyMs == null })
+        assertTrue(report.results.all { it.failure == EndpointFailure.TIMEOUT && it.statusCode == null })
     }
 
     @Test

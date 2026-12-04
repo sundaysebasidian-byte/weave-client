@@ -12,7 +12,7 @@
 {"id":"订阅互传","en":"Transfer subscriptions"}
 {"id":"安装更新","en":"Install update"}
 {"id":"安装包已验证，可以直接安装。","en":"APK verified. You can install it now."}
-{"id":"请在系统设置中允许 Weave 安装应用，然后返回点「安装更新」。","en":"Allow Weave to install apps in system settings, then come back and tap Install update."}
+{"id":"请在系统设置中允许 Weave 安装应用。","en":"Allow Weave to install apps in system settings."}
 {"id":"正在打开系统安装确认。","en":"Opening Android’s install confirmation."}
 {"id":"安装未完成。可以重试，或保存安装包后手动安装。","en":"The update was not installed. Try again, or save the APK and install it yourself."}
 {"id":"活动连接会立即断开。","en":"Active connections will close immediately."}

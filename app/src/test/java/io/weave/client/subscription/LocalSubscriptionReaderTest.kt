@@ -1,8 +1,16 @@
 package io.weave.client.subscription
 
 import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class LocalSubscriptionReaderTest {
@@ -107,5 +115,82 @@ class LocalSubscriptionReaderTest {
         assertEquals(prefix, importedSubscriptionName("", "  $prefix${rocket}.YAML  "))
         assertEquals(prefix + rocket, importedSubscriptionName(" $prefix$rocket ", "ignored.yaml"))
         assertEquals("Imported subscription", importedSubscriptionName("", " .yaml "))
+    }
+
+    @Test fun localDocumentReaderStopsWhenTheProviderSignalsCancellation() = runBlocking<Unit> {
+        // Test the real caller-side reader. This does not simulate Android job cancellation.
+        for (chunk in listOf(1, 127, 8192)) for (zeroReads in listOf(false, true)) {
+            for (cut in listOf(1, 2, 3, 7, 17, 32)) {
+                val cancellation = CancellationException("synthetic provider cancellation at $cut")
+                var calls = 0
+                fun checkpoint() {
+                    calls++
+                    if (calls == cut) throw cancellation
+                    check(calls < cut) { "Reader kept accessing the provider after cancellation" }
+                }
+                val input = object : InputStream() {
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        checkpoint()
+                        if (zeroReads && calls % 3 == 0) return 0
+                        val count = minOf(chunk, length)
+                        buffer.fill(0x61, offset, offset + count)
+                        return count
+                    }
+                    override fun read(): Int {
+                        checkpoint()
+                        return 0x61
+                    }
+                }
+                val thrown = runCatching {
+                    LocalSubscriptionReader(maxBytes = 512 * 1024).readCancellable(input)
+                }.exceptionOrNull()
+                assertSame(cancellation, thrown)
+                assertEquals(cut, calls)
+            }
+        }
+    }
+
+    @Test fun cancelledLocalImportDoesNotStartAnotherFiniteRead() = runBlocking<Unit> {
+        for (zeroFirst in listOf(false, true)) {
+            var calls = 0
+            val job = async(start = CoroutineStart.UNDISPATCHED) {
+                val owner = currentCoroutineContext()
+                val raw = object : ByteArrayInputStream(ByteArray(32 * 1024) { 0x61 }) {
+                    override fun read(dst: ByteArray, off: Int, len: Int): Int {
+                        if (++calls == 1) {
+                            owner.cancel(CancellationException("the selected file preview was dismissed"))
+                            if (zeroFirst) return 0
+                        }
+                        return super.read(dst, off, minOf(512, len))
+                    }
+                    override fun read(): Int {
+                        calls++
+                        return super.read()
+                    }
+                }
+                LocalSubscriptionReader().readCancellable(raw)
+            }
+            job.join()
+            assertEquals("started another local provider read after job cancellation, zeroFirst=$zeroFirst", 1, calls)
+        }
+    }
+
+    @Test fun activeDocumentReadPreservesBytesDecodingAndLimits() = runBlocking<Unit> {
+        for (text in listOf("", "single", "档案 🐈", "内嵌\uFEFF签名", "j".repeat(8191) + "🚀")) {
+            for (leadingBom in listOf(false, true)) {
+                val input = ((if (leadingBom) "\uFEFF" else "") + text).toByteArray()
+                val reader = LocalSubscriptionReader(maxBytes = input.size)
+                assertEquals(text, reader.readCancellable(ByteArrayInputStream(input)))
+                if (input.isNotEmpty()) {
+                    val tooSmall = LocalSubscriptionReader(maxBytes = input.size - 1)
+                    val thrown = runCatching { tooSmall.readCancellable(ByteArrayInputStream(input)) }.exceptionOrNull()
+                    assertEquals(SubscriptionImportException::class.java, thrown!!.javaClass)
+                    assertEquals("订阅内容超过 ${(input.size - 1) / 1024} KiB 限制", thrown.message)
+                }
+            }
+        }
+        val invalid = byteArrayOf(0xc3.toByte(), 0x28)
+        val thrown = runCatching { LocalSubscriptionReader().readCancellable(ByteArrayInputStream(invalid)) }.exceptionOrNull()
+        assertEquals("订阅内容不是有效 UTF-8", thrown?.message)
     }
 }
