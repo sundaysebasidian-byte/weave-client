@@ -37,6 +37,7 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.localizeWeaveText
 import java.net.InetSocketAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -556,21 +557,13 @@ class WeaveVpnService : VpnService() {
      * than spinning or silently allowing traffic outside the VPN.
      */
     private fun scheduleOutboundRecovery() {
-        synchronized(lifecycleLock) { scheduleOutboundRecoveryLocked() }
-    }
-
-    private fun scheduleOutboundRecoveryLocked() {
-        if (outboundRecoveryJob?.isActive == true) return
-        if (shutdownRequested) return
-        if (recoveryVault.snapshot().safeMode) return
-        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            notifyStatus("正在恢复出站保护")
-            VpnRuntimeState.update(
-                ConnectionState.ERROR,
-                "出站保护正在恢复，Weave 将保持断网保护",
-            )
-        }
-        outboundRecoveryJob = serviceScope.launch {
+        if (shutdownRequested || outboundRecoveryJob?.isActive == true) return
+        val worker = serviceScope.launch(start = CoroutineStart.LAZY) {
+            if (shutdownRequested || recoveryVault.snapshot().safeMode) return@launch
+            if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
+                notifyStatus("正在恢复出站保护")
+                VpnRuntimeState.update(ConnectionState.ERROR, "出站保护正在恢复，Weave 将保持断网保护")
+            }
             val retryDelays = NetworkRecoveryPolicy.retryDelays()
             for ((index, retryDelay) in retryDelays.withIndex()) {
                 delay(retryDelay)
@@ -658,6 +651,13 @@ class WeaveVpnService : VpnService() {
                 "出站保护暂时失败，请检查网络后重试",
             )
         }
+        // Reserve under the lifecycle lock, but never call Android (or take the service's
+        // notification monitor) while holding it. Callback and engine threads can race here.
+        val reserved = synchronized(lifecycleLock) {
+            if (shutdownRequested || outboundRecoveryJob?.isCompleted == false) false
+            else { outboundRecoveryJob = worker; true }
+        }
+        if (reserved) worker.start() else worker.cancel()
     }
 
     private suspend fun startRuntime(automatic: Boolean = false, bootResume: Boolean = false) {
@@ -1007,8 +1007,15 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long) = synchronized(lifecycleLock) {
-        if (shutdownRequested || commandGeneration != tunGeneration) return@synchronized
+    private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long) {
+        synchronized(lifecycleLock) {
+            if (shutdownRequested || commandGeneration != tunGeneration) return
+            VpnRuntimeState.update(ConnectionState.CONNECTED, message)
+            VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
+                io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK else io.weave.client.domain.NetworkPathStatus.TUN_READY)
+            reportInstalledTunMode(tunGeneration, prepared.ipMode)
+            reportAppliedGrants(tunGeneration, prepared)
+        }
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
         } else {
@@ -1016,12 +1023,7 @@ class WeaveVpnService : VpnService() {
         }
         if (connectedAtMillis == 0L) connectedAtMillis = System.currentTimeMillis()
         notifyStatus(connectedStatus)
-        VpnRuntimeState.update(ConnectionState.CONNECTED, message)
         startTrafficNotification()
-        VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
-            io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK else io.weave.client.domain.NetworkPathStatus.TUN_READY)
-        reportInstalledTunMode(tunGeneration, prepared.ipMode)
-        reportAppliedGrants(tunGeneration, prepared)
     }
 
     private fun notifyStatus(status: String, speed: String? = null) {
