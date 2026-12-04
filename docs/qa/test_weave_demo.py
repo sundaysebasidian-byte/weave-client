@@ -35,6 +35,7 @@ def main():
             for width,height,locale,color in [(1280,860,"zh-CN","light"),(390,844,"en-US","dark"),(320,720,"zh-CN","dark")]:
                 ctx=browser.new_context(viewport={"width":width,"height":height},locale=locale,color_scheme=color,reduced_motion="reduce")
                 page=ctx.new_page()
+                page.clock.install()
                 failures=[]; requests=[]
                 page.on("pageerror",lambda e: failures.append(str(e)))
                 page.on("console",lambda m: failures.append(m.text) if m.type=="error" else None)
@@ -45,26 +46,53 @@ def main():
                     if screenshots:page.screenshot(path=screenshots/f"{width}-{locale}-{name}.png",full_page=True)
                 def state(z,e):expect(page.locator("#viewTitle")).to_have_text(z if locale.startswith("zh") else e)
                 state("未连接","Disconnected")
+                needs_tunnel = "先连接" if locale.startswith("zh") else "Connect first"
+                ready = "未检测" if locale.startswith("zh") else "Not checked"
                 assert page.locator("html").get_attribute("data-mode")==color
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                assert page.locator("#badge").evaluate("node => node.getClientRects().length === 1 && node.clientHeight < 20")
                 page.keyboard.press("Tab");expect(page.locator("#skip")).to_be_focused()
                 click("pick");expect(page.locator("#n0")).to_be_focused()
                 page.keyboard.press("Escape");expect(page.locator("#pick")).to_be_focused()
                 click("pick");click("n1");expect(page.locator("#pick")).to_be_focused()
-                click("power");click("power");page.wait_for_timeout(650);state("未连接","Disconnected")
-                click("power");state("已连接","Connected");assert "54" in page.locator(".metrics").inner_text()
+                click("v1");click("run");expect(page.get_by_text(needs_tunnel,exact=True)).to_have_count(4)
+                expect(page.locator("#run")).to_be_focused()
+                click("v0")
+                # Same tick: the view changes while the connect timer is still pending.
+                page.evaluate("() => { const click = id => document.getElementById(id).click(); click('power'); click('v1'); document.getElementById('run').focus(); click('run'); }")
+                assert page.get_by_text(needs_tunnel,exact=True).count()==4
+                page.clock.run_for(600)
+                expect(page.get_by_text(ready,exact=True)).to_have_count(4)
+                expect(page.locator("#run")).to_be_focused()
+                click("v0");click("power")
+                page.evaluate("() => { document.getElementById('power').click(); document.getElementById('power').click(); }")
+                page.clock.run_for(650);state("未连接","Disconnected")
+                click("power");page.clock.run_for(600);state("已连接","Connected");expect(page.locator("#power")).to_be_focused();assert "54" in page.locator(".metrics").inner_text()
                 shot("connected");click("s1");assert "162" in page.locator(".metrics").inner_text()
-                click("v1");click("run");expect(page.get_by_text("超时" if locale.startswith("zh") else "Timed out",exact=True)).to_be_visible()
-                shot("checks");click("s2");expect(page.get_by_text("未检测" if locale.startswith("zh") else "Not checked",exact=True)).to_have_count(4)
-                click("run");expect(page.locator(".check dd").first).to_have_text("无网络" if locale.startswith("zh") else "Offline")
+                click("v1");page.locator("#run").focus();page.keyboard.press("Enter")
+                expect(page.locator("#run")).to_be_focused()
+                expect(page.locator("#run")).to_have_attribute("aria-disabled","true")
+                page.keyboard.press("Enter")
+                page.clock.run_for(500)
+                expect(page.locator("#run")).to_be_focused()
+                expect(page.get_by_text("超时" if locale.startswith("zh") else "Timed out",exact=True)).to_be_visible()
+                assert page.locator("#recent li",has_text="示例检测已完成" if locale.startswith("zh") else "Demo checks complete").count()==1
+                shot("checks")
+                click("run");page.locator("#reset").focus();page.clock.run_for(500);expect(page.locator("#reset")).to_be_focused()
+                click("s0");click("run");page.clock.run_for(500)
+                expect(page.locator(".check dd").nth(2)).to_have_text("成功" if locale.startswith("zh") else "Resolved")
+                click("s2");expect(page.get_by_text(ready,exact=True)).to_have_count(4)
+                click("run");page.clock.run_for(500);expect(page.locator(".check dd").first).to_have_text("无网络" if locale.startswith("zh") else "Offline")
+                assert page.locator(".check dd").nth(2).inner_text()==("不可用" if locale.startswith("zh") else "Unavailable")
                 click("v0");state("连接中断","Connection lost");click("power");state("连接中断","Connection lost")
+                click("s0");click("v1");click("run");expect(page.get_by_text(needs_tunnel,exact=True)).to_have_count(4)
                 click("v2");expect(page.locator(".chart")).to_be_visible()
                 assert page.locator("#screen li").count()>=5
                 assert int(page.locator(".spark span").last.inner_text().split()[-2]) > 0
                 shot("history");click("lang");expect(page.locator("html")).to_have_attribute("lang","en" if locale.startswith("zh") else "zh-CN")
                 click("theme");expect(page.locator("html")).to_have_attribute("data-mode","light" if color=="dark" else "dark")
                 click("reset");expect(page.locator("#recent .empty")).to_be_visible();click("s2");click("v1");click("run");click("reset")
-                page.wait_for_timeout(550);expect(page.locator("#recent .empty")).to_be_visible()
+                page.clock.run_for(550);expect(page.locator("#recent .empty")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
                 assets=[u.removeprefix(url) for u in requests]
                 assert set(assets)<= {"","style.css","demo.js","weave-icon.png"},assets

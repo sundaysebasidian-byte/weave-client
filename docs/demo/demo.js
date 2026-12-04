@@ -29,9 +29,14 @@ function connect(){
  if(s.state==="connected"||s.state==="connecting"){let pending=s.state==="connecting";clearConn();clearProbe();s.state="idle";record(pending?"已取消连接":"已断开连接",pending?"Connection cancelled":"Disconnected");return}
  if(s.scene===2){s.state="lost";record("离线，无法连接","Offline; cannot connect");return}
  s.state="connecting";clearProbe();record("正在连接 · "+N().tag,"Connecting · "+N().tag);
- timer=setTimeout(()=>{timer=null;s.state="connected";s.sample=sample();record("已连接 · "+N().tag,"Connected · "+N().tag,2);render();announce(vtext(states.connected))},520)
+ timer=setTimeout(()=>{timer=null;s.state="connected";s.sample=sample();if(s.probe==="needsTunnel")clearProbe();record("已连接 · "+N().tag,"Connected · "+N().tag,2);render();announce(vtext(states.connected))},520)
 }
-function runChecks(){if(s.probe==="running")return;s.probe="running";probeTimer=setTimeout(()=>{probeTimer=null;s.probe="done";record("示例检测已完成","Demo checks complete",2);render();announce(tr("检测完成","Checks complete"))},430)}
+function runChecks(){
+ if(s.probe==="running")return;
+ if(s.state!=="connected"&&s.scene!==2){
+  s.probe="needsTunnel";announce(tr("先连接，再检测","Connect first, then run checks"));return;
+ }
+ s.probe="running";probeTimer=setTimeout(()=>{probeTimer=null;s.probe="done";record("示例检测已完成","Demo checks complete",2);render();announce(tr("检测完成","Checks complete"))},430)}
 const announce=t=>{$("notify").textContent=t};
 const el=(id,html)=>{$(id).innerHTML=html};
 function sample(){
@@ -46,19 +51,19 @@ function strand(){let active=s.state==="connected"||s.state==="connecting";
 }
 function connection(){const connected=s.state==="connected",unit=(str,u)=>str+(u?'<small>'+u+'</small>':"");
  const vals=connected?[unit(s.scene===1?N().ms*3:N().ms,"ms"),unit(sample().at(-1),"Mb/s"),unit(s.scene===1?"0.8":"2.4","Mb/s")]:["—","—","—"];
- return '<p class="kicker">'+tr("连接状态","Connection status")+'</p><div class="state '+s.state+'"><span class="indicator"></span><h2 id="viewTitle" class="big">'+vtext(states[s.state])+'</h2></div>'+strand()+'<div class="metrics">'+[[tr("延迟","Latency"),vals[0]],[tr("下载","Download"),vals[1]],[tr("上传","Upload"),vals[2]]].map(([a,b])=>'<div class="metric"><span class="label">'+a+'</span><span class="value">'+b+'</span></div>').join("")+'</div><div class="capsule"><button class="choice" id="pick" aria-expanded="'+s.picker+'" aria-controls="nodes">'+icon("node",20)+'<span><span class="label">'+tr("出口节点 · 切换","Exit node · change")+'</span><b>'+vtext(N().name)+'</b></span></button><button class="cta" id="power">'+(connected?tr("断开","Disconnect"):s.state==="connecting"?tr("取消","Cancel"):tr("连接","Connect"))+'</button></div><div class="picker" id="nodes" '+(s.picker?"":"hidden")+'>'+(s.picker?nodes.map((n,i)=>'<button id="n'+i+'" data-node="'+i+'" aria-pressed="'+(i===s.node)+'"><span class="dot"></span>'+vtext(n.name)+'<small>'+n.tag+'</small></button>').join(""):"")+'</div>'
+ return '<p class="kicker">'+tr("连接状态","Connection status")+'</p><div class="state '+s.state+'"><span class="indicator"></span><h2 id="viewTitle" tabindex="-1" class="big">'+vtext(states[s.state])+'</h2></div>'+strand()+'<div class="metrics">'+[[tr("延迟","Latency"),vals[0]],[tr("下载","Download"),vals[1]],[tr("上传","Upload"),vals[2]]].map(([a,b])=>'<div class="metric"><span class="label">'+a+'</span><span class="value">'+b+'</span></div>').join("")+'</div><div class="capsule"><button class="choice" id="pick" aria-expanded="'+s.picker+'" aria-controls="nodes">'+icon("node",20)+'<span><span class="label">'+tr("出口节点 · 切换","Exit node · change")+'</span><b>'+vtext(N().name)+'</b></span></button><button class="cta" id="power">'+(connected?tr("断开","Disconnect"):s.state==="connecting"?tr("取消","Cancel"):tr("连接","Connect"))+'</button></div><div class="picker" id="nodes" '+(s.picker?"":"hidden")+'>'+(s.picker?nodes.map((n,i)=>'<button id="n'+i+'" data-node="'+i+'" aria-pressed="'+(i===s.node)+'"><span class="dot"></span>'+vtext(n.name)+'<small>'+n.tag+'</small></button>').join(""):"")+'</div>'
 }
 function diagnostics(){
- const done=s.probe==="done",online=s.scene!==2,connected=s.state==="connected",limited=s.scene===1,pending=s.probe==="running";
+ const done=s.probe==="done",needsTunnel=s.probe==="needsTunnel",online=s.scene!==2,limited=s.scene===1,pending=s.probe==="running";
  const wait=tr("未检测","Not checked"),offline=tr("无网络","Offline"),unavailable=tr("不可用","Unavailable");
  const checks=[
- [tr("网络可达性","Reachability"),!online?offline:limited?tr("部分可达","Partly reachable"):tr("可达","Reachable"),!online||limited?"fail":"ok"],
- [tr("出口 IPv4","Exit IPv4"),online?(connected?"203.0.113.24":"192.0.2.16"):unavailable,online?"ok":"none"],
+ [tr("示例站点可达性","Demo site reachability"),!online?offline:limited?tr("部分可达","Partly reachable"):tr("可达","Reachable"),!online||limited?"fail":"ok"],
+ [tr("出口 IPv4","Exit IPv4"),online?"203.0.113.24":unavailable,online?"ok":"none"],
  [tr("DNS 解析","DNS resolution"),!online?unavailable:limited?tr("超时","Timed out"):tr("成功","Resolved"),online?(limited?"fail":"ok"):"none"],
  [tr("内置网页 · WebRTC","In-app page · WebRTC"),!online?unavailable:limited?tr("未能判定","Inconclusive"):tr("未见公网地址","No public address seen"),online&&!limited?"ok":"none"]
- ];return '<div class="sectionhead"><h2 id="viewTitle">'+tr("网络与隐私","Network & privacy")+'</h2><button class="cta" id="run" '+(pending?"disabled":"")+'>'+(pending?tr("检测中…","Checking…"):done?tr("再次检测","Run again"):tr("运行检测","Run checks"))+'</button></div><dl class="checks">'+checks.map(([name,result,status])=>'<div class="check"><dt><span class="'+(done?status:"none")+'">'+icon(done?status:"none")+'</span>'+name+'</dt><dd>'+(done?result:pending?tr("进行中","Checking"):wait)+'</dd></div>').join("")+'</dl>'
+ ];return '<div class="sectionhead"><h2 id="viewTitle" tabindex="-1">'+tr("网络与隐私","Network & privacy")+'</h2><button class="cta" id="run" '+(pending?'aria-disabled="true"':"")+'>'+(pending?tr("检测中…","Checking…"):done?tr("再次检测","Run again"):tr("运行检测","Run checks"))+'</button></div><dl class="checks">'+checks.map(([name,result,status])=>'<div class="check"><dt><span class="'+(done?status:"none")+'">'+icon(done?status:"none")+'</span>'+name+'</dt><dd>'+(done?result:pending?tr("进行中","Checking"):needsTunnel?tr("先连接","Connect first"):wait)+'</dd></div>').join("")+'</dl>'
 }
-function history(){return '<div class="sectionhead"><h2 id="viewTitle">'+tr("连接记录","Connection history")+'</h2></div>'+graph(s.sample.length?s.sample:Array(22).fill(0))+'<ol>'+logRows(40)+'</ol>'}
+function history(){return '<div class="sectionhead"><h2 id="viewTitle" tabindex="-1">'+tr("连接记录","Connection history")+'</h2></div>'+graph(s.sample.length?s.sample:Array(22).fill(0))+'<ol>'+logRows(40)+'</ol>'}
 function render(){
  let focus=document.activeElement?.id, dark=themeOverride??media.matches;
  document.documentElement.lang=lang?"en":"zh-CN";document.documentElement.dataset.mode=dark?"dark":"light";
@@ -73,7 +78,7 @@ function render(){
  if(focus&&$(focus)&&document.activeElement!== $(focus)&&document.activeElement===document.body)$(focus).focus({preventScroll:true})
 }
 document.addEventListener("click",e=>{
- const b=e.target.closest("button");if(!b)return;
+ const b=e.target.closest("button");if(!b||b.getAttribute("aria-disabled")==="true")return;
  let focus=null;
  if(b.dataset.view!==undefined){s.view=+b.dataset.view;s.picker=false;focus="viewTitle"}
  else if(b.dataset.scene!==undefined){setScene(+b.dataset.scene);announce(vtext(sc[s.scene]))}
@@ -86,7 +91,7 @@ document.addEventListener("click",e=>{
  case "power":connect();announce(vtext(states[s.state]));break;
  case "run":runChecks();break;
  }
- render();if(focus&&$(focus)){if(focus==="viewTitle")$(focus).tabIndex=-1;$(focus).focus({preventScroll:true})}
+ render();if(focus&&$(focus))$(focus).focus({preventScroll:true})
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&s.picker){s.picker=false;render();$("pick").focus()}});
 media.addEventListener("change",()=>{if(themeOverride===null)render()});
