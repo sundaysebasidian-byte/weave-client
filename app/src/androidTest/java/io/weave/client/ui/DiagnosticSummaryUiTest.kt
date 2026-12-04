@@ -29,7 +29,11 @@ class DiagnosticSummaryUiTest {
         bitmap.recycle()
     }
 
-    private fun show(running: Boolean, dns: PrivacyDnsState = PrivacyDnsState()) {
+    private fun show(
+        running: Boolean,
+        dns: PrivacyDnsState = PrivacyDnsState(),
+        browser: BrowserPrivacyResult? = null,
+    ) {
         val row = CommonEndpointResult(CommonEndpointProbe.COMMON_ENDPOINTS.first(),
             CommonEndpointState.ATTENTION, null, null, "域名解析失败", EndpointFailure.DNS)
         compose.setContent {
@@ -41,7 +45,7 @@ class DiagnosticSummaryUiTest {
                     endpointState = CommonEndpointProbeState(running = running,
                         report = if (running) null else CommonEndpointReport(1, listOf(row), 10),
                         progress = if (running) listOf(row) + extraProgress else emptyList()),
-                    browserResult = null, browserProbeRequest = null, browserError = null,
+                    browserResult = browser, browserProbeRequest = null, browserError = null,
                     onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
                     onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
                 )
@@ -53,6 +57,24 @@ class DiagnosticSummaryUiTest {
         val tag = "diagnostic-$tab"
         compose.onNodeWithTag("diagnostic-tabs").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).performClick()
+    }
+
+    @Test fun browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope() {
+        show(
+            running = false,
+            browser = BrowserPrivacyResult(
+                userAgent = "Synthetic UA", platform = "", languages = "", timezone = "", screen = "",
+                hardware = "", clientHints = "", privacySignals = "", canvasHash = "", webGl = "",
+                webrtcSupported = true, candidates = emptyList(), error = null,
+            ),
+        )
+        openTab("BROWSER")
+        val scope = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(io.weave.client.R.string.privacy_view_scope)
+        compose.onNodeWithText(scope).assertIsDisplayed()
+        compose.onNodeWithText("未知").assertIsDisplayed()
+        compose.onNodeWithText("0 ICE").assertDoesNotExist()
+        capture("privacy-browser-no-candidates.png")
     }
 
     @Test fun nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate() {

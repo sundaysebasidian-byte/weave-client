@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -288,9 +290,16 @@ internal fun NetworkPrivacyCenterDialog(
                             measured.bodyMegabitsPerSecond?.let { rate ->
                                 DiagnosticDownloadReading(rate, measured.bytes / 1024, measured.bodyMillis)
                             }
-                            Text(stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
-                                style = MaterialTheme.typography.bodySmall)
-                            DiagnosticMeasurementTime(measured.measuredAt)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                observedHeadersShare(measured.elapsedNanos, measured.headersNanos)?.let {
+                                    DiagnosticMeasureBar(it, split = true)
+                                }
+                                DiagnosticMeasurementTime(measured.measuredAt)
+                            }
                         }
                         downloadState.error?.let { Text(measurementCopy(it), color = MaterialTheme.colorScheme.error) }
                     }
@@ -444,9 +453,15 @@ internal fun NetworkPrivacyCenterDialog(
                         browserResult?.let { browser ->
                             item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
                             item {
-                                DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
-                                Text(stringResource(R.string.privacy_view_scope),
-                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val ice = browserEvidence(false, browser.error != null, browser.webrtcSupported, browser.candidates.size)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    DiagnosticStatusStrip(
+                                        stringResource(R.string.privacy_view_scope),
+                                        if (ice == BrowserEvidence.OBSERVED) "${browser.candidates.size} ICE" else l("未知"),
+                                        if (ice == BrowserEvidence.OBSERVED) EvidenceTone.QUIET else EvidenceTone.UNKNOWN,
+                                    )
+                                    DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
+                                }
                             }
                             item { BrowserIdentitySummary(browser, language) }
                             item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
@@ -501,114 +516,109 @@ private fun DiagnosticsSummary(
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val localLabel = if (report.observations.isEmpty()) "—" else "${report.verifiedCount}/${report.observations.size}"
-    val identity = ipState.report
-    val ipLabel = when {
-        ipState.running -> copy("检测中…")
-        ipState.stale || ipState.error != null -> copy("未知")
-        identity == null -> "—"
-        else -> "${(if (identity.ipv4 == null) 0 else 1) + (if (identity.ipv6 == null) 0 else 1)}/2"
+    val checking = ipState.running || endpointState.running || browserRunning || dns.running
+    val changed = ipState.stale || endpointState.stale
+    val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
+    val localWarning = report.attentionCount > 0
+    val iceCount = browserResult?.candidates?.size ?: 0
+    val ice = browserEvidence(browserRunning, browserError || browserResult?.error != null, browserResult?.webrtcSupported, iceCount)
+    val untested = copy("未检测")
+    val unknown = copy("未知")
+    val testing = copy("检测中…")
+    val retest = copy("重新检测")
+
+    val overall = when {
+        checking -> testing to EvidenceTone.RUNNING
+        changed -> retest to EvidenceTone.ATTENTION
+        localWarning -> copy("注意") to EvidenceTone.ATTENTION
+        explicitFailure || ice == BrowserEvidence.UNKNOWN || dns.path?.answered == false ->
+            unknown to EvidenceTone.UNKNOWN
+        ipState.report != null || endpointState.report != null || dns.path != null || ice == BrowserEvidence.OBSERVED ->
+            null to EvidenceTone.QUIET
+        else -> untested to EvidenceTone.QUIET
     }
-    val browserLabel = when {
-        browserRunning -> copy("检测中…")
-        browserError -> copy("未知")
-        browserResult == null -> "—"
-        else -> if (browserResult.candidates.isEmpty()) {
-            copy("已完成")
-        } else {
-            "${browserResult.candidates.size} ICE"
+    val ip = ipState.report
+    val ipMetric = when {
+        ipState.running -> testing to EvidenceTone.RUNNING
+        ipState.stale -> retest to EvidenceTone.ATTENTION
+        ipState.error != null -> unknown to EvidenceTone.UNKNOWN
+        ip == null -> untested to EvidenceTone.QUIET
+        else -> when {
+            ip.ipv4 != null && ip.ipv6 != null -> "IPv4 · IPv6" to EvidenceTone.OBSERVED
+            ip.ipv4 != null -> "IPv4" to EvidenceTone.OBSERVED
+            ip.ipv6 != null -> "IPv6" to EvidenceTone.OBSERVED
+            else -> unknown to EvidenceTone.UNKNOWN
         }
     }
-    val endpointLabel = when {
-        endpointState.running -> "${endpointState.progress.size}/${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}"
-        endpointState.stale || endpointState.error != null -> copy("未知")
-        endpointState.report == null -> "—"
-        else -> "${endpointState.report.availableCount}/${endpointState.report.results.size}"
+    val browserMetric = when (ice) {
+        BrowserEvidence.RUNNING -> testing to EvidenceTone.RUNNING
+        BrowserEvidence.UNKNOWN -> unknown to EvidenceTone.UNKNOWN
+        BrowserEvidence.NOT_TESTED -> untested to EvidenceTone.QUIET
+        BrowserEvidence.OBSERVED -> "$iceCount ICE" to EvidenceTone.QUIET
+    }
+    val endpoints = endpointState.report
+    val siteMetric = when {
+        endpointState.running ->
+            "${endpointState.progress.size}/${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}" to EvidenceTone.RUNNING
+        endpointState.stale -> retest to EvidenceTone.ATTENTION
+        endpointState.error != null -> unknown to EvidenceTone.UNKNOWN
+        endpoints == null -> untested to EvidenceTone.QUIET
+        endpoints.results.isEmpty() -> unknown to EvidenceTone.UNKNOWN
+        else -> "${endpoints.availableCount}/${endpoints.results.size}" to
+            if (endpoints.availableCount == 0) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
+    }
+    val dnsMetric = when {
+        dns.running -> testing to EvidenceTone.RUNNING
+        dns.failure != null -> unknown to EvidenceTone.UNKNOWN
+        dns.path == null -> untested to EvidenceTone.QUIET
+        dns.path.answered -> "${dns.path.elapsedMs} ms" to EvidenceTone.OBSERVED
+        else -> copy("DNS 未返回有效地址") to EvidenceTone.ATTENTION
+    }
+    val localMetric = if (report.observations.isEmpty()) {
+        untested to EvidenceTone.QUIET
+    } else {
+        "${report.verifiedCount}/${report.observations.size}" to
+            if (localWarning) EvidenceTone.ATTENTION else EvidenceTone.QUIET
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                copy("证据状态"),
-                fontWeight = FontWeight.SemiBold,
+            DiagnosticStatusStrip(copy("证据状态"), overall.first, overall.second)
+            val tiles = listOf(
+                Triple(DiagnosticSection.LOCAL, copy("本地策略"), localMetric),
+                Triple(DiagnosticSection.EXIT, copy("IP 出口"), ipMetric),
+                Triple(DiagnosticSection.BROWSER, copy("浏览器"), browserMetric),
+                Triple(DiagnosticSection.SITES, copy("站点"), siteMetric),
+                Triple(DiagnosticSection.DNS, "DNS", dnsMetric),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DiagnosticMetric(
-                    modifier = Modifier.weight(1f),
-                    label = copy("本地策略"),
-                    value = localLabel,
-                    onClick = { onSection(DiagnosticSection.LOCAL) },
-                )
-                DiagnosticMetric(
-                    modifier = Modifier.weight(1f),
-                    label = copy("IP 出口"),
-                    value = ipLabel,
-                    onClick = { onSection(DiagnosticSection.EXIT) },
-                )
+            BoxWithConstraints {
+                val columns = if (maxWidth < 270.dp || LocalDensity.current.fontScale > 1.25f) 1 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tiles.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { (target, label, metric) ->
+                                DiagnosticEvidenceTile(Modifier.weight(1f), label, metric.first, metric.second) {
+                                    onSection(target)
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiagnosticMetric(
-                    modifier = Modifier.weight(1f),
-                    label = copy("浏览器"),
-                    value = browserLabel,
-                    onClick = { onSection(DiagnosticSection.BROWSER) },
-                )
-                DiagnosticMetric(
-                    modifier = Modifier.weight(1f),
-                    label = copy("站点"),
-                    value = endpointLabel,
-                    onClick = { onSection(DiagnosticSection.SITES) },
-                )
-            }
-            DiagnosticMetric(Modifier.fillMaxWidth(), "DNS", when {
-                dns.running -> copy("检测中…")
-                dns.failure != null -> copy("未知")
-                dns.path == null -> "—"
-                dns.path.answered -> "${dns.path.elapsedMs} ms"
-                else -> copy("DNS 未返回有效地址")
-            }) { onSection(DiagnosticSection.DNS) }
-            Text(
-                copy(
-                    if (report.attentionCount > 0) {
-                        "有 ${report.attentionCount} 项本地配置需要注意；未知项必须外部复核"
-                    } else {
-                        stringResource(R.string.privacy_local_clear)
-                    },
-                ),
-                color = if (report.attentionCount > 0) {
-                    MaterialTheme.colorScheme.error
+            if (report.observations.isNotEmpty()) Text(
+                if (localWarning) {
+                    copy("有 ${report.attentionCount} 项本地配置需要注意；未知项必须外部复核")
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    stringResource(R.string.privacy_local_clear)
                 },
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                color = if (localWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
             )
-        }
-    }
-}
-
-@Composable
-private fun DiagnosticMetric(modifier: Modifier, label: String, value: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            Text(value, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1)
         }
     }
 }
@@ -693,7 +703,14 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
         )
-        report.latency.forEach { latency -> NetworkLatencyRow(latency) }
+        val latencyScale = remember(report.latency) {
+            report.latency.asSequence()
+                .filter { it.successfulSamples > 0 }
+                .mapNotNull { it.latencyMs }
+                .filter { it >= 0 }
+                .maxOrNull()
+        }
+        report.latency.forEach { latency -> NetworkLatencyRow(latency, latencyScale) }
         Text(
             probeResultText(
                 report.latencyAttempts,
@@ -713,7 +730,7 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
 }
 
 @Composable
-private fun NetworkLatencyRow(latency: IpQualityLatency) {
+private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     val language = LocalWeaveLanguage.current
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(latency.provider, modifier = Modifier.weight(1f), fontSize = 12.sp)
@@ -722,6 +739,9 @@ private fun NetworkLatencyRow(latency: IpQualityLatency) {
             color = if (latency.latencyMs != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
             fontSize = 11.sp,
         )
+    }
+    observedLatencyFraction(latency.latencyMs, latency.successfulSamples, scaleMillis)?.let {
+        DiagnosticMeasureBar(it)
     }
     Text(
         "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { "$it ms" } ?: "—"}",

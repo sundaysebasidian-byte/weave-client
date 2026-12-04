@@ -103,7 +103,10 @@ class LocalEvidenceJourneyTest {
         }
         compose.onNodeWithText(ctx.getString(R.string.diag_android_portal)).assertExists()
         compose.onNodeWithText(ctx.getString(R.string.diag_android_private_dns)).assertExists()
-        compose.onNodeWithText(ctx.getString(R.string.diag_android_unknown)).assertExists()
+        compose.onNode(
+            androidx.compose.ui.test.hasText(ctx.getString(R.string.diag_android_unknown)) and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("android-private-dns")),
+        ).assertExists()
         compose.onNodeWithText(ctx.getString(R.string.diag_android_inactive)).assertDoesNotExist()
     }
 
