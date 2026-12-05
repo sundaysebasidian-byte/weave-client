@@ -495,7 +495,12 @@
                                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding Language, Source={StaticResource UiText}}"/>
                                         <Border Grid.Column="2" Style="{StaticResource SegmentTrack}"><ListView x:Name="LanguageSelector" Style="{StaticResource SegmentedList}" SelectionChanged="LanguageSelector_SelectionChanged" AutomationProperties.Name="{Binding Language, Source={StaticResource UiText}}"><x:String>简体中文</x:String><x:String>English</x:String></ListView></Border>
                                     </Grid>
-                                    <Button Content="{Binding CheckWindowsUpdates, Source={StaticResource UiText}}" Click="WindowsUpdate_Click" Margin="0,4,0,4"/>
+                                    <Grid MinHeight="42" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" FontSize="13" Text="{Binding AutomaticWindowsUpdates, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
+                                        <ToggleSwitch x:Name="AutomaticWindowsUpdates" Grid.Column="1" IsOn="True" VerticalAlignment="Center" Toggled="AutomaticWindowsUpdates_Toggled" OnContent="{Binding On, Source={StaticResource UiText}}" OffContent="{Binding Off, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding AutomaticWindowsUpdates, Source={StaticResource UiText}}"/>
+                                    </Grid>
+                                    <Button x:Name="ManualWindowsUpdateButton" Content="{Binding CheckWindowsUpdates, Source={StaticResource UiText}}" Click="WindowsUpdate_Click" Margin="0,4,0,4"/>
 
                                     <Button AutomationProperties.AutomationId="OpenConnections" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" Margin="0,4,0,4"/>
                                     <Button AutomationProperties.AutomationId="OpenSessionEvents" Content="{Binding SessionEventsLabel, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" Margin="0,4,0,4"/>

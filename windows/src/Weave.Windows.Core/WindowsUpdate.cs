@@ -80,14 +80,14 @@ public sealed class WindowsUpdate
         return output.ToArray();
     }
 
-    public async Task StageAsync(HttpClient client,string output,CancellationToken ct)
+    public async Task StageAsync(HttpClient client,string output,CancellationToken ct,IProgress<int>? percentage = null)
     {
         using var response = await FetchAsync(client,PackageUri,package:true,ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is long size && size != Size) throw Bad();
         await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var file = new FileStream(output,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true);
-        if (await CopyBoundedAsync(input,file,Size,ct).ConfigureAwait(false) != Size) throw Bad();
+        if (await CopyBoundedAsync(input,file,Size,ct,percentage).ConfigureAwait(false) != Size) throw Bad();
     }
 
     // Verify bytes from an already opened *read-only* share; caller keeps handle across ShellExecute/UAC.
@@ -103,12 +103,13 @@ public sealed class WindowsUpdate
         catch { await file.DisposeAsync().ConfigureAwait(false); throw; }
     }
 
-    static async Task<long> CopyBoundedAsync(Stream input,Stream output,long max,CancellationToken ct)
+    static async Task<long> CopyBoundedAsync(Stream input,Stream output,long max,CancellationToken ct,IProgress<int>? percentage = null)
     {
         var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(max + 1,65536));
         try
         {
             long total = 0;
+            int lastPercentage = 0;
             while (true)
             {
                 int count = await input.ReadAsync(buffer.AsMemory(0,(int)Math.Min(buffer.Length,max-total+1)),ct).ConfigureAwait(false);
@@ -116,6 +117,11 @@ public sealed class WindowsUpdate
                 if (count > max-total) throw Bad();
                 await output.WriteAsync(buffer.AsMemory(0,count),ct).ConfigureAwait(false);
                 total += count;
+                if (percentage is not null)
+                {
+                    var current = (int)(total * 100 / max);
+                    if (current > lastPercentage) { lastPercentage = current; percentage.Report(current); }
+                }
             }
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }

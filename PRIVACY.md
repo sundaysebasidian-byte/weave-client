@@ -23,7 +23,7 @@ inventory is documented in [`docs/NETWORK_ENDPOINT_INVENTORY.md`](docs/NETWORK_E
 This notice is a technical description, not a legal conclusion or a promise that
 any distribution method is exempt from local rules.
 
-Windows x64 uses a separate static, signed GitHub release feed. It checks while the window is in the foreground and downloads an installer only after you choose **Download and install**. Neither the feed check nor the download sends your subscriptions, routing rules, device identifiers, or diagnostics. See the endpoint inventory for timing and hosts.
+Windows x64 uses a separate static, signed GitHub release feed. By default it checks while the window is open, not minimized or hidden in the notification area. Automatic checks can be disabled without disabling manual checks. Installation requires your confirmation. Neither the feed check nor the download sends your subscriptions, routing rules, device identifiers, or diagnostics. See the endpoint inventory for timing and hosts.
 
 ## What stays on the device
 

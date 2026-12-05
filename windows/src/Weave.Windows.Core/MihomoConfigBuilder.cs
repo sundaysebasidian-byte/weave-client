@@ -48,6 +48,11 @@ public sealed class MihomoConfigBuilder
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
+        // Check the whole configuration before persisting any credential-bearing
+        // provider snippets; stale routes or invalid options leave no partial session.
+        var yaml = BuildYaml(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret)
+            + ReadinessTunnel(readinessListenPort, readinessTargetPort);
+
         var providersDirectory = Path.Combine(runtimeDirectory, "providers");
         Directory.CreateDirectory(providersDirectory);
         if (options.ChinaDirect && options.RoutingMode == RoutingMode.Rule)
@@ -73,8 +78,6 @@ public sealed class MihomoConfigBuilder
         }
 
         var configPath = Path.Combine(runtimeDirectory, "config.yaml");
-        var yaml = BuildYaml(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret)
-            + ReadinessTunnel(readinessListenPort, readinessTargetPort);
         File.WriteAllText(configPath, yaml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         var requiredSelections = new Dictionary<string, string>
         {
@@ -230,7 +233,7 @@ public sealed class MihomoConfigBuilder
 
     private static void AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
     {
-        var addressSpace = options.EnableTun ? TunAddressSpace.Current() : null;
+        var addressSpace = options.EnableTun ? TunAddressSpace.Current(options.Ipv6Enabled) : null;
         builder.AppendLine($"mixed-port: {mixedPort}");
         builder.AppendLine("bind-address: 127.0.0.1");
         builder.AppendLine($"external-controller: 127.0.0.1:{controllerPort}");

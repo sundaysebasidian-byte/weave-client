@@ -748,16 +748,31 @@ public sealed partial class MainWindow
         }
         if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_SWITCH_LANGUAGE") == "1")
         {
+            var initialLanguage = L.Language;
+            var targetLanguage = initialLanguage == "en" ? "zh-CN" : "en";
+            var page = _page;
             var mode = RoutingSelector.SelectedIndex;
             var dns = DnsSelector.SelectedIndex;
             var subscription = SubscriptionComboBox.SelectedItem;
             var node = NodeComboBox.SelectedItem;
-            LanguageSelector.SelectedIndex = L.Language == "en" ? 0 : 1;
+            var titleKey = new[] { "连接", "订阅", "分流规则", "设置", "网络与隐私", "设备同步" }[int.Parse(page)];
+
+            void AssertLocalized(string language)
+            {
+                // "Home" in the rail is independent of the "Connect" content headline.
+                if (L.Language != language || RootGrid.Language != language ||
+                    NavLabel0.Text != L.Translate("首页",language) || PageTitle.Text != L.Translate(titleKey,language) ||
+                    ManualWindowsUpdateButton.Content as string != L.Translate("检查更新",language))
+                    throw new InvalidOperationException("Live language switch did not render navigation and update labels for " + language);
+            }
+
+            AssertLocalized(initialLanguage);
+            LanguageSelector.SelectedIndex = targetLanguage == "en" ? 1 : 0;
             await Task.Delay(150);
-            if (NavLabel0.Text != L.T("连接") || PageTitle.Text != L.T(new[] { "连接", "订阅", "分流规则", "设置", "网络与隐私", "设备同步" }[int.Parse(_page)]) ||
-                mode != RoutingSelector.SelectedIndex || dns != DnsSelector.SelectedIndex ||
+            AssertLocalized(targetLanguage);
+            if (_page != page || mode != RoutingSelector.SelectedIndex || dns != DnsSelector.SelectedIndex ||
                 !ReferenceEquals(subscription, SubscriptionComboBox.SelectedItem) || !ReferenceEquals(node, NodeComboBox.SelectedItem))
-                throw new InvalidOperationException("Live language switch failed or changed network selection");
+                throw new InvalidOperationException("Live language switch changed the page or network selection");
         }
         // Element sizes next to the picture, so a layout review can read numbers as well as look.
         var layout = new System.Text.StringBuilder();

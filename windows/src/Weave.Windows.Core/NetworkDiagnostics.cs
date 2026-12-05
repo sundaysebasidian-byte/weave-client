@@ -86,13 +86,26 @@ public static class NetworkDiagnostics
             await gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var text = await client.GetStringAsync(ipv6 ? "https://api6.ipify.org?format=json" : "https://api4.ipify.org?format=json", token).ConfigureAwait(false);
-                using var json = JsonDocument.Parse(text);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(8));
+                using var response = await client.GetAsync(ipv6 ? "https://api6.ipify.org?format=json" : "https://api4.ipify.org?format=json",
+                    HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.OK ||
+                    response.Content.Headers.ContentLength is > MaxExitBodyBytes ||
+                    (response.Content.Headers.ContentType?.MediaType is { } media &&
+                     !media.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
+                     !media.Equals("text/plain", StringComparison.OrdinalIgnoreCase)))
+                    return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                var bytes = new byte[MaxExitBodyBytes + 1];
+                var size = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, deadline.Token).ConfigureAwait(false);
+                if (size > MaxExitBodyBytes) return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                using var json = JsonDocument.Parse(bytes.AsMemory(0, size), new() { MaxDepth = 8 });
                 var value = json.RootElement.GetProperty("ip").GetString();
                 return IsExpectedExitAddress(value, ipv6) ? new ProbeResult(name, IPAddress.Parse(value!).ToString()) :
                     new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
             }
-            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
                 token.ThrowIfCancellationRequested();
                 var failure = ClassifyFailure(error);
@@ -119,7 +132,7 @@ public static class NetworkDiagnostics
         OperationCanceledException => ProbeFailure.Timeout,
         HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => ProbeFailure.Dns,
         HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => ProbeFailure.Tls,
-        HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } => ProbeFailure.Connection,
+        HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } or IOException => ProbeFailure.Connection,
         JsonException or KeyNotFoundException or InvalidOperationException => ProbeFailure.InvalidResponse,
         _ => ProbeFailure.Unknown,
     };
@@ -134,19 +147,18 @@ public static class NetworkDiagnostics
         _ => "无法确认",
     };
 
+    private const int MaxExitBodyBytes = 4096;
+
     public static bool IsExpectedExitAddress(string? value, bool ipv6)
     {
-        if (!IPAddress.TryParse(value, out var address) || IPAddress.IsLoopback(address)) return false;
-        var bytes = address.GetAddressBytes();
-        if (ipv6)
-            return bytes.Length == 16 && (bytes[0] & 0xe0) == 0x20 &&
-                !(bytes[0] == 0x20 && bytes[1] == 1 && bytes[2] == 0x0d && bytes[3] == 0xb8);
-        if (bytes.Length != 4) return false;
-        return !(bytes[0] is 0 or 10 or 127 || bytes[0] >= 224 ||
-            bytes[0] == 100 && bytes[1] is >= 64 and <= 127 ||
-            bytes[0] == 169 && bytes[1] == 254 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31 ||
-            bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0 && bytes[2] is 0 or 2) ||
-            bytes[0] == 198 && (bytes[1] is 18 or 19 || bytes[1] == 51 && bytes[2] == 100) ||
-            bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+        if (!IPAddress.TryParse(value, out var address)) return false;
+        // Require the family requested from the server and a literal, canonical dotted
+        // quad for v4. IPAddress permissively accepts hex, octal and shortened forms.
+        return ipv6
+            ? address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 &&
+              !address.IsIPv4MappedToIPv6 && !value!.Contains('%') &&
+              (address.GetAddressBytes()[0] & 0xe0) == 0x20 && PublicSubscriptionAddress.IsPublic(address)
+            : address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+              value!.Equals(address.ToString(), StringComparison.Ordinal) && PublicSubscriptionAddress.IsPublic(address);
     }
 }

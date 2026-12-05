@@ -49,6 +49,36 @@ try
         await using var readLease = await update.AcquireVerifiedAsync(stagedPath,default);
         Require(readLease.Length == content.Length,"component pins and installer read lease compose");
     }
+    string settings = Path.Combine(dir.FullName,"update-preference");
+    var time = new ProbeClock();
+    var preferences = new WindowsUpdatePreference(settings,time);
+    Require(preferences.Enabled && preferences.CanProbeAutomatically,"absent settings defaults to enabled");
+    preferences.RecordProbe();
+    Require(!preferences.CanProbeAutomatically,"activation cannot duplicate prior probe");
+    time.Now = TimeSpan.FromHours(12).Ticks - 1;
+    Require(!preferences.CanProbeAutomatically,"interval before boundary");
+    time.Now++;
+    Require(preferences.CanProbeAutomatically,"restoration enabled exactly when due");
+    preferences.SetEnabled(false);
+    Require(!preferences.CanProbeAutomatically && !new WindowsUpdatePreference(settings,time).Enabled,"opt-out survives restart");
+    preferences.SetEnabled(true);
+    Require(new WindowsUpdatePreference(settings,time).Enabled,"opt-in survives restart");
+    File.WriteAllText(settings,"unexpected");
+    Require(!new WindowsUpdatePreference(settings,time).Enabled,"invalid setting does not enable network");
+    var progress = new InlineProgress();
+    var media = new byte[190_000];
+    var largerBody = $"WEAVE-WINDOWS-UPDATE/1\nstable\nwin-x64\n0.5.2\n{media.Length}\n{Convert.ToHexStringLower(SHA256.HashData(media))}\n";
+    using (var bigger = new HttpClient(new Fixture(media,true)))
+        await Parse(Sign(largerBody)).StageAsync(bigger,Path.Combine(dir.FullName,"large-download.exe"),default,progress);
+    Require(progress.Values.Count > 1 && progress.Values[^1] == 100 &&
+        progress.Values.SequenceEqual(progress.Values.Distinct().Order()),"progress bounded, increasing and complete");
+    using (var midTransfer = new CancellationTokenSource())
+    using (var transferClient = new HttpClient(new Fixture(media,true)))
+    {
+        var cancelProgress = new InlineProgress { CancelOnReport = midTransfer };
+        await Reject(()=>Parse(Sign(largerBody)).StageAsync(transferClient,Path.Combine(dir.FullName,"partial.exe"),midTransfer.Token,cancelProgress),"cancel during data write");
+        Require(cancelProgress.Values[0] is > 0 and < 100 && cancelProgress.Values.Count == 1,"no progress after cancel");
+    }
     using var ok = new HttpClient(new Fixture(content));
     string path = Path.Combine(dir.FullName,"installer.exe");
     await update.StageAsync(ok,path,default);
@@ -136,4 +166,17 @@ sealed class Redirects(string[] destinations,byte[] data) : HttpMessageHandler
         response.Headers.Location = new Uri(destinations[index],UriKind.RelativeOrAbsolute);
         return Task.FromResult(response);
     }
+}
+
+sealed class ProbeClock : TimeProvider
+{
+    public long Now;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => Now;
+}
+sealed class InlineProgress : IProgress<int>
+{
+    public List<int> Values { get; } = [];
+    public CancellationTokenSource? CancelOnReport { get; init; }
+    public void Report(int value) { Values.Add(value); CancelOnReport?.Cancel(); }
 }

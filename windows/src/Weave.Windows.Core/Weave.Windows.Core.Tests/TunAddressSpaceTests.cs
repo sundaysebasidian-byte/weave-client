@@ -29,4 +29,23 @@ public sealed class TunAddressSpaceTests
         var occupied = Enumerable.Range(0, 4).Select(index => IPAddress.Parse($"198.19.{index * 64}.1"));
         Assert.Throws<IOException>(() => TunAddressSpace.Select(occupied));
     }
+    [Fact]
+    public void IPv4OnlyIgnoresOccupiedIPv6SlotsButStillAvoidsBusyIPv4Pools()
+    {
+        var assigned = Enumerable.Range(0, 4).Select(index => IPAddress.Parse($"fd57:6561:7665:{index:x}::2"))
+            .Append(IPAddress.Parse("198.19.0.14")).ToArray();
+        Assert.Throws<IOException>(() => TunAddressSpace.Select(assigned));
+        Assert.Equal(new TunAddressSpace("198.19.64.1/18", ""), TunAddressSpace.Select(assigned, ipv6Enabled: false));
+    }
+
+    [Fact]
+    public void ConsumesJustOnePassAndStopsAfterAllSlotsAreOccupied()
+    {
+        IEnumerable<IPAddress> Addresses()
+        {
+            for (var index = 0; index < 4; index++) yield return IPAddress.Parse($"198.19.{index * 64}.2");
+            throw new InvalidOperationException("No addresses after this point affect the result");
+        }
+        Assert.Throws<IOException>(() => TunAddressSpace.Select(Addresses()));
+    }
 }

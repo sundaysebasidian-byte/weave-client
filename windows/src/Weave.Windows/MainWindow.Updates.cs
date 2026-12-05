@@ -9,14 +9,39 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private bool _updateInFlight;
+    private bool _updatePreferenceReady;
+    private CancellationTokenSource? _automaticFeedCheck;
+    private readonly WindowsUpdatePreference _updatePreference =
+        new(Path.Combine(AppPaths.DataRoot,"windows-update-preference"),TimeProvider.System);
     private Version? _lastOffered;
     private static readonly HttpClient UpdateHttp = WindowsUpdate.CreateHttpClient();
     private static readonly string UpdateCache = Path.Combine(AppPaths.DataRoot, "windows-updates");
     private string UpdateText(string zh, string en) => L.Language == "en" ? en : zh;
     private async void WindowsUpdate_Click(object sender, RoutedEventArgs e) => await CheckWindowsUpdatesAsync(manual:true);
 
+    private void AutomaticWindowsUpdates_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_updatePreferenceReady || sender is not ToggleSwitch toggle || toggle.IsOn == _updatePreference.Enabled) return;
+        try { _updatePreference.SetEnabled(toggle.IsOn); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            toggle.IsOn = _updatePreference.Enabled;
+            Toast(L.T("无法保存更新偏好"),MessageKind.Warning);
+            return;
+        }
+        if (!toggle.IsOn) _automaticFeedCheck?.Cancel();
+    }
+
+    private async void ForegroundUpdateActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+            await CheckWindowsUpdatesAsync(manual:false);
+    }
+
     internal async Task WatchWindowsUpdatesAsync()
     {
+        AutomaticWindowsUpdates.IsOn = _updatePreference.Enabled;
+        _updatePreferenceReady = true;
         // UI acceptance uses isolated profiles; never contact the real feed in preview/tests.
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT"))) return;
         var ct = _lifetime.Token;
@@ -27,19 +52,23 @@ public sealed partial class MainWindow
             bool restarted = Environment.GetCommandLineArgs().Contains("--weave-after-update",StringComparer.Ordinal);
             await Task.Delay(TimeSpan.FromSeconds(20), ct);
             RemoveOldUpdateDownloads(restarted ? TimeSpan.Zero : TimeSpan.FromDays(1));
+            Activated += ForegroundUpdateActivated;
             while (!ct.IsCancellationRequested)
             {
                 await CheckWindowsUpdatesAsync(manual:false);
-                await Task.Delay(TimeSpan.FromHours(12), ct);
+                await Task.Delay(WindowsUpdatePreference.Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { Activated -= ForegroundUpdateActivated; }
     }
 
     internal async Task CheckWindowsUpdatesAsync(bool manual)
     {
-        if (_closed || _shuttingDown || _updateInFlight || (!manual && (_hiddenToTray || _minimized))) return;
+        if (_closed || _shuttingDown || _updateInFlight ||
+            (!manual && (!_updatePreference.CanProbeAutomatically || _hiddenToTray || IsMinimized()))) return;
         _updateInFlight = true;
+        ManualWindowsUpdateButton.IsEnabled = false;
         string? directory = null;
         bool installerStillRunning = false;
         var lifetime = _lifetime.Token;
@@ -53,9 +82,15 @@ public sealed partial class MainWindow
             using var bytes = new MemoryStream();
             key.CopyTo(bytes);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
-            var update = WindowsUpdate.Read(await WindowsUpdate.ReadFeedAsync(UpdateHttp,deadline.Token),bytes.ToArray());
+            if (!manual) _automaticFeedCheck = deadline;
+            _updatePreference.RecordProbe();
+            byte[] feed;
+            try { feed = await WindowsUpdate.ReadFeedAsync(UpdateHttp,deadline.Token); }
+            finally { _automaticFeedCheck = null; }
+            deadline.Token.ThrowIfCancellationRequested();
+            var update = WindowsUpdate.Read(feed,bytes.ToArray());
             if (!update.IsNewerThan(assembly.GetName().Version!)) { if (manual) Toast(UpdateText("已是最新版本","You're up to date")); return; }
-            if (!manual && (_lastOffered == update.Version || _hiddenToTray || _minimized)) return;
+            if (!manual && (_lastOffered == update.Version || !_updatePreference.Enabled || _hiddenToTray || IsMinimized())) return;
             if (_closed || _shuttingDown || lifetime.IsCancellationRequested || RootGrid.XamlRoot is null) return;
             deadline.CancelAfter(Timeout.InfiniteTimeSpan);
             var confirm = new ContentDialog
@@ -75,9 +110,7 @@ public sealed partial class MainWindow
             using (UpdateFiles.PinDirectories(directory,create:true))
             {
                 var path = Path.Combine(directory,"Weave-Setup.exe");
-                Toast(UpdateText("正在下载安装包…","Downloading installer…"));
-                await update.StageAsync(UpdateHttp,path,deadline.Token);
-                await using var hold = await update.AcquireVerifiedAsync(path,deadline.Token);
+                await using var hold = await StageWindowsUpdateAsync(update,path,deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
                 process = Process.Start(new ProcessStartInfo(path, "/WEAVEUPDATE") { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory })
                     ?? throw new IOException("No installer process.");
@@ -89,6 +122,8 @@ public sealed partial class MainWindow
             installerStillRunning = false;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (UpdateDownloadCanceledException)
+        { if (!_closed) Toast(L.T("已取消下载")); }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223)
         { if (!_closed) Toast(UpdateText("已取消安装","Installation canceled")); }
         catch (Exception)
@@ -100,8 +135,62 @@ public sealed partial class MainWindow
         {
             if (directory is not null && !installerStillRunning) RemoveUpdateDownload(directory);
             _updateInFlight = false;
+            if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
         }
     }
+
+    private async Task<FileStream> StageWindowsUpdateAsync(WindowsUpdate update,string path,CancellationToken ct)
+    {
+        using var download = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bool finish = false, closing = false;
+        var bar = new ProgressBar { Minimum = 0, Maximum = 100, IsIndeterminate = true };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = L.T("正在下载安装包"),
+            Content = bar,
+            CloseButtonText = L.T("取消下载")
+        };
+        dialog.Closing += (_, _) =>
+        {
+            closing = true;
+            if (!finish) download.Cancel();
+        };
+        var presentation = dialog.ShowAsync();
+        var progress = new Progress<int>(percent =>
+        {
+            if (finish || bar.Value >= percent) return;
+            bar.IsIndeterminate = false;
+            bar.Value = percent;
+        });
+        FileStream? verified = null;
+        try
+        {
+            await update.StageAsync(UpdateHttp,path,download.Token,progress);
+            dialog.Title = L.T("正在验证安装包");
+            bar.Value = 100;
+            bar.IsIndeterminate = true;
+            verified = await update.AcquireVerifiedAsync(path,download.Token);
+            download.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            if (verified is not null) await verified.DisposeAsync();
+            verified = null;
+            if (!ct.IsCancellationRequested && download.IsCancellationRequested) throw new UpdateDownloadCanceledException();
+            throw;
+        }
+        finally
+        {
+            // Callbacks are on the XAML thread; wait for the modal to close before handing off to the installer.
+            finish = true;
+            try { if (!closing) dialog.Hide(); await presentation; }
+            catch { if (verified is not null) await verified.DisposeAsync(); throw; }
+        }
+        return verified ?? throw new IOException("Update verification did not produce an installer.");
+    }
+
+    private sealed class UpdateDownloadCanceledException : OperationCanceledException { }
 
     private static void RemoveOldUpdateDownloads(TimeSpan retention)
     {

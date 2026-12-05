@@ -7,15 +7,22 @@ public static class ProcessRuleCompiler
         IReadOnlyDictionary<string, SubscriptionRecord> subscriptions)
     {
         var rules = new List<string>();
-        foreach (var route in routes.OrderBy(item => item.ProcessName, StringComparer.OrdinalIgnoreCase))
+        var processes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var route in routes.OrderBy(item => item.ProcessName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
-            if (string.IsNullOrWhiteSpace(route.ProcessName) || route.ProcessName.Contains(','))
+            var name = route.ProcessName.Trim();
+            if (name.Length <= 4 || name.Length > 255 || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                name.Any(ch => char.IsControl(ch) || ch is ',' or '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'))
             {
-                throw new InvalidDataException(L.F($"应用进程名无效：{route.ProcessName}"));
+                throw new InvalidDataException(L.T("请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe"));
             }
-
             var target = CompileTarget(route.Target, subscriptions, route.DisplayName);
-            rules.Add($"PROCESS-NAME,{Escape(route.ProcessName.Trim())},{Escape(target)}");
+            if (!processes.TryAdd(name, target))
+            {
+                if (processes[name] != target) throw new InvalidDataException(L.F($"应用规则重复且目标冲突：{name}"));
+                continue;
+            }
+            rules.Add($"PROCESS-NAME,{Escape(name)},{Escape(target)}");
         }
 
         return rules;

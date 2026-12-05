@@ -1,4 +1,10 @@
 {
+  "自动检查更新": "Check for updates automatically",
+  "无法保存更新偏好": "Couldn't save update preferences",
+  "取消下载": "Cancel download",
+  "已取消下载": "Download canceled",
+  "正在下载安装包": "Downloading installer",
+  "正在验证安装包": "Verifying installer",
   "配置无效": "Invalid profile",
   "请求超时": "Timed out",
   "网络不可用": "Network unavailable",
@@ -156,6 +162,7 @@
   "请先导入订阅": "Import a subscription first",
   "传输包包含重复订阅，请在发送端分别选择": "Duplicate subscriptions in the transfer. Select them separately on the sending device.",
   "请先删除引用此订阅的应用分流，避免应用意外改走其他出口。": "Remove app routes using this subscription first, to prevent unexpected exit changes.",
+  "应用规则重复且目标冲突：{0}": "Conflicting rules for the same app: {0}",
   "请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe": "Enter a Windows .exe process name without commas, such as chrome.exe.",
   "未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。": "mihomo.exe was not found. Place it in the runtime folder or set WEAVE_MIHOMO_PATH.",
   "核心已停止": "Core stopped",

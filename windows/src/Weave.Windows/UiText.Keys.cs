@@ -5,6 +5,7 @@ namespace Weave.Windows;
 // Named properties keep XAML bindings explicit and compiler-friendly. Values live in Strings.en.json.
 public sealed partial class UiText
 {
+    public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("首页");
     public string NavSubscriptionShort => L.T("订阅概览");
