@@ -24,6 +24,7 @@ public sealed class LocalMixedPortTests
     public void SelectedPortSupportsBothProtocolsAndIsReleasedForTheChild()
     {
         var port = LocalMixedPort.Select();
+        Assert.InRange(port, 16384, 49151);
         Assert.Equal(port, LocalMixedPort.Select(firstCandidate: port));
         using var tcp = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
         tcp.Start();
@@ -32,6 +33,17 @@ public sealed class LocalMixedPortTests
         Assert.Equal(port, ((IPEndPoint)tcp.LocalEndpoint).Port);
         Assert.Equal(port, ((IPEndPoint)udp.LocalEndPoint!).Port);
     }
+    [Fact]
+    public void CandidateSearchLeavesAnEntireExcludedClientPortRangeAndDoesNotRepeat()
+    {
+        const int excluded = 54308;
+        var ports = LocalMixedPort.Candidates(excluded, 24450, 30000).ToArray();
+        Assert.Equal(excluded, ports[0]);
+        Assert.Equal(33, ports.Length);
+        Assert.Equal(ports.Length, ports.Distinct().Count());
+        Assert.All(ports.Skip(1), port => Assert.InRange(port, 16384, 49151));
+    }
+
     [Fact]
     public async Task ReservedUdpAfterConfigBuildRejectsStartBeforeSpawningAndAllowsFreshAttempt()
     {
