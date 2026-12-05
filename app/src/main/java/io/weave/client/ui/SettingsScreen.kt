@@ -53,7 +53,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -119,12 +118,17 @@ import io.weave.client.domain.WeaveAppearanceGroup
 import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.LocalWeaveLanguage
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 internal fun SettingsScreen(
@@ -189,7 +193,7 @@ internal fun SettingsScreen(
     val routingPresetLabel = rememberLaneACopy()("路由方案")
     var showAutomaticStrategy by remember { mutableStateOf(false) }
     var showStrategyScope by remember { mutableStateOf(false) }
-    var showDnsSettings by remember { mutableStateOf(false) }
+    var showDnsSettings by rememberSaveable { mutableStateOf(false) }
     var showIpv6Mode by remember { mutableStateOf(false) }
     var showSecurityDetails by remember { mutableStateOf(false) }
     var showOpenSourceDetails by remember { mutableStateOf(false) }
@@ -197,12 +201,10 @@ internal fun SettingsScreen(
     var showRoutingDetails by remember { mutableStateOf(false) }
     var showAutoUpdate by remember { mutableStateOf(false) }
     var showBootstrapDns by remember { mutableStateOf(false) }
-    var showLanProxy by remember { mutableStateOf(false) }
+    var showLanProxy by rememberSaveable { mutableStateOf(false) }
     var showAlwaysOn by remember { mutableStateOf(false) }
-    // Advanced groups start collapsed; their open state survives rotation and tab switches.
-    var connectionAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
-    var routingExpanded by rememberSaveable { mutableStateOf(false) }
-    var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+    // The category page that is open, if any; it survives rotation and tab switches.
+    var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     var query by rememberSaveable { mutableStateOf("") }
     val uriHandler = LocalUriHandler.current
@@ -246,7 +248,6 @@ internal fun SettingsScreen(
                     "DNS",
                     preferences.dnsProfile.label,
                 ) { showDnsSettings = true },
-                LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label) { showIpv6Mode = true },
                 LinkEntry(Icons.Rounded.Speed, "自动节点策略", preferences.automaticStrategy.label) {
                     showAutomaticStrategy = true
                 },
@@ -262,14 +263,12 @@ internal fun SettingsScreen(
             key = "protection",
             title = "安全保护",
             entries = listOf(
-                LinkEntry(Icons.Rounded.Security, "安全与隐私", null) { showSecurityDetails = true },
                 LinkEntry(Icons.Rounded.Visibility, "网络与隐私检测", null, onOpenPrivacyObservatory),
+                LinkEntry(Icons.Rounded.Security, "安全与隐私", null) { showSecurityDetails = true },
                 ToggleEntry(
                     Icons.Rounded.Block, "阻止 UDP STUN", "降低 WebRTC 暴露风险；可能影响音视频通话",
                     preferences.blockUdpStun, onBlockUdpStunChanged,
                 ),
-                LinkEntry(Icons.Rounded.Settings, stringResource(R.string.tasker_status_title), null) { showTaskerStatus = true },
-                LinkEntry(Icons.Rounded.Lock, "恢复中心", null, onOpenRecoveryCenter),
             ),
         ),
         SettingsSection(
@@ -288,20 +287,19 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, onOpenLanTransfer),
             ),
         ),
-        // Advanced settings: collapsed by default, but every entry stays one tap away and a
-        // collapsed group still reports switches that are currently on.
+        // Less common settings live on their own category pages. Each tile states what is inside
+        // and which of its switches are on, so nothing important is hidden behind the tile.
         SettingsSection(
             key = "connection-advanced",
             title = "连接进阶",
             icon = Icons.Rounded.Tune,
+            summary = stringResource(R.string.settings_cat_connection),
             activeTitles = listOfNotNull(
                 "直连应用绕过 VPN".takeIf { preferences.bypassDirectApps },
                 "系统 HTTP 代理".takeIf { preferences.systemHttpProxy },
-                "局域网代理共享".takeIf { preferences.lanSharing },
             ),
-            expanded = connectionAdvancedExpanded,
-            onExpandedChange = { connectionAdvancedExpanded = it },
             entries = listOf(
+                LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label) { showIpv6Mode = true },
                 LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label) { showStrategyScope = true },
                 LinkEntry(Icons.Rounded.Dns, "引导 DNS", preferences.bootstrapDns.label) {
                     showBootstrapDns = true
@@ -321,8 +319,8 @@ internal fun SettingsScreen(
             key = "routing",
             title = "路由与规则",
             icon = Icons.Rounded.Route,
-            expanded = routingExpanded,
-            onExpandedChange = { routingExpanded = it },
+            summary = stringResource(R.string.settings_cat_routing),
+            activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
             entries = listOf(
                 LinkEntry(Icons.Rounded.Tune, "高级路由", null) { showRoutingDetails = true },
                 LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, onOpenRoutingPresets),
@@ -339,17 +337,20 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "diagnostics",
             title = "诊断",
-            icon = Icons.Rounded.Info,
-            expanded = diagnosticsExpanded,
-            onExpandedChange = { diagnosticsExpanded = it },
+            icon = Icons.Rounded.Speed,
+            summary = stringResource(R.string.settings_cat_diagnostics),
             entries = listOf(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, onOpenConnections),
                 LinkEntry(Icons.Rounded.Info, "内核日志", null, onOpenLogs),
+                LinkEntry(Icons.Rounded.Lock, "恢复中心", null, onOpenRecoveryCenter),
+                LinkEntry(Icons.Rounded.Settings, stringResource(R.string.tasker_status_title), null) { showTaskerStatus = true },
             ),
         ),
         SettingsSection(
             key = "about",
             title = "关于",
+            icon = Icons.Rounded.Info,
+            summary = stringResource(R.string.settings_cat_about),
             entries = listOf(
                 LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, onOpenQuickStart),
                 LinkEntry(Icons.Rounded.Info, stringResource(R.string.usage_guide), null) { showGuide = true },
@@ -372,8 +373,8 @@ internal fun SettingsScreen(
     val stagedCopy = LocalStagedWeaveLocale.current
     val searchTerm = query.trim()
     val searching = searchTerm.isNotEmpty()
-    // While searching, every group shows only its matching rows, and advanced groups open flat so
-    // a match is never hidden behind a fold.
+    // While searching, every group shows only its matching rows, and category pages open flat so
+    // a match is never hidden behind a tile.
     val shown = if (searching) {
         sections.mapNotNull { section ->
             val groupMatches = matchesSettingsCopy(section.title, searchTerm, language, releasedCopy, stagedCopy)
@@ -382,15 +383,26 @@ internal fun SettingsScreen(
                 ?.let { section.copy(entries = it, icon = null) }
         }
     } else {
-        sections
+        sections.filter { it.icon == null }
     }
+    val categories = sections.filter { it.icon != null }
+    val category = categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
+    BackHandler(enabled = category != null) { openCategory = null }
 
     val listState = rememberSmoothLazyListState()
+    // A newly opened page or the return to the main list starts at its top, not at the old offset.
+    var listedCategory by remember { mutableStateOf(category?.key) }
+    LaunchedEffect(category?.key) {
+        if (listedCategory != category?.key) {
+            listedCategory = category?.key
+            listState.scrollToItem(0)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
             .weaveScrollRefreshRate(listState)
-            .weaveCompactTitle("设置", listState)
+            .weaveCompactTitle(category?.title ?: "设置", listState)
             .testTag("settings-list")
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
@@ -400,6 +412,15 @@ internal fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
     ) {
+        if (category != null) {
+            entranceItem("settings", "category-${category.key}", 0) {
+                SettingsCategoryHeader(category) { openCategory = null }
+            }
+            entranceItem("settings", "category-${category.key}-rows", 1) {
+                SettingsGroup { SettingEntries(category.entries) }
+            }
+            return@LazyColumn
+        }
         entranceItem("settings", "header", 0) {
             Column(modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 12.dp)) {
                 Text(
@@ -414,23 +435,41 @@ internal fun SettingsScreen(
                 SettingsSearchField(query = query, onQueryChange = { query = it.take(60) })
             }
         }
+        if (!searching) {
+            entranceItem("settings", "overview", 1) {
+                SettingsOverviewCard(
+                    facts = listOf(
+                        WeaveIconFact(Icons.Rounded.Dns, "DNS · " + copy(preferences.dnsProfile.label)),
+                        WeaveIconFact(Icons.Rounded.Speed, copy(preferences.automaticStrategy.label)),
+                        WeaveIconFact(
+                            Icons.Rounded.Wifi,
+                            "Weave Share · " + copy(if (preferences.lanSharing) "已开启" else "未开启"),
+                            emphasized = preferences.lanSharing,
+                        ),
+                        WeaveIconFact(
+                            Icons.Rounded.Sync,
+                            copy("自动更新订阅") + " · " + copy(
+                                if (preferences.subscriptionAutoUpdateHours == 0) "未开启"
+                                else "每 ${preferences.subscriptionAutoUpdateHours} 小时",
+                            ),
+                            emphasized = preferences.subscriptionAutoUpdateHours != 0,
+                        ),
+                    ),
+                    onOpenGuide = { showGuide = true },
+                    onOpenPrivacy = onOpenPrivacyObservatory,
+                )
+            }
+        }
         shown.forEachIndexed { index, section ->
-            entranceItem("settings", section.key, index + 1) {
-                if (section.icon != null) {
-                    ExpandableSettingsGroup(
-                        icon = section.icon,
-                        title = section.title,
-                        activeTitles = section.activeTitles,
-                        expanded = section.expanded,
-                        onExpandedChange = section.onExpandedChange,
-                    ) { SettingEntries(section.entries) }
-                } else {
-                    SettingsGroup(title = section.title) { SettingEntries(section.entries) }
-                }
+            entranceItem("settings", section.key, index + 2) {
+                SettingsGroup(title = section.title) { SettingEntries(section.entries) }
             }
         }
         if (!searching) {
-            entranceItem("settings", "notifications", shown.size + 1) {
+            entranceItem("settings", "categories", shown.size + 2) {
+                SettingsCategoryGrid(categories) { openCategory = it }
+            }
+            entranceItem("settings", "notifications", shown.size + 3) {
                 Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                     NotificationStatusCard(notificationsEnabled, onRequestNotifications)
                 }
@@ -695,6 +734,8 @@ internal fun SettingsScreen(
             onRoutes = { showGuide = false; onGuideRoutes() },
             onPrivacy = { showGuide = false; onOpenPrivacyObservatory() },
             onShare = { showGuide = false; showLanProxy = true },
+            onDns = { showGuide = false; showDnsSettings = true },
+            onBackup = { showGuide = false; onOpenBackup() },
         )
     }
     if (showOpenSourceDetails) {
@@ -786,15 +827,15 @@ private data class ThemeEntry(
         WeavePalette.entries.any { matchesSettingsCopy(it.label, query, language, released, staged) }
 }
 
-/** A group of rows; with an [icon] it is an advanced group that folds. */
+/** A group of rows; with an [icon] it is a category opened as its own page from a tile. */
 private data class SettingsSection(
     val key: String,
     val title: String,
     val entries: List<SettingEntry>,
     val icon: ImageVector? = null,
+    /** Already-localized one-line description of the category page. */
+    val summary: String? = null,
     val activeTitles: List<String> = emptyList(),
-    val expanded: Boolean = true,
-    val onExpandedChange: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -963,79 +1004,158 @@ private fun SettingsGroup(
     }
 }
 
-/**
- * A disclosure group for advanced settings. The collapsed header lists what is inside and which
- * switches are on, so nothing important is hidden behind the fold.
- */
+/** The top of a category page: a back action, the category name and what it holds. */
 @Composable
-private fun ExpandableSettingsGroup(
-    icon: ImageVector,
-    title: String,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    activeTitles: List<String> = emptyList(),
-    content: @Composable ColumnScope.() -> Unit,
-) {
+private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .padding(start = WeaveUiTokens.screenHorizontal - 4.dp)
+                .size(WeaveUiTokens.minTouchTarget)
+                .testTag("settings-category-back"),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = localizedContentDescription("返回"),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Row(
+            modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                section.title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            WeaveCountBadge(section.entries.size.toString(), translate = false)
+        }
+        section.summary?.let { summary ->
+            Text(
+                summary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                translate = false,
+                modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+            )
+        }
+    }
+}
+
+/** The "更多" tiles: two per row, one at large font scales. */
+@Composable
+private fun SettingsCategoryGrid(categories: List<SettingsSection>, onOpen: (String) -> Unit) {
+    if (categories.isEmpty()) return
+    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        WeaveSectionHeading("更多")
+        Column(
+            modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            categories.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { section ->
+                        SettingsCategoryTile(section, Modifier.weight(1f).fillMaxHeight()) { onOpen(section.key) }
+                    }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryTile(section: SettingsSection, modifier: Modifier, onClick: () -> Unit) {
     val copy = rememberAppOwnedCopy()
-    val rotation = disclosureRotation(expanded)
-    val actionLabel = localizedContentDescription(if (expanded) "收起" else "展开")
+    val icon = section.icon ?: return
+    LiquidGlassPanel(
+        modifier = modifier.testTag("settings-category-${section.key}"),
+        shape = RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
+        onClick = onClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingRowIcon(icon)
+                Spacer(Modifier.weight(1f))
+                WeaveCountBadge(section.entries.size.toString(), active = section.activeTitles.isNotEmpty(), translate = false)
+            }
+            Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            section.summary?.let { summary ->
+                Text(
+                    summary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    translate = false,
+                )
+            }
+            if (section.activeTitles.isNotEmpty()) {
+                Text(
+                    text = copy("已开启") + " · " + section.activeTitles.joinToString(" · ", transform = copy),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    translate = false,
+                )
+            }
+        }
+    }
+}
+
+/** What is set up right now, plus the two places a newcomer most often needs. */
+@Composable
+private fun SettingsOverviewCard(
+    facts: List<WeaveIconFact>,
+    onOpenGuide: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+) {
     LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .testTag("settings-overview"),
         shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
     ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = WeaveUiTokens.rowMinHeight)
-                    .clickable(
-                        onClickLabel = actionLabel,
-                        role = Role.Button,
-                        onClick = { onExpandedChange(!expanded) },
-                    )
-                    .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Same leading tile and gap as the rows it folds, so all titles share one start edge.
-                SettingRowIcon(icon)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (activeTitles.isNotEmpty()) {
-                        Text(
-                            text = copy("已开启") + " · " + activeTitles.joinToString(" · ", transform = copy),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 2.dp),
-                            translate = false,
-                        )
-                    }
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            WeaveIconFactGrid(facts)
+            Text(
+                stringResource(R.string.settings_guide_tip),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                translate = false,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = onOpenGuide,
+                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { rotationZ = rotation },
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = WeaveMotion.expandEnter,
-                exit = WeaveMotion.expandExit,
-            ) {
-                Column {
-                    WeaveDivider()
-                    content()
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onOpenPrivacy,
+                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
+                ) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

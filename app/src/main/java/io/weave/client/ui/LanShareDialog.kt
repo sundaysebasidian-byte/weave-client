@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import androidx.compose.ui.text.font.FontFamily
@@ -243,8 +245,9 @@ internal fun LanProxySharingDialog(
                             R.string.share_off, R.string.local_link_reading -> WeaveStatusTone.NEUTRAL
                             else -> WeaveStatusTone.CAUTION
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
+                            if (page != 2) ShareFlowStrip(shareFlowStage(enabled, active, address != null, devices?.size ?: 0))
                             if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -270,7 +273,6 @@ internal fun LanProxySharingDialog(
                         item {
                             if (trust.restricted) {
                                 Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_scope) else trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
-                                if (trustedLink == null && !trust.hotspotOnly) Text("等待可信 Wi-Fi")
                                 TextButton(enabled = !enabled, onClick = {
                                     scope.launch {
                                         try {
@@ -326,10 +328,15 @@ internal fun LanProxySharingDialog(
                             }
                             if (address != null) {
                                 val host = if (':' in address) "[$address]" else address
-                                Text("$host:${if (trust.hotspotOnly) LanShareGrantStore.PORT else MihomoConfigAssembler.MIXED_PORT}", translate = false,
-                                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(6.dp))
+                                ShareCopyRow(
+                                    stringResource(R.string.share_address_label),
+                                    "$host:${if (trust.hotspotOnly) LanShareGrantStore.PORT else MihomoConfigAssembler.MIXED_PORT}",
+                                    monospace = true,
+                                )
                             }
-                            Text("Mixed · HTTP / SOCKS5", translate = false)
+                            Text("Mixed · HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (active && address != null) {
                                 TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
                             }
@@ -339,8 +346,10 @@ internal fun LanProxySharingDialog(
                                 }
                             } else if (!trust.hotspotOnly && active && address != null && credentials != null) {
                                 TextButton(onClick = onHideCredentials) { Text(stringResource(R.string.share_hide_pairing), translate = false) }
-                                Text("${copy("用户名")} · ${credentials.first}", translate = false)
-                                Text("${copy("密码")} · ${credentials.second}", translate = false, fontFamily = FontFamily.Monospace)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ShareCopyRow(copy("用户名"), credentials.first)
+                                    ShareCopyRow(copy("密码"), credentials.second, monospace = true)
+                                }
                                 if (qrPayload != null) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
@@ -368,7 +377,7 @@ internal fun LanProxySharingDialog(
                     }
                     if (page == 1 && active) {
                         if (address != null && !trust.hotspotOnly) item {
-                            TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
+                            TextButton(onClick = { grantAddress = address }) { Text(copy("临时授权"), translate = false) }
                         }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -381,6 +390,15 @@ internal fun LanProxySharingDialog(
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (devices?.isEmpty() == true) Text("暂无连接")
                                 if (!deviceReadFailed && devices == null) Text("等待连接数据")
+                                val configuration = LocalResources.current.configuration
+                                val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                devices?.takeIf { it.size > 1 }?.let { list ->
+                                    ShareTrafficBar(
+                                        list.filter { it.downloadComplete }.map { device ->
+                                            (device.key.grantUser?.let(grantLabels::get) ?: device.address) to device.downloaded
+                                        },
+                                    ) { Formatter.formatShortFileSize(formatContext, it) }
+                                }
                             }
                         }
                         items(devices.orEmpty(), key = { it.key.listKey }) { device ->
@@ -389,8 +407,7 @@ internal fun LanProxySharingDialog(
                                     val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
                                         device.key.grantLabel).joinToString(" · ")
                                     Text(source, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text("↳ Weave → ${device.exits.joinToString(" / ").ifEmpty { "—" }}", translate = false,
-                                        color = MaterialTheme.colorScheme.primary)
+                                    WeaveHopChain(listOf("Weave") + device.exits.ifEmpty { listOf("—") })
                                     val configuration = LocalResources.current.configuration
                                     val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
                                     val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"

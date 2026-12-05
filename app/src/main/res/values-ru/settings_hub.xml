@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">Версия IP, загрузочный DNS, обход для приложений и системный прокси</string>
+    <string name="settings_cat_routing">Порядок правил, шаблоны, наборы правил, группы и пакеты политик</string>
+    <string name="settings_cat_diagnostics">Активные соединения, журналы ядра, восстановление и автоматизация</string>
+    <string name="settings_cat_about">Руководства, обновления, лицензии и исходный код</string>
+    <string name="settings_guide_tip">Впервые в Weave? В руководстве — подключение, маршрутизация, проверки и общий доступ.</string>
+    <string name="settings_run_check">Проверка приватности</string>
+    <string name="share_flow_guest">Гостевое устройство</string>
+    <string name="share_flow_exit">Выход</string>
+    <string name="share_copied">Скопировано</string>
+    <string name="share_address_label">Адрес</string>
+    <string name="share_grant_timer">Осталось %1$s · %2$s</string>
+    <string name="share_traffic_split">Загрузка по устройствам</string>
+    <string name="privacy_coverage">Актуальные результаты есть в %1$d из %2$d областей</string>
+    <string name="privacy_run_browser">Проверить браузер</string>
+    <string name="privacy_sites_reachable">Доступно</string>
+    <string name="privacy_sites_unreachable">Недоступно</string>
+    <string name="guide_quick_start">Подключение в три шага</string>
+    <string name="guide_step_import">Импортируйте ссылку подписки, файл или QR-код.</string>
+    <string name="guide_step_exit">Выберите выход на экране подключения или оставьте автоматический выбор.</string>
+    <string name="guide_step_connect">Нажмите «Подключить» и разрешите запрос VPN в Android.</string>
+    <string name="guide_dns_setup">Выберите профиль и протокол DNS. Проверьте резолверы и оставьте самый быстрый из ответивших.</string>
+    <string name="guide_backup">Перед сменой телефона экспортируйте зашифрованную копию и восстановите её на новом устройстве.</string>
+</resources>

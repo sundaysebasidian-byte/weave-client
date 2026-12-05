@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">IP バージョン、ブートストラップ DNS、アプリの除外、システムプロキシ</string>
+    <string name="settings_cat_routing">ルール順序、プリセット、ルールセット、グループ、ポリシーパック</string>
+    <string name="settings_cat_diagnostics">ライブ接続、コアログ、復旧、自動化</string>
+    <string name="settings_cat_about">ガイド、アップデート、ライセンス、ソースコード</string>
+    <string name="settings_guide_tip">初めてですか？ガイドで接続、振り分け、チェック、共有を確認できます。</string>
+    <string name="settings_run_check">プライバシー確認</string>
+    <string name="share_flow_guest">受信デバイス</string>
+    <string name="share_flow_exit">出口</string>
+    <string name="share_copied">コピーしました</string>
+    <string name="share_address_label">アドレス</string>
+    <string name="share_grant_timer">残り %1$s · %2$s</string>
+    <string name="share_traffic_split">デバイス別ダウンロード</string>
+    <string name="privacy_coverage">%2$d 項目中 %1$d 項目に最新の結果があります</string>
+    <string name="privacy_run_browser">ブラウザを確認</string>
+    <string name="privacy_sites_reachable">到達可能</string>
+    <string name="privacy_sites_unreachable">到達不可</string>
+    <string name="guide_quick_start">3 ステップで接続</string>
+    <string name="guide_step_import">購読リンク、ファイル、QR コードを読み込みます。</string>
+    <string name="guide_step_exit">接続画面で出口を選ぶか、自動のままにします。</string>
+    <string name="guide_step_connect">接続をタップし、Android の VPN 確認を許可します。</string>
+    <string name="guide_dns_setup">DNS プロファイルとプロトコルを選び、リゾルバをテストして最も速く応答したものを使います。</string>
+    <string name="guide_backup">機種変更の前に暗号化バックアップを書き出し、新しい端末で復元します。</string>
+</resources>

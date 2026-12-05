@@ -393,6 +393,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 )
                             }
                         }
+                        item { DiagnosticSectionRunButton(ipQualityState.report != null, running, onRunFullCheck) }
                     }
                     if (section == DiagnosticSection.SITES) {
                         item { DiagnosticsSectionTitle(l("常用站点与解锁入口"), Icons.Rounded.Language) }
@@ -409,6 +410,21 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                         endpointState.error?.let { error ->
                             item { Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                        }
+                        endpointState.report?.takeIf { !endpointState.running && it.results.isNotEmpty() }?.let { done ->
+                            item(key = "sites-split") {
+                                WeaveShareBar(
+                                    listOf(
+                                        WeaveShare(stringResource(R.string.privacy_sites_reachable), done.availableCount.toLong(),
+                                            done.availableCount.toString(), MaterialTheme.colorScheme.primary, translateLabel = false),
+                                        WeaveShare(stringResource(R.string.privacy_sites_unreachable),
+                                            (done.results.size - done.availableCount).toLong(),
+                                            (done.results.size - done.availableCount).toString(),
+                                            MaterialTheme.colorScheme.error, translateLabel = false),
+                                    ),
+                                    height = 10.dp,
+                                )
+                            }
                         }
                         if (endpointState.running || endpointState.report != null) {
                             val visibleResults = if (endpointState.running) endpointState.progress else endpointState.report!!.results
@@ -448,6 +464,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 )
                             }
                         }
+                        item { DiagnosticSectionRunButton(endpointState.report != null, running, onRunFullCheck) }
                     }
                     if (section == DiagnosticSection.BROWSER) {
                         browserResult?.let { browser ->
@@ -469,7 +486,11 @@ internal fun NetworkPrivacyCenterDialog(
                         }
 
                         if (!browserRunning && browserResult == null && browserError == null) item {
-                            TextButton(onClick = onRunBrowserCheck, enabled = !running) { Text(l("仅重新检测浏览器表面")) }
+                            Button(onClick = onRunBrowserCheck, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Visibility, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.privacy_run_browser), translate = false)
+                            }
                         }
                     }
                     if (section == DiagnosticSection.DNS) item {
@@ -483,6 +504,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 dns.path != null -> DnsPathReading(dns.path)
                                 else -> Text(l("尚未检测"))
                             }
+                            DiagnosticSectionRunButton(dns.path != null || dns.failure != null, running, onRunFullCheck)
                         }
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
@@ -588,7 +610,38 @@ private fun DiagnosticsSummary(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DiagnosticStatusStrip(copy("证据状态"), overall.first, overall.second)
+            val covered = privacyEvidenceCoverage(
+                local = report.observations.isNotEmpty(),
+                exit = ip != null && !ipState.stale,
+                sites = endpoints != null && !endpointState.stale,
+                browser = ice == BrowserEvidence.OBSERVED,
+                dns = dns.path != null,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WeaveRing(
+                    fraction = covered / PRIVACY_EVIDENCE_AREAS.toFloat(),
+                    size = 56.dp,
+                    stroke = 5.dp,
+                    color = if (localWarning || changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                ) {
+                    Text(
+                        "$covered/$PRIVACY_EVIDENCE_AREAS",
+                        style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
+                        fontWeight = FontWeight.SemiBold,
+                        translate = false,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DiagnosticStatusStrip(copy("证据状态"), overall.first, overall.second)
+                    Text(
+                        stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        translate = false,
+                    )
+                }
+            }
             val tiles = listOf(
                 Triple(DiagnosticSection.LOCAL, copy("本地策略"), localMetric),
                 Triple(DiagnosticSection.EXIT, copy("IP 出口"), ipMetric),
@@ -619,6 +672,32 @@ private fun DiagnosticsSummary(
                 color = if (localWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+/** The five evidence areas of the overview tiles: local policy, exit, sites, browser and DNS. */
+internal const val PRIVACY_EVIDENCE_AREAS = 5
+
+/** How many evidence areas hold a current result; stale or failed runs do not count. */
+internal fun privacyEvidenceCoverage(local: Boolean, exit: Boolean, sites: Boolean, browser: Boolean, dns: Boolean): Int =
+    listOf(local, exit, sites, browser, dns).count { it }
+
+/** Runs the full check from inside a section, so a result never needs a trip back to the overview. */
+@Composable
+private fun DiagnosticSectionRunButton(hasResult: Boolean, running: Boolean, onRun: () -> Unit) {
+    val language = LocalWeaveLanguage.current
+    val packaged = LocalReleasedAppCopy.current
+    val label = resolveAppOwnedCopy(if (hasResult) "重新检测" else "运行完整检测", language, staged = null, released = packaged)
+    if (hasResult) {
+        TextButton(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+            Text(label, translate = false)
+        }
+    } else {
+        Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Speed, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(label, translate = false)
         }
     }
 }

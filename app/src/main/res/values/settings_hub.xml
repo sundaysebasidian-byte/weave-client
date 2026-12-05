@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">IP version, bootstrap DNS, app bypass and system proxy</string>
+    <string name="settings_cat_routing">Rule order, presets, rule sets, groups and policy packs</string>
+    <string name="settings_cat_diagnostics">Live connections, core logs, recovery and automation</string>
+    <string name="settings_cat_about">Guides, updates, licences and source code</string>
+    <string name="settings_guide_tip">New to Weave? The guide covers connecting, routing, checks and sharing.</string>
+    <string name="settings_run_check">Privacy check</string>
+    <string name="share_flow_guest">Guest device</string>
+    <string name="share_flow_exit">Exit</string>
+    <string name="share_copied">Copied</string>
+    <string name="share_address_label">Address</string>
+    <string name="share_grant_timer">%1$s left · %2$s</string>
+    <string name="share_traffic_split">Download by device</string>
+    <string name="privacy_coverage">%1$d of %2$d areas have current results</string>
+    <string name="privacy_run_browser">Check the browser</string>
+    <string name="privacy_sites_reachable">Reachable</string>
+    <string name="privacy_sites_unreachable">Unreachable</string>
+    <string name="guide_quick_start">Connect in three steps</string>
+    <string name="guide_step_import">Import a subscription link, file or QR code.</string>
+    <string name="guide_step_exit">Pick an exit on the connection screen, or leave it on automatic.</string>
+    <string name="guide_step_connect">Tap connect and allow the Android VPN prompt.</string>
+    <string name="guide_dns_setup">Pick a DNS profile and protocol. Test the resolvers and keep the fastest one that answers.</string>
+    <string name="guide_backup">Export an encrypted backup before changing phones, and restore it on the new device.</string>
+</resources>
