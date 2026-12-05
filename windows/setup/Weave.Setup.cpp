@@ -502,7 +502,7 @@ void RelaunchAsOriginalUser(const wchar_t* suppliedRoot, const std::wstring& id)
     ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
     Require(manager.value != nullptr, "Open service manager for relaunch");
     CheckEntry(root / L"versions");
-    const auto current = InspectService(manager, root);
+    const auto current = InspectService(manager.value, root);
     if (!current.exists || current.id != id || !current.running) Fail("Relaunch requires the committed active release", ERROR_INVALID_STATE);
     const auto gui = Gui(root, id);
     std::wstring command = L"\"" + gui.wstring() + L"\" --weave-after-update";
