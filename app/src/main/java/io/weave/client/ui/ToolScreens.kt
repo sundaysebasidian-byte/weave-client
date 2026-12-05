@@ -12,6 +12,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +61,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -320,6 +327,10 @@ private fun ConnectedSessionScreen(
     var labels by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var uninspected by remember { mutableIntStateOf(0) }
     val displayReads = remember { ConnectionDisplayReads() }
+    // Combined up + down throughput between consecutive reads; [0]=up, [1]=down, [2]=read time.
+    val rateClock = remember { longArrayOf(0L, 0L, -1L) }
+    var rateSamples by remember { mutableStateOf(emptyList<Long>()) }
+    var currentRate by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     val listState = rememberLazyListState()
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     fun refresh() {
@@ -347,6 +358,8 @@ private fun ConnectedSessionScreen(
     }
     LaunchedEffect(reading, readRevision, sampling) {
         if (reading && loaded) delay(180)
+        // A paused or scrolled-away interval is not a measurement window.
+        rateClock[2] = -1L
         var gap = false
         try {
             while (reading) {
@@ -358,7 +371,23 @@ private fun ConnectedSessionScreen(
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
-                        }.onFailure { error = true; gap = true }
+                            val now = SystemClock.elapsedRealtime()
+                            if (rateClock[2] >= 0L) {
+                                val elapsed = now - rateClock[2]
+                                val up = throughputPerSecond(rateClock[0], snapshot.uploadTotal, elapsed)
+                                val down = throughputPerSecond(rateClock[1], snapshot.downloadTotal, elapsed)
+                                if (up != null && down != null) {
+                                    currentRate = up to down
+                                    rateSamples = rateSamples.appendBounded(
+                                        if (Long.MAX_VALUE - up < down) Long.MAX_VALUE else up + down,
+                                        CONNECTION_RATE_SAMPLES,
+                                    )
+                                }
+                            }
+                            rateClock[0] = snapshot.uploadTotal
+                            rateClock[1] = snapshot.downloadTotal
+                            rateClock[2] = now
+                        }.onFailure { error = true; gap = true; rateClock[2] = -1L }
                     },
                     resolveLabels = { snapshot ->
                         if (sampling != null) withContext(Dispatchers.IO) {
@@ -447,6 +476,11 @@ private fun ConnectedSessionScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (loaded && term.isEmpty() && connections.isNotEmpty()) {
+                item(key = "overview", contentType = "overview") {
+                    ConnectionsOverview(connections, labels, rateSamples, currentRate)
+                }
+            }
             if (visible.isEmpty()) {
                 item(key = "state", contentType = "state") {
                     when {
@@ -496,6 +530,76 @@ private fun ConnectedSessionScreen(
             }) { Text("断开全部") } },
             dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("取消") } },
         )
+    }
+}
+
+private const val CONNECTION_RATE_SAMPLES = 30
+
+/** Live throughput, the route split and the heaviest apps of the inspected connections. */
+@Composable
+private fun ConnectionsOverview(
+    connections: List<CoreConnection>,
+    labels: Map<Int, String>,
+    rateSamples: List<Long>,
+    currentRate: Pair<Long, Long>?,
+) {
+    val proxy = MaterialTheme.colorScheme.primary
+    val direct = weaveToneColor(WeaveStatusTone.POSITIVE)
+    val reject = weaveToneColor(WeaveStatusTone.CRITICAL)
+    val unknown = MaterialTheme.colorScheme.outline
+    val shares = remember(connections, proxy, direct, reject, unknown) {
+        connectionRouteCounts(connections).map { (kind, count) ->
+            WeaveShare(
+                label = kind.label,
+                value = count.toLong(),
+                valueText = count.toString(),
+                color = when (kind) {
+                    ConnectionRouteKind.PROXY -> proxy
+                    ConnectionRouteKind.DIRECT -> direct
+                    ConnectionRouteKind.REJECT -> reject
+                    ConnectionRouteKind.UNKNOWN -> unknown
+                },
+            )
+        }
+    }
+    val leaders = remember(connections, labels) {
+        connectionTrafficLeaders(connections, { connectionAppLabel(it, labels[it.uid]) }).map {
+            WeaveRank(it.key, it.label, it.bytes, TrafficFormat.bytes(it.bytes))
+        }
+    }
+    WeaveToolSection(modifier = Modifier.testTag("connections-overview")) {
+        if (currentRate != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "↓ ${TrafficFormat.rate(currentRate.second)}",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        style = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
+                        translate = false,
+                    )
+                    Text(
+                        "↑ ${TrafficFormat.rate(currentRate.first)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        style = MaterialTheme.typography.labelMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
+                        translate = false,
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                WeaveAreaSparkline(
+                    samples = rateSamples,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                )
+            }
+        }
+        WeaveShareBar(shares)
+        if (leaders.isNotEmpty()) {
+            WeaveInsetDivider()
+            WeaveRankBars(leaders)
+        }
     }
 }
 
@@ -747,6 +851,7 @@ internal fun LogsScreen(
             Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
             WeaveSwitch(checked = redacted, onCheckedChange = null)
         }
+        LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         if (!followsTail && lines.isNotEmpty()) {
             TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text("跳到最新日志")
@@ -783,6 +888,7 @@ internal fun LogsScreen(
                 val label = remember(line, redacted) {
                     "${line.level.uppercase().take(4)}  ${if (redacted) LogRedactor.redact(line.message) else line.message}"
                 }
+                val marker = logLevelColor(line.level)
                 Text(
                     label,
                     fontFamily = FontFamily.Monospace,
@@ -794,7 +900,19 @@ internal fun LogsScreen(
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     translate = false,
-                    modifier = Modifier.padding(vertical = 2.dp),
+                    modifier = Modifier
+                        .padding(vertical = 1.dp)
+                        .drawBehind {
+                            val width = 2.5.dp.toPx()
+                            val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                            drawRoundRect(
+                                color = marker,
+                                topLeft = Offset(x, 1.dp.toPx()),
+                                size = Size(width, (size.height - 2.dp.toPx()).coerceAtLeast(0f)),
+                                cornerRadius = CornerRadius(width / 2f, width / 2f),
+                            )
+                        }
+                        .padding(start = 9.dp, top = 1.dp, bottom = 1.dp),
                 )
             }
         }
@@ -802,6 +920,43 @@ internal fun LogsScreen(
 }
 
 private data class VisibleLogLine(val id: Long, val line: CoreLogLine)
+
+@Composable
+private fun logLevelColor(level: String): Color = when (level) {
+    "error" -> MaterialTheme.colorScheme.error
+    "warning" -> MaterialTheme.colorScheme.tertiary
+    "info" -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.outline
+}
+
+/** How the retained window splits across levels; recomputed only when the window changes. */
+@Composable
+private fun LogLevelOverview(lines: List<VisibleLogLine>, modifier: Modifier = Modifier) {
+    val counts by remember(lines) {
+        derivedStateOf { logLevelCounts(lines.map { it.line.level }, CoreApi.LEVELS) }
+    }
+    if (counts.isEmpty()) return
+    val error = logLevelColor("error")
+    val warning = logLevelColor("warning")
+    val info = logLevelColor("info")
+    val debug = logLevelColor("debug")
+    // Most severe first, so a single error is never hidden behind a long info run.
+    val shares = counts.sortedByDescending { CoreApi.LEVELS.indexOf(it.first) }.map { (level, count) ->
+        WeaveShare(
+            label = level.uppercase(),
+            value = count.toLong(),
+            valueText = count.toString(),
+            color = when (level) {
+                "error" -> error
+                "warning" -> warning
+                "info" -> info
+                else -> debug
+            },
+            translateLabel = false,
+        )
+    }
+    WeaveShareBar(shares, modifier = modifier, height = 6.dp)
+}
 
 private const val MAX_LOG_LINES = 500
 

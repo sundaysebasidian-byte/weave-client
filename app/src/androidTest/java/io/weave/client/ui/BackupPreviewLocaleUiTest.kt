@@ -40,7 +40,13 @@ class BackupPreviewLocaleUiTest {
         val date = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale)
             .format(Date(preview.createdAtMillis))
         compose.onNodeWithText(date).assertExists()
-        compose.onNodeWithText("Suscripciones: 1 · Reglas por aplicación: 2").assertExists()
-        compose.onNodeWithText("Reglas locales: 3 · Conjuntos de reglas: 4 · Grupos: 5 · Paquetes de políticas: 6").assertExists()
+        listOf(
+            "Suscripciones: 1",
+            "Reglas por aplicación: 2",
+            "Reglas locales: 3",
+            "Conjuntos de reglas: 4",
+            "Grupos: 5",
+            "Paquetes de políticas: 6",
+        ).forEach { compose.onNodeWithText(it).assertExists() }
     }
 }
