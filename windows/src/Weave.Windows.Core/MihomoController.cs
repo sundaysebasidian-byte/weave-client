@@ -141,9 +141,19 @@ public sealed partial class MihomoController : IDisposable
             var newline = Array.IndexOf(buffer, (byte)'\n', size, count);
             if (newline >= 0) { size = newline; break; }
             size += count;
-            if (size == buffer.Length) throw new InvalidDataException("Traffic sample is too large.");
+            if (size == buffer.Length) throw new IOException("Traffic sample is too large.");
         }
         using var json = JsonDocument.Parse(buffer.AsMemory(0, size));
-        return (json.RootElement.GetProperty("down").GetInt64(), json.RootElement.GetProperty("up").GetInt64());
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !TryCounter(json.RootElement, "down", out var down) || !TryCounter(json.RootElement, "up", out var up))
+            throw new IOException("Invalid traffic sample.");
+        return (down, up);
+
+        static bool TryCounter(JsonElement frame, string key, out long counter)
+        {
+            counter = 0;
+            return frame.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+                value.TryGetInt64(out counter) && counter >= 0;
+        }
     }
 }

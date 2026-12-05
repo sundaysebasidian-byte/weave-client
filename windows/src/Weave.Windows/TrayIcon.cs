@@ -10,10 +10,12 @@ internal readonly record struct TrayState(bool Connected, bool Connecting, bool 
 internal sealed class TrayIcon : IDisposable
 {
     private const uint CallbackMessage = 0x8000 + 90;
-    private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3;
+    private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3, ShortcutCommand = 4;
     private readonly IntPtr _window;
     private readonly Func<TrayState> _state;
     private readonly Action _show, _toggle, _exit, _resume;
+    private readonly Action<string> _feedback;
+    private bool _shortcutRegistered;
     private readonly SubclassProc _procedure;
     private readonly uint _taskbarCreated;
     private IntPtr _icon;
@@ -21,16 +23,19 @@ internal sealed class TrayIcon : IDisposable
     private bool _disposed;
     public bool Available { get; private set; }
 
-    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action toggle, Action exit, Action resume)
+    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action toggle, Action exit, Action resume, Action<string> feedback)
     {
         _window = window; _state = state; _show = show; _toggle = toggle; _exit = exit; _resume = resume;
         _procedure = HandleMessage;
+        _feedback = feedback;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         // Allow only the harmless show-window message across normal/elevated launches.
         ChangeWindowMessageFilterEx(window, WindowActivation.Message, 1, IntPtr.Zero);
         LoadIcon();
         if (!SetWindowSubclass(window, _procedure, new UIntPtr(90), IntPtr.Zero)) return;
         Add();
+        try { if (File.Exists(ShortcutChoice) && File.ReadAllText(ShortcutChoice) == "1") SetShowShortcut(true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // NIF_MESSAGE | NIF_ICON | NIF_TIP for add; NIF_ICON or NIF_TIP alone for modify.
@@ -84,6 +89,7 @@ internal sealed class TrayIcon : IDisposable
         {
           if (!_disposed)
           {
+            if (message == 0x0312 && wParam.ToInt64() == ShortcutCommand && _shortcutRegistered) { _show(); return IntPtr.Zero; }
             if (message == WindowActivation.Message) { _show(); return IntPtr.Zero; }
             if (message == _taskbarCreated) { LoadIcon(); Add(); }
             else if (message == 0x02E0 || message == 0x7E) ReloadIcon(); // WM_DPICHANGED, WM_DISPLAYCHANGE
@@ -111,6 +117,7 @@ internal sealed class TrayIcon : IDisposable
             var state = _state();
             AppendMenu(menu, 0, new UIntPtr(OpenCommand), L.T("打开 Weave"));
             SetMenuDefaultItem(menu, OpenCommand, 0);
+            AppendMenu(menu, _shortcutRegistered ? 0x8u : 0u, new UIntPtr(ShortcutCommand), L.T("快捷键打开 Weave") + "\tCtrl+Alt+Shift+W");
             AppendMenu(menu, 0x800, UIntPtr.Zero, null);
             var toggle = state.Connecting ? L.T("取消连接") : state.Connected ? L.T("断开连接") : L.T("连接");
             AppendMenu(menu, state.Busy ? 0x1u : 0u, new UIntPtr(ToggleCommand), toggle); // MF_GRAYED while an operation runs
@@ -121,15 +128,48 @@ internal sealed class TrayIcon : IDisposable
             if (selected == OpenCommand) _show();
             else if (selected == ToggleCommand) _toggle();
             else if (selected == ExitCommand) _exit();
+            else if (selected == ShortcutCommand) ToggleShowShortcut();
             PostMessage(_window, 0, IntPtr.Zero, IntPtr.Zero);
         }
         finally { DestroyMenu(menu); }
+    }
+
+    private string ShortcutChoice => Path.Combine(AppPaths.DataRoot, "show-shortcut.txt");
+
+    private void ToggleShowShortcut()
+    {
+        bool next = !_shortcutRegistered;
+        if (!SetShowShortcut(next))
+        {
+            _feedback(L.T("快捷键已被其他应用占用。"));
+            return;
+        }
+        try
+        {
+            File.WriteAllText(ShortcutChoice, next ? "1" : "0");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SetShowShortcut(!next);
+            _feedback(L.T("无法保存快捷键设置。"));
+        }
+    }
+
+    private bool SetShowShortcut(bool enabled)
+    {
+        if (_shortcutRegistered == enabled) return true;
+        if (enabled && !RegisterHotKey(_window, ShortcutCommand, 0x4000 | 0x1 | 0x2 | 0x4, 0x57))
+            return false; // MOD_NOREPEAT | ALT | CTRL | SHIFT, W
+        if (!enabled && !UnregisterHotKey(_window, ShortcutCommand)) return false;
+        _shortcutRegistered = enabled;
+        return true;
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        SetShowShortcut(false);
         var data = Data(); ShellNotifyIcon(2, ref data);
         RemoveWindowSubclass(_window, _procedure, new UIntPtr(90));
         if (_icon != IntPtr.Zero) DestroyIcon(_icon);
@@ -165,6 +205,8 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll")] private static extern bool SetMenuDefaultItem(IntPtr menu, uint item, uint byPosition);
     [DllImport("user32.dll")] private static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr owner, IntPtr rect);
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);

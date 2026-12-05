@@ -120,7 +120,7 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
         {
             try
             {
-                CleanupPending = !runtime.CleanupAfterCoreExit();
+                CleanupPending = !await runtime.CleanupAfterCoreExitAsync().ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { CleanupPending = true; }
             finally { _runtime = null; runtime.Dispose(); }

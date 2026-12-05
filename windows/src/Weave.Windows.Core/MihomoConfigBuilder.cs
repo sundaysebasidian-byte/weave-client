@@ -214,9 +214,13 @@ public sealed class MihomoConfigBuilder
         }
         if (options.RoutingMode == RoutingMode.Rule)
         {
+            // An explicit executable should win over a generic rule for every
+            // process with that filename. Other custom rules keep their old priority.
+            foreach (var rule in options.DomainRules.Where(rule => rule.Kind == "PROCESS-PATH"))
+                builder.AppendLine($"  - {YamlString(rule.Compile())}");
             foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
                 builder.AppendLine($"  - {YamlString(rule)}");
-            foreach (var rule in options.DomainRules) builder.AppendLine($"  - {YamlString(rule.Compile())}");
+            foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
             builder.AppendLine("  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
             builder.AppendLine("  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve");
             builder.AppendLine("  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve");

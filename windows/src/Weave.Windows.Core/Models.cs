@@ -193,6 +193,17 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
                 if (value.Length > 253 || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
                     throw new InvalidDataException(L.T("规则域名无效"));
                 break;
+            case "PROCESS-PATH":
+                // Policy data only: never probe or open the file. Normalize portable
+                // text to the path separator used by Windows process metadata.
+                value = value.Replace('/', '\\');
+                if (value.Length is < 8 or > 260 || !char.IsAsciiLetter(value[0]) ||
+                    value[1] != ':' || value[2] != '\\' || !value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                    value.AsSpan(3).ContainsAny(":*?\"<>|".AsSpan()) ||
+                    value.LastIndexOf('\\') >= value.Length - 5 ||
+                    value[3..].Split('\\').Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')))
+                    throw new InvalidDataException(L.T("请输入本机 .exe 文件的完整路径，不支持相对路径或通配符"));
+                break;
             case "NETWORK":
                 value = value.ToLowerInvariant();
                 if (value is not ("tcp" or "udp")) throw new InvalidDataException(L.T("网络类型必须是 TCP 或 UDP"));

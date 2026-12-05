@@ -50,5 +50,32 @@ public sealed class RuntimeSessionTests : IDisposable
         Assert.Empty(Directory.EnumerateFileSystemEntries(_root));
     }
 
+    [Fact]
+    public void FinishedCleanupIsIdempotent()
+    {
+        using var session = RuntimeSession.Reserve(_root);
+        Directory.CreateDirectory(session.DirectoryPath);
+        Assert.True(session.CleanupAfterCoreExit());
+        Assert.True(session.CleanupAfterCoreExit());
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+    }
+
+    [Fact]
+    public async Task ConfirmedExitedSessionRetriesTemporaryWindowsFileSharingLock()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Win32 delete sharing differs from POSIX unlink.
+        using var session = RuntimeSession.Reserve(_root);
+        Directory.CreateDirectory(session.DirectoryPath);
+        var config = Path.Combine(session.DirectoryPath, "config.yaml");
+        File.WriteAllText(config, "test only");
+        using var hold = new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var cleanup = session.CleanupAfterCoreExitAsync();
+        Assert.False(cleanup.IsCompleted);
+        Assert.Equal((0,1), RuntimeSession.Recover(_root)); // lease stays exclusive while the tree is locked
+        hold.Dispose();
+        Assert.True(await cleanup);
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

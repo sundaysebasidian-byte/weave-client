@@ -64,6 +64,36 @@ public sealed class ConnectionInspectorTests
     }
 
     [Fact]
+    public async Task FailedRefreshInvalidatesDisplayedClosureTargets()
+    {
+        var id = Guid.NewGuid(); var requests = 0;
+        using var c = new MihomoController(Bundle(), new Handler(_ => ++requests == 1
+            ? Listing([Row(id)]) : new(HttpStatusCode.ServiceUnavailable)));
+        await c.ListConnectionsAsync(default);
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.ListConnectionsAsync(default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => c.CloseConnectionAsync(id, default));
+        Assert.Equal(2, requests);
+    }
+
+    [Fact]
+    public async Task OneDisplayedTargetCanBeClosedOnlyOnceEvenWhenTheFirstRequestFails()
+    {
+        var id = Guid.NewGuid(); var deletes = 0;
+        using var c = new MihomoController(Bundle(), new Handler(req => {
+            if (req.Method == HttpMethod.Get) return Listing([Row(id)]);
+            Interlocked.Increment(ref deletes);
+            return new(HttpStatusCode.ServiceUnavailable);
+        }));
+        await c.ListConnectionsAsync(default);
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.CloseConnectionAsync(id, default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => c.CloseConnectionAsync(id, default));
+        Assert.Equal(1, deletes);
+        await c.ListConnectionsAsync(default);
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.CloseConnectionAsync(id, default));
+        Assert.Equal(2, deletes);
+    }
+
+    [Fact]
     public async Task CompatibleBrokerFramesRemainReadableByOlderClientsAndServices()
     {
         using var wire=new MemoryStream();

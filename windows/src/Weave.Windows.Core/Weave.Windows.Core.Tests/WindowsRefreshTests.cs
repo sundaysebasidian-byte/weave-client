@@ -88,6 +88,19 @@ public sealed class WindowsRefreshTests(ITestOutputHelper output)
         Assert.Equal((frame.Length + chunk - 1) / chunk, stream.ReadCalls);
     }
 
+    [Theory]
+    [InlineData("""{"down":-1,"up":100}""")]
+    [InlineData("""{"down":0,"up":-1}""")]
+    [InlineData("""{"down":0,"up":"1"}""")]
+    [InlineData("""{"down":0}""")]
+    [InlineData("""{"down":9223372036854775808,"up":0}""")]
+    [InlineData("""[0,1]""")]
+    public async Task InvalidCountersNeverAppearAsValidTraffic(string frame)
+    {
+        using var c = new MihomoController(Bundle(), new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(frame + "\n") }));
+        await Assert.ThrowsAsync<IOException>(() => c.ReadTrafficAsync(default));
+    }
+
     [Fact]
     public async Task DnsFamilyMismatchDoesNotBecomeUsableAddress()
     {

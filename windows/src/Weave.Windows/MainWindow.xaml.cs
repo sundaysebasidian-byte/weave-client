@@ -118,7 +118,8 @@ public sealed partial class MainWindow : Window
             () => DispatcherQueue.TryEnqueue(ShowFromTray),
             () => DispatcherQueue.TryEnqueue(TrayToggleConnection),
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
-            () => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck));
+            () => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck),
+            message => DispatcherQueue.TryEnqueue(() => { ShowFromTray(); Toast(message, MessageKind.Warning); }));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
         {

@@ -10,6 +10,7 @@ public sealed class RuntimeSession : IDisposable
     private const string Marker = "weave-runtime-v1";
     private readonly string _leasePath;
     private FileStream? _lease;
+    private bool _treeRemoved;
     public string DirectoryPath { get; }
 
     private RuntimeSession(string root, string id, FileStream lease)
@@ -36,12 +37,28 @@ public sealed class RuntimeSession : IDisposable
 
     public bool CleanupAfterCoreExit()
     {
-        if (_lease is null) throw new ObjectDisposedException(nameof(RuntimeSession));
-        if (!HasOnlyRuntimeFiles(DirectoryPath)) return false;
-        if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, recursive: true);
-        Dispose();
+        if (!_treeRemoved)
+        {
+            if (_lease is null) throw new ObjectDisposedException(nameof(RuntimeSession));
+            if (!HasOnlyRuntimeFiles(DirectoryPath)) return false;
+            if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, recursive: true);
+            _treeRemoved = true;
+            Dispose();
+        }
         File.Delete(_leasePath);
         return true;
+    }
+
+    // Windows can leave a short-lived file mapping after the owned process has
+    // exited. Retry only the same owned tree and never retry an unknown entry.
+    internal async Task<bool> CleanupAfterCoreExitAsync()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return CleanupAfterCoreExit(); }
+            catch (Exception ex) when (attempt < 4 && ex is IOException or UnauthorizedAccessException)
+            { await Task.Delay(50 << attempt).ConfigureAwait(false); }
+        }
     }
 
     public static (int Removed, int Retained) Recover(string root)

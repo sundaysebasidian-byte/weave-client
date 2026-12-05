@@ -19,13 +19,18 @@ public sealed partial class MihomoController
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
-        var revision = Interlocked.Increment(ref _listRevision);
+        long revision;
+        lock (_connectionsGate)
+        {
+            revision = ++_listRevision;
+            _listedConnections.Clear();
+        }
         using var response = await _client.GetAsync("connections", HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
         await using var content = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
         using var json = await JsonDocument.ParseAsync(content, new() { MaxDepth = 24 }, deadline.Token).ConfigureAwait(false);
-        if (!json.RootElement.TryGetProperty("connections", out var entries) || entries.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+        if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("connections", out var entries) || entries.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
             throw new InvalidDataException("Invalid connection list.");
         var rows = new List<LiveConnection>();
         var presented = new HashSet<Guid>();
@@ -47,7 +52,7 @@ public sealed partial class MihomoController
                 if (rows.Count == ConnectionRows) break;
             }
         }
-        lock (_connectionsGate) if (revision == Interlocked.Read(ref _listRevision)) _listedConnections = presented;
+        lock (_connectionsGate) if (revision == _listRevision) _listedConnections = presented;
         return new(total, rows.ToArray());
 
         static string? Text(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -58,11 +63,10 @@ public sealed partial class MihomoController
     public async Task CloseConnectionAsync(Guid id, CancellationToken token)
     {
         lock (_connectionsGate)
-            if (!_listedConnections.Contains(id)) throw new InvalidDataException("Refresh the session connections first.");
+            if (!_listedConnections.Remove(id)) throw new InvalidDataException("Refresh the session connections first.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
         using var response = await _client.DeleteAsync($"connections/{id:D}", deadline.Token).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
-        lock (_connectionsGate) _listedConnections.Remove(id);
     }
 }
