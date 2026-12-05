@@ -1,0 +1,58 @@
+name: Windows public RC2.1 manual upgrade QA
+on: [create]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  migration:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.ref_type == 'branch' && github.ref_name == 'qa/windows-rc21-legacy-upgrade-0d1e84d' && github.run_attempt == '1'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare exact already-tested installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'exact-weave-windows-ci.zip'
+          $uri = 'repos/sundaysebasidian-byte/weave-client/actions/artifacts/15946770742/zip'
+          $gh = (Get-Command gh.exe).Source
+          $p = Start-Process -FilePath $gh -PassThru -Wait -NoNewWindow -ArgumentList @('api',$uri) -RedirectStandardOutput $zip
+          if ($p.ExitCode -ne 0) { throw 'Exact artifact retrieval failed.' }
+          if ((Get-Item -LiteralPath $zip).Length -ne 105108509 -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne '459dfaf4431cdc312add8910595b7d77dd4f5c36a295fd77d7624633df11ff9c') { throw 'Wrong CI archive.' }
+          $dst = Join-Path $env:RUNNER_TEMP 'exact-weave-windows-ci'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dst
+          $name = 'Weave-Windows-0.5.1-x64-Setup.exe'
+          $found = @(Get-ChildItem -LiteralPath $dst -Recurse -File | Where-Object { $_.Name -ceq $name })
+          if ($found.Count -ne 1 -or $found[0].Length -ne 105591138 -or (Get-FileHash -LiteralPath $found[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne '225374c7d4fda3d5afddb70f7c66f5811bf505f3384139a0078b9381e2559298') { throw 'Wrong exact unsigned installer.' }
+          "WEAVE_RC_TEST_CANDIDATE=$($found[0].FullName)" >> $env:GITHUB_ENV
+      - name: Validate harness and run isolated public RC2.1 upgrade
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $harness = Join-Path $PWD 'windows/qa/Test-PublicRc21Upgrade.ps1'
+          if ((Get-FileHash -LiteralPath $harness -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3cabce7652ad994789e693f93e6dfd8743f196f1bcd50d27be1dfc15a73c1590') { throw 'Unexpected QA harness bytes.' }
+          $tokens = $null
+          $parseErrors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($harness,[ref] $tokens,[ref] $parseErrors)
+          if (@($parseErrors).Count -gt 0) { throw ($parseErrors | Out-String) }
+          & $harness -Candidate $env:WEAVE_RC_TEST_CANDIDATE -Evidence (Join-Path $env:RUNNER_TEMP 'exact-weave-rc21-upgrade-evidence')
+          if (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'exact-weave-rc21-upgrade-evidence/public-rc2.1-upgrade.json'))) { throw 'Missing success receipt.' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Weave-Windows-RC21-public-upgrade-evidence
+          path: |
+            ${{ runner.temp }}/exact-weave-rc21-upgrade-evidence/**/*.json
+            ${{ runner.temp }}/exact-weave-rc21-upgrade-evidence/**/*.log
+            ${{ runner.temp }}/exact-weave-rc21-upgrade-evidence/**/*.txt
+            ${{ runner.temp }}/exact-weave-rc21-upgrade-evidence/**/*.png
+          if-no-files-found: warn
+          retention-days: 2
