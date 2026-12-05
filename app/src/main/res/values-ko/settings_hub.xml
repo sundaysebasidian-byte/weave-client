@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">IP 버전, 부트스트랩 DNS, 앱 우회, 시스템 프록시</string>
+    <string name="settings_cat_routing">규칙 순서, 프리셋, 규칙 세트, 그룹, 정책 팩</string>
+    <string name="settings_cat_diagnostics">실시간 연결, 코어 로그, 복구, 자동화</string>
+    <string name="settings_cat_about">가이드, 업데이트, 라이선스, 소스 코드</string>
+    <string name="settings_guide_tip">처음이신가요? 가이드에서 연결, 분류, 점검, 공유를 안내합니다.</string>
+    <string name="settings_run_check">개인정보 점검</string>
+    <string name="share_flow_guest">게스트 기기</string>
+    <string name="share_flow_exit">출구</string>
+    <string name="share_copied">복사됨</string>
+    <string name="share_address_label">주소</string>
+    <string name="share_grant_timer">%1$s 남음 · %2$s</string>
+    <string name="share_traffic_split">기기별 다운로드</string>
+    <string name="privacy_coverage">%2$d개 영역 중 %1$d개에 최신 결과가 있습니다</string>
+    <string name="privacy_run_browser">브라우저 점검</string>
+    <string name="privacy_sites_reachable">연결 가능</string>
+    <string name="privacy_sites_unreachable">연결 불가</string>
+    <string name="guide_quick_start">세 단계로 연결</string>
+    <string name="guide_step_import">구독 링크, 파일 또는 QR 코드를 가져옵니다.</string>
+    <string name="guide_step_exit">연결 화면에서 출구를 고르거나 자동으로 둡니다.</string>
+    <string name="guide_step_connect">연결을 누르고 Android VPN 요청을 허용합니다.</string>
+    <string name="guide_dns_setup">DNS 프로필과 프로토콜을 고르고, 리졸버를 테스트해 가장 빠르게 응답한 것을 사용합니다.</string>
+    <string name="guide_backup">휴대폰을 바꾸기 전에 암호화된 백업을 내보내고 새 기기에서 복원합니다.</string>
+</resources>

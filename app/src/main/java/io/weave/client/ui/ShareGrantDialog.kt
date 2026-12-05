@@ -75,6 +75,9 @@ internal fun ShareGrantDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalResources.current.configuration
+    // Byte units follow the app language, not the process default locale.
+    val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
     val app = context.applicationContext
     val store = remember(app) { LanShareGrantStore(app) }
     val api = remember(app) { CoreApi(app) }
@@ -273,9 +276,14 @@ internal fun ShareGrantDialog(
                     if (visible != null) {
                         item {
                             Text(stringResource(if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
-                            Text("$address · ${LanShareGrantStore.PORT} · HTTP / SOCKS5", translate = false)
-                            Text("${copy("用户名")} · ${visible.user}", translate = false)
-                            Text("${copy("密码")} · ${visible.password}", translate = false)
+                            val host = address.orEmpty().let { if (':' in it) "[$it]" else it }
+                            Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ShareCopyRow(stringResource(R.string.share_address_label), "$host:${LanShareGrantStore.PORT}", monospace = true)
+                                ShareCopyRow(copy("用户名"), visible.user)
+                                ShareCopyRow(copy("密码"), visible.password, monospace = true)
+                            }
+                            Text("HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, caption) ->
                                     FilterChip(protocol == scheme, { protocol = scheme }, { Text(caption, translate = false) })
@@ -302,10 +310,8 @@ internal fun ShareGrantDialog(
                                 val displayName = remember(rawName) { rawName?.let(NodeDisplayName::core) }
                                 Text(grant.groupId?.let { groupNames[it] ?: copy("策略组引用的节点已不存在") }
                                     ?: displayName ?: copy("自动选择"), translate = false, color = MaterialTheme.colorScheme.primary)
-                                val remaining = (grant.expiresAtMs - now + 999) / 1_000
-                                Text("$remaining s · ${Formatter.formatShortFileSize(context, grant.maxBytesPerSec.toLong())}/s",
-                                    translate = false, style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                GrantTimerChip(grant.expiresAtMs - now,
+                                    Formatter.formatShortFileSize(formatContext, grant.maxBytesPerSec.toLong()) + "/s")
                                 FlowRow {
                                     TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
                                         enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
