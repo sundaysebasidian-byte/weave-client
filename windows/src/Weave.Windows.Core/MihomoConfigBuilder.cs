@@ -42,7 +42,7 @@ public sealed class MihomoConfigBuilder
         // records that did not pass through this version of the import UI.
         ProxyProviderSecurity.CheckTotalSize(usable);
         var providers = usable.ToDictionary(item => item.Id, ProxyProviderSecurity.Validate, StringComparer.Ordinal);
-        var mixedPort = AvailablePort();
+        var mixedPort = LocalMixedPort.Select();
         var controllerPort = AvailablePort(mixedPort);
         var readinessListenPort = AvailablePort(mixedPort, controllerPort);
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);
@@ -299,7 +299,7 @@ public sealed class MihomoConfigBuilder
     private static RuntimeBundle BuildDirect(WindowsNetworkOptions options, string directory)
     {
         if (Directory.Exists(directory)) throw new InvalidDataException(L.T("运行目录已存在"));
-        var mixedPort = AvailablePort();
+        var mixedPort = LocalMixedPort.Select();
         var controllerPort = AvailablePort(mixedPort);
         var readinessListenPort = AvailablePort(mixedPort, controllerPort);
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);

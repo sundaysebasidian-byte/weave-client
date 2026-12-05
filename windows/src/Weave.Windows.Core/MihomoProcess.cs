@@ -138,6 +138,7 @@ public sealed class MihomoProcess : IAsyncDisposable
         };
         try
         {
+            LocalMixedPort.EnsureAvailable(bundle.MixedPort);
             if (!process.Start()) throw new InvalidOperationException(L.T("无法启动 Mihomo"));
         }
         catch { process.Dispose(); throw; }
