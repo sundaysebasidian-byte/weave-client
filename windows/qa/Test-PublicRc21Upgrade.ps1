@@ -132,7 +132,7 @@ function Get-ActiveWeave([version] $expected) {
     } finally { [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) | Out-Null }
     return @{ Gui=$app; Image=$image; Version=$expected.ToString(); GuiSha=(Get-FileHash -LiteralPath $app).Hash }
 }
-$key = 'qa-public-rc2-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$key = 'qa-rc21-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
 $password = ConvertTo-SecureString ('Weave!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
 $user = New-LocalUser -Name $key -Password $password -AccountNeverExpires -PasswordNeverExpires -Description 'Disposable public Weave upgrade fixture'
 $usersSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')

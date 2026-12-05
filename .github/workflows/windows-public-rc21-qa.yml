@@ -5,7 +5,7 @@ permissions:
   actions: read
 jobs:
   migration:
-    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.ref_type == 'branch' && github.ref_name == 'qa/windows-rc21-legacy-upgrade-0d1e84d' && github.run_attempt == '1'
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.ref_type == 'branch' && github.ref_name == 'qa/windows-rc21-legacy-upgrade-r2' && github.run_attempt == '1'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -38,7 +38,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $harness = Join-Path $PWD 'windows/qa/Test-PublicRc21Upgrade.ps1'
-          if ((Get-FileHash -LiteralPath $harness -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3cabce7652ad994789e693f93e6dfd8743f196f1bcd50d27be1dfc15a73c1590') { throw 'Unexpected QA harness bytes.' }
+          if ((Get-FileHash -LiteralPath $harness -Algorithm SHA256).Hash.ToLowerInvariant() -cne '5045c6d53ff3c641f1905d699aa50891b61e17ab3368a22f99d8a30ba9709d08') { throw 'Unexpected QA harness bytes.' }
           $tokens = $null
           $parseErrors = $null
           $null = [System.Management.Automation.Language.Parser]::ParseFile($harness,[ref] $tokens,[ref] $parseErrors)
