@@ -1005,11 +1005,8 @@ internal class BoundedJsonReader private constructor(private val input: String) 
             while (index < input.length && input[index] in '0'..'9') index++
         }
         val slice = input.substring(start, index)
-        return if (!floating) {
-            slice.toLongOrNull() ?: slice.toDoubleOrNull() ?: fail()
-        } else {
-            slice.toDoubleOrNull()?.takeIf(Double::isFinite) ?: fail()
-        }
+        if (!floating) slice.toLongOrNull()?.let { return it }
+        return slice.toDoubleOrNull()?.takeIf(Double::isFinite) ?: fail()
     }
 
     private fun hexValue(ch: Char): Int = when (ch) {

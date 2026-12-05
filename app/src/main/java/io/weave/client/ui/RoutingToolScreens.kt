@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -121,6 +122,7 @@ internal fun RuleSetsScreen(
 ) {
     var editing by remember { mutableStateOf<RemoteRuleSet?>(null) }
     var creating by remember { mutableStateOf(false) }
+    val largestSet = remember(state.sets) { state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1 }
     WeaveToolScreen(
         title = "远程规则集",
         subtitle = "仅为明确开启的签名集合自动刷新",
@@ -149,8 +151,10 @@ internal fun RuleSetsScreen(
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -165,8 +169,7 @@ internal fun RuleSetsScreen(
                     )
                 }
             }
-            val largestSet = state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1
-            items(state.sets, key = { it.id }) { set ->
+            items(state.sets, key = { it.id }, contentType = { "rule-set" }) { set ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
@@ -469,6 +472,12 @@ internal fun CustomGroupsScreen(
         counts to routeNodeNames(nodes, needed, check)
     } }
     val overview = rememberNodeProjection(nodes.size, scope, project)
+    val hasChainedGroup = remember(groups) { groups.any { it.entry != null } }
+    val largestGroup = remember(groups, overview) {
+        groups.maxOfOrNull { group ->
+            (if (group.advanced) overview?.first?.get(group.id) else group.members.size) ?: 0
+        }?.coerceAtLeast(1) ?: 1
+    }
     WeaveToolScreen(
         title = "Weave Chain",
         subtitle = "跨订阅组合节点；设置入口节点后成为链式代理",
@@ -483,8 +492,10 @@ internal fun CustomGroupsScreen(
             }
         },
     ) {
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -496,7 +507,7 @@ internal fun CustomGroupsScreen(
                     )
                 }
             }
-            if (groups.any { it.entry != null }) item {
+            if (hasChainedGroup) item {
                 TextButton(
                     enabled = resumed && !comparing && connected,
                     onClick = { comparing = true },
@@ -509,10 +520,7 @@ internal fun CustomGroupsScreen(
                     Text("暂无可用链路")
                 }
             }
-            val largestGroup = groups.maxOfOrNull { group ->
-                (if (group.advanced) overview?.first?.get(group.id) else group.members.size) ?: 0
-            }?.coerceAtLeast(1) ?: 1
-            items(groups, key = { it.id }) { group ->
+            items(groups, key = { it.id }, contentType = { "group" }) { group ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
@@ -690,8 +698,10 @@ private fun CustomGroupEditor(
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("custom-group-draft-list"),
+            state = listState,
+            modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState).testTag("custom-group-draft-list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -797,7 +807,7 @@ private fun CustomGroupEditor(
             }
             groupedNodes?.forEach { (subscriptionId, subscriptionNodes) ->
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
-                items(subscriptionNodes, key = { "${it.subscriptionId}/${it.id}" }) { node ->
+                items(subscriptionNodes, key = { "${it.subscriptionId}/${it.id}" }, contentType = { "node" }) { node ->
                     val ref = NodeRef(node.subscriptionId, node.id)
                     val reserved = chained && ref in forwarding
                     Row(
@@ -855,7 +865,8 @@ private fun CustomGroupEditor(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = entryQuery, onValueChange = { entryQuery = it.take(100) },
                         label = { Text("搜索节点") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    val listState = rememberLazyListState()
+                    LazyColumn(Modifier.heightIn(max = 360.dp).weaveScrollRefreshRate(listState), state = listState) {
                         if (entryCandidates == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
                         items(entryCandidates.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                             val ref = NodeRef(node.subscriptionId, node.id)

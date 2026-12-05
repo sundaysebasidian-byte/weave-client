@@ -24,7 +24,10 @@ class LocalSubscriptionReader(
         var total = 0
         while (true) {
             checkActive()
-            var read = input.read(buffer)
+            // Read only one byte past the limit to distinguish exact EOF from overflow.
+            val remaining = maxBytes - total
+            val requested = if (remaining >= buffer.size) buffer.size else remaining + 1
+            var read = input.read(buffer, 0, requested)
             if (read < 0) break
             if (read == 0) {
                 checkActive()
@@ -40,9 +43,9 @@ class LocalSubscriptionReader(
             total += read
         }
         checkActive()
-        val text = runCatching {
-            output.decodeUtf8().removePrefix("\uFEFF")
-        }.getOrElse {
+        val text = try {
+            output.decodeLocalUtf8()
+        } catch (_: java.nio.charset.CharacterCodingException) {
             throw SubscriptionImportException("订阅内容不是有效 UTF-8")
         }
         checkActive()

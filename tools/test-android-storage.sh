@@ -141,6 +141,7 @@ quality_cases=(
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
   io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation
   io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls
+  io.weave.client.ui.LinkHistoryUiTest#prunedPageDoesNotReturnWhenHistoryGrowsAgain
   io.weave.client.core.diagnostics.LinkHistoryStorageTest#corruptHistoryIsNotConsentAndCanBeErasedBeforeRestart
   io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials
   io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected

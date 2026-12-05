@@ -5,6 +5,8 @@ import io.weave.client.core.diagnostics.EvidenceRoute
 import io.weave.client.core.diagnostics.evidenceRoute
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.RemoteRuleSet
+import java.math.BigInteger
+import java.util.PriorityQueue
 
 /**
  * Pure summaries behind the tool-screen overviews. Every number is derived from data the screen
@@ -33,6 +35,9 @@ internal fun connectionRouteCounts(connections: List<CoreConnection>): List<Pair
 
 internal data class TrafficLeader(val key: String, val label: String, val bytes: Long)
 
+private class TrafficOwner(val key: String, val first: CoreConnection, var bytes: Long)
+private val ownerOrder = compareByDescending<TrafficOwner> { it.bytes }.thenBy { it.key }
+
 /**
  * The heaviest owners of the visible connections, by measured upload + download. Rows without
  * measured bytes are skipped so an idle list draws no bars instead of equal-looking zero bars.
@@ -43,20 +48,30 @@ internal fun connectionTrafficLeaders(
     limit: Int = 3,
 ): List<TrafficLeader> {
     if (limit <= 0) return emptyList()
-    val totals = LinkedHashMap<String, TrafficLeader>()
+    val totals = HashMap<Any, TrafficOwner>()
     for (connection in connections) {
         if (!connection.hasMeasuredCounters) continue
         val bytes = saturatedSum(connection.uploadBytes, connection.downloadBytes)
         if (bytes <= 0L) continue
-        val key = if (connection.uid >= 0) "uid:${connection.uid}" else "process:${connection.process}"
-        val previous = totals[key]
-        totals[key] = if (previous == null) {
-            TrafficLeader(key, label(connection), bytes)
-        } else {
-            previous.copy(bytes = saturatedSum(previous.bytes, bytes))
-        }
+        // UID (Int) and process (String) cannot collide. Build the display key once per owner,
+        // not once per live connection on every refresh.
+        val ownerId: Any = if (connection.uid >= 0) connection.uid else connection.process
+        val previous = totals[ownerId]
+        if (previous == null) {
+            val key = if (connection.uid >= 0) "uid:$ownerId" else "process:$ownerId"
+            totals[ownerId] = TrafficOwner(key, connection, bytes)
+        } else previous.bytes = saturatedSum(previous.bytes, bytes)
     }
-    return totals.values.sortedWith(compareByDescending<TrafficLeader> { it.bytes }.thenBy { it.key }).take(limit)
+    // The UI displays three owners. Rank all byte counts without sorting or formatting every owner.
+    val winners = if (totals.size <= limit) totals.values else {
+        val best = PriorityQueue(ownerOrder.reversed())
+        for (owner in totals.values) {
+            if (best.size < limit) best.add(owner)
+            else if (ownerOrder.compare(owner, best.peek()) < 0) { best.remove(); best.add(owner) }
+        }
+        best
+    }
+    return winners.sortedWith(ownerOrder).map { TrafficLeader(it.key, label(it.first), it.bytes) }
 }
 
 /**
@@ -64,9 +79,12 @@ internal fun connectionTrafficLeaders(
  * restarted its counters, so no rate is claimed for that interval.
  */
 internal fun throughputPerSecond(previousBytes: Long, currentBytes: Long, elapsedMillis: Long): Long? {
-    if (elapsedMillis <= 0L || currentBytes < previousBytes) return null
+    if (elapsedMillis <= 0L || previousBytes < 0L || currentBytes < previousBytes) return null
     val delta = currentBytes - previousBytes
-    return if (delta > Long.MAX_VALUE / 1_000L) Long.MAX_VALUE / elapsedMillis else delta * 1_000L / elapsedMillis
+    if (delta <= Long.MAX_VALUE / 1_000L) return delta * 1_000L / elapsedMillis
+    // Saturate the final rate, not the intermediate numerator.
+    return delta.toBigInteger().multiply(BigInteger.valueOf(1_000L)).divide(elapsedMillis.toBigInteger())
+        .min(BigInteger.valueOf(Long.MAX_VALUE)).toLong()
 }
 
 internal data class ConnectionRateDisplay(
@@ -109,10 +127,10 @@ internal fun <T> List<T>.appendBounded(value: T, capacity: Int): List<T> {
 }
 
 /** Counts of the retained log rows per core level, in the order the level chips use. */
-internal fun logLevelCounts(levels: Iterable<String>, order: List<String>): List<Pair<String, Int>> {
+internal inline fun <T> logLevelCounts(rows: Iterable<T>, order: List<String>, levelOf: (T) -> String): List<Pair<String, Int>> {
     val counts = IntArray(order.size)
-    for (level in levels) {
-        val index = order.indexOf(level)
+    for (row in rows) {
+        val index = order.indexOf(levelOf(row))
         if (index >= 0) counts[index]++
     }
     return order.indices.mapNotNull { index -> counts[index].takeIf { it > 0 }?.let { order[index] to it } }

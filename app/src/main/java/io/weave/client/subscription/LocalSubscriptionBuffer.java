@@ -13,10 +13,20 @@ final class LocalSubscriptionBuffer extends ByteArrayOutputStream {
     }
 
     synchronized String decodeUtf8() throws CharacterCodingException {
+        return decodeUtf8(0);
+    }
+
+    /** Skip just the leading BOM of local files before decoding, not a second full String copy. */
+    synchronized String decodeLocalUtf8() throws CharacterCodingException {
+        int start = count >= 3 && buf[0] == (byte) 0xef && buf[1] == (byte) 0xbb && buf[2] == (byte) 0xbf ? 3 : 0;
+        return decodeUtf8(start);
+    }
+
+    private String decodeUtf8(int start) throws CharacterCodingException {
         return StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(buf, 0, count))
+                .decode(ByteBuffer.wrap(buf, start, count - start))
                 .toString();
     }
 }

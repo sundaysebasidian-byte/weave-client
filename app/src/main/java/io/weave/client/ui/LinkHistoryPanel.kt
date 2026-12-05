@@ -86,9 +86,11 @@ internal fun LinkHistoryContent(state: LinkHistoryView, enable: (Boolean) -> Uni
         val locale = LocalResources.current.configuration.locales[0]
         val format = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale) }
         var page by remember { mutableIntStateOf(0) }
-        val pages = (rows.size + 7) / 8
+        val pages = rows.lastIndex / LINK_HISTORY_PAGE_SIZE + 1
         val index = page.coerceIn(0, pages - 1)
-        rows.asReversed().drop(index * 8).take(8).forEach {
+        // Expiry can remove an entire page. Do not jump back to that page when new entries arrive.
+        LaunchedEffect(pages) { page = page.coerceIn(0, pages - 1) }
+        newestLinkHistoryPage(rows, index).forEach {
             Text(stringResource(R.string.link_history_entry, format.format(Date(it.minute * 60_000)),
                 stringResource(linkName(it.transport)), stringResource(when (it.validation) {
                     Validation.YES -> R.string.link_history_yes

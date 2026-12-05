@@ -60,6 +60,15 @@ public class SharedSubscriptionImportTest {
         assertNull(select("application/yaml", true, " ", null));
     }
 
+    @Test public void documentSharesUseTheMediaTypeNotItsEncodingOrCase() {
+        assertEquals(DOCUMENT, select("Application/JSON; charset=utf-8", true, "profile.json", DOCUMENT));
+        assertEquals(DOCUMENT, select(" Text/Yaml ; charset=UTF-8", true, "profile.yaml", DOCUMENT));
+        assertTextWithoutReadingStream("Text/Yaml; charset=UTF-8", false, "profile.yaml");
+        assertTextWithoutReadingStream("Text/Yaml; charset=UTF-8", true, "https://example.test/profile.yaml");
+        assertTextWithoutReadingStream("text/plain; charset=utf-8", true, "profile.yaml");
+        assertTextWithoutReadingStream("x/app; type=application/json", true, "profile.json");
+    }
+
     private static void assertTextWithoutReadingStream(String mimeType, boolean readGranted, String text) {
         assertEquals(text, SharedSubscriptionImport.select(mimeType, readGranted, text, value -> value, () -> {
             throw new AssertionError("unexpected stream read");

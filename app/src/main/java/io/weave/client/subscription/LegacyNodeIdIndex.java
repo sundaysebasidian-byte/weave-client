@@ -1,6 +1,5 @@
 package io.weave.client.subscription;
 
-import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,9 +9,9 @@ import java.util.function.UnaryOperator;
 /** Matches old node rows in order during one repair. Add the old rows before taking any match. */
 final class LegacyNodeIdIndex {
     private final UnaryOperator<String> decodeLegacyName;
-    private final Map<Map.Entry<String, String>, ArrayDeque<Row>> exact = new HashMap<>();
+    private final Map<String, Map<String, ArrayDeque<Row>>> exact = new HashMap<>();
     private final ArrayList<Row> possibleAliases = new ArrayList<>();
-    private Map<Map.Entry<String, String>, ArrayDeque<Row>> aliases;
+    private Map<String, Map<String, ArrayDeque<Row>>> aliases;
 
     LegacyNodeIdIndex(UnaryOperator<String> decodeLegacyName) {
         this.decodeLegacyName = decodeLegacyName;
@@ -26,8 +25,7 @@ final class LegacyNodeIdIndex {
     }
 
     String take(String name, String protocol) {
-        var key = new SimpleImmutableEntry<>(name, protocol);
-        Row row = takeUnused(exact.get(key));
+        Row row = takeUnused(exact, name, protocol);
         if (row != null) return row.id;
 
         if (aliases == null) {
@@ -40,16 +38,19 @@ final class LegacyNodeIdIndex {
             }
             possibleAliases.clear();
         }
-        row = takeUnused(aliases.get(key));
+        row = takeUnused(aliases, name, protocol);
         return row != null ? row.id : null;
     }
 
-    private static void append(Map<Map.Entry<String, String>, ArrayDeque<Row>> index, String name, Row row) {
-        index.computeIfAbsent(new SimpleImmutableEntry<>(name, row.protocol), ignored -> new ArrayDeque<>(1))
+    private static void append(Map<String, Map<String, ArrayDeque<Row>>> index, String name, Row row) {
+        index.computeIfAbsent(row.protocol, ignored -> new HashMap<>())
+                .computeIfAbsent(name, ignored -> new ArrayDeque<>(1))
                 .addLast(row);
     }
 
-    private static Row takeUnused(ArrayDeque<Row> candidates) {
+    private static Row takeUnused(Map<String, Map<String, ArrayDeque<Row>>> index, String name, String protocol) {
+        Map<String, ArrayDeque<Row>> byName = index.get(protocol);
+        ArrayDeque<Row> candidates = byName == null ? null : byName.get(name);
         if (candidates == null) return null;
         Row row;
         while ((row = candidates.pollFirst()) != null) {
