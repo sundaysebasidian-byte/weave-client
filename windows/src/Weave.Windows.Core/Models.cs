@@ -143,29 +143,70 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
     public static IReadOnlyList<DomainRoute> Parse(string text)
     {
         var rules = new List<DomainRoute>();
-        foreach (var line in text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0))
+        var lineNumber = 0;
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
         {
-            var fields = line.Split(',').Select(field => field.Trim()).ToArray();
-            if (fields.Length != 3 || fields[0] is not ("DOMAIN" or "DOMAIN-SUFFIX" or "IP-CIDR" or "IP-CIDR6") ||
-                fields[2] is not ("DIRECT" or "PROXY" or "REJECT") || fields[1].Any(char.IsControl))
-                throw new InvalidDataException(L.T("规则格式：DOMAIN-SUFFIX,example.com,DIRECT（也支持 PROXY / REJECT）"));
-            if (fields[0].StartsWith("DOMAIN", StringComparison.Ordinal))
-            {
-                if (Uri.CheckHostName(fields[1]) != UriHostNameType.Dns) throw new InvalidDataException(L.T("规则域名无效"));
-            }
-            else
-            {
-                var cidr = fields[1].Split('/');
-                if (cidr.Length != 2 || !System.Net.IPAddress.TryParse(cidr[0], out var ip) ||
-                    !int.TryParse(cidr[1], out var bits) || bits < 0 || bits > (fields[0] == "IP-CIDR" ? 32 : 128) ||
-                    (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) != (fields[0] == "IP-CIDR"))
-                    throw new InvalidDataException(L.T("规则 IP 网段无效"));
-            }
-            rules.Add(new(fields[0], fields[1], fields[2]));
+            lineNumber++;
+            var input = line.Trim();
+            if (input.Length == 0 || input.StartsWith('#')) continue;
+            try { rules.Add(ParseRule(input)); }
+            catch (InvalidDataException error)
+            { throw new InvalidDataException(L.F($"第 {lineNumber} 行：{error.Message}"), error); }
             if (rules.Count > 2000) throw new InvalidDataException(L.T("规则数量超过 2000 条"));
         }
         return rules;
     }
+    private static DomainRoute ParseRule(string line)
+    {
+        var fields = line.Split(',', StringSplitOptions.TrimEntries);
+        if (fields.Length < 3) throw new InvalidDataException(L.T("规则格式：DOMAIN-SUFFIX,example.com,DIRECT（也支持 PROXY / REJECT）"));
+        var kind = fields[0].ToUpperInvariant();
+        var target = fields[2].ToUpperInvariant();
+        var value = fields[1];
+        var cidr = kind is "IP-CIDR" or "IP-CIDR6";
+        if (fields.Length != 3 && !(fields.Length == 4 && cidr && fields[3].Equals("no-resolve", StringComparison.OrdinalIgnoreCase)) ||
+            target is not ("DIRECT" or "PROXY" or "REJECT") || value.Length == 0 || value.Any(char.IsControl))
+            throw new InvalidDataException(L.T("规则格式：DOMAIN-SUFFIX,example.com,DIRECT（也支持 PROXY / REJECT）"));
+        switch (kind)
+        {
+            case "DOMAIN":
+            case "DOMAIN-SUFFIX":
+                if (Uri.CheckHostName(value) != UriHostNameType.Dns) throw new InvalidDataException(L.T("规则域名无效"));
+                break;
+            case "DOMAIN-KEYWORD":
+                if (value.Length > 253 || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
+                    throw new InvalidDataException(L.T("规则域名无效"));
+                break;
+            case "NETWORK":
+                value = value.ToLowerInvariant();
+                if (value is not ("tcp" or "udp")) throw new InvalidDataException(L.T("网络类型必须是 TCP 或 UDP"));
+                break;
+            case "SRC-PORT":
+            case "DST-PORT":
+                var ports = value.Split('-');
+                if (ports.Length > 2 || !ValidPort(ports[0], out var from) ||
+                    (ports.Length == 2 && (!ValidPort(ports[1], out var to) || to < from)))
+                    throw new InvalidDataException(L.T("请输入有效端口或从小到大的端口段（1–65535）"));
+                value = string.Join("-", ports.Select(p => ushort.Parse(p, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+                break;
+            case "IP-CIDR":
+            case "IP-CIDR6":
+                var parts = value.Split('/');
+                if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out var ip) ||
+                    !int.TryParse(parts[1], out var bits) || bits < 0 || bits > (kind == "IP-CIDR" ? 32 : 128) ||
+                    (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) != (kind == "IP-CIDR"))
+                    throw new InvalidDataException(L.T("规则 IP 网段无效"));
+                break;
+            default:
+                throw new InvalidDataException(L.T("规则格式：DOMAIN-SUFFIX,example.com,DIRECT（也支持 PROXY / REJECT）"));
+        }
+        return new(kind, value, target);
+        static bool ValidPort(string text, out ushort port) =>
+            ushort.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port != 0;
+    }
+
     public string Compile() => $"{Kind},{Value},{(Target == "PROXY" ? "DEFAULT" : Target)}{(Kind.StartsWith("IP-", StringComparison.Ordinal) ? ",no-resolve" : "")}";
 }
 

@@ -1,0 +1,68 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Weave.Windows.Core;
+
+public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload);
+public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows);
+
+public sealed partial class MihomoController
+{
+    // Display only a bounded summary. Never export/process source IPs, executable paths,
+    // request URLs/headers, configuration or credentials from the raw controller payload.
+    internal const int ConnectionRows = 100;
+    private readonly object _connectionsGate = new();
+    private HashSet<Guid> _listedConnections = [];
+    private long _listRevision;
+
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        var revision = Interlocked.Increment(ref _listRevision);
+        using var response = await _client.GetAsync("connections", HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
+        await using var content = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+        using var json = await JsonDocument.ParseAsync(content, new() { MaxDepth = 24 }, deadline.Token).ConfigureAwait(false);
+        if (!json.RootElement.TryGetProperty("connections", out var entries) || entries.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+            throw new InvalidDataException("Invalid connection list.");
+        var rows = new List<LiveConnection>();
+        var presented = new HashSet<Guid>();
+        var total = 0;
+        if (entries.ValueKind == JsonValueKind.Array)
+        {
+            total = entries.GetArrayLength();
+            foreach (var entry in entries.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object ||
+                    !Guid.TryParseExact(Text(entry, "id"), "D", out var id) || id == Guid.Empty ||
+                    !entry.TryGetProperty("metadata", out var meta) || meta.ValueKind != JsonValueKind.Object ||
+                    !presented.Add(id)) continue;
+                var host = Text(meta, "host");
+                if (Uri.CheckHostName(host) == UriHostNameType.Unknown || host is null or { Length: > 253 })
+                    host = IPAddress.TryParse(Text(meta, "destinationIP"), out var ip) ? ip.ToString() : "";
+                rows.Add(new(id, host, Text(meta, "network")?.ToLowerInvariant() switch { "tcp" => "TCP", "udp" => "UDP", _ => "" },
+                    Label(Text(entry, "rule")), Volume(entry, "download"), Volume(entry, "upload")));
+                if (rows.Count == ConnectionRows) break;
+            }
+        }
+        lock (_connectionsGate) if (revision == Interlocked.Read(ref _listRevision)) _listedConnections = presented;
+        return new(total, rows.ToArray());
+
+        static string? Text(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        static long Volume(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? Math.Max(0, n) : 0;
+        static string Label(string? value) => value is { Length: > 0 and <= 48 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? value : "";
+    }
+
+    public async Task CloseConnectionAsync(Guid id, CancellationToken token)
+    {
+        lock (_connectionsGate)
+            if (!_listedConnections.Contains(id)) throw new InvalidDataException("Refresh the session connections first.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        using var response = await _client.DeleteAsync($"connections/{id:D}", deadline.Token).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+        lock (_connectionsGate) _listedConnections.Remove(id);
+    }
+}

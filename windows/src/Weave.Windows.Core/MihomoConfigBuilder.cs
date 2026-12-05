@@ -58,9 +58,12 @@ public sealed class MihomoConfigBuilder
                 if (!File.Exists(source)) throw new InvalidDataException(L.T("国内直连规则库缺失，请重新安装完整发行包"));
                 var expected = file == "GeoIP.dat" ? "1e49d985b16d13f3407d43582af64e0431c76e204a97460e5a8f859537687d13"
                     : "b2c9500f8e3403126a99f47bd9a5bced435c04316823b914bab6d5ee639e8cb7";
-                if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant() != expected)
+                // Verify the exact bytes that the core will open, not a prior read of its source.
+                var target = Path.Combine(runtimeDirectory, file);
+                File.Copy(source, target);
+                using var staged = File.OpenRead(target);
+                if (!Convert.ToHexString(SHA256.HashData(staged)).Equals(expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(L.T("国内直连规则库完整性校验失败，请重新安装完整发行包"));
-                File.Copy(source, Path.Combine(runtimeDirectory, file));
             }
         }
         foreach (var subscription in usable)

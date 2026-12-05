@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace Weave.Windows.Core;
 
@@ -19,6 +20,11 @@ public sealed class SubscriptionVault
     private readonly string _path;
     private readonly ISecretProtector _protector;
     private readonly object _gate = new();
+
+    // Only the most recent reviewed replacement can be undone. Never persist a second
+    // vault or keep the replaced profile's keys in plaintext between operations.
+    private (string Id, byte[] Previous, byte[] CurrentDigest)? _undo;
+    public string? UndoableId { get { lock (_gate) return _undo?.Id; } }
 
     public SubscriptionVault(string path, ISecretProtector protector)
     {
@@ -50,6 +56,7 @@ public sealed class SubscriptionVault
             }
 
             SaveUnsafe(records);
+            ForgetUndo(record.Id);
         }
     }
 
@@ -57,13 +64,17 @@ public sealed class SubscriptionVault
     {
         lock (_gate)
         {
+            if (incoming.Count == 0) return;
             var records = ListUnsafe();
+            var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < records.Count; i++) indices.TryAdd(records[i].Id, i);
             foreach (var record in incoming)
             {
-                var index = records.FindIndex(item => item.Id == record.Id);
-                if (index < 0) records.Add(record); else records[index] = record;
+                if (indices.TryGetValue(record.Id, out var index)) records[index] = record;
+                else { indices.Add(record.Id, records.Count); records.Add(record); }
             }
             SaveUnsafe(records);
+            if (_undo is { } undo && incoming.Any(record => record.Id == undo.Id)) ForgetUndo(undo.Id);
         }
     }
 
@@ -86,6 +97,7 @@ public sealed class SubscriptionVault
             if (removed)
             {
                 SaveUnsafe(records);
+                ForgetUndo(id);
             }
 
             return removed;
@@ -98,16 +110,72 @@ public sealed class SubscriptionVault
         {
             var records = ListUnsafe();
             var index = records.FindIndex(record => record.Id == expected.Id);
-            if (replacement.Id != expected.Id || index < 0 ||
-                records[index].UpdatedAt != expected.UpdatedAt || records[index].Name != expected.Name ||
-                records[index].Source != expected.Source || records[index].Payload != expected.Payload ||
-                records[index].ProviderYaml != expected.ProviderYaml ||
-                !records[index].Nodes.Select(node => (node.Id, node.RawName, node.Protocol)).SequenceEqual(
-                    expected.Nodes.Select(node => (node.Id, node.RawName, node.Protocol))))
+            if (replacement.Id != expected.Id || index < 0 || !SameProfile(records[index], expected))
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            var previousBytes = JsonSerializer.SerializeToUtf8Bytes(records[index], JsonOptions);
+            byte[] previous;
+            try { previous = _protector.Protect(previousBytes); }
+            finally { CryptographicOperations.ZeroMemory(previousBytes); }
+            var digest = Fingerprint(replacement);
             records[index] = replacement;
-            SaveUnsafe(records);
+            try { SaveUnsafe(records); }
+            catch { CryptographicOperations.ZeroMemory(previous); throw; }
+            if (_undo is { } prior) ForgetUndo(prior.Id);
+            _undo = (replacement.Id, previous, digest);
         }
+    }
+
+    public SubscriptionRecord UndoReviewed(SubscriptionRecord expected, IReadOnlySet<string>? referencedNodeIds = null)
+    {
+        lock (_gate)
+        {
+            if (_undo is not { } undo || undo.Id != expected.Id)
+                throw new InvalidOperationException(L.T("本次运行没有可撤销的订阅更新"));
+            var records = ListUnsafe();
+            var index = records.FindIndex(record => record.Id == expected.Id);
+            if (index < 0 || !CryptographicOperations.FixedTimeEquals(Fingerprint(records[index]), undo.CurrentDigest))
+            {
+                ForgetUndo(undo.Id);
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            }
+            if (!SameProfile(records[index], expected))
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            var plain = _protector.Unprotect(undo.Previous);
+            SubscriptionRecord previous;
+            try { previous = JsonSerializer.Deserialize<SubscriptionRecord>(plain, JsonOptions)
+                      ?? throw new InvalidDataException(L.T("无法恢复订阅")); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+            if (referencedNodeIds is { Count: > 0 })
+            {
+                var restored = previous.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+                if (records[index].Nodes.Any(n => referencedNodeIds.Contains(n.Id) && !restored.Contains(n.Id)))
+                    throw new InvalidOperationException(L.T("请先调整引用新节点的应用规则或代理链，再撤销更新"));
+            }
+            records[index] = previous;
+            SaveUnsafe(records);
+            ForgetUndo(undo.Id);
+            return previous;
+        }
+    }
+
+    private static bool SameProfile(SubscriptionRecord a, SubscriptionRecord b) =>
+        a.Id == b.Id && a.UpdatedAt.EqualsExact(b.UpdatedAt) && a.Name == b.Name &&
+        a.Source == b.Source && a.Payload == b.Payload && a.ProviderYaml == b.ProviderYaml &&
+        a.Nodes.Select(n => (n.Id, n.RawName, n.Name, n.Protocol, n.Index))
+            .SequenceEqual(b.Nodes.Select(n => (n.Id, n.RawName, n.Name, n.Protocol, n.Index)));
+
+    private static byte[] Fingerprint(SubscriptionRecord record)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions);
+        try { return SHA256.HashData(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private void ForgetUndo(string id)
+    {
+        if (_undo is not { } undo || undo.Id != id) return;
+        CryptographicOperations.ZeroMemory(undo.Previous);
+        _undo = null;
     }
 
     private List<SubscriptionRecord> ListUnsafe()

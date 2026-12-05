@@ -70,4 +70,89 @@ public sealed class SubscriptionReviewTests
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
+
+    [Fact]
+    public void UndoRestoresExactRecordAndIsSingleUseAndSessionLocal()
+    {
+        using var temp = new VaultFixture();
+        var initial = Record("first"); var updated = Record("changed");
+        temp.Vault.Upsert(initial); temp.Vault.ReplaceReviewed(initial, updated);
+        Assert.Null(temp.Reopen().UndoableId);
+        Assert.Equal("test", temp.Vault.UndoableId);
+        var restored = temp.Vault.UndoReviewed(updated);
+        Assert.Equal(initial.Payload, restored.Payload);
+        Assert.Equal(initial.UpdatedAt, Assert.Single(temp.Reopen().List()).UpdatedAt);
+        Assert.Null(temp.Vault.UndoableId);
+        Assert.Throws<InvalidOperationException>(() => temp.Vault.UndoReviewed(updated));
+        Assert.Single(Directory.EnumerateFiles(temp.Dir)); // no backup, plaintext or otherwise
+    }
+
+    [Fact]
+    public void UndoDoesNotRevertUnrelatedImportsAndRejectsStalePreview()
+    {
+        using var temp = new VaultFixture();
+        var initial = Record("first"); var updated = Record("changed");
+        temp.Vault.Upsert(initial); temp.Vault.ReplaceReviewed(initial, updated);
+        var extra = new SubscriptionRecord { Id = "other", Name = "Other", Source = "local", Payload = "x", ProviderYaml = "x" };
+        temp.Vault.Merge([extra]);
+        Assert.Throws<InvalidOperationException>(() => temp.Vault.UndoReviewed(initial));
+        Assert.Equal("test", temp.Vault.UndoableId); // stale dialog is not a reason to discard the current snapshot
+        temp.Vault.UndoReviewed(updated);
+        Assert.Equal(new [] { "first", "x" }, temp.Vault.List().Select(r => r.Payload));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoNeverOverwritesANewerExternalUpdateOrResurrectsRemoval(bool delete)
+    {
+        using var temp = new VaultFixture();
+        var initial = Record("first"); var updated = Record("changed");
+        temp.Vault.Upsert(initial); temp.Vault.ReplaceReviewed(initial, updated);
+        if (delete) temp.Reopen().Remove("test"); else temp.Reopen().Upsert(Record("newer"));
+        Assert.Throws<InvalidOperationException>(() => temp.Vault.UndoReviewed(updated));
+        Assert.Null(temp.Vault.UndoableId);
+        if (delete) Assert.Empty(temp.Vault.List()); else Assert.Equal("newer", Assert.Single(temp.Vault.List()).Payload);
+    }
+
+    [Fact]
+    public void NewReviewedReplacementReplacesOnlyUndoSlotAndDeleteClearsIt()
+    {
+        using var temp = new VaultFixture();
+        var a = Record("a"); var b = Record("b"); var c = Record("c");
+        temp.Vault.Upsert(a); temp.Vault.ReplaceReviewed(a, b); temp.Vault.ReplaceReviewed(b, c);
+        Assert.Equal("b", temp.Vault.UndoReviewed(c).Payload);
+        temp.Vault.ReplaceReviewed(b, c);
+        temp.Vault.Remove(c.Id);
+        Assert.Null(temp.Vault.UndoableId);
+    }
+
+    [Fact]
+    public void RegionHintSkipsMalformedSurrogatesAndFindsLaterValidFlag()
+    {
+        Assert.Equal("", NodeRegion.Code("\uD800x\udc00y", "Unknown"));
+        Assert.Equal("JP", NodeRegion.Code("\uD800x🇯🇵", "Unknown"));
+        Assert.Equal("US", NodeRegion.Code("🇺\uD800", "US"));
+    }
+
+    [Fact]
+    public void UndoCannotBreakNewlyReferencedFixedNodeButMayRepairAlreadyMissingReference()
+    {
+        using var temp = new VaultFixture();
+        var a = Record("a"); var b = Record("b");
+        b.Nodes.Add(new() { Id = "new", Name = "Test", Protocol = "ss" });
+        temp.Vault.Upsert(a); temp.Vault.ReplaceReviewed(a,b);
+        Assert.Throws<InvalidOperationException>(() => temp.Vault.UndoReviewed(b, new HashSet<string> { "new" }));
+        Assert.Equal("b", Assert.Single(temp.Vault.List()).Payload);
+        Assert.Equal("a", temp.Vault.UndoReviewed(b, new HashSet<string> { "missing" }).Payload);
+    }
+
+    private sealed class VaultFixture : IDisposable
+    {
+        internal readonly string Dir = Path.Combine(Path.GetTempPath(), "weave-undo-" + Guid.NewGuid().ToString("N"));
+        internal readonly SubscriptionVault Vault;
+        internal VaultFixture() => Vault = Reopen();
+        internal SubscriptionVault Reopen() => new(Path.Combine(Dir, "profiles.bin"), new TestProtector());
+        public void Dispose() { if (Directory.Exists(Dir)) Directory.Delete(Dir, true); }
+    }
 }

@@ -85,9 +85,9 @@ public static class NodeRegion
     {
         for (var i = 0; i + 1 < rawName.Length; i++)
         {
-            if (!char.IsHighSurrogate(rawName[i]) || i + 3 >= rawName.Length) continue;
+            if (i + 3 >= rawName.Length || !char.IsSurrogatePair(rawName, i)) continue;
             var first = char.ConvertToUtf32(rawName[i], rawName[i + 1]);
-            if (!char.IsHighSurrogate(rawName[i + 2])) continue;
+            if (!char.IsSurrogatePair(rawName, i + 2)) continue;
             var second = char.ConvertToUtf32(rawName[i + 2], rawName[i + 3]);
             if (first is >= 0x1F1E6 and <= 0x1F1FF && second is >= 0x1F1E6 and <= 0x1F1FF)
                 return new string(new[] { (char)('A' + first - 0x1F1E6), (char)('A' + second - 0x1F1E6) });

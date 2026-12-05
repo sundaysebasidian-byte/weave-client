@@ -1,0 +1,175 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+namespace Weave.Windows.Core.Tests;
+
+public sealed class ConnectionInspectorTests
+{
+    private static RuntimeBundle Bundle() => new() { Directory = "", ConfigPath = "", MixedPort = 1, ControllerPort = 2, ControllerSecret = "test-secret" };
+    private sealed class Handler(Func<HttpRequestMessage,HttpResponseMessage> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token)
+        {
+            Assert.Equal("127.0.0.1", req.RequestUri!.Host);
+            Assert.Equal("Bearer test-secret", req.Headers.Authorization!.ToString());
+            return Task.FromResult(send(req));
+        }
+    }
+    private static object Row(Guid id, string host = "example.com") => new {id,metadata = new {
+        host,network="tcp",destinationIP="192.0.2.4",sourceIP="10.0.0.3",processPath="C:/Users/Private/agent.exe" },
+        rule="DomainSuffix",download=234,upload=12,rulePayload="private-suffix" };
+    private static HttpResponseMessage Listing(IEnumerable<object> entries) => new(HttpStatusCode.OK) {
+        Content = new StringContent(JsonSerializer.Serialize(new {connections=entries})) };
+
+    [Fact]
+    public async Task ListingOmitsPrivateMetadataAndRestrictsActionsToThisSnapshot()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var calls=new List<string>(); var count=0;
+        using var c=new MihomoController(Bundle(),new Handler(req =>
+        {
+            calls.Add(req.Method+" "+req.RequestUri!.AbsolutePath);
+            return req.Method == HttpMethod.Delete ? new(HttpStatusCode.NoContent) :
+                Listing(count++ == 0 ? [Row(a)] : [Row(b,"https://example.com/user?token=secret")]);
+        }));
+        await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(a,default));
+        var first=await c.ListConnectionsAsync(default);
+        Assert.Equal(new LiveConnection(a,"example.com","TCP","DomainSuffix",234,12),Assert.Single(first.Rows));
+        var wire=JsonSerializer.Serialize(first); Assert.DoesNotContain("10.0.0.3",wire); Assert.DoesNotContain("Private",wire); Assert.DoesNotContain("private-suffix",wire);
+        Assert.Equal("192.0.2.4",Assert.Single((await c.ListConnectionsAsync(default)).Rows).Host);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(a,default));
+        await c.CloseConnectionAsync(b,default);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(b,default));
+        Assert.Equal(["GET /connections","GET /connections",$"DELETE /connections/{b:D}"], calls);
+    }
+
+    [Fact]
+    public async Task SnapshotBoundsVisibleRowsAndNeverClosesHiddenSessions()
+    {
+        var ids=Enumerable.Range(0,101).Select(_=>Guid.NewGuid()).ToArray();
+        using var c=new MihomoController(Bundle(),new Handler(_=>Listing(ids.Select(id=>Row(id)))));
+        var snapshot=await c.ListConnectionsAsync(default);
+        Assert.Equal(101,snapshot.Total);Assert.Equal(100,snapshot.Rows.Length);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(ids[^1],default));
+    }
+
+    [Fact]
+    public async Task ExpiredConnectionIsAnIdempotentCloseAndDoesNotStopCore()
+    {
+        var id=Guid.NewGuid();
+        using var c=new MihomoController(Bundle(),new Handler(req=>req.Method==HttpMethod.Get ? Listing([Row(id)]) : new(HttpStatusCode.NotFound)));
+        await c.ListConnectionsAsync(default);await c.CloseConnectionAsync(id,default);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(id,default));
+    }
+
+    [Fact]
+    public async Task CompatibleBrokerFramesRemainReadableByOlderClientsAndServices()
+    {
+        using var wire=new MemoryStream();
+        await BrokerWire.WriteAsync(wire,new BrokerReply(8,Ready:true),default);
+        Assert.DoesNotContain("connections",Encoding.UTF8.GetString(wire.ToArray()));
+        wire.SetLength(0);
+        var id=Guid.NewGuid();await BrokerWire.WriteAsync<BrokerRequest>(wire,new BrokerCloseConnection(3,id),default);
+        wire.Position=0;
+        Assert.Equal(new BrokerCloseConnection(3,id),await BrokerWire.ReadAsync<BrokerRequest>(wire,default));
+    }
+}
+
+public sealed class SessionEventJournalTests
+{
+    [Fact]
+    public void NeverRecordsUnknownTextAndKeepsOnlyRecentTransitions()
+    {
+        var journal = new SessionEventJournal();
+        journal.Record("error at private.example?token=sensitive");
+        Assert.Empty(journal.Latest());
+        for (var i=0;i<100;i++) { journal.Record("正在核验网络");journal.Record("未连接");journal.Record("未连接"); }
+        var snapshot=journal.Latest();
+        Assert.Equal(64,snapshot.Count);Assert.Equal("未连接",snapshot[0].MessageKey);
+        Assert.Equal(32,snapshot.Count(x=>x.MessageKey=="未连接"));
+        journal.Clear();Assert.Empty(journal.Latest());Assert.Equal(64,snapshot.Count);
+        journal.Record("未连接");Assert.Single(journal.Latest());
+    }
+}
+
+[Collection("Native data path")]
+public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    [Fact]
+    public async Task CloseOneRealLocalConnectionDoesNotDropTheSiblingOrStopMihomo()
+    {
+        var core = Environment.GetEnvironmentVariable("WEAVE_TEST_CORE");
+        if (string.IsNullOrEmpty(core)) return;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        var token = stop.Token;
+        using var upstream = new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+        upstream.Start();
+        var port = ((IPEndPoint)upstream.LocalEndpoint).Port;
+        var folder = Path.Combine(Path.GetTempPath(), $"weave-list-test-{Guid.NewGuid():N}");
+        var coreLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        try
+        {
+            var bundle = new MihomoConfigBuilder().Build([], [], null, null, new() { RoutingMode=RoutingMode.Direct, EnableTun=false, Ipv6Enabled=false },folder);
+            output.WriteLine($"Fixture local ports: mixed={bundle.MixedPort}, controller={bundle.ControllerPort}, tunnel={bundle.ReadinessListenPort}, upstream={port}");
+            await using var process = new MihomoProcess(core) { TestLogObserver = line => {
+                coreLog.Enqueue(line.Length > 1024 ? line[..1024] : line);
+                while (coreLog.Count > 24) coreLog.TryDequeue(out _);
+            } };
+            await process.StartAsync(bundle, token);
+            async Task<System.Net.Sockets.TcpClient> OpenAsync()
+            {
+                var proxy = new System.Net.Sockets.TcpClient();
+                try
+                {
+                    await proxy.ConnectAsync(IPAddress.Loopback,bundle.MixedPort,token);
+                    using var header = new MemoryStream();
+                    var stream=proxy.GetStream();
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),token);
+                    var bytes=new byte[256];
+                    while (!Encoding.ASCII.GetString(header.ToArray()).EndsWith("\r\n\r\n",StringComparison.Ordinal))
+                    {
+                        var n=await stream.ReadAsync(bytes,token);
+                        if(n==0 || header.Length+n>4096) throw new IOException("Bad loopback CONNECT response");
+                        header.Write(bytes,0,n);
+                    }
+                    Assert.StartsWith("HTTP/1.1 200",Encoding.ASCII.GetString(header.ToArray()));
+                    return proxy;
+                }
+                catch { proxy.Dispose(); throw; }
+            }
+            async Task<ConnectionSnapshot> Until(Func<ConnectionSnapshot,bool> when)
+            {
+                while (true)
+                {
+                    var snapshot=await process.ListConnectionsAsync(token);
+                    if(when(snapshot)) return snapshot;
+                    await Task.Delay(35,token);
+                }
+            }
+            using var a=await OpenAsync();
+            // The core dials lazily after the first byte on a CONNECT stream.
+            await a.GetStream().WriteAsync("A"u8.ToArray(),token);
+            using var srvA=await upstream.AcceptTcpClientAsync(token);
+            var initial=await Until(x=>x.Rows.Any(row=>row.Network=="TCP"));
+            var selected=initial.Rows.First(row=>row.Network=="TCP").Id;
+            using var b=await OpenAsync();
+            await b.GetStream().WriteAsync("B"u8.ToArray(),token);
+            using var srvB=await upstream.AcceptTcpClientAsync(token);
+            await Until(x=>x.Rows.Count(row=>row.Network=="TCP")>=2);
+            await process.CloseConnectionAsync(selected,token);
+            var state=await Until(x=>x.Rows.All(row=>row.Id!=selected));
+            Assert.NotEmpty(state.Rows);
+            await srvB.GetStream().WriteAsync("Z"u8.ToArray(),token);
+            var response=new byte[1];await b.GetStream().ReadExactlyAsync(response,token);
+            Assert.Equal((byte)'Z',response[0]);Assert.True(process.IsReady);
+        }
+        catch
+        {
+            // Generated local fixture only; no imported profile, machine settings or user secrets.
+            output.WriteLine("Synthetic fixture core diagnostics:\n" + string.Join("\n", coreLog));
+            throw;
+        }
+        finally { await NativeSessionCleanup.DeleteAsync(folder); }
+    }
+}

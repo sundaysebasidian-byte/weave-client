@@ -12,6 +12,8 @@ namespace Weave.Windows.Core;
 [JsonDerivedType(typeof(BrokerResolve), "resolve")]
 [JsonDerivedType(typeof(BrokerProbe), "probe")]
 [JsonDerivedType(typeof(BrokerTraffic), "traffic")]
+[JsonDerivedType(typeof(BrokerConnections), "connections")]
+[JsonDerivedType(typeof(BrokerCloseConnection), "close-connection")]
 public abstract record BrokerRequest(long Id);
 public sealed record BrokerStart(long Id, BrokerProfile Profile) : BrokerRequest(Id);
 public sealed record BrokerStop(long Id) : BrokerRequest(Id);
@@ -19,8 +21,11 @@ public sealed record BrokerStatus(long Id) : BrokerRequest(Id);
 public sealed record BrokerResolve(long Id, string Host) : BrokerRequest(Id);
 public sealed record BrokerProbe(long Id, string NodeName) : BrokerRequest(Id);
 public sealed record BrokerTraffic(long Id) : BrokerRequest(Id);
+public sealed record BrokerConnections(long Id) : BrokerRequest(Id);
+public sealed record BrokerCloseConnection(long Id, Guid ConnectionId) : BrokerRequest(Id);
 public sealed record BrokerReply(long Id, string? Error = null, BrokerRuntimeInfo? Runtime = null,
-    string[]? Addresses = null, int? Delay = null, long? Down = null, long? Up = null, bool? Ready = null);
+    string[]? Addresses = null, int? Delay = null, long? Down = null, long? Up = null, bool? Ready = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConnectionSnapshot? Connections = null);
 
 public static class BrokerWire
 {

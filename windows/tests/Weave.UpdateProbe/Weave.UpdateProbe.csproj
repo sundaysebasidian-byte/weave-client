@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+  <ItemGroup><Compile Include="../../src/Weave.Windows.Core/WindowsUpdate.cs" Link="WindowsUpdate.cs" /><Compile Include="../../src/Weave.Windows.Core/UpdateFiles.cs" Link="UpdateFiles.cs" /></ItemGroup>
+</Project>

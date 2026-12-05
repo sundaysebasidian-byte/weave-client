@@ -14,7 +14,6 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private readonly WindowsSystemProxy _systemProxy;
     private MihomoProcess? _process;
     private BrokerClient? _broker;
-    private RuntimeBundle? _activeBundle;
     private RuntimeSession? _runtimeSession;
     private volatile bool _runtimeCleanupPending;
     public ConnectionEndpoint? ActiveConnection { get; private set; }
@@ -73,8 +72,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         Status = "未连接";
     }
 
+    public SessionEventJournal SessionEvents { get; } = new();
     private volatile string _status = "未连接";
-    public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set => _status = value; }
+    public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
     public async Task LoadAsync(CancellationToken token = default)
@@ -179,18 +179,24 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
-        var nodes = parsed.Nodes.Select(node => new ProxyNode
-        {
-            Id = existing.Nodes.FirstOrDefault(old => old.RawName == node.RawName && old.Protocol == node.Protocol)?.Id ?? node.Id,
-            Name = node.Name, RawName = node.RawName, Protocol = node.Protocol, Index = node.Index,
-        }).ToList();
-        var updated = new SubscriptionRecord { Id = existing.Id, Name = parsed.Name, Source = parsed.Source,
-            Payload = parsed.Payload, ProviderYaml = parsed.ProviderYaml, Nodes = nodes };
+        var updated = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
         if (!await confirm(existing, updated)) return false;
         token.ThrowIfCancellationRequested();
         await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
         ReplaceInCollection(updated);
         return true;
+    }
+
+    public string? UndoableSubscriptionId => _vault.UndoableId;
+
+    public async Task<SubscriptionRecord> UndoSubscriptionAsync(SubscriptionRecord expected, CancellationToken token)
+    {
+        var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
+            .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
+        if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
+        var restored = await Task.Run(() => _vault.UndoReviewed(expected, referenced), token);
+        ReplaceInCollection(restored);
+        return restored;
     }
 
     public async Task AddOrReplaceRouteAsync(WindowsAppRoute route)
@@ -300,7 +306,6 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     _runtimeSession = RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions"));
                     var bundle = await Task.Run(() => _configBuilder.Build(subscriptions, routes, subscriptionId, nodeId,
                         options, _runtimeSession.DirectoryPath), cancellationToken);
-                    _activeBundle = bundle;
                     var process = new MihomoProcess(executable);
                     _process = process;
                     process.Exited += (_, _) => { if (ReferenceEquals(_process, process)) CoreExited(); };
@@ -398,21 +403,48 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async Task<int?> ProbeNodeAsync(ConnectionEndpoint expected, string nodeName, CancellationToken token)
     {
         var broker = _broker;
-        var bundle = _activeBundle;
+        var process = _process;
         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected) throw new IOException(L.T("当前连接已失效，请重新连接"));
         if (broker is not null) return await broker.ProbeNodeAsync(nodeName, token).ConfigureAwait(false);
-        using var controller = new MihomoController(bundle ?? throw new IOException(L.T("当前连接已失效，请重新连接")));
-        return await controller.ProbeNodeAsync(nodeName, token).ConfigureAwait(false);
+        var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
+        try { return await core.ProbeNodeAsync(nodeName, token).ConfigureAwait(false); }
+        catch (ObjectDisposedException ex) { throw new IOException(L.T("当前连接已失效，请重新连接"), ex); }
     }
 
     public async Task<(long Down, long Up)> ReadTrafficAsync(ConnectionEndpoint expected, CancellationToken token)
     {
         var broker = _broker;
-        var bundle = _activeBundle;
+        var process = _process;
         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected) throw new IOException(L.T("当前连接已失效，请重新连接"));
         if (broker is not null) return await broker.ReadTrafficAsync(token).ConfigureAwait(false);
-        using var controller = new MihomoController(bundle ?? throw new IOException(L.T("当前连接已失效，请重新连接")));
-        return await controller.ReadTrafficAsync(token).ConfigureAwait(false);
+        var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
+        return await core.ReadTrafficAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token)
+    {
+        var broker = _broker;
+        var process = _process;
+        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
+            throw new IOException(L.T("当前连接已失效，请重新连接"));
+        var snapshot = broker is null ? await process!.ListConnectionsAsync(token).ConfigureAwait(false)
+            : await broker.ListConnectionsAsync(token).ConfigureAwait(false);
+        if (!ReferenceEquals(expected, ActiveConnection)) throw new IOException(L.T("当前连接已失效，请重新连接"));
+        return snapshot;
+    }
+
+    public async Task CloseConnectionAsync(ConnectionEndpoint expected, Guid id, CancellationToken token)
+    {
+        await _connectionGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected)
+                throw new IOException(L.T("当前连接已失效，请重新连接"));
+            if (_broker is { } broker) await broker.CloseConnectionAsync(id, token).ConfigureAwait(false);
+            else if (_process is { } process) await process.CloseConnectionAsync(id, token).ConfigureAwait(false);
+            else throw new IOException(L.T("当前连接已失效，请重新连接"));
+        }
+        finally { _connectionGate.Release(); }
     }
 
     public void InvalidateNetworkEvidence()
@@ -454,7 +486,6 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private async Task CleanupRuntimeAsync()
     {
-        _activeBundle = null;
         var session = _runtimeSession;
         _runtimeSession = null;
         if (session is null) return;
@@ -471,14 +502,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id || (item.Source == record.Source &&
             (record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || item.Name == record.Name)));
         if (old is null) return record;
-        var nodes = record.Nodes.Select(node =>
-        {
-            var previous = old.Nodes.FirstOrDefault(item => item.RawName == node.RawName && item.Protocol == node.Protocol);
-            return new ProxyNode { Id = previous?.Id ?? node.Id, Name = node.Name, RawName = node.RawName,
-                Protocol = node.Protocol, Index = node.Index };
-        }).ToList();
-        return new SubscriptionRecord { Id = old.Id, Name = record.Name, Source = record.Source, Payload = record.Payload,
-            ProviderYaml = record.ProviderYaml, Nodes = nodes, UpdatedAt = record.UpdatedAt };
+        return SubscriptionReconciliation.PreserveNodeIds(old, record);
     }
 
     private static string? FindMihomo()

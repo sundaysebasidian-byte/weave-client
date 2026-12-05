@@ -46,7 +46,7 @@
         <Grid x:Name="TitleBarContent" Margin="0,0,150,0">
             <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                 <Image Width="18" Height="18" AutomationProperties.AccessibilityView="Raw"><Image.Source><BitmapImage UriSource="ms-appx:///Assets/Weave.png" DecodePixelWidth="18" DecodePixelType="Logical"/></Image.Source></Image>
-                <TextBlock Text="Weave" FontSize="12"/>
+                <TextBlock Text="Weave" FontFamily="{StaticResource WeaveTitleFont}" FontSize="13" FontWeight="SemiBold" CharacterSpacing="10" VerticalAlignment="Center"/>
             </StackPanel>
             <Border x:Name="StatusPill" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="13" Height="26" Padding="13,0" BorderThickness="1" BorderBrush="{ThemeResource WeaveTileStrokeBrush}" Background="{ThemeResource WeaveTileBrush}" IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -65,19 +65,23 @@
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <ScrollViewer x:Name="SidebarNavigationScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
                 <StackPanel x:Name="NavigationItems" Spacing="6" HorizontalAlignment="Center">
-                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding Connect, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Connect, Source={StaticResource UiText}}">
-                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE80F;" FontSize="19"/><TextBlock x:Name="NavLabel0" Style="{StaticResource NavLabel}" Text="{Binding Connect, Source={StaticResource UiText}}"/></StackPanel>
+                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverview, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
+                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE80F;" FontSize="19"/><TextBlock x:Name="NavLabel0" Style="{StaticResource NavLabel}" Text="{Binding NavOverview, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
-                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8F1;" FontSize="19"/><TextBlock x:Name="NavLabel1" Style="{StaticResource NavLabel}" Text="{Binding NavLibrary, Source={StaticResource UiText}}"/></StackPanel>
+                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding Routing, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
+                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8AB;" FontSize="19"/><TextBlock x:Name="NavLabel2" Style="{StaticResource NavLabel}" Text="{Binding NavRoutes, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding Routing, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
-                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8AB;" FontSize="19"/><TextBlock x:Name="NavLabel2" Style="{StaticResource NavLabel}" Text="{Binding NavRouting, Source={StaticResource UiText}}"/></StackPanel>
+                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
+                        <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8F1;" FontSize="19"/><TextBlock x:Name="NavLabel1" Style="{StaticResource NavLabel}" Text="{Binding NavSubscriptionShort, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding NetworkPrivacy, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding Settings, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
+                    <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="19"/><TextBlock x:Name="NavLabel3" Style="{StaticResource NavLabel}" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
+                </RadioButton>
+                    <Border Height="1" Margin="8,3" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Opacity="0.65" IsHitTestVisible="False"/>
+                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacy, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xEA18;" FontSize="19"/><TextBlock x:Name="NavLabel4" Style="{StaticResource NavLabel}" Text="{Binding NavPrivacy, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding DeviceSync, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding DeviceSync, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE895;" FontSize="19"/><TextBlock x:Name="NavLabel5" Style="{StaticResource NavLabel}" Text="{Binding NavSync, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                 </StackPanel>
@@ -86,9 +90,6 @@
                 <Button x:Name="ThemeToggleButton" Style="{StaticResource IconButton}" Click="ThemeToggle_Click" ToolTipService.ToolTip="{Binding ToggleLightDark, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ToggleLightDark, Source={StaticResource UiText}}">
                     <FontIcon x:Name="ThemeToggleGlyph" Glyph="&#xE708;" FontSize="15"/>
                 </Button>
-                <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding Settings, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
-                    <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="19"/><TextBlock x:Name="NavLabel3" Style="{StaticResource NavLabel}" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
-                </RadioButton>
             </StackPanel>
         </Grid>
 
@@ -189,7 +190,7 @@
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid ColumnSpacing="6" Margin="0,0,8,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding ExitLabel, Source={StaticResource UiText}}"/>
+                                        <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Text="{Binding ExitLabel, Source={StaticResource UiText}}"/>
                                         <ComboBox x:Name="SubscriptionComboBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="150" MaxWidth="240" MinHeight="30" Margin="12,0,0,0" Padding="10,2" BorderThickness="0" Background="Transparent" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="SubscriptionComboBox_SelectionChanged" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}"/>
                                         <Button x:Name="QuickTestButton" Grid.Column="2" Style="{StaticResource IconButton}" Click="TestNodes_Click" ToolTipService.ToolTip="{Binding TestNodes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding TestNodes, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE945;" FontSize="14"/></Button>
                                         <Button Grid.Column="3" Style="{StaticResource IconButton}" Tag="1" Click="Navigate_Click" ToolTipService.ToolTip="{Binding ManageSubscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ManageSubscriptions, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button>
@@ -298,7 +299,7 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid Margin="10,0,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
+                                    <TextBlock Style="{StaticResource SubtitleText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
                                     <Button x:Name="AddSubscriptionButton" Grid.Column="1" Style="{StaticResource IconButton}" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
                                 </Grid>
                                 <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="0" Margin="4,0,0,0">
@@ -312,6 +313,7 @@
                                     <FlyoutBase.AttachedFlyout>
                                         <MenuFlyout x:Name="LibraryMenu">
                                             <MenuFlyoutItem Text="{Binding Refresh, Source={StaticResource UiText}}" Click="RefreshSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="{Binding UndoSubscriptionRefresh, Source={StaticResource UiText}}" Click="UndoSubscriptionRefresh_Click"/>
                                             <MenuFlyoutItem Text="{Binding Edit, Source={StaticResource UiText}}" Click="EditSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding Export, Source={StaticResource UiText}}" Click="ExportSubscriptions_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE896;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding SendToPhone, Source={StaticResource UiText}}" Click="ShareLan_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE724;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
@@ -417,7 +419,7 @@
                     <ContentControl x:Name="RoutesPanel" Style="{StaticResource GlassCard}" Visibility="Collapsed">
                         <StackPanel Spacing="16">
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <TextBlock Text="{Binding AppRouting, Source={StaticResource UiText}}" Style="{StaticResource SubtitleText}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding AppRouting, Source={StaticResource UiText}}" Style="{StaticResource SubtitleText}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
                                 <Button Style="{StaticResource InfoButton}" Content="&#xE946;" ToolTipService.ToolTip="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}"/>
                             </StackPanel>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
@@ -458,7 +460,7 @@
                             <StackPanel Padding="26,22,16,10" Spacing="18">
                                 <Grid Margin="0,0,10,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Appearance, Source={StaticResource UiText}}"/>
+                                    <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Text="{Binding Appearance, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                                     <Border Grid.Column="1" Style="{StaticResource SegmentTrack}">
                                         <ListView x:Name="ModeSelector" Style="{StaticResource SegmentedList}" SelectionChanged="ModeSelector_SelectionChanged" AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}"></ListView>
                                     </Border>
@@ -480,7 +482,7 @@
                         <StackPanel Spacing="12" local:ResponsiveGrid.Weight="1">
                             <ContentControl x:Name="BehaviorCard" Style="{StaticResource Tile}">
                                 <StackPanel Padding="24,16,20,6">
-                                    <TextBlock Style="{StaticResource MicroText}" Margin="0,0,0,2" Text="{Binding Behavior, Source={StaticResource UiText}}"/>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Margin="0,0,0,2" Text="{Binding Behavior, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                                     <Grid Height="50" ColumnSpacing="14" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,0,0,1">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE8BB;" FontSize="13" Foreground="{ThemeResource WeaveMutedBrush}"/>
@@ -493,13 +495,17 @@
                                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding Language, Source={StaticResource UiText}}"/>
                                         <Border Grid.Column="2" Style="{StaticResource SegmentTrack}"><ListView x:Name="LanguageSelector" Style="{StaticResource SegmentedList}" SelectionChanged="LanguageSelector_SelectionChanged" AutomationProperties.Name="{Binding Language, Source={StaticResource UiText}}"><x:String>简体中文</x:String><x:String>English</x:String></ListView></Border>
                                     </Grid>
+                                    <Button Content="{Binding CheckWindowsUpdates, Source={StaticResource UiText}}" Click="WindowsUpdate_Click" Margin="0,4,0,4"/>
+
+                                    <Button AutomationProperties.AutomationId="OpenConnections" Content="{Binding LiveConnectionsEntry, Source={StaticResource UiText}}" Click="OpenConnections_Click" Margin="0,4,0,4"/>
+                                    <Button AutomationProperties.AutomationId="OpenSessionEvents" Content="{Binding SessionEventsEntry, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" Margin="0,4,0,4"/>
                                     <TextBlock Margin="0,0,0,6" Text="{Binding TrayCloseNotice, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                 </StackPanel>
                             </ContentControl>
 
                             <ContentControl x:Name="NetworkSettingsCard" Style="{StaticResource Tile}">
                                 <StackPanel Padding="24,16,20,12">
-                                    <TextBlock Style="{StaticResource MicroText}" Margin="0,0,0,2" Text="{Binding NetworkSettings, Source={StaticResource UiText}}"/>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Margin="0,0,0,2" Text="{Binding NetworkSettings, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                                     <Grid Height="50" ColumnSpacing="14" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,0,0,1">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xF003;" FontSize="16" Foreground="{ThemeResource WeaveMutedBrush}"/>
@@ -530,7 +536,7 @@
 
                             <ContentControl x:Name="PrivacySettingsCard" Style="{StaticResource Tile}">
                                 <StackPanel Padding="24,16,24,18" Spacing="10">
-                                    <TextBlock Style="{StaticResource MicroText}" Text="{Binding PrivacyBoundaries, Source={StaticResource UiText}}"/>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding PrivacyBoundaries, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                                     <TextBlock Text="{Binding SubscriptionsAreEncryptedWithWindowsDPAPIEncrypted, Source={StaticResource UiText}}" Style="{StaticResource SecondaryText}"/>
                                     <TextBlock Text="{Binding NetworkSettingsApplyOnTheNextConnection, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                 </StackPanel>

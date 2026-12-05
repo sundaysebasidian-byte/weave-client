@@ -43,7 +43,7 @@ public sealed partial class MainWindow : Window
     private DateTimeOffset? _diagnosticsMeasuredAt;
     private readonly string _themePath = Path.Combine(AppPaths.DataRoot, "appearance.txt");
     // Ctrl+1..6 follow the sidebar order, not the page numbers.
-    private static readonly string[] AcceleratorPages = { "0", "1", "2", "4", "5", "3" };
+    private static readonly string[] AcceleratorPages = { "0", "2", "1", "3", "4", "5" };
     // AdaptiveTrigger in MainWindow.xaml switches to the compact layout below this many effective pixels of client width.
     // The preview window's outer width includes ~16 px of frame, so 640 lands at ~624 and stays under the threshold.
     private const double CompactLayoutThreshold = 720;

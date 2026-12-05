@@ -11,7 +11,6 @@ internal sealed class WindowsSystemProxy
     private readonly string _backupPath;
     private readonly object _gate = new();
     private const string OwnedBypass = "<local>;localhost;127.*;10.*;192.168.*";
-    private sealed record Backup(int Enabled, string? Server, string? Bypass, string OwnedServer);
     public WindowsSystemProxy(string directory) => _backupPath = Path.Combine(directory, "system-proxy-backup.bin");
     public void Enable(int port)
     {
@@ -22,7 +21,7 @@ internal sealed class WindowsSystemProxy
         if (!string.IsNullOrWhiteSpace(key.GetValue("AutoConfigURL") as string))
             throw new InvalidOperationException(L.T("W-P01：Windows 自动代理脚本可能覆盖浏览器出口。请先在 Windows 代理设置中关闭脚本后重连；Weave 未修改该脚本。"));
         var server = $"127.0.0.1:{port}";
-        var old = new Backup(Convert.ToInt32(key.GetValue("ProxyEnable", 0)), key.GetValue("ProxyServer") as string, key.GetValue("ProxyOverride") as string, server);
+        var old = new ProxyRegistryBackup(key.GetValue("ProxyEnable") is int enabled ? enabled : null, key.GetValue("ProxyServer") as string, key.GetValue("ProxyOverride") as string, server);
         Directory.CreateDirectory(Path.GetDirectoryName(_backupPath)!);
         var plain = JsonSerializer.SerializeToUtf8Bytes(old);
         try { AtomicFile.WriteAllBytes(_backupPath, new WindowsDpapiProtector().Protect(plain)); }
@@ -42,18 +41,16 @@ internal sealed class WindowsSystemProxy
         {
         if (!File.Exists(_backupPath)) return;
         var plain = new WindowsDpapiProtector().Unprotect(File.ReadAllBytes(_backupPath));
-        Backup? backup;
-        try { backup = JsonSerializer.Deserialize<Backup>(plain); }
+        ProxyRegistryBackup? backup;
+        try { backup = JsonSerializer.Deserialize<ProxyRegistryBackup>(plain); }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
         if (backup is null) throw new InvalidDataException(L.T("系统代理恢复记录无效"));
         using var key = Registry.CurrentUser.OpenSubKey(RegistryPath, writable: true) ?? throw new IOException(L.T("无法恢复系统代理"));
         // If another client/user changed it, leave their new configuration untouched.
-        if ((key.GetValue("ProxyServer") as string) == backup.OwnedServer)
-        {
-            if (Convert.ToInt32(key.GetValue("ProxyEnable", 0)) == 1) key.SetValue("ProxyEnable", backup.Enabled, RegistryValueKind.DWord);
-            Restore(key, "ProxyServer", backup.Server);
-            if ((key.GetValue("ProxyOverride") as string) == OwnedBypass) Restore(key, "ProxyOverride", backup.Bypass);
-        }
+        ProxyRegistryRecovery.Apply(backup, key.GetValue("ProxyEnable") is int enabled ? enabled : null,
+            key.GetValue("ProxyServer") as string, key.GetValue("ProxyOverride") as string, OwnedBypass,
+            value => { if (value is int flag) key.SetValue("ProxyEnable", flag, RegistryValueKind.DWord); else key.DeleteValue("ProxyEnable", false); },
+            value => Restore(key, "ProxyOverride", value), value => Restore(key, "ProxyServer", value));
         // Keep the encrypted recovery record until Windows confirms the refresh. If a
         // previous attempt restored the values but notification failed, retry notification
         // without overwriting a later owner's settings.
