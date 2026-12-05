@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/latest">下载 Weave Next 最新稳定版 / Download</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/demo/">在线体验 / Try the demo</a> ·
+  <a href="https://sundaysebasidian-byte.github.io/weave-client/guide/">Android 使用指南 / User guide</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/quality-log.html">更新日志 / Changelog</a> ·
   <a href="docs/BUILD_ANDROID.md">构建指南</a> ·
   <a href="PRIVACY.zh-CN.md">隐私说明</a> ·
@@ -22,7 +23,7 @@
 
 *配色展示图，非实机截图。四种极简、四种艺术风；素纸主题采用平整设计。*
 
-[打开交互体验页](https://sundaysebasidian-byte.github.io/weave-client/demo/)，选择节点，试一次连接，再切换到断网场景查看检测结果和连接记录。所有数据均为本地示例，不会建立 VPN，也不会检测你的网络。
+[打开交互体验页](https://sundaysebasidian-byte.github.io/weave-client/demo/)，选择节点、模拟连接，再切换底部标签查看检测与记录。所有数据均为本地示例，不会建立 VPN，也不会检测你的网络。
 
 ## 简洁，不简单
 

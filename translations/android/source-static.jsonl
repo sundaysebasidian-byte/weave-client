@@ -122,7 +122,7 @@
 {"id":"下移","en":"Move down"}
 {"id":"下载","en":"Download"}
 {"id":"下载并保存","en":"Download & save"}
-{"id":"下载并验证","en":"Download and verify"}
+{"id":"下载并安装","en":"Download and install"}
 {"id":"下载或验证失败，未保留安装包。请检查网络后重试。","en":"Download or verification failed. No APK was kept. Check your connection and retry."}
 {"id":"下载测速失败","en":"Download test failed"}
 {"id":"下载测速（最多 1 MiB）","en":"Download test (up to 1 MiB)"}

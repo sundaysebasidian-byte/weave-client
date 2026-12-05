@@ -1,15 +1,8 @@
 package io.weave.client.ui
 
 /** Static copy for the opt-in subscription policy and restore dialogs. */
-internal fun subscriptionPolicyCopy(source: String, tag: String): String? {
-    val row = subscriptionPolicyRows[source] ?: return null
-    val i = when (tag.lowercase().substringBefore('-')) {
-        "zh" -> if (tag.equals("zh-TW", true) || tag.contains("Hant", true)) 1 else return source
-        "en" -> 2; "ja" -> 3; "fr" -> 4; "de" -> 5; "es" -> 6
-        "ko" -> 7; "ar" -> 8; "hi" -> 9; "ru" -> 10; else -> return null
-    }
-    return row[i]
-}
+internal fun subscriptionPolicyCopy(source: String, tag: String): String? =
+    subscriptionPolicyRows.reviewTranslation(source, tag)
 
 private val subscriptionPolicyRows by lazy {
     """

@@ -151,6 +151,13 @@ quality_cases=(
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
+  io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
+  io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt
+  io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider
+  io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
+  io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
+  io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
+  io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess
   io.weave.client.ui.SensitiveClipboardAccessTest#policyDeniedClipboardDoesNotCrashOrReportSuccess
@@ -226,3 +233,6 @@ test -s "$results/connection-actions.png"
 
 "${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
 test -s "$results/link-history.png"
+
+# Run the namespace-isolated provider picker case last; the outer job discards its guest.
+WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"

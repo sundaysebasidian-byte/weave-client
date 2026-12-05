@@ -129,6 +129,33 @@ class RouteReferenceSanitizerTest {
         assertEquals(node.id, result.last().target.nodeId)
     }
 
+    @Test fun groupFallbackUsesIdentityAndPreservesTheBlockedReviewAcrossConfigurationReloads() {
+        for (seed in 0 until 96) {
+            val groupId = "original-$seed"
+            val label = "共享出口"
+            val inputs = listOf(
+                route("scope.a$seed", RouteTarget(RouteKind.GROUP, label, groupId = groupId)),
+                route("scope.b$seed", RouteTarget(RouteKind.DIRECT, "Earlier direct choice")),
+            )
+            val sameDisplayName = mapOf("different-$seed" to label, groupId.uppercase() to label)
+            val absent = RouteReferenceSanitizer.routes(inputs, emptyList(), emptyList(), sameDisplayName)
+            assertEquals(inputs.map { it.packageName }, absent.map { it.packageName })
+            val blocked = absent[0].target
+            assertEquals(RouteKind.BLOCK, blocked.kind)
+            assertEquals(groupId, blocked.groupId)
+            assertEquals("出口已失效，请重新选择", blocked.label)
+            assertEquals(RouteKind.DIRECT, absent[1].target.kind)
+            for (groups in listOf(emptyMap(), sameDisplayName, sameDisplayName + (groupId to label))) {
+                assertEquals(absent, RouteReferenceSanitizer.routes(absent, emptyList(), emptyList(), groups))
+            }
+            // Only the original explicit group reference resolves again, never the converted block.
+            val reselected = RouteReferenceSanitizer.routes(inputs, emptyList(), emptyList(),
+                sameDisplayName + (groupId to "重新选择后的出口"))
+            assertEquals(RouteKind.GROUP, reselected[0].target.kind)
+            assertEquals("重新选择后的出口", reselected[0].target.label)
+        }
+    }
+
     private fun route(packageName: String, target: RouteTarget) = AppRoute(
         packageName = packageName,
         appName = packageName,

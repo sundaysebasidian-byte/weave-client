@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.BuildConfig
+import io.weave.client.ui.update.NextApkAction
 import io.weave.client.ui.update.NextUpdateController
 
 private const val APK_MIME = "application/vnd.android.package-archive"
@@ -104,9 +105,7 @@ internal fun NextUpdateUi(
         }
     }
 
-    if (!visible) return
     val release = controller.release
-    val blocked = controller.busy || pickerOpen || permissionOpen || controller.installSessionId != null
     fun install() {
         pickerError = false
         if (context.packageManager.canRequestPackageInstalls()) {
@@ -128,6 +127,32 @@ internal fun NextUpdateUi(
             permissionOpen = false
         }
     }
+    // A manual choice, not automatic checking, sets verifiedAction. Defer UI launches while
+    // backgrounded; the controller consumes the choice once even across Activity recreation.
+    LaunchedEffect(controller, controller.verifiedAction, controller.busy, lifecycleState, visible, pickerOpen, permissionOpen) {
+        if (!visible || !lifecycleState.isAtLeast(Lifecycle.State.RESUMED) || pickerOpen || permissionOpen)
+            return@LaunchedEffect
+        when (controller.takeVerifiedAction()) {
+            NextApkAction.INSTALL -> install()
+            NextApkAction.SAVE -> if (release != null) {
+                pickerOpen = true
+                try {
+                    saveDocument.launch(release.name)
+                } catch (_: ActivityNotFoundException) {
+                    pickerOpen = false
+                    pickerError = true
+                } catch (_: SecurityException) {
+                    pickerOpen = false
+                    pickerError = true
+                }
+            }
+            null -> Unit
+        }
+    }
+
+    if (!visible) return
+    val blocked = controller.busy || controller.verifiedAction != null || pickerOpen ||
+        permissionOpen || controller.installSessionId != null
     fun dismiss() {
         if (!blocked) {
             if (controller.staged) controller.discard()
@@ -183,32 +208,16 @@ internal fun NextUpdateUi(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (release != null && !controller.staged && !blocked) {
-                    TextButton(
-                        modifier = Modifier.testTag("app-update-download"),
-                        onClick = { pickerError = false; controller.download() },
-                    ) { Text("下载并验证") }
-                }
-                if (release != null && controller.staged && !blocked) {
+                if (release != null && !blocked) {
                     Button(
-                        modifier = Modifier.testTag("app-update-install"),
-                        onClick = ::install,
-                    ) { Text("安装更新") }
+                        modifier = Modifier.testTag(if (controller.staged) "app-update-install" else "app-update-download"),
+                        onClick = { pickerError = false; controller.prepare(NextApkAction.INSTALL) },
+                    ) {
+                        if (controller.staged) Text("安装更新") else Text("下载并安装")
+                    }
                     TextButton(
                         modifier = Modifier.testTag("app-update-save"),
-                        onClick = {
-                            pickerError = false
-                            pickerOpen = true
-                            try {
-                                saveDocument.launch(release.name)
-                            } catch (_: ActivityNotFoundException) {
-                                pickerOpen = false
-                                pickerError = true
-                            } catch (_: SecurityException) {
-                                pickerOpen = false
-                                pickerError = true
-                            }
-                        },
+                        onClick = { pickerError = false; controller.prepare(NextApkAction.SAVE) },
                     ) { Text("保存安装包") }
                 }
             }
@@ -238,7 +247,7 @@ private fun updateStatusText(status: String?): String? = when (status) {
     "STORAGE" -> "无法保存检查时间，未连接 GitHub。"
     "DOWNLOADING" -> "正在下载并验证安装包。"
     "VERIFIED" -> "安装包已验证，可以直接安装。"
-    "INSTALL_PERMISSION" -> "请在系统设置中允许 Weave 安装应用，然后返回点「安装更新」。"
+    "INSTALL_PERMISSION" -> "请在系统设置中允许 Weave 安装应用。"
     "INSTALLING" -> "正在打开系统安装确认。"
     "INSTALL_FAILED" -> "安装未完成。可以重试，或保存安装包后手动安装。"
     "VERIFY_FAILED" -> "下载或验证失败，未保留安装包。请检查网络后重试。"

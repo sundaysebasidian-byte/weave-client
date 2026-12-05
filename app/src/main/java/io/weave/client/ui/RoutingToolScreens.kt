@@ -355,17 +355,20 @@ internal fun CustomGroupsScreen(
     onSave: suspend (String, CustomProxyGroup, CustomProxyGroup?) -> Result<Unit>,
     onDelete: suspend (String, CustomProxyGroup) -> Result<Unit>,
     onDismiss: () -> Unit,
+    runtimeSnapshots: kotlinx.coroutines.flow.StateFlow<io.weave.client.core.vpn.VpnRuntimeSnapshot> = VpnRuntimeState.snapshot,
+    runRecommendation: suspend (android.content.Context, List<CustomProxyGroup>) -> ChainRating? = ::recommendCurrentChains,
 ) {
     val app = LocalContext.current.applicationContext
-    val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+    val runtime by runtimeSnapshots.collectAsStateWithLifecycle()
+    val connected = runtime.state == ConnectionState.CONNECTED
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow
         .collectAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    var comparing by remember(runtime.revision, groups, profileEpoch, resumed) { mutableStateOf(false) }
-    var recommended by remember(runtime.revision, groups, profileEpoch) { mutableStateOf<ChainRating?>(null) }
-    var evaluated by remember(runtime.revision, groups, profileEpoch) { mutableStateOf(false) }
-    LaunchedEffect(comparing, runtime.revision, groups, profileEpoch, resumed) {
-        if (!resumed || !comparing || runtime.state != ConnectionState.CONNECTED) return@LaunchedEffect
-        recommended = recommendCurrentChains(app, groups)
+    var comparing by remember(runtime.revision, connected, groups, profileEpoch, resumed) { mutableStateOf(false) }
+    var recommended by remember(runtime.revision, connected, groups, profileEpoch) { mutableStateOf<ChainRating?>(null) }
+    var evaluated by remember(runtime.revision, connected, groups, profileEpoch) { mutableStateOf(false) }
+    LaunchedEffect(comparing, runtime.revision, connected, groups, profileEpoch, resumed) {
+        if (!resumed || !comparing || !connected) return@LaunchedEffect
+        recommended = runRecommendation(app, groups)
         evaluated = true
         comparing = false
     }
@@ -413,7 +416,7 @@ internal fun CustomGroupsScreen(
             }
             if (groups.any { it.entry != null }) item {
                 TextButton(
-                    enabled = resumed && !comparing && runtime.state == ConnectionState.CONNECTED,
+                    enabled = resumed && !comparing && connected,
                     onClick = { comparing = true },
                 ) { Text(if (comparing) "检测中…" else "当前网络推荐") }
                 val best = recommended

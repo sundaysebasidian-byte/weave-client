@@ -19,17 +19,26 @@ object ExitMonogram {
             offset += Character.charCount(point)
         }
         val lower = name.lowercase()
-        return regions.firstOrNull { (_, keys) -> keys.containsMatchIn(lower) }?.first
+        return regions.firstOrNull { (_, keys) -> keys.any { containsKeyword(lower, it) } }?.first
     }
 
     private const val REGIONAL_A = 0x1F1E6
     private const val REGIONAL_Z = 0x1F1FF
 
     /** Latin keywords match whole words only, so "usa" never matches inside "jerusalem". */
-    private fun keyPattern(word: String): String =
-        if (word.all { it.code < 0x80 }) "(?<![a-z])${Regex.escape(word)}(?![a-z])" else Regex.escape(word)
+    private fun containsKeyword(text: String, word: String): Boolean {
+        var at = text.indexOf(word)
+        if (word[0].code >= 128) return at >= 0 // All current CJK aliases are literal substrings.
+        while (at >= 0) {
+            val end = at + word.length
+            if ((at == 0 || text[at - 1] !in 'a'..'z') &&
+                (end == text.length || text[end] !in 'a'..'z')) return true
+            at = text.indexOf(word, at + 1)
+        }
+        return false
+    }
 
-    private val regions: List<Pair<String, Regex>> by lazy {
+    private val regions by lazy {
         listOf(
             "HK" to listOf("香港", "hong kong", "hongkong"),
             "TW" to listOf("台湾", "臺灣", "台灣", "taiwan"),
@@ -45,6 +54,6 @@ object ExitMonogram {
             "AU" to listOf("澳大利亚", "澳洲", "australia", "sydney"),
             "IN" to listOf("印度", "india"),
             "MO" to listOf("澳门", "澳門", "macau", "macao"),
-        ).map { (code, words) -> code to Regex(words.joinToString("|", transform = ::keyPattern)) }
+        )
     }
 }

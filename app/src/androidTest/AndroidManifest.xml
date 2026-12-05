@@ -1,1 +1,20 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name="io.weave.client.fixtures.KaringBackupFixtureReceiver" android:exported="true" android:label="Weave synthetic backup fixture"><intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/*"/></intent-filter></activity></application></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="io.weave.client.fixtures.KaringBackupFixtureReceiver"
+            android:exported="true"
+            android:label="Weave synthetic backup fixture">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+        </activity>
+        <!-- Test APK only; every data/control call requires the same-signed acceptance package. -->
+        <provider
+            android:name="io.weave.client.fixtures.BackupDocumentFixtureProvider"
+            android:authorities="io.weave.client.next.acceptance.test.backup-fixture"
+            android:exported="true"
+            android:process=":backup_fixture" />
+    </application>
+</manifest>

@@ -86,12 +86,14 @@ class SubscriptionRepository(
         migrationGate.publish(ticket) { migrationBatch.prepare(prepared) }
     }
 
-    suspend fun applyClientSourceSelection(token: String): List<Subscription> = withContext(Dispatchers.IO) {
+    suspend fun applyClientSourceSelection(
+        token: String, onCommitted: (List<Subscription>) -> Unit = {},
+    ): List<Subscription> = withContext(Dispatchers.IO) {
         val (ticket, records) = migrationGate.begin { migrationBatch.consume(token) }
         val saved = store.saveNewBatch(records.map { NewSubscriptionBatchEntry(it.name, it.source,
             it.prepared.first, it.prepared.second, it.prepared.counts) }, currentCoroutineContext())
         migrationGate.ifCurrent(ticket) { clientSources.clear() }
-        saved.map { toDomain(it) }
+        saved.map { toDomain(it) }.also(onCommitted)
     }
 
     private fun beginMigration() = migrationGate.begin {
@@ -100,10 +102,15 @@ class SubscriptionRepository(
 
     fun discardClientSources() { beginMigration() }
 
+    private suspend fun readSelectedLocalFile(uri: Uri): String {
+        currentCoroutineContext().ensureActive()
+        return contentResolver.openInputStream(uri)?.use { localReader.readCancellable(it) }
+            ?: throw SubscriptionImportException("无法读取所选订阅文件")
+    }
+
     suspend fun previewMigrationFile(name: String, uri: Uri): MigrationPreview = withContext(Dispatchers.IO) {
         val ticket = beginMigration()
-        val payload = contentResolver.openInputStream(uri)?.use(localReader::read)
-            ?: throw SubscriptionImportException("无法读取所选订阅文件")
+        val payload = readSelectedLocalFile(uri)
         val display = importedSubscriptionName(name, displayName(uri))
         val prepared = prepareRuntimePayload(payload, LOCAL_IMPORT_SOURCE)
         migrationGate.publish(ticket) { migrationPreview.prepare(display, LOCAL_IMPORT_SOURCE, prepared) }
@@ -129,12 +136,14 @@ class SubscriptionRepository(
 
     fun discardMigrationPreview() = discardClientSources()
 
-    suspend fun applyMigrationPreview(token: String): Subscription = withContext(Dispatchers.IO) {
+    suspend fun applyMigrationPreview(
+        token: String, onCommitted: (Subscription) -> Unit = {},
+    ): Subscription = withContext(Dispatchers.IO) {
         val pending = migrationGate.begin { migrationPreview.consume(token) }.second
         val saved = store.save(pending.preview.name, pending.source, pending.prepared.first,
             pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.fetched?.remoteMetadata,
             coroutine = currentCoroutineContext())
-        toDomain(saved)
+        toDomain(saved).also(onCommitted)
     }
 
     suspend fun previewRemote(id: String, name: String, rawUrl: String): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
@@ -152,8 +161,7 @@ class SubscriptionRepository(
     suspend fun previewFile(id: String, name: String, uri: Uri): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
         val generation = beginReview()
         val snapshot = store.readForUpdate(id)
-        val body = contentResolver.openInputStream(uri)?.use(localReader::read)
-            ?: throw SubscriptionImportException("无法读取所选订阅文件")
+        val body = readSelectedLocalFile(uri)
         prepareReview(snapshot, name, LOCAL_IMPORT_SOURCE, body, LOCAL_IMPORT_SOURCE, generation)
     }
 
@@ -504,8 +512,7 @@ class SubscriptionRepository(
         uri: Uri,
     ): SubscriptionUpdate = withContext(Dispatchers.IO) {
         val snapshot = store.readForUpdate(subscriptionId)
-        val payload = contentResolver.openInputStream(uri)?.use(localReader::read)
-            ?: throw SubscriptionImportException("无法读取所选订阅文件")
+        val payload = readSelectedLocalFile(uri)
         replacePayloadWithDiff(snapshot, name, LOCAL_IMPORT_SOURCE, payload,
             remoteMetadata = SubscriptionRemoteMetadata(null, null))
     }
@@ -531,8 +538,7 @@ class SubscriptionRepository(
     }
 
     suspend fun importFile(name: String, uri: Uri): Subscription = withContext(Dispatchers.IO) {
-        val payload = contentResolver.openInputStream(uri)?.use(localReader::read)
-            ?: throw SubscriptionImportException("无法读取所选订阅文件")
+        val payload = readSelectedLocalFile(uri)
         importPayload(
             importedSubscriptionName(name, displayName(uri)),
             LOCAL_IMPORT_SOURCE,

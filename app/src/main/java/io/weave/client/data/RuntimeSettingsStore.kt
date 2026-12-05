@@ -293,7 +293,11 @@ class RuntimeSettingsStore(context: Context) {
         return preferences.edit().putString(ReleaseAppCopySelection.KEY, tag).commit()
     }
 
-    fun isLocaleMigrated(): Boolean = preferences.getBoolean(KEY_LOCALE_MIGRATED, false)
+    /** Read both values from the same snapshot; defer the typed value until the locale needs it. */
+    internal fun localeSyncSnapshot(): Pair<Boolean, () -> WeaveLanguage?> {
+        val snapshot = preferences
+        return snapshot.getBoolean(KEY_LOCALE_MIGRATED, false) to { explicitLanguage(snapshot) }
+    }
 
     fun markLocaleMigrated() {
         preferences.edit(commit = true) { putBoolean(KEY_LOCALE_MIGRATED, true) }

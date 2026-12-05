@@ -1,8 +1,11 @@
 package io.weave.client.ui
 
 /** Local text for configuration and restore tools. Unknown user-provided text passes through. */
-internal fun nodeReviewCopy(source: String, tag: String): String? {
-    val row = nodeReviewRows[source] ?: return null
+internal fun nodeReviewCopy(source: String, tag: String): String? =
+    nodeReviewRows.reviewTranslation(source, tag)
+
+internal fun Map<String, List<String>>.reviewTranslation(source: String, tag: String): String? {
+    val row = this[source] ?: return null
     val i = when (tag.lowercase().substringBefore('-')) {
         "zh" -> if (tag.equals("zh-TW", true) || tag.contains("Hant", true)) 1 else return source
         "en" -> 2; "ja" -> 3; "fr" -> 4; "de" -> 5; "es" -> 6

@@ -57,6 +57,9 @@ class StartupRecoveryIntegrationTest {
     private fun awaitRecovery() {
         compose.waitUntil(30_000) { compose.onAllNodesWithTag("profile-recovery").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("profile-retry").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithTag("profile-loading").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("navigation-tab-HOME").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home-hero").fetchSemanticsNodes().isEmpty())
     }
 
     private fun retainFixture(journal: File, expected: String) {

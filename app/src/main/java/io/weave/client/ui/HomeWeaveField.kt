@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -18,8 +17,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -28,7 +29,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,13 +64,11 @@ private val GhostThreads = listOf(
 private fun trafficLevel(bytesPerSecond: Long): Float =
     (log10(1f + bytesPerSecond.coerceAtLeast(0L) / 1024f) / 4f).coerceIn(0f, 1f)
 
+// The window's scale is observable: returning from Accessibility settings must
+// stop (or resume) the custom frame clock without recreating this activity.
 @Composable
-private fun rememberMotionAllowed(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
-}
+internal fun homeMotionAllowed(): Boolean =
+    (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
 
 /**
  * The home screen's centrepiece. Loose threads drift while the app is idle; a connection weaves
@@ -148,7 +146,7 @@ internal fun WeaveStrands(
     val boost = remember { mutableFloatStateOf(0f) }
     val currentTraffic by rememberUpdatedState(traffic)
     val currentStage by rememberUpdatedState(stage)
-    val motion = rememberMotionAllowed()
+    val motion = homeMotionAllowed()
     LaunchedEffect(motion, frayed) {
         if (!motion) return@LaunchedEffect
         // A failed attempt only needs frames until its threads have come to rest.
@@ -247,6 +245,8 @@ internal fun WeaveStrands(
                 // Sample coordinates stay fixed through every animation frame; only phase changes.
                 val ghostBases = GhostThreads.map { GhostWaveBasis(start, w - start, step, TAU * it.cycles / w) }
                 val span = w * 1.06f
+                val k = TAU * 2f / w
+                val regularWaves = fixedStrandWaves(start, start + span, step, k)
                 val centre = Offset(w / 2f, cy)
                 val bloomRadius = 34.dp.toPx()
                 // Once the knot has settled, all frames use the same gradient and shader.
@@ -283,7 +283,6 @@ internal fun WeaveStrands(
                     val reveal = progress.value
                     val end = start + span * reveal
                     val amp = ampMain * (0.12f + 0.88f * ten) * squeeze
-                    val k = TAU * 2f / w
                     val rippleK = TAU * 3f / w
                     val ripplePhase = -TAU * 0.42f * t
                     val ripple = amp * 0.12f
@@ -292,7 +291,7 @@ internal fun WeaveStrands(
                         pathA.rewind()
                         pathB.rewind()
                         val tipY = writePairedWeaveStrands(
-                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f,
+                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f, regularWaves,
                         ) { first, x, a, b ->
                             if (first) {
                                 pathA.moveTo(x, a)

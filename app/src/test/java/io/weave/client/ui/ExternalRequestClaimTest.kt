@@ -170,4 +170,31 @@ class ExternalRequestClaimTest {
         })
         assertNull(pending.value)
     }
+
+    @Test
+    fun retiredChooserNeverConsumesPendingRequestsAcrossReadinessPermutations() = runBlocking {
+        val own = ExternalRequest.ChooseExit
+        val replacements = listOf(own, ExternalRequest.OpenImport, null)
+        for (replacement in replacements) for (visible in listOf(false, true)) for (cancelled in listOf(false, true)) {
+            val pending = MutableStateFlow<ExternalRequest?>(own)
+            val release = CompletableDeferred<Unit>()
+            var active = true
+            val task = async(start = CoroutineStart.UNDISPATCHED) {
+                claimExternalRequest(pending, own, mayClaim = { active }) { release.await() }
+            }
+            pending.value = replacement
+            active = visible
+            if (cancelled) task.cancel()
+            release.complete(Unit)
+            if (cancelled) {
+                task.join()
+                assertTrue(task.isCancelled)
+                assertSame(replacement, pending.value)
+            } else {
+                val mayFinish = visible && replacement === own
+                assertEquals(mayFinish, task.await())
+                assertSame(if (mayFinish) null else replacement, pending.value)
+            }
+        }
+    }
 }

@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -38,7 +37,6 @@ import io.weave.client.domain.DnsTransport
 import io.weave.client.domain.EditableSubscription
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPreferences
-import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -58,17 +56,10 @@ import io.weave.client.transfer.LanTransferCodec
 import io.weave.client.transfer.LanTransferLink
 import io.weave.client.transfer.OneTimeLanTransferServer
 import io.weave.client.policy.PolicyPack
-import io.weave.client.policy.PolicyPackCodec
-import io.weave.client.policy.PolicyPackStore
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.CustomProxyGroupValidator
 import io.weave.client.routing.GroupProfileStore
 import io.weave.client.routing.LocalRouteRule
-import io.weave.client.routing.LocalRouteRuleStore
-import io.weave.client.routing.LocalRuleAction
-import io.weave.client.routing.LocalRuleType
-import io.weave.client.routing.LocalRuleCompiler
-import io.weave.client.routing.LocalRouteRuleValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -1110,8 +1101,8 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun applyClientSourceSelection(token: String) {
         val state = mutableClientImportState.value
         if (state.running || state.batchPreview?.token != token) return
-        applyReviewedClientImport(state, batch = true) {
-            subscriptionRepository.applyClientSourceSelection(token)
+        applyReviewedClientImport(state, batch = true) { onCommitted ->
+            subscriptionRepository.applyClientSourceSelection(token, onCommitted)
         }
     }
 
@@ -1122,7 +1113,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun quickImportClientText(text: String) {
         val state = mutableClientImportState.value
         if (state.running) return
-        applyReviewedClientImport(ClientImportState(), batch = false) {
+        applyReviewedClientImport(ClientImportState(), batch = false) { onCommitted ->
             startupJob.join()
             // Some source apps copy a heading and an HTTPS subscription link on separate lines.
             val source = if (text.length <= (32 * 1024)) {
@@ -1132,7 +1123,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 }
             } else null
             val preview = subscriptionRepository.previewMigrationText(source?.suggestedName.orEmpty(), source?.url ?: text)
-            listOf(subscriptionRepository.applyMigrationPreview(preview.token))
+            listOf(subscriptionRepository.applyMigrationPreview(preview.token) { onCommitted(listOf(it)) })
         }
     }
 
@@ -1157,15 +1148,15 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun applyClientImport(token: String) {
         val state = mutableClientImportState.value
         if (state.running || state.preview?.token != token) return
-        applyReviewedClientImport(state, batch = false) {
-            listOf(subscriptionRepository.applyMigrationPreview(token))
+        applyReviewedClientImport(state, batch = false) { onCommitted ->
+            listOf(subscriptionRepository.applyMigrationPreview(token) { onCommitted(listOf(it)) })
         }
     }
 
     private fun applyReviewedClientImport(
         state: ClientImportState,
         batch: Boolean,
-        save: suspend () -> List<Subscription>,
+        save: suspend (onCommitted: (List<Subscription>) -> Unit) -> List<Subscription>,
     ) {
         val active = state.copy(running = true, error = null)
         mutableClientImportState.value = active
@@ -2141,11 +2132,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
         viewModelScope.launch {
             val result = try { withContext(Dispatchers.IO) {
                 probeSafely {
-                    val bytes = getApplication<Application>().contentResolver.openInputStream(source)?.use { input ->
-                        io.weave.client.transfer.BackupFileReader.read(
-                            input, io.weave.client.transfer.BackupCodec.MAX_BACKUP_BYTES,
-                        )
-                    } ?: error("无法读取所选文件")
+                    val bytes = io.weave.client.transfer.readBackupDocument {
+                        getApplication<Application>().contentResolver.openInputStream(source)
+                    }
                     val entries = io.weave.client.transfer.BackupCodec.decrypt(bytes, passphrase)
                     backup.prepareRestore(entries)
                 }

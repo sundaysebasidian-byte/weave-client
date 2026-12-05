@@ -46,6 +46,27 @@ class CodeVerificationTests(unittest.TestCase):
                     verification.verify("adb", 5049, serial, Path("unused"), "io.weave.client", "io.weave.client.test")
             invoked.assert_not_called()
 
+    def test_acceptance_requires_explicit_fixture_and_exact_pair(self):
+        package = "io.weave.client.next.acceptance"
+
+        def run(args, **kwargs):
+            kwargs["stdout"].write("Success\n")
+            return subprocess.CompletedProcess(args, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, WEAVE_ISOLATED_EMULATOR="1", WEAVE_ISOLATED_BACKUP_FIXTURE="0"), \
+                 patch.object(verification.subprocess, "run", side_effect=run) as invoked:
+                with self.assertRaises(ValueError):
+                    verification.verify("adb", 5049, "emulator-5598", Path(directory), package, package + ".test")
+                invoked.assert_not_called()
+            with patch.dict(os.environ, WEAVE_ISOLATED_EMULATOR="1", WEAVE_ISOLATED_BACKUP_FIXTURE="1"), \
+                 patch.object(verification.subprocess, "run", side_effect=run) as invoked:
+                with self.assertRaises(ValueError):
+                    verification.verify("adb", 5049, "emulator-5598", Path(directory), package, "io.weave.client.next.test")
+                invoked.assert_not_called()
+                self.assertTrue(verification.verify("adb", 5049, "emulator-5598", Path(directory), package, package + ".test"))
+                self.assertEqual(2, invoked.call_count)
+
     def test_mismatched_target_is_rejected_before_adb(self):
         with patch.dict(os.environ, WEAVE_ISOLATED_EMULATOR="1"), patch.object(verification.subprocess, "run") as invoked:
             with self.assertRaises(ValueError):

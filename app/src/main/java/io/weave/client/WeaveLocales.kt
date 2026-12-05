@@ -51,7 +51,9 @@ object WeaveLocales {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val store = RuntimeSettingsStore(context)
         val manager = context.getSystemService(LocaleManager::class.java) ?: return
-        if (!store.isLocaleMigrated()) {
+        // MainActivity holds the profile lock, so another writer cannot change this snapshot.
+        val (migrated, storedLanguage) = store.localeSyncSnapshot()
+        if (!migrated) {
             // An explicit choice not supported by this binary belongs to Android, not to
             // legacy migration. Keep leaving it untouched until the explicit choice changes.
             val beforeMigration = manager.applicationLocales
@@ -72,7 +74,9 @@ object WeaveLocales {
         } else {
             WeaveLanguage.matchSystem(locales[0]) ?: return
         }
-        if (selected != store.explicitLanguage()) {
+        // If migration wrote the store, retain the original fresh observation after that commit.
+        val current = if (migrated) storedLanguage() else store.explicitLanguage()
+        if (selected != current) {
             if (selected == null) store.setFollowSystemLanguage() else store.setLanguage(selected)
         }
     }

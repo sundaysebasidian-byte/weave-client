@@ -43,4 +43,25 @@ class NodeHealthIndexTest {
         assertSame(caseVariant, index["Duplicate"])
         assertNull(NodeHealthIndex(emptyList())["duplicate"])
     }
+
+    @Test fun onlyAnExactUniqueRawLabelRetainsItsEvidenceInAnyArrivalOrder() {
+        // These labels can collapse visually or after normalizing Unicode, but not as identities.
+        val raw = listOf("TOKYO", "Tokyo", " Tokyo", "🇯🇵 Tokyo", "🇺🇸 Tokyo", "東 京", "東京",
+            "Café", "Cafe\u0301", "東京・猫", "東京・🐈")
+        for (seed in 0 until 160) {
+            val random = kotlin.random.Random(seed)
+            val expected = LinkedHashMap<String, NodeHealthSnapshot?>()
+            val input = raw.flatMap { label ->
+                val rows = List(random.nextInt(0, 7)) { index -> NodeHealthSnapshot(label, "fixture", index) }
+                expected[label] = rows.singleOrNull()
+                rows
+            }
+            repeat(3) {
+                val index = NodeHealthIndex(input.shuffled(random))
+                assertEquals(input.isEmpty(), index.isEmpty)
+                for ((rawLabel, matching) in expected) assertSame("seed=$seed raw=$rawLabel", matching, index[rawLabel])
+                assertNull(index["not in this fixture"])
+            }
+        }
+    }
 }

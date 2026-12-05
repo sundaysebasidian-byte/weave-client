@@ -24,6 +24,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal fun fixtureNextRelease(): NextRelease {
+    val tag = "weave-next-v0.4.1"
+    val name = "Weave-Next-0.4.1-build123-arm64-v8a.apk"
+    return requireNotNull(NextRelease.parse(tag, false, false, "0.4.0", name,
+        "sha256:" + "0".repeat(64), 1L, "https://github.com/${NextRelease.REPO}/releases/download/$tag/$name"))
+}
+
 /** Isolated fixture: no outbound network, credentials or device data from another app. */
 class NextUpdateOptOutTest {
     private suspend fun phase(name: String, block: suspend () -> Unit) {
@@ -117,9 +124,12 @@ class NextUpdateOptOutTest {
                 withContext(Dispatchers.Main) {
                     controller.foreground()
                     while (controller.busy) delay(10)
-                    controller.download()
+                    controller.prepare(NextApkAction.SAVE)
                     while (controller.busy) delay(10)
                     assertTrue(controller.staged)
+                    assertEquals(NextApkAction.SAVE, controller.takeVerifiedAction())
+                    assertNull(controller.takeVerifiedAction())
+                    assertEquals(0, installs)
                 }
             }
             phase("failed document save and installer ownership") {
@@ -152,15 +162,90 @@ class NextUpdateOptOutTest {
         }
     }
 
+    @Test fun onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "next_update_test_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val apk = File.createTempFile("fixture-update-", ".apk", context.cacheDir)
+        val release = fixtureNextRelease()
+        var downloads = 0
+        var installs = 0
+        val downloading = CompletableDeferred<Unit>()
+        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+            downloadApk = { _, _ ->
+                if (++downloads == 1) throw IOException("verification failed")
+                downloading.await()
+                apk
+            },
+            installApk = { _, _, _ -> 50 + ++installs },
+        ) { _, _ -> true to release }
+        try {
+            phase("only the explicit verified action reaches the installer") {
+                withContext(Dispatchers.Main) {
+                    controller.foreground()
+                    while (controller.busy) delay(10)
+                    assertNull(controller.takeVerifiedAction())
+                    controller.prepare(NextApkAction.INSTALL)
+                    while (controller.busy) delay(10)
+                    assertEquals("VERIFY_FAILED", controller.status)
+                    assertFalse(controller.staged)
+                    assertNull(controller.takeVerifiedAction())
+                    controller.prepare(NextApkAction.INSTALL)
+                    controller.prepare(NextApkAction.SAVE)
+                    assertNull(controller.takeVerifiedAction())
+                    downloading.complete(Unit)
+                    while (controller.busy) delay(10)
+                    // A recomposition or second tap cannot replace an already verified intent.
+                    controller.prepare(NextApkAction.SAVE)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    assertNull(controller.takeVerifiedAction())
+                    controller.installPermissionNeeded()
+                    controller.foreground()
+                    assertEquals("INSTALL_PERMISSION", controller.status)
+                    assertEquals(0, installs)
+                    assertNull(controller.takeVerifiedAction())
+
+                    controller.prepare(NextApkAction.INSTALL)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    controller.install()
+                    while (controller.busy) delay(10)
+                    val confirmation = NextInstallResults.Result(51, PackageInstaller.STATUS_PENDING_USER_ACTION,
+                        android.content.Intent("fixture.confirm"))
+                    controller.installResult(confirmation)
+                    assertEquals(51, controller.pendingConfirm?.first)
+                    controller.consumePendingConfirm(51, true)
+                    controller.installResult(confirmation)
+                    assertNull(controller.pendingConfirm)
+                    controller.installResult(NextInstallResults.Result(51, PackageInstaller.STATUS_FAILURE_ABORTED))
+                    assertTrue(controller.staged)
+                    assertNull(controller.takeVerifiedAction())
+                    controller.prepare(NextApkAction.INSTALL)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    controller.install()
+                    while (controller.busy) delay(10)
+                    assertEquals(2, installs)
+                    assertEquals(2, downloads)
+                    controller.installResult(NextInstallResults.Result(52, PackageInstaller.STATUS_SUCCESS))
+                    assertFalse(controller.staged)
+                    assertFalse(apk.exists())
+                    assertNull(controller.release)
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { controller.close() }
+            scope.cancel()
+            apk.delete()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
     @Test fun manualRefreshRemovesAnOutdatedAutomaticNotice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefsName = "next_update_test_${UUID.randomUUID()}"
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val tag = "weave-next-v0.4.1"
-        val name = "Weave-Next-0.4.1-build123-arm64-v8a.apk"
-        val release = requireNotNull(NextRelease.parse(tag, false, false, "0.4.0", name,
-            "sha256:" + "0".repeat(64), 1L, "https://github.com/${NextRelease.REPO}/releases/download/$tag/$name"))
+        val release = fixtureNextRelease()
         val calls = AtomicInteger()
         val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs }) { _, _ ->
             true to release.takeIf { calls.incrementAndGet() == 1 }
