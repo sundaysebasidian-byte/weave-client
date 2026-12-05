@@ -71,7 +71,9 @@ try {
     # Keep the verified input bytes stable while signing their digest. Never install a trust root.
     $inputLease = [IO.File]::Open($installerFile.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     if ($inputLease.Length -le 0 -or $inputLease.Length -gt 512MB) { throw 'Invalid installer size' }
-    if ([Diagnostics.FileVersionInfo]::GetVersionInfo($installerFile.FullName).ProductVersion -cne $Version) { throw 'Installer version resource disagrees with feed' }
+    # Inno Setup pads its version-string resource with literal ASCII spaces.
+    $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($installerFile.FullName).ProductVersion
+    if ($null -eq $productVersion -or -not [string]::Equals($productVersion.TrimEnd([char]0x20), $Version, [StringComparison]::Ordinal)) { throw 'Installer version resource disagrees with feed' }
     $signature = Get-AuthenticodeSignature -LiteralPath $installerFile.FullName
     if ($signature.SignatureType -ne 'Authenticode' -or $signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Expected installer already Authenticode-signed by the enrolled publisher' }
     $status = [WeaveRelease.PeTrust]::Verify($installerFile.FullName,$inputLease.SafeFileHandle.DangerousGetHandle())
