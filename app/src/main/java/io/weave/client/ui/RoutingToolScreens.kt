@@ -22,6 +22,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -53,6 +63,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -139,6 +154,9 @@ internal fun RuleSetsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (state.sets.isNotEmpty()) {
+                item(key = "overview", contentType = "overview") { RuleSetsOverview(state.sets) }
+            }
             if (state.sets.isEmpty()) {
                 item {
                     EmptyState(
@@ -147,13 +165,19 @@ internal fun RuleSetsScreen(
                     )
                 }
             }
+            val largestSet = state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1
             items(state.sets, key = { it.id }) { set ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
+                val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { editing = set }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(set.name, fontWeight = FontWeight.SemiBold, translate = false)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                                Spacer(Modifier.width(8.dp))
+                                Text(set.name, fontWeight = FontWeight.SemiBold, translate = false)
+                            }
                             Text(
                                 listOf(set.behavior.label, set.action.label, "${set.entryCount} 条").joinToString(" · ") {
                                     resolveAppOwnedCopy(it, language, staged = null, released = packaged)
@@ -177,7 +201,15 @@ internal fun RuleSetsScreen(
                                 Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)),
                                     fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                             }
+                            if (set.entryCount > 0) {
+                                WeaveMeterBar(
+                                    fraction = set.entryCount.toFloat() / largestSet,
+                                    color = accent,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(10.dp))
                         WeaveSwitch(checked = set.enabled, onCheckedChange = { onToggle(set.id, it) })
                     }
                 }
@@ -196,6 +228,56 @@ internal fun RuleSetsScreen(
             onSave = { onSave(it); creating = false; editing = null },
             onDelete = active?.let { set -> { onDelete(set.id); editing = null } },
         )
+    }
+}
+
+private fun customGroupStrategyIcon(strategy: CustomGroupStrategy): ImageVector = when (strategy) {
+    CustomGroupStrategy.LOWEST_LATENCY -> Icons.Rounded.Speed
+    CustomGroupStrategy.FAILOVER -> Icons.Rounded.SwapVert
+    CustomGroupStrategy.LOAD_BALANCE -> Icons.Rounded.Shuffle
+}
+
+@Composable
+private fun ruleActionColor(action: LocalRuleAction): Color = when (action) {
+    LocalRuleAction.DEFAULT -> MaterialTheme.colorScheme.primary
+    LocalRuleAction.DIRECT -> weaveToneColor(WeaveStatusTone.POSITIVE)
+    LocalRuleAction.REJECT -> weaveToneColor(WeaveStatusTone.CRITICAL)
+}
+
+/** Enabled share as a ring, and how the enabled entries split across actions. */
+@Composable
+private fun RuleSetsOverview(sets: List<RemoteRuleSet>) {
+    val enabled = sets.count(RemoteRuleSet::enabled)
+    val colors = LocalRuleAction.entries.associateWith { ruleActionColor(it) }
+    val shares = remember(sets, colors) {
+        ruleSetActionEntries(sets).map { (action, entries) ->
+            WeaveShare(action.label, entries, entries.toString(), colors.getValue(action))
+        }
+    }
+    val entries = shares.sumOf { it.value }
+    WeaveToolSection(modifier = Modifier.testTag("rule-sets-overview")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WeaveRing(fraction = enabled.toFloat() / sets.size, size = 56.dp) {
+                Text(
+                    "$enabled/${sets.size}",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
+                    translate = false,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "$entries 条",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    style = MaterialTheme.typography.titleMedium.merge(TabularNumbers),
+                )
+                WeaveShareBar(shares)
+            }
+        }
     }
 }
 
@@ -427,30 +509,49 @@ internal fun CustomGroupsScreen(
                     Text("暂无可用链路")
                 }
             }
+            val largestGroup = groups.maxOfOrNull { group ->
+                (if (group.advanced) overview?.first?.get(group.id) else group.members.size) ?: 0
+            }?.coerceAtLeast(1) ?: 1
             items(groups, key = { it.id }) { group ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(group.name, fontWeight = FontWeight.SemiBold, translate = false)
-                        val count = if (group.advanced) overview?.first?.get(group.id) else group.members.size
-                        val memberLabel = if (group.advanced && overview == null) "…" else if (count == null) stringResource(R.string.advanced_group_unavailable)
-                            else resolveAppOwnedCopy("${count} 个节点", language, staged = null, released = packaged)
-                        val strategyLabel = resolveAppOwnedCopy(group.strategy.label, language, staged = null, released = packaged)
-                        Text(
-                            "$strategyLabel · $memberLabel",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            translate = false,
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                        val chained = group.entry != null
+                        WeaveIconTile(
+                            icon = if (chained) Icons.Rounded.Route else customGroupStrategyIcon(group.strategy),
+                            tint = if (chained) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            container = weaveToneContainer(if (chained) WeaveStatusTone.POSITIVE else WeaveStatusTone.PROGRESS),
                         )
-                        group.entry?.let { entry ->
-                            val label = resolveAppOwnedCopy("入口", language, staged = null, released = packaged)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(group.name, fontWeight = FontWeight.SemiBold, translate = false)
+                            val count = if (group.advanced) overview?.first?.get(group.id) else group.members.size
+                            val memberLabel = if (group.advanced && overview == null) "…" else if (count == null) stringResource(R.string.advanced_group_unavailable)
+                                else resolveAppOwnedCopy("${count} 个节点", language, staged = null, released = packaged)
+                            val strategyLabel = resolveAppOwnedCopy(group.strategy.label, language, staged = null, released = packaged)
                             Text(
-                                "$label · " + (listOf(entry) + group.via).joinToString(" → ") { overview?.second?.get(it)?.let(NodeDisplayName::core) ?: if (overview == null) "…" else "?" },
-                                color = MaterialTheme.colorScheme.secondary,
+                                "$strategyLabel · $memberLabel",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 translate = false,
                             )
+                            if (count != null && count > 0) {
+                                WeaveMeterBar(
+                                    fraction = count.toFloat() / largestGroup,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                )
+                            }
+                            group.entry?.let { entry ->
+                                val hops = (listOf(entry) + group.via).map {
+                                    overview?.second?.get(it)?.let(NodeDisplayName::core) ?: if (overview == null) "…" else "?"
+                                }
+                                WeaveHopChain(
+                                    hops = hops,
+                                    leadingLabel = "入口",
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -911,6 +1012,21 @@ internal fun BackupScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (passphrase.isNotEmpty()) {
+                        val strength = passphraseStrength(passphrase, BackupCodec.MIN_PASSPHRASE_LENGTH)
+                        WeaveSegmentMeter(
+                            filled = strength,
+                            max = 4,
+                            color = weaveToneColor(
+                                when {
+                                    strength <= 1 -> WeaveStatusTone.CRITICAL
+                                    strength == 2 -> WeaveStatusTone.CAUTION
+                                    else -> WeaveStatusTone.POSITIVE
+                                },
+                            ),
+                            modifier = Modifier.padding(horizontal = 4.dp).testTag("backup-passphrase-strength"),
+                        )
+                    }
                     OutlinedTextField(
                         value = confirmation,
                         enabled = !busy,
@@ -918,6 +1034,15 @@ internal fun BackupScreen(
                         label = { Text("再次输入（导出时）") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        trailingIcon = if (longEnough && confirmation == passphrase) {
+                            {
+                                Icon(
+                                    Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = weaveToneColor(WeaveStatusTone.POSITIVE),
+                                )
+                            }
+                        } else null,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -985,17 +1110,16 @@ internal fun BackupScreen(
                         Text("备份内容", fontWeight = FontWeight.SemiBold)
                         Text(formattedTime, fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
-                        Text(
-                            listOf("${preview.subscriptions} 个订阅", "${preview.routes} 条应用分流")
-                                .joinToString(" · ", transform = copy),
-                            fontSize = 13.sp,
-                            translate = false,
-                        )
-                        Text(
-                            listOf("${preview.localRules} 条本地规则", "${preview.ruleSets} 个规则集", "${preview.groups} 个策略组", "${preview.policyPacks} 个策略包")
-                                .joinToString(" · ", transform = copy),
-                            fontSize = 13.sp,
-                            translate = false,
+                        WeaveIconFactGrid(
+                            facts = listOf(
+                                WeaveIconFact(Icons.Rounded.Dns, copy("${preview.subscriptions} 个订阅"), preview.subscriptions > 0),
+                                WeaveIconFact(Icons.Rounded.Apps, copy("${preview.routes} 条应用分流"), preview.routes > 0),
+                                WeaveIconFact(Icons.Rounded.Tune, copy("${preview.localRules} 条本地规则"), preview.localRules > 0),
+                                WeaveIconFact(Icons.Rounded.CloudDownload, copy("${preview.ruleSets} 个规则集"), preview.ruleSets > 0),
+                                WeaveIconFact(Icons.Rounded.Route, copy("${preview.groups} 个策略组"), preview.groups > 0),
+                                WeaveIconFact(Icons.Rounded.Policy, copy("${preview.policyPacks} 个策略包"), preview.policyPacks > 0),
+                            ),
+                            modifier = Modifier.padding(vertical = 6.dp).testTag("backup-preview-facts"),
                         )
                         Text(
                             "订阅、规则集和策略包按标识合并；应用分流、策略组、本地规则和设置会被替换。",
