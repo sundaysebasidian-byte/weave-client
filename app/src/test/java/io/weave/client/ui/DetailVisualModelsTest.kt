@@ -18,6 +18,7 @@ class DetailVisualModelsTest {
         up: Long = 0L,
         down: Long = 0L,
         terminal: String? = null,
+        measured: Boolean = true,
     ) = CoreConnection(
         id = id,
         uid = uid,
@@ -30,14 +31,15 @@ class DetailVisualModelsTest {
         downloadBytes = down,
         startedAt = "",
         observedTerminal = terminal,
+        hasMeasuredCounters = measured,
     )
 
-    @Test fun routeKindPrefersObservedTerminalAndFallsBackToChain() {
+    @Test fun routeKindUsesOnlyKnownObservedTerminal() {
         assertEquals(ConnectionRouteKind.DIRECT, connectionRouteKind(connection("a", terminal = "DIRECT")))
-        assertEquals(ConnectionRouteKind.REJECT, connectionRouteKind(connection("b", chain = listOf("REJECT"))))
-        assertEquals(ConnectionRouteKind.PROXY, connectionRouteKind(connection("c", chain = listOf("Tokyo 01"))))
+        assertEquals(ConnectionRouteKind.REJECT, connectionRouteKind(connection("b", terminal = "REJECT")))
+        assertEquals(ConnectionRouteKind.UNKNOWN, connectionRouteKind(connection("c", terminal = "Tokyo 01")))
         assertEquals(ConnectionRouteKind.UNKNOWN, connectionRouteKind(connection("d", chain = emptyList())))
-        assertEquals(ConnectionRouteKind.UNKNOWN, connectionRouteKind(connection("e", chain = listOf(" "))))
+        assertEquals(ConnectionRouteKind.UNKNOWN, connectionRouteKind(connection("e", chain = listOf("DIRECT"))))
     }
 
     @Test fun routeCountsKeepEnumOrderAndOmitEmptyKinds() {
@@ -48,7 +50,7 @@ class DetailVisualModelsTest {
                 connection("3", terminal = "WEAVE-DIRECT"),
             ),
         )
-        assertEquals(listOf(ConnectionRouteKind.PROXY to 1, ConnectionRouteKind.DIRECT to 2), counts)
+        assertEquals(listOf(ConnectionRouteKind.DIRECT to 2, ConnectionRouteKind.UNKNOWN to 1), counts)
         assertTrue(connectionRouteCounts(emptyList()).isEmpty())
     }
 
@@ -60,6 +62,7 @@ class DetailVisualModelsTest {
             connection("4", uid = -1, process = "dnsd", up = 1),
             connection("5", uid = 3),
             connection("6", uid = 4, up = Long.MAX_VALUE, down = 1),
+            connection("7", uid = 5, up = Long.MAX_VALUE, measured = false),
         )
         val leaders = connectionTrafficLeaders(rows, label = { "app-${it.uid}" }, limit = 3)
         assertEquals(listOf("uid:4", "uid:2", "uid:1"), leaders.map { it.key })
@@ -74,6 +77,18 @@ class DetailVisualModelsTest {
         assertNull(throughputPerSecond(500L, 100L, 1_000L))
         assertNull(throughputPerSecond(0L, 100L, 0L))
         assertTrue(throughputPerSecond(0L, Long.MAX_VALUE, 1_000L)!! > 0L)
+    }
+
+    @Test fun liveRateAndHistoryDoNotSurvivePollingGapsOrCounterReset() {
+        val history = ConnectionRateHistory()
+        assertNull(history.record(100, 200, 0))
+        assertEquals(ConnectionRateDisplay(50L to 100L, listOf(150L)), history.record(200, 400, 2_000))
+
+        history.reset()
+        assertNull(history.record(1_200, 2_400, 60_000))
+        assertEquals(ConnectionRateDisplay(10L to 20L, listOf(30L)), history.record(1_220, 2_440, 62_000))
+        assertNull(history.record(1, 2_500, 64_000))
+        assertEquals(ConnectionRateDisplay(20L to 30L, listOf(50L)), history.record(41, 2_560, 66_000))
     }
 
     @Test fun boundedHistoryDropsOldestSamples() {

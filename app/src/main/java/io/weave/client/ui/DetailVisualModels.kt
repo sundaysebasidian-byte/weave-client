@@ -11,19 +11,16 @@ import io.weave.client.routing.RemoteRuleSet
  * already holds; nothing here estimates, extrapolates or invents a value.
  */
 internal enum class ConnectionRouteKind(val label: String) {
-    PROXY("代理"),
     DIRECT("直连"),
     REJECT("阻止"),
     UNKNOWN("未知"),
 }
 
 internal fun connectionRouteKind(connection: CoreConnection): ConnectionRouteKind {
-    val terminal = connection.observedTerminal ?: connection.chain.firstOrNull()
-    if (terminal.isNullOrBlank()) return ConnectionRouteKind.UNKNOWN
-    return when (evidenceRoute(terminal)) {
+    return when (evidenceRoute(connection.observedTerminal)) {
         EvidenceRoute.DIRECT -> ConnectionRouteKind.DIRECT
         EvidenceRoute.REJECT -> ConnectionRouteKind.REJECT
-        EvidenceRoute.UNKNOWN -> ConnectionRouteKind.PROXY
+        EvidenceRoute.UNKNOWN -> ConnectionRouteKind.UNKNOWN
     }
 }
 
@@ -48,6 +45,7 @@ internal fun connectionTrafficLeaders(
     if (limit <= 0) return emptyList()
     val totals = LinkedHashMap<String, TrafficLeader>()
     for (connection in connections) {
+        if (!connection.hasMeasuredCounters) continue
         val bytes = saturatedSum(connection.uploadBytes, connection.downloadBytes)
         if (bytes <= 0L) continue
         val key = if (connection.uid >= 0) "uid:${connection.uid}" else "process:${connection.process}"
@@ -69,6 +67,38 @@ internal fun throughputPerSecond(previousBytes: Long, currentBytes: Long, elapse
     if (elapsedMillis <= 0L || currentBytes < previousBytes) return null
     val delta = currentBytes - previousBytes
     return if (delta > Long.MAX_VALUE / 1_000L) Long.MAX_VALUE / elapsedMillis else delta * 1_000L / elapsedMillis
+}
+
+internal data class ConnectionRateDisplay(
+    val current: Pair<Long, Long>,
+    val samples: List<Long>,
+)
+
+/** A gap invalidates both the displayed interval and the history that would connect across it. */
+internal class ConnectionRateHistory {
+    private var previous: Totals? = null
+    private var display: ConnectionRateDisplay? = null
+
+    fun reset() {
+        previous = null
+        display = null
+    }
+
+    fun record(upload: Long, download: Long, nowMillis: Long): ConnectionRateDisplay? {
+        val old = previous
+        previous = Totals(upload, download, nowMillis)
+        if (old == null) return null
+        val elapsed = nowMillis - old.millis
+        val up = throughputPerSecond(old.upload, upload, elapsed)
+        val down = throughputPerSecond(old.download, download, elapsed)
+        display = if (up == null || down == null) null else ConnectionRateDisplay(
+            up to down,
+            display?.samples.orEmpty().appendBounded(saturatedSum(up, down), 30),
+        )
+        return display
+    }
+
+    private data class Totals(val upload: Long, val download: Long, val millis: Long)
 }
 
 /** Appends to a bounded history without growing past [capacity]. */
