@@ -9,9 +9,9 @@ public sealed partial class UiText
     public string NavOverview => L.T("首页");
     public string NavSubscriptionShort => L.T("订阅概览");
     public string NavRoutes => L.T("分流");
-    public string SessionEventsEntry => L.T("会话事件");
+    public string SessionEventsLabel => L.T("会话事件");
     public string UndoSubscriptionRefresh => L.T("撤销刷新");
-    public string LiveConnectionsEntry => L.T("活动连接");
+    public string LiveConnectionsLabel => L.T("活动连接");
     public string PreviewSafeSummary => L.T("预览脱敏摘要");
     public string RecheckNetwork => L.T("重新检测网络");
     public string ReconnectNetwork => L.T("重新连接并应用");

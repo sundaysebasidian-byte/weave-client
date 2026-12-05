@@ -8,6 +8,7 @@
 | 短时下载测速 | `https://speed.cloudflare.com/__down?bytes=1048576` | 用户点击首页或检测中心的测速按钮且 VPN 已连接 | 请求与 DNS 查询绑定到启动时的 Android VPN 网络。最多读取 1 MiB，拒绝重定向，正文不会落盘。界面分别显示 HTTPS 响应耗时与正文读取吞吐 |
 | Android Weave Next 版本检查 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/git/matching-refs/tags/weave-next-v`、同仓库 `/releases/tags/{已验证标签}` | 官方签名 ARM64 版打开应用时默认检查，每 24 小时最多一次；可在「关于 → 应用更新」关闭，仍可手动检查 | 匿名 HTTPS 请求；GitHub 可见请求出口 IP 及常规 HTTP 信息。无订阅、分流规则、设备标识或诊断上报；开关和检查时间仅保存在本机 |
 | Android Weave Next 安装包下载 | 同仓库 `https://github.com/sundaysebasidian-byte/weave-client/releases/download/{已验证标签}/{对应 ARM64 APK 文件名}`，仅允许跳转到匹配该仓库附件路径的 `https://release-assets.githubusercontent.com` | 用户主动点击「下载并验证」 | 附件主机可见请求出口 IP 及常规 HTTP 信息；安装包在本机验证，只有用户通过系统选择器保存后才能在「文件」中发起安装；Weave 不自行安装 |
+| Windows 版本检查与下载 | `https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/main/windows/releases/stable.txt`；经签名指向同仓库 `windows-v*` 发行附件及其允许的 GitHub CDN | 前台启动约 20 秒后及每 12 小时检查；也可手动检查。用户点击「下载并安装」后才下载，系统继续要求安装确认 | 匿名 HTTPS；GitHub 看到常规请求信息，不上传订阅、规则、设备标识或诊断数据。客户端验证清单签名、安装包摘要和发布签名 |
 | 订阅 | 用户粘贴或扫描的 `https://` URL | 用户导入、手动更新；启用自动更新后按所选周期在后台更新（默认关闭） | 由订阅 URL 决定；请求使用 HTTPS，响应只在本机解析、审计和加密保存 |
 | 订阅节点集合 | 导入配置中明确列出的 HTTPS `proxy-providers` 地址 | 导入或更新该订阅时，一次最多 16 个集合；重复 URL 只取一次 | 同样执行 HTTPS、重定向、私网地址和大小检查；只展开节点，不下载 rule-providers。任何子集合失败都不覆盖旧订阅；启动 VPN 不重新下载这些文件 |
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |

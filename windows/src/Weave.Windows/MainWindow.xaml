@@ -497,8 +497,8 @@
                                     </Grid>
                                     <Button Content="{Binding CheckWindowsUpdates, Source={StaticResource UiText}}" Click="WindowsUpdate_Click" Margin="0,4,0,4"/>
 
-                                    <Button AutomationProperties.AutomationId="OpenConnections" Content="{Binding LiveConnectionsEntry, Source={StaticResource UiText}}" Click="OpenConnections_Click" Margin="0,4,0,4"/>
-                                    <Button AutomationProperties.AutomationId="OpenSessionEvents" Content="{Binding SessionEventsEntry, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" Margin="0,4,0,4"/>
+                                    <Button AutomationProperties.AutomationId="OpenConnections" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" Margin="0,4,0,4"/>
+                                    <Button AutomationProperties.AutomationId="OpenSessionEvents" Content="{Binding SessionEventsLabel, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" Margin="0,4,0,4"/>
                                     <TextBlock Margin="0,0,0,6" Text="{Binding TrayCloseNotice, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                 </StackPanel>
                             </ContentControl>

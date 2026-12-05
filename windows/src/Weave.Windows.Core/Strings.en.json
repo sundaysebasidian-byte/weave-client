@@ -463,7 +463,7 @@
   "Weave 的候选 TUN 地址段均已被占用。请关闭其他 VPN 的 TUN 后重试。": "Weave's candidate TUN address ranges are all in use. Disable other VPNs' TUN mode and try again.",
   "W-S03：订阅或路由配置未通过核心服务校验。请检查节点协议及选项，更新订阅后重试。": "W-S03: Subscription or routing configuration failed core service validation. Check node protocols and options, update the subscription, then retry.",
   "W-S04：核心服务启动超时。请检查其他客户端的 TUN 状态后重试。": "W-S04: Core service startup timed out. Check other clients' TUN state, then retry.",
-  "检查更新": "Check for updates",
+  "检查更新": "Find updates",
   "首页": "Home",
   "订阅概览": "Profiles",
   "会话事件": "Session events",
