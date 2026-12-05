@@ -147,19 +147,33 @@ public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper
                     await Task.Delay(35,token);
                 }
             }
+            // The readiness challenge may appear briefly in /connections. Capture its
+            // IDs before opening either peer; select by set difference, not list order.
+            var baseline=(await process.ListConnectionsAsync(token)).Rows.Select(row=>row.Id).ToHashSet();
             using var a=await OpenAsync();
             // The core dials lazily after the first byte on a CONNECT stream.
             await a.GetStream().WriteAsync("A"u8.ToArray(),token);
             using var srvA=await upstream.AcceptTcpClientAsync(token);
-            var initial=await Until(x=>x.Rows.Any(row=>row.Network=="TCP"));
-            var selected=initial.Rows.First(row=>row.Network=="TCP").Id;
+            bool FirstPeer(LiveConnection row) => row.Network=="TCP" && !baseline.Contains(row.Id);
+            var initial=await Until(x=>x.Rows.Any(FirstPeer));
+            var selected=Assert.Single(initial.Rows.Where(FirstPeer)).Id;
             using var b=await OpenAsync();
             await b.GetStream().WriteAsync("B"u8.ToArray(),token);
             using var srvB=await upstream.AcceptTcpClientAsync(token);
-            await Until(x=>x.Rows.Count(row=>row.Network=="TCP")>=2);
+            var paired=await Until(x=>x.Rows.Any(row=>FirstPeer(row) && row.Id!=selected));
+            var sibling=Assert.Single(paired.Rows.Where(row=>FirstPeer(row) && row.Id!=selected)).Id;
             await process.CloseConnectionAsync(selected,token);
             var state=await Until(x=>x.Rows.All(row=>row.Id!=selected));
-            Assert.NotEmpty(state.Rows);
+            Assert.Contains(state.Rows,row=>row.Id==sibling);
+            try
+            {
+                // A native reset or orderly EOF both prove that this exact peer closed.
+                var bytesLeft=await a.GetStream().ReadAsync(new byte[1],token);
+                Assert.Equal(0,bytesLeft);
+            }
+            catch (IOException e) when (e.InnerException is System.Net.Sockets.SocketException se &&
+                se.SocketErrorCode is System.Net.Sockets.SocketError.ConnectionReset or
+                    System.Net.Sockets.SocketError.ConnectionAborted) { }
             await srvB.GetStream().WriteAsync("Z"u8.ToArray(),token);
             var response=new byte[1];await b.GetStream().ReadExactlyAsync(response,token);
             Assert.Equal((byte)'Z',response[0]);Assert.True(process.IsReady);

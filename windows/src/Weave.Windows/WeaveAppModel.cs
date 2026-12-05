@@ -173,18 +173,20 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (item is not null) Subscriptions.Remove(item);
     }
 
-    public async Task<bool> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
+    public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
         var updated = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
-        if (!await confirm(existing, updated)) return false;
+        token.ThrowIfCancellationRequested();
+        if (ProfileRefresh.SameContents(existing, updated)) return ProfileRefreshResult.Unchanged;
+        if (!await confirm(existing, updated)) return ProfileRefreshResult.Declined;
         token.ThrowIfCancellationRequested();
         await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
         ReplaceInCollection(updated);
-        return true;
+        return ProfileRefreshResult.Updated;
     }
 
     public string? UndoableSubscriptionId => _vault.UndoableId;

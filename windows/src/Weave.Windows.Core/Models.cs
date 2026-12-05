@@ -37,7 +37,11 @@ public sealed class ProxyNode
 public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-    public void RefreshLanguage() => PropertyChanged?.Invoke(this, new(nameof(Summary)));
+    public void RefreshLanguage()
+    {
+        PropertyChanged?.Invoke(this, new(nameof(Summary)));
+        PropertyChanged?.Invoke(this, new(nameof(Meta)));
+    }
     public required string Id { get; init; }
     public required string Name { get; set; }
     public required string Source { get; init; }
@@ -51,7 +55,18 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
 
     /// <summary>Compact list line: "12 · 2h". Language-neutral on purpose.</summary>
     [JsonIgnore]
-    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}";
+    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" + (_refreshKey is null ? "" : " · " + L.T(_refreshKey));
+    private string? _refreshKey;
+    public void ReportRefresh(ProfileRefreshResult result)
+    {
+        _refreshKey = result switch {
+            ProfileRefreshResult.Updated => "已更新", ProfileRefreshResult.Unchanged => "已是最新",
+            ProfileRefreshResult.Declined => "保留原配置", ProfileRefreshResult.LocalFile => "本地文件",
+            ProfileRefreshResult.Offline => "网络不可用", ProfileRefreshResult.TimedOut => "请求超时",
+            _ => "配置无效",
+        };
+        PropertyChanged?.Invoke(this, new(nameof(Meta)));
+    }
 
     /// <summary>First visible character of the name, shown inside the avatar ring.</summary>
     [JsonIgnore]

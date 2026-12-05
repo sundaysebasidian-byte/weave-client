@@ -9,11 +9,11 @@ public sealed partial class MainWindow
     private string? _missingFixedNodeId;
     private string? _missingSubscriptionId;
 
-    private async Task<bool> UpdateSubscriptionWithReviewAsync(SubscriptionRecord record, string name, string source)
+    private async Task<ProfileRefreshResult> UpdateSubscriptionWithReviewAsync(SubscriptionRecord record, string name, string source, CancellationToken token)
     {
         var selected = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         var nodeId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
-        var changed = await _model.EditAsync(record, name, source, _lifetime.Token, async (before, after) =>
+        var changed = await _model.EditAsync(record, name, source, token, async (before, after) =>
         {
             var retained = after.Nodes.Select(node => node.Id).ToHashSet();
             var previous = before.Nodes.Select(node => node.Id).ToHashSet();
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         });
-        if (changed && selected?.Id == record.Id)
+        if (changed == ProfileRefreshResult.Updated && selected?.Id == record.Id)
         {
             var updated = _model.Subscriptions.First(item => item.Id == record.Id);
             SubscriptionComboBox.SelectedItem = updated;

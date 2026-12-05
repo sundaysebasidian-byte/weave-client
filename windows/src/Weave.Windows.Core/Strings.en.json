@@ -1,4 +1,12 @@
 {
+  "配置无效": "Invalid profile",
+  "请求超时": "Timed out",
+  "网络不可用": "Network unavailable",
+  "本地文件": "Local file",
+  "保留原配置": "Kept current",
+  "已是最新": "Up to date",
+  "已更新": "Updated",
+  "已更新 {0} · 无变化 {1} · 跳过 {2} · 失败 {3}": "Updated {0} · Unchanged {1} · Skipped {2} · Failed {3}",
   "请先调整引用新节点的应用规则或代理链，再撤销更新": "Before undoing, change the app rules or proxy chain that use nodes introduced in this update.",
   "恢复": "Restore",
   "撤销上次订阅更新": "Undo last profile update",
