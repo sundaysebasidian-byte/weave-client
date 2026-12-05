@@ -327,10 +327,8 @@ private fun ConnectedSessionScreen(
     var labels by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var uninspected by remember { mutableIntStateOf(0) }
     val displayReads = remember { ConnectionDisplayReads() }
-    // Combined up + down throughput between consecutive reads; [0]=up, [1]=down, [2]=read time.
-    val rateClock = remember { longArrayOf(0L, 0L, -1L) }
-    var rateSamples by remember { mutableStateOf(emptyList<Long>()) }
-    var currentRate by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val rateHistory = remember { ConnectionRateHistory() }
+    var rate by remember { mutableStateOf<ConnectionRateDisplay?>(null) }
     val listState = rememberLazyListState()
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     fun refresh() {
@@ -357,9 +355,10 @@ private fun ConnectedSessionScreen(
         }
     }
     LaunchedEffect(reading, readRevision, sampling) {
-        if (reading && loaded) delay(180)
         // A paused or scrolled-away interval is not a measurement window.
-        rateClock[2] = -1L
+        rateHistory.reset()
+        rate = null
+        if (reading && loaded) delay(180)
         var gap = false
         try {
             while (reading) {
@@ -371,23 +370,15 @@ private fun ConnectedSessionScreen(
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
-                            val now = SystemClock.elapsedRealtime()
-                            if (rateClock[2] >= 0L) {
-                                val elapsed = now - rateClock[2]
-                                val up = throughputPerSecond(rateClock[0], snapshot.uploadTotal, elapsed)
-                                val down = throughputPerSecond(rateClock[1], snapshot.downloadTotal, elapsed)
-                                if (up != null && down != null) {
-                                    currentRate = up to down
-                                    rateSamples = rateSamples.appendBounded(
-                                        if (Long.MAX_VALUE - up < down) Long.MAX_VALUE else up + down,
-                                        CONNECTION_RATE_SAMPLES,
-                                    )
-                                }
-                            }
-                            rateClock[0] = snapshot.uploadTotal
-                            rateClock[1] = snapshot.downloadTotal
-                            rateClock[2] = now
-                        }.onFailure { error = true; gap = true; rateClock[2] = -1L }
+                            rate = rateHistory.record(
+                                snapshot.uploadTotal, snapshot.downloadTotal, SystemClock.elapsedRealtime(),
+                            )
+                        }.onFailure {
+                            error = true
+                            gap = true
+                            rateHistory.reset()
+                            rate = null
+                        }
                     },
                     resolveLabels = { snapshot ->
                         if (sampling != null) withContext(Dispatchers.IO) {
@@ -478,7 +469,8 @@ private fun ConnectedSessionScreen(
         ) {
             if (loaded && term.isEmpty() && connections.isNotEmpty()) {
                 item(key = "overview", contentType = "overview") {
-                    ConnectionsOverview(connections, labels, rateSamples, currentRate)
+                    val liveRate = rate.takeIf { reading }
+                    ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
                 }
             }
             if (visible.isEmpty()) {
@@ -533,7 +525,6 @@ private fun ConnectedSessionScreen(
     }
 }
 
-private const val CONNECTION_RATE_SAMPLES = 30
 
 /** Live throughput, the route split and the heaviest apps of the inspected connections. */
 @Composable
@@ -543,18 +534,16 @@ private fun ConnectionsOverview(
     rateSamples: List<Long>,
     currentRate: Pair<Long, Long>?,
 ) {
-    val proxy = MaterialTheme.colorScheme.primary
     val direct = weaveToneColor(WeaveStatusTone.POSITIVE)
     val reject = weaveToneColor(WeaveStatusTone.CRITICAL)
     val unknown = MaterialTheme.colorScheme.outline
-    val shares = remember(connections, proxy, direct, reject, unknown) {
+    val shares = remember(connections, direct, reject, unknown) {
         connectionRouteCounts(connections).map { (kind, count) ->
             WeaveShare(
                 label = kind.label,
                 value = count.toLong(),
                 valueText = count.toString(),
                 color = when (kind) {
-                    ConnectionRouteKind.PROXY -> proxy
                     ConnectionRouteKind.DIRECT -> direct
                     ConnectionRouteKind.REJECT -> reject
                     ConnectionRouteKind.UNKNOWN -> unknown
