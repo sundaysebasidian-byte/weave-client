@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   unsigned:
-    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.ref_type == 'branch' && github.ref_name == 'qa/android-0412-unsigned-51c0511' && github.run_attempt == '1'
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.ref_type == 'branch' && github.ref_name == 'qa/android-0412-unsigned-unified-e899253' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -13,13 +13,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 51c0511c4d10654339933269d6e31a2bf6a6ca56
+          ref: e899253f55b20e8c9fbc1b12f9f69b57f49c32c9
           persist-credentials: false
       - name: Verify exact source for unsigned build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 51c0511c4d10654339933269d6e31a2bf6a6ca56
-          test "$(git rev-parse HEAD^{tree})" = fd6a3c2ab705ecba2b536589bdf8636a90b8397e
+          test "$(git rev-parse HEAD)" = e899253f55b20e8c9fbc1b12f9f69b57f49c32c9
+          test "$(git rev-parse HEAD^{tree})" = 5ddd4870815ec6237f8944641e19eea088b2b3df
           git diff --exit-code HEAD --
           grep -Fx 'distributionSha256Sum=2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb' gradle/wrapper/gradle-wrapper.properties
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -58,7 +58,7 @@ jobs:
             cd "$out"
             sha256sum app-arm64-v8a-release-unsigned.apk > SHA256SUMS
             printf 'commit=%s\ntree=%s\nversion=0.4.12\nbuild=134\nabi=arm64-v8a\nunsigned=true\n' \
-              51c0511c4d10654339933269d6e31a2bf6a6ca56 fd6a3c2ab705ecba2b536589bdf8636a90b8397e > source.txt
+              e899253f55b20e8c9fbc1b12f9f69b57f49c32c9 5ddd4870815ec6237f8944641e19eea088b2b3df > source.txt
           )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
