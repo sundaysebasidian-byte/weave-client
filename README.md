@@ -5,10 +5,11 @@
 <h1 align="center">Weave</h1>
 
 <p align="center">让代理更好看，也更好用。</p>
-<p align="center">A beautiful, local-first Android proxy client.</p>
+<p align="center">A local-first proxy client for Android and Windows.</p>
 
 <p align="center">
-  <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/latest">下载 Weave Next 最新稳定版 / Download</a> ·
+  <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/latest">下载 Android / Android download</a> ·
+  <a href="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.1">下载 Windows / Windows download</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/demo/">在线体验 / Try the demo</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/guide/">Android 使用指南 / User guide</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/quality-log.html">更新日志 / Changelog</a> ·
@@ -18,6 +19,8 @@
 </p>
 
 > **Android ARM64 正式版** · [下载最新生产签名 APK 和查看更新说明](https://github.com/sundaysebasidian-byte/weave-client/releases/latest)。复现安装包请使用发布页对应的源码标签。
+>
+> **Windows x64 正式版** · [下载 0.5.1 安装包和查看更新说明](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.1)。RC2.1 用户需手动安装这一次；首次打开安装包时，Windows 可能显示未知发布者提示。
 
 ![Weave 八种主题配色展示](docs/images/themes.png)
 
@@ -106,4 +109,4 @@ RC4 已完成既往回归及 Pixel 四项 UI 检查，真机确认保存、重�
 
 [构建指南](docs/BUILD_ANDROID.md) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [第三方说明](THIRD_PARTY.md)
 
-采用 [GPL-3.0-or-later](LICENSE) 许可证。当前公开安装包面向 Android。分发时须保留对应版本的完整源码和第三方通知，GitHub 自动生成的源码 ZIP 不能替代完整对应源码包。
+采用 [GPL-3.0-or-later](LICENSE) 许可证。公开安装包支持 Android ARM64 和 Windows x64。分发时须保留对应版本的完整源码和第三方通知，GitHub 自动生成的源码 ZIP 不能替代完整对应源码包。
