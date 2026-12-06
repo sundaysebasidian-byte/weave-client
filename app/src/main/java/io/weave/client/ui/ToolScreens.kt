@@ -869,7 +869,7 @@ internal fun LogsScreen(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
             items(lines, key = { it.id }, contentType = { "log-line" }) { row ->
@@ -922,7 +922,7 @@ private fun logLevelColor(level: String): Color = when (level) {
 @Composable
 private fun LogLevelOverview(lines: List<VisibleLogLine>, modifier: Modifier = Modifier) {
     val counts by remember(lines) {
-        derivedStateOf { logLevelCounts(lines.map { it.line.level }, CoreApi.LEVELS) }
+        derivedStateOf { logLevelCounts(lines, CoreApi.LEVELS) { it.line.level } }
     }
     if (counts.isEmpty()) return
     val error = logLevelColor("error")

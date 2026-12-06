@@ -21,10 +21,14 @@ public final class LinkTimeline {
     private final ArrayList<Entry> entries = new ArrayList<>();
     public List<Entry> entries() { return java.util.Collections.unmodifiableList(new ArrayList<>(entries)); }
     public boolean prune(long nowMinute) {
+        // Entries are chronological. Most callbacks are inside the retention window.
+        if (entries.isEmpty() || (entries.get(0).minute > nowMinute - WINDOW
+                && entries.get(entries.size() - 1).minute <= nowMinute)) return false;
         return entries.removeIf(e -> e.minute <= nowMinute - WINDOW || e.minute > nowMinute);
     }
     public boolean observe(long nowMinute, Transport transport, Validation validation) {
-        if (nowMinute < 0 || transport == null || validation == null) return false;
+        if (nowMinute < 0 || transport == null || validation == null
+                || (transport == Transport.NO_DEFAULT && validation != Validation.UNKNOWN)) return false;
         boolean changed = prune(nowMinute);
         Entry last = entries.isEmpty() ? null : entries.get(entries.size() - 1);
         if (last != null && last.transport == transport && last.validation == validation) return changed;

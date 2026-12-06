@@ -1,5 +1,6 @@
 package io.weave.client;
 
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -28,7 +29,10 @@ final class SharedSubscriptionImport {
 
     private static boolean isDocumentMetadata(String mimeType, String title) {
         if (mimeType == null) return false;
-        return switch (mimeType) {
+        // MIME type tokens are case-insensitive; parameters do not change the base type.
+        int end = mimeType.indexOf(';');
+        String base = (end < 0 ? mimeType : mimeType.substring(0, end)).trim().toLowerCase(Locale.ROOT);
+        return switch (base) {
             case "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml" ->
                     title.isEmpty() || YAML_NAME.matcher(title).matches();
             case "application/json" -> title.isEmpty() || JSON_NAME.matcher(title).matches();

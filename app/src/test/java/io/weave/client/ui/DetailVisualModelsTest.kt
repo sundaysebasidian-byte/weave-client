@@ -79,6 +79,40 @@ class DetailVisualModelsTest {
         assertTrue(throughputPerSecond(0L, Long.MAX_VALUE, 1_000L)!! > 0L)
     }
 
+    @Test fun ratesKeepPrecisionWhenOnlyIntermediateProductOverflows() {
+        assertEquals(Long.MAX_VALUE, throughputPerSecond(0, Long.MAX_VALUE, 1_000))
+        assertEquals(Long.MAX_VALUE / 2, throughputPerSecond(0, Long.MAX_VALUE, 2_000))
+        assertEquals(Long.MAX_VALUE, throughputPerSecond(0, Long.MAX_VALUE, 3))
+        assertNull(throughputPerSecond(-1, 0, 1_000))
+    }
+
+    @Test fun numericProcessNameNeverMergesWithAnEqualUid() {
+        val leaders = connectionTrafficLeaders(listOf(
+            connection("uid", uid = 42, up = 3),
+            connection("process", uid = -1, process = "42", down = 3),
+        ), { it.id })
+        assertEquals(listOf(TrafficLeader("process:42", "process", 3), TrafficLeader("uid:42", "uid", 3)), leaders)
+    }
+
+    @Test fun topOwnersMatchFullSortAndResolveOnlyDisplayedFirstLabels() {
+        val rnd = kotlin.random.Random(913)
+        repeat(45) {
+            val rows = List(500) { index ->
+                connection("row-$index", uid = rnd.nextInt(120), up = rnd.nextLong(8),
+                    measured = rnd.nextBoolean())
+            }
+            val ranked = rows.filter { it.hasMeasuredCounters && it.uploadBytes > 0 }.groupBy { "uid:${it.uid}" }
+                .map { (key, group) -> TrafficLeader(key, group.first().id, group.sumOf { it.uploadBytes }) }
+                .sortedWith(compareByDescending<TrafficLeader> { it.bytes }.thenBy { it.key })
+            for (limit in listOf(0, 1, 3, 15, 120, Int.MAX_VALUE)) {
+                var labels = 0
+                val result = connectionTrafficLeaders(rows, { labels++; it.id }, limit)
+                assertEquals(ranked.take(limit), result)
+                assertEquals(result.size, labels)
+            }
+        }
+    }
+
     @Test fun liveRateAndHistoryDoNotSurvivePollingGapsOrCounterReset() {
         val history = ConnectionRateHistory()
         assertNull(history.record(100, 200, 0))
@@ -102,7 +136,7 @@ class DetailVisualModelsTest {
         val order = listOf("debug", "info", "warning", "error")
         assertEquals(
             listOf("info" to 2, "error" to 1),
-            logLevelCounts(listOf("error", "info", "trace", "info"), order),
+            logLevelCounts(listOf("error", "info", "trace", "info"), order) { it },
         )
     }
 

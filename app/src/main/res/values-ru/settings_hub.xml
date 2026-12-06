@@ -13,8 +13,8 @@
     <string name="share_traffic_split">Загрузка по устройствам</string>
     <string name="privacy_coverage">Актуальные результаты есть в %1$d из %2$d областей</string>
     <string name="privacy_run_browser">Проверить браузер</string>
-    <string name="privacy_sites_reachable">Доступно</string>
-    <string name="privacy_sites_unreachable">Недоступно</string>
+    <string name="privacy_sites_verified">Подтверждено</string>
+    <string name="privacy_sites_unverified">Не подтверждено</string>
     <string name="guide_quick_start">Подключение в три шага</string>
     <string name="guide_step_import">Импортируйте ссылку подписки, файл или QR-код.</string>
     <string name="guide_step_exit">Выберите выход на экране подключения или оставьте автоматический выбор.</string>

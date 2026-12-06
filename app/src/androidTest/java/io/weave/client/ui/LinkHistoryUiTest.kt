@@ -22,6 +22,31 @@ import org.junit.runner.RunWith
 class LinkHistoryUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun prunedPageDoesNotReturnWhenHistoryGrowsAgain() {
+        val entries = LinkTimeline().apply {
+            for (minute in 1..17) observe(minute.toLong(), LinkTimeline.Transport.WIFI,
+                if (minute % 2 == 0) LinkTimeline.Validation.YES else LinkTimeline.Validation.NO)
+        }.entries()
+        var state by mutableStateOf(LinkHistoryView(loaded = true, enabled = true, entries = entries))
+        var older = ""
+        compose.setContent {
+            older = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_older)
+            WeaveTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LinkHistoryContent(state, enable = {}, clear = {}, retry = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        val button = compose.onNodeWithText(older)
+        repeat(2) { button.performScrollTo().performClick() }
+        button.assertIsNotEnabled()
+        compose.runOnIdle { state = state.copy(entries = entries.takeLast(9)) }
+        button.assertIsNotEnabled()
+        compose.runOnIdle { state = state.copy(entries = entries) }
+        button.assertIsEnabled()
+    }
+
     @Test fun disabledToPopulatedToClearedToDisabledViaRealControls() {
         val journal = LinkTimeline().apply {
             observe(4, LinkTimeline.Transport.WIFI, LinkTimeline.Validation.YES)

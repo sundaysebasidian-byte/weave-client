@@ -5,6 +5,19 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class LinkTimelineTest {
+    @Test public void rejectedObservationCannotCreateAnUnreadableHistory() {
+        LinkTimeline journal = new LinkTimeline();
+        for (LinkTimeline.Transport transport : LinkTimeline.Transport.values()) {
+            for (LinkTimeline.Validation validation : LinkTimeline.Validation.values()) {
+                String before = journal.encode();
+                boolean changed = journal.observe(5, transport, validation);
+                if (transport == NO_DEFAULT && validation != UNKNOWN) {
+                    assertFalse(changed); assertEquals(before, journal.encode());
+                }
+                assertEquals(journal.encode(), LinkTimeline.decode(journal.encode()).encode());
+            }
+        }
+    }
     @Test public void repeatedCallbacksDoNotInflateTheChart() {
         LinkTimeline j = new LinkTimeline();
         assertTrue(j.observe(1,WIFI,YES)); assertFalse(j.observe(3,WIFI,YES));

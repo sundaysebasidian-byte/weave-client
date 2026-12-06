@@ -13,8 +13,8 @@
     <string name="share_traffic_split">Download by device</string>
     <string name="privacy_coverage">%1$d of %2$d areas have current results</string>
     <string name="privacy_run_browser">Check the browser</string>
-    <string name="privacy_sites_reachable">Reachable</string>
-    <string name="privacy_sites_unreachable">Unreachable</string>
+    <string name="privacy_sites_verified">Verified</string>
+    <string name="privacy_sites_unverified">Not verified</string>
     <string name="guide_quick_start">Connect in three steps</string>
     <string name="guide_step_import">Import a subscription link, file or QR code.</string>
     <string name="guide_step_exit">Pick an exit on the connection screen, or leave it on automatic.</string>

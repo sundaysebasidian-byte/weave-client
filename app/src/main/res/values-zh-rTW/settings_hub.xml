@@ -13,8 +13,8 @@
     <string name="share_traffic_split">各裝置下載佔比</string>
     <string name="privacy_coverage">%2$d 項中有 %1$d 項已有最新結果</string>
     <string name="privacy_run_browser">檢測瀏覽器</string>
-    <string name="privacy_sites_reachable">可連線</string>
-    <string name="privacy_sites_unreachable">無法連線</string>
+    <string name="privacy_sites_verified">已驗證</string>
+    <string name="privacy_sites_unverified">未通過驗證</string>
     <string name="guide_quick_start">三步完成連線</string>
     <string name="guide_step_import">匯入訂閱連結、檔案或 QR 碼。</string>
     <string name="guide_step_exit">在連線頁選擇出口，或保持自動選擇。</string>

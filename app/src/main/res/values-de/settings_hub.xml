@@ -13,8 +13,8 @@
     <string name="share_traffic_split">Download je Gerät</string>
     <string name="privacy_coverage">%1$d von %2$d Bereichen haben aktuelle Ergebnisse</string>
     <string name="privacy_run_browser">Browser prüfen</string>
-    <string name="privacy_sites_reachable">Erreichbar</string>
-    <string name="privacy_sites_unreachable">Nicht erreichbar</string>
+    <string name="privacy_sites_verified">Bestätigt</string>
+    <string name="privacy_sites_unverified">Nicht bestätigt</string>
     <string name="guide_quick_start">In drei Schritten verbinden</string>
     <string name="guide_step_import">Abo-Link, Datei oder QR-Code importieren.</string>
     <string name="guide_step_exit">Auf dem Verbindungsbildschirm einen Ausgang wählen oder Automatisch lassen.</string>

@@ -64,4 +64,32 @@ public class LegacyNodeIdIndexTest {
 
         assertEquals(size, decodes.get());
     }
+    @Test
+    public void shuffledRepairsAgreeWithExactThenAliasReference() {
+        var random = new java.util.Random(411);
+        for (int run = 0; run < 40; run++) {
+            String[] names = new String[96], protocols = new String[96];
+            boolean[] used = new boolean[96];
+            var index = new LegacyNodeIdIndex(s -> s.replace("\\",""));
+            for (int i = 0; i < names.length; i++) {
+                names[i] = (random.nextBoolean() ? "\\" : "") + (i % 8);
+                protocols[i] = random.nextBoolean() ? "a" : "b";
+                index.add(Integer.toString(i), names[i], protocols[i]);
+            }
+            for (int q = 0; q < 128; q++) {
+                String name = (random.nextBoolean() ? "\\" : "") + random.nextInt(10);
+                String proto = random.nextBoolean() ? "a" : "b";
+                String expected = null;
+                for (int pass = 0; pass < 2 && expected == null; pass++) {
+                    for (int i = 0; i < names.length; i++) {
+                        if (!used[i] && protocols[i].equals(proto)
+                                && (pass == 0 ? names[i] : names[i].replace("\\", "")).equals(name)) {
+                            used[i] = true; expected = Integer.toString(i); break;
+                        }
+                    }
+                }
+                assertEquals(expected, index.take(name, proto));
+            }
+        }
+    }
 }

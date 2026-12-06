@@ -13,8 +13,8 @@
     <string name="share_traffic_split">Téléchargement par appareil</string>
     <string name="privacy_coverage">%1$d zones sur %2$d ont un résultat à jour</string>
     <string name="privacy_run_browser">Tester le navigateur</string>
-    <string name="privacy_sites_reachable">Accessible</string>
-    <string name="privacy_sites_unreachable">Inaccessible</string>
+    <string name="privacy_sites_verified">Vérifié</string>
+    <string name="privacy_sites_unverified">Non vérifié</string>
     <string name="guide_quick_start">Se connecter en trois étapes</string>
     <string name="guide_step_import">Importez un lien d\'abonnement, un fichier ou un code QR.</string>
     <string name="guide_step_exit">Choisissez une sortie sur l\'écran de connexion, ou laissez le mode automatique.</string>

@@ -53,6 +53,18 @@ class InterfaceCopyTest(unittest.TestCase):
             self.assertNotIn("google.com", rows["privacy_local_probe"])
             self.assertNotEqual(rows["privacy_view_scope"], rows["privacy_no_candidates"])
 
+    def test_common_endpoint_summary_does_not_call_unverified_sites_unreachable(self):
+        center = (UI / "NetworkPrivacyCenter.kt").read_text()
+        self.assertIn("R.string.privacy_sites_unverified", center)
+        self.assertNotIn("privacy_sites_unreachable", center)
+        self.assertEqual("Not verified", strings(RES / "values/settings_hub.xml")["privacy_sites_unverified"])
+        self.assertEqual("未验证通过", strings(RES / "values-zh-rCN/settings_hub.xml")["privacy_sites_unverified"])
+
+    def test_share_flow_is_drawn_only_with_observed_devices(self):
+        dialog = (UI / "LanShareDialog.kt").read_text()
+        self.assertRegex(dialog, r"if \(page == 1\) devices\?\.let \{ observed ->\s+ShareFlowStrip\(")
+        self.assertNotIn("devices?.size ?: 0", dialog)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -414,13 +414,14 @@ internal fun NetworkPrivacyCenterDialog(
                         endpointState.report?.takeIf { !endpointState.running && it.results.isNotEmpty() }?.let { done ->
                             item(key = "sites-split") {
                                 WeaveShareBar(
+                                    // A non-verified result may still contain a valid HTTP response.
                                     listOf(
-                                        WeaveShare(stringResource(R.string.privacy_sites_reachable), done.availableCount.toLong(),
+                                        WeaveShare(stringResource(R.string.privacy_sites_verified), done.availableCount.toLong(),
                                             done.availableCount.toString(), MaterialTheme.colorScheme.primary, translateLabel = false),
-                                        WeaveShare(stringResource(R.string.privacy_sites_unreachable),
+                                        WeaveShare(stringResource(R.string.privacy_sites_unverified),
                                             (done.results.size - done.availableCount).toLong(),
                                             (done.results.size - done.availableCount).toString(),
-                                            MaterialTheme.colorScheme.error, translateLabel = false),
+                                            MaterialTheme.colorScheme.onSurfaceVariant, translateLabel = false),
                                     ),
                                     height = 10.dp,
                                 )

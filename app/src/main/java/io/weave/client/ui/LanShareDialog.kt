@@ -247,7 +247,9 @@ internal fun LanProxySharingDialog(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
-                            if (page != 2) ShareFlowStrip(shareFlowStage(enabled, active, address != null, devices?.size ?: 0))
+                            if (page == 1) devices?.let { observed ->
+                                ShareFlowStrip(shareFlowStage(enabled, active, address != null, observed.size))
+                            }
                             if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
                         }
                     }

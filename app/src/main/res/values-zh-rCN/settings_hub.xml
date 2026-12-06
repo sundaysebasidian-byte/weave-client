@@ -13,8 +13,8 @@
     <string name="share_traffic_split">各设备下载占比</string>
     <string name="privacy_coverage">%2$d 项中有 %1$d 项已有最新结果</string>
     <string name="privacy_run_browser">检测浏览器</string>
-    <string name="privacy_sites_reachable">可达</string>
-    <string name="privacy_sites_unreachable">不可达</string>
+    <string name="privacy_sites_verified">已验证</string>
+    <string name="privacy_sites_unverified">未验证通过</string>
     <string name="guide_quick_start">三步完成连接</string>
     <string name="guide_step_import">导入订阅链接、文件或二维码。</string>
     <string name="guide_step_exit">在连接页选择出口，或保持自动选择。</string>
