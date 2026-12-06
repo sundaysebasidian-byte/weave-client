@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS 検査は ipify、ipwho.is、Cloudflare、Google と下記のサイトに接続します。各サービスにはリクエストの出口が見えます。ブラウザー検査は外部 STUN サーバーを使用しません。 DNS · example.com.</string>
+    <string name="net_active_disclosure">HTTPS 検査は ipify、ipwho.is、Cloudflare、Google と下記のサイトに接続します。各サービスにはリクエストの出口が見えます。ブラウザー検査は Cloudflare の STUN サーバーに公開 WebRTC アドレスを問い合わせます。 DNS · example.com.</string>
     <string name="net_link_snapshot">Android から見たアプリの既定ネットワーク</string>
     <string name="net_seen">あり</string>
     <string name="net_not_seen">なし</string>

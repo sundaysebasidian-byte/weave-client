@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">يقتصر الفحص على WebView داخل التطبيق ولا يبيّن حالة الخصوصية في Chrome أو التطبيقات الأخرى.</string>
     <string name="privacy_external_browser">لا يعكس WebView إضافات Chrome أو Firefox ولا إعداداتهما لـ Secure DNS أو WebRTC. تُفتح الصفحات التالية في متصفح النظام.</string>
-    <string name="privacy_local_probe">يجمع الاختبار عناوين WebRTC المحلية دون خادم STUN خارجي. تبقى النتائج في الذاكرة.</string>
+    <string name="privacy_local_probe">يسأل خادم STUN التابع لـ Cloudflare عن عنوان WebRTC العام ويقارنه بعنوان الخروج. تبقى النتائج في الذاكرة.</string>
     <string name="privacy_no_candidates">لم يُعثر على عناوين WebRTC مرشحة. حالة التسرب غير معروفة.</string>
     <string name="privacy_route_retest">النتائج تخص نقطة الخروج وقت القياس. أعد الاختبار بعد تغيير العُقدة أو الشبكة. بقاء النتائج السابقة أثناء التحديث لا يعني نجاح الاختبار الجديد.</string>
     <string name="privacy_site_prompt">شغّل الفحص الكامل للتحقق من إمكانية الوصول من نقطة الخروج الحالية إلى X وTikTok وYouTube وGoogle وGPT وClaude وNetflix وFacebook وDisney+.</string>
@@ -20,7 +20,6 @@
     <string name="settings_vpn_lock">في إعدادات VPN في Android، فعّل الاتصال الدائم وحظر الاتصالات بدون VPN.</string>
     <string name="privacy_asn_estimate">المنطقة وASN وتصنيف الوكيل لهذا المخرج تقديرات من جهات خارجية.</string>
     <string name="rules_empty_help">أضف نطاقًا أو مجال عناوين IP، ثم اختر الاتصال المباشر أو الوكيل أو الحظر.</string>
-    <string name="privacy_local_clear">لا توجد تحذيرات في الإعدادات المحلية التي فُحصت.</string>
     <string name="settings_release_update_help">يتحقق إصدار Android ARM64 من التحديثات عبر GitHub. يمكن إيقاف التحقق التلقائي في تحديثات التطبيق. نزّل الحزمة يدويًا وأكّد التثبيت في Android.</string>
     <string name="karing_manual_hint">الاستيراد المباشر من Karing غير متاح. اختر طريقة أخرى أدناه.</string>
 </resources>

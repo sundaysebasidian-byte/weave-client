@@ -14,13 +14,15 @@ object DiagnosticSafeSummary {
         browserCandidates: Int,
         dnsAnswer: Boolean? = null,
         dnsMillis: Long? = null,
+        webrtcVerdict: String? = null,
     ): String = buildString {
         appendLine("Weave Android · diagnostic summary v1")
         appendLine("app=" + (version.takeIf { it.matches(Regex("[A-Za-z0-9.+-]{1,48}")) } ?: "unknown"))
         appendLine("historical=$historical")
         appendLine("local_verified=${local.verifiedCount}; local_attention=${local.attentionCount}")
         appendLine("ip_measured=${ip != null}; ipv4_present=${!ip?.ipv4.isNullOrBlank()}; ipv6_present=${!ip?.ipv6.isNullOrBlank()}")
-        appendLine("browser_measured=$browserMeasured; ice_candidates=${browserCandidates.coerceIn(0, 999)}")
+        appendLine("browser_measured=$browserMeasured; ice_candidates=${browserCandidates.coerceIn(0, 999)}" +
+            "; webrtc=" + (webrtcVerdict?.takeIf { it.matches(Regex("[A-Z_]{1,32}")) } ?: "unknown"))
         appendLine("dns_answer=${dnsAnswer ?: "unknown"}; dns_ms=${dnsMillis?.takeIf { it >= 0 } ?: "unknown"}")
         CommonEndpointProbe.COMMON_ENDPOINTS.forEach { trusted ->
             val row = sites?.results?.firstOrNull { it.endpoint.id == trusted.id } ?: return@forEach

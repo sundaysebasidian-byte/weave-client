@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">Les tests HTTPS contactent ipify, ipwho.is, Cloudflare, Google et les sites indiqués. Chacun voit la sortie de sa requête. Le test du navigateur ne contacte aucun serveur STUN externe. DNS · example.com.</string>
+    <string name="net_active_disclosure">Les tests HTTPS contactent ipify, ipwho.is, Cloudflare, Google et les sites indiqués. Chacun voit la sortie de sa requête. Le test du navigateur demande au serveur STUN de Cloudflare l\'adresse WebRTC publique. DNS · example.com.</string>
     <string name="net_link_snapshot">Réseau par défaut de l’application selon Android</string>
     <string name="net_seen">Présent</string>
     <string name="net_not_seen">Non observé</string>

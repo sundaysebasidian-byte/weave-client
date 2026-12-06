@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Tested: Weave’s built-in browser</string>
     <string name="privacy_external_browser">Open a test in your system browser to check its DNS and WebRTC settings.</string>
-    <string name="privacy_local_probe">Collects local WebRTC candidates without an external STUN server. Results stay in memory.</string>
+    <string name="privacy_local_probe">Asks Cloudflare\'s STUN server for the public WebRTC address and compares it with the exit. Results stay in memory.</string>
     <string name="privacy_no_candidates">No WebRTC candidates found. Leak status is unknown.</string>
     <string name="privacy_route_retest">Retest after switching nodes or networks. Previous results stay visible during refresh.</string>
     <string name="privacy_site_prompt">Run a full check to see which sites respond.</string>
@@ -20,7 +20,6 @@
     <string name="settings_vpn_lock">In Android VPN settings, enable Always-on VPN and Block connections without VPN.</string>
     <string name="privacy_asn_estimate">Region, ASN and proxy labels are third-party estimates for this exit.</string>
     <string name="rules_empty_help">Add a domain or IP range, then choose Direct, Proxy or Block.</string>
-    <string name="privacy_local_clear">No warnings in the local settings checked.</string>
     <string name="settings_release_update_help">The Android ARM64 edition checks GitHub for updates. Turn off automatic checks in App updates. Download manually and confirm installation in Android.</string>
     <string name="karing_manual_hint">Direct import from Karing is unavailable. Choose another import method below.</string>
 </resources>

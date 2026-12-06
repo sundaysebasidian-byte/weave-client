@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -233,15 +234,14 @@ internal fun SettingsScreen(
                         else -> if (active.followsSystem) "${copy("跟随系统")} · ${active.nativeLabel}" else active.nativeLabel
                     },
                 ) { showLanguage = true },
-                ToggleEntry(
-                    Icons.Rounded.AutoAwesome, "减弱引导动画", "引导页面使用即时转场",
-                    quickStartReducedMotion, onQuickStartMotionChanged,
-                ),
+                ToggleEntry(Icons.Rounded.AutoAwesome, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged),
             ),
         ),
+        // The overview tiles open these four directly; the rows appear only in search results.
         SettingsSection(
             key = "dns-connection",
             title = "DNS 与连接",
+            searchOnly = true,
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Dns,
@@ -256,7 +256,14 @@ internal fun SettingsScreen(
                     "Weave Share",
                     if (preferences.lanSharing) "已开启" else "未开启",
                 ) { showLanProxy = true },
-                LinkEntry(Icons.Rounded.Bolt, "Always-on 与断网保护", null) { showAlwaysOn = true },
+                LinkEntry(
+                    Icons.Rounded.Sync,
+                    "自动更新订阅",
+                    when (preferences.subscriptionAutoUpdateHours) {
+                        0 -> "未开启"
+                        else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
+                    },
+                ) { showAutoUpdate = true },
             ),
         ),
         SettingsSection(
@@ -264,7 +271,9 @@ internal fun SettingsScreen(
             title = "安全保护",
             entries = listOf(
                 LinkEntry(Icons.Rounded.Visibility, "网络与隐私检测", null, onOpenPrivacyObservatory),
+                LinkEntry(Icons.Rounded.Bolt, "Always-on 与断网保护", null) { showAlwaysOn = true },
                 LinkEntry(Icons.Rounded.Security, "安全与隐私", null) { showSecurityDetails = true },
+                // The caveat shows only while the switch is on, when it actually applies.
                 ToggleEntry(
                     Icons.Rounded.Block, "阻止 UDP STUN", "降低 WebRTC 暴露风险；可能影响音视频通话",
                     preferences.blockUdpStun, onBlockUdpStunChanged,
@@ -275,14 +284,6 @@ internal fun SettingsScreen(
             key = "data",
             title = "数据管理",
             entries = listOf(
-                LinkEntry(
-                    Icons.Rounded.Sync,
-                    "自动更新订阅",
-                    when (preferences.subscriptionAutoUpdateHours) {
-                        0 -> "未开启"
-                        else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
-                    },
-                ) { showAutoUpdate = true },
                 LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, onOpenLanTransfer),
             ),
@@ -325,7 +326,7 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Tune, "高级路由", null) { showRoutingDetails = true },
                 LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, onOpenRoutingPresets),
                 ToggleEntry(
-                    Icons.Rounded.Language, "国内智能直连", "无应用规则时，国内流量直连",
+                    Icons.Rounded.Language, "国内智能直连", null,
                     preferences.domesticDirect, onDomesticDirectChanged,
                 ),
                 LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, onOpenLocalRouteRules),
@@ -383,7 +384,7 @@ internal fun SettingsScreen(
                 ?.let { section.copy(entries = it, icon = null) }
         }
     } else {
-        sections.filter { it.icon == null }
+        sections.filter { it.icon == null && !it.searchOnly }
     }
     val categories = sections.filter { it.icon != null }
     val category = categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
@@ -438,22 +439,26 @@ internal fun SettingsScreen(
         if (!searching) {
             entranceItem("settings", "overview", 1) {
                 SettingsOverviewCard(
-                    facts = listOf(
-                        WeaveIconFact(Icons.Rounded.Dns, "DNS · " + copy(preferences.dnsProfile.label)),
-                        WeaveIconFact(Icons.Rounded.Speed, copy(preferences.automaticStrategy.label)),
-                        WeaveIconFact(
-                            Icons.Rounded.Wifi,
-                            "Weave Share · " + copy(if (preferences.lanSharing) "已开启" else "未开启"),
-                            emphasized = preferences.lanSharing,
-                        ),
-                        WeaveIconFact(
+                    tiles = listOf(
+                        SettingsQuickTile(Icons.Rounded.Dns, "DNS", copy(preferences.dnsProfile.label), active = true) {
+                            showDnsSettings = true
+                        },
+                        SettingsQuickTile(Icons.Rounded.Speed, copy("自动节点策略"), copy(preferences.automaticStrategy.label), active = true) {
+                            showAutomaticStrategy = true
+                        },
+                        SettingsQuickTile(
+                            Icons.Rounded.Wifi, "Weave Share", copy(if (preferences.lanSharing) "已开启" else "未开启"),
+                            active = preferences.lanSharing,
+                        ) { showLanProxy = true },
+                        SettingsQuickTile(
                             Icons.Rounded.Sync,
-                            copy("自动更新订阅") + " · " + copy(
+                            copy("自动更新订阅"),
+                            copy(
                                 if (preferences.subscriptionAutoUpdateHours == 0) "未开启"
                                 else "每 ${preferences.subscriptionAutoUpdateHours} 小时",
                             ),
-                            emphasized = preferences.subscriptionAutoUpdateHours != 0,
-                        ),
+                            active = preferences.subscriptionAutoUpdateHours != 0,
+                        ) { showAutoUpdate = true },
                     ),
                     onOpenGuide = { showGuide = true },
                     onOpenPrivacy = onOpenPrivacyObservatory,
@@ -796,6 +801,13 @@ private sealed interface SettingEntry {
         (subtitle != null && matchesSettingsCopy(subtitle!!, query, language, released, staged))
 }
 
+private val SettingEntry.rowIcon: ImageVector?
+    get() = when (this) {
+        is LinkEntry -> icon
+        is ToggleEntry -> icon
+        is ThemeEntry -> null
+    }
+
 private data class LinkEntry(
     val icon: ImageVector,
     override val title: String,
@@ -806,7 +818,8 @@ private data class LinkEntry(
 private data class ToggleEntry(
     val icon: ImageVector,
     override val title: String,
-    override val subtitle: String,
+    /** A caveat that applies only while the switch is on; hidden while it is off. */
+    override val subtitle: String?,
     val checked: Boolean,
     val onCheckedChange: (Boolean) -> Unit,
 ) : SettingEntry
@@ -836,6 +849,8 @@ private data class SettingsSection(
     /** Already-localized one-line description of the category page. */
     val summary: String? = null,
     val activeTitles: List<String> = emptyList(),
+    /** Rows reachable elsewhere on the page (the overview tiles); listed only in search results. */
+    val searchOnly: Boolean = false,
 )
 
 @Composable
@@ -1092,39 +1107,57 @@ private fun SettingsCategoryTile(section: SettingsSection, modifier: Modifier, o
                 Spacer(Modifier.weight(1f))
                 WeaveCountBadge(section.entries.size.toString(), active = section.activeTitles.isNotEmpty(), translate = false)
             }
-            Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            section.summary?.let { summary ->
-                Text(
-                    summary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    translate = false,
-                )
+            Text(section.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            // What is inside, drawn as the rows' own icons rather than a paragraph of small text.
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                section.entries.mapNotNull { it.rowIcon }.distinct().take(4).forEach { rowIcon ->
+                    Icon(
+                        rowIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
             if (section.activeTitles.isNotEmpty()) {
-                Text(
-                    text = copy("已开启") + " · " + section.activeTitles.joinToString(" · ", transform = copy),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    translate = false,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = section.activeTitles.joinToString(" · ", transform = copy),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        translate = false,
+                    )
+                }
             }
         }
     }
 }
 
-/** What is set up right now, plus the two places a newcomer most often needs. */
+/** One tappable fact on the overview card: what is set now, and a tap opens its setting. */
+private class SettingsQuickTile(
+    val icon: ImageVector,
+    /** Already-localized label. */
+    val label: String,
+    /** Already-localized current value. */
+    val value: String,
+    val active: Boolean,
+    val onClick: () -> Unit,
+)
+
+/** What is set up right now as four tappable tiles, plus the privacy check and the guide. */
 @Composable
 private fun SettingsOverviewCard(
-    facts: List<WeaveIconFact>,
+    tiles: List<SettingsQuickTile>,
     onOpenGuide: () -> Unit,
     onOpenPrivacy: () -> Unit,
 ) {
+    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
     LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
@@ -1132,15 +1165,25 @@ private fun SettingsOverviewCard(
             .testTag("settings-overview"),
         shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            WeaveIconFactGrid(facts)
-            Text(
-                stringResource(R.string.settings_guide_tip),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                translate = false,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { tile -> SettingsQuickTileView(tile, Modifier.weight(1f).fillMaxHeight()) }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onOpenPrivacy,
+                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
+                ) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 androidx.compose.material3.FilledTonalButton(
                     onClick = onOpenGuide,
                     modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
@@ -1149,15 +1192,51 @@ private fun SettingsOverviewCard(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onOpenPrivacy,
-                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
-                ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsQuickTileView(tile: SettingsQuickTile, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = if (tile.active) scheme.primary else scheme.onSurfaceVariant
+    androidx.compose.material3.Surface(
+        onClick = tile.onClick,
+        modifier = modifier
+            .heightIn(min = 72.dp)
+            .semantics(mergeDescendants = true) {}
+            .testTag("settings-quick-${tile.icon.name}"),
+        color = scheme.surfaceVariant.copy(alpha = if (tile.active) 0.55f else 0.32f),
+        shape = RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(ink.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(tile.icon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tile.label,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    translate = false,
+                )
+            }
+            Text(
+                tile.value,
+                color = if (tile.active) scheme.onSurface else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                translate = false,
+            )
         }
     }
 }
@@ -1261,7 +1340,7 @@ internal fun LinkSetting(
 private fun ToggleSetting(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -1285,14 +1364,16 @@ private fun ToggleSetting(
     ) {
         SettingRowIcon(icon)
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).animateContentSize(WeaveMotion.quick())) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(
-                subtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-            )
+            if (checked && subtitle != null) {
+                Text(
+                    subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         WeaveSwitch(

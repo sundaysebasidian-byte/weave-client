@@ -185,18 +185,6 @@ object PrivacyObservatory {
                     },
                 ),
             )
-            add(
-                PrivacyObservation(
-                    id = "cleanup",
-                    title = "断开后清理",
-                    state = if (connectionState == ConnectionState.DISCONNECTED) {
-                        ObservatoryState.NOT_TESTED
-                    } else {
-                        ObservatoryState.UNKNOWN
-                    },
-                    detail = "Weave 会在服务停止时清理运行配置；本报告不读取系统抓包结果",
-                ),
-            )
         }
         // Settings are not proof that runtime filtering is active while stopped or recovering.
         val runtimeEvidence = setOf("dns-leak-guard", "dns-filter", "ipv6", "webrtc")

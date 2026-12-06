@@ -282,37 +282,39 @@ internal fun WebRtcExitCrossCheck(
     result: BrowserPrivacyResult,
     exitProbe: IpQualityProbeState,
     language: WeaveLanguage,
+    stunBlocked: Boolean = false,
 ) {
     fun l(source: String) = localizeWeaveText(source, language)
-    val expected = listOfNotNull(
-        exitProbe.report?.ipv4,
-        exitProbe.report?.ipv6,
-        exitProbe.report?.metadata?.ip,
-    ).mapNotNull(IpAddressValidator::publicIpOrNull).toSet()
-    val observed = result.candidates
-        .filter { it.type.equals("srflx", ignoreCase = true) }
-        .mapNotNull { IpAddressValidator.publicIpOrNull(it.address) }
-        .toSet()
-    val (message, color) = when {
-        exitProbe.running ->
-            l("正在读取 HTTPS 代理出口…") to MaterialTheme.colorScheme.onSurfaceVariant
-        exitProbe.error != null || expected.isEmpty() ->
-            l("未取得可比对的 HTTPS 代理出口，WebRTC 结果保持未知。") to MaterialTheme.colorScheme.tertiary
-        observed.isEmpty() ->
-            l("未取得可比对的 WebRTC 公网候选，不作无泄漏结论。") to MaterialTheme.colorScheme.tertiary
-        observed.any(expected::contains) ->
-            l("WebRTC 公网候选与 HTTPS 代理出口一致。") to MaterialTheme.colorScheme.secondary
-        else ->
-            l("WebRTC 公网候选与 HTTPS 代理出口不一致，请检查分流或泄漏。") to MaterialTheme.colorScheme.error
+    val check = webRtcCrossCheck(
+        result = result,
+        browserRunning = false,
+        exitAddresses = listOf(exitProbe.report?.ipv4, exitProbe.report?.ipv6, exitProbe.report?.metadata?.ip),
+        exitRunning = exitProbe.running,
+        stunBlocked = stunBlocked,
+    )
+    val scheme = MaterialTheme.colorScheme
+    val (message, color) = when (check.verdict) {
+        WebRtcVerdict.RUNNING -> l("正在读取 HTTPS 代理出口…") to scheme.onSurfaceVariant
+        WebRtcVerdict.HOST_EXPOSED -> stringResource(R.string.privacy_webrtc_host_exposed) to scheme.error
+        WebRtcVerdict.MISMATCH -> l("WebRTC 公网候选与 HTTPS 代理出口不一致，请检查分流或泄漏。") to scheme.error
+        WebRtcVerdict.MATCHES_EXIT -> l("WebRTC 公网候选与 HTTPS 代理出口一致。") to scheme.secondary
+        WebRtcVerdict.STUN_BLOCKED -> stringResource(R.string.privacy_webrtc_stun_blocked_detail) to scheme.secondary
+        WebRtcVerdict.EXIT_UNKNOWN -> l("未取得可比对的 HTTPS 代理出口，WebRTC 结果保持未知。") to scheme.tertiary
+        WebRtcVerdict.UNAVAILABLE -> l("当前 WebView 不支持 RTCPeerConnection，结果未知。") to scheme.tertiary
+        WebRtcVerdict.NO_PUBLIC_CANDIDATE, WebRtcVerdict.NOT_TESTED ->
+            l("未取得可比对的 WebRTC 公网候选，不作无泄漏结论。") to scheme.tertiary
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(l("出口交叉验证"), style = MaterialTheme.typography.titleSmall)
-        Text(message, color = color, fontSize = 11.sp, lineHeight = 17.sp)
-        if (expected.isNotEmpty()) {
-            Text("HTTPS  ${expected.joinToString()}", fontSize = 10.sp)
+        Text(message, color = color, fontSize = 13.sp, lineHeight = 18.sp, translate = false)
+        if (check.exit.isNotEmpty()) {
+            Text("HTTPS  ${check.exit.joinToString()}", fontSize = 12.sp, translate = false)
         }
-        if (observed.isNotEmpty()) {
-            Text("WebRTC  ${observed.joinToString()}", fontSize = 10.sp)
+        if (check.reflected.isNotEmpty()) {
+            Text("WebRTC  ${check.reflected.joinToString()}", fontSize = 12.sp, translate = false)
+        }
+        if (check.exposedHosts.isNotEmpty()) {
+            Text("host  ${check.exposedHosts.joinToString()}", color = scheme.error, fontSize = 12.sp, translate = false)
         }
     }
 }
@@ -558,8 +560,12 @@ private val PRIVACY_PROBE_HTML = """
   try {
     if (!window.RTCPeerConnection) throw new Error('RTCPeerConnection unavailable');
     r.webrtcSupported = true;
-    const pc = new RTCPeerConnection({iceServers:[]});
+    // One public STUN server so the reflected (srflx) address can be compared with the exit.
+    const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});
     pc.createDataChannel('audit');
+    const gathered = new Promise(resolve => {
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+    });
     pc.onicecandidate = e => {
       if (!e.candidate) return;
       const c = e.candidate;
@@ -572,7 +578,7 @@ private val PRIVACY_PROBE_HTML = """
       });
     };
     await pc.setLocalDescription(await pc.createOffer());
-    await new Promise(resolve => setTimeout(resolve, 3500));
+    await Promise.race([gathered, new Promise(resolve => setTimeout(resolve, 5000))]);
     pc.close();
   } catch (e) { r.error = String(e && e.message ? e.message : e); }
   window.__weaveReport = r;
