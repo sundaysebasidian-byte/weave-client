@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">IP संस्करण, बूटस्ट्रैप DNS, ऐप बायपास और सिस्टम प्रॉक्सी</string>
+    <string name="settings_cat_routing">नियम क्रम, प्रीसेट, नियम सेट, समूह और नीति पैक</string>
+    <string name="settings_cat_diagnostics">लाइव कनेक्शन, कोर लॉग, रिकवरी और ऑटोमेशन</string>
+    <string name="settings_cat_about">गाइड, अपडेट, लाइसेंस और सोर्स कोड</string>
+    <string name="settings_guide_tip">Weave में नए हैं? गाइड कनेक्ट करना, रूटिंग, जाँच और शेयरिंग समझाती है।</string>
+    <string name="settings_run_check">गोपनीयता जाँच</string>
+    <string name="share_flow_guest">अतिथि डिवाइस</string>
+    <string name="share_flow_exit">निकास</string>
+    <string name="share_copied">कॉपी किया गया</string>
+    <string name="share_address_label">पता</string>
+    <string name="share_grant_timer">%1$s बाकी · %2$s</string>
+    <string name="share_traffic_split">डिवाइस के अनुसार डाउनलोड</string>
+    <string name="privacy_coverage">%2$d में से %1$d क्षेत्रों के ताज़ा परिणाम हैं</string>
+    <string name="privacy_run_browser">ब्राउज़र जाँचें</string>
+    <string name="privacy_sites_reachable">पहुँच योग्य</string>
+    <string name="privacy_sites_unreachable">पहुँच से बाहर</string>
+    <string name="guide_quick_start">तीन चरणों में कनेक्ट करें</string>
+    <string name="guide_step_import">सदस्यता लिंक, फ़ाइल या QR कोड आयात करें।</string>
+    <string name="guide_step_exit">कनेक्शन स्क्रीन पर निकास चुनें, या स्वचालित रहने दें।</string>
+    <string name="guide_step_connect">कनेक्ट पर टैप करें और Android VPN अनुरोध की अनुमति दें।</string>
+    <string name="guide_dns_setup">DNS प्रोफ़ाइल और प्रोटोकॉल चुनें। रिज़ॉल्वर जाँचें और सबसे तेज़ उत्तर देने वाला रखें।</string>
+    <string name="guide_backup">फ़ोन बदलने से पहले एन्क्रिप्टेड बैकअप निर्यात करें और नए डिवाइस पर पुनर्स्थापित करें।</string>
+</resources>

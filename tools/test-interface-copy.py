@@ -10,7 +10,8 @@ RES = ROOT / "app/src/main/res"
 UI = ROOT / "app/src/main/java/io/weave/client/ui"
 LOCALES = {p.parent.name for p in RES.glob("values*/strings.xml")}
 FILES = ("interface_copy.xml", "link_history.xml", "local_evidence.xml",
-         "local_network_evidence.xml", "probe_history.xml", "product_guide.xml")
+         "local_network_evidence.xml", "probe_history.xml", "product_guide.xml",
+         "settings_hub.xml")
 
 
 def strings(path):

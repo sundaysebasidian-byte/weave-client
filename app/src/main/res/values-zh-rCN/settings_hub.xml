@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">IP 协议、引导 DNS、应用绕过与系统代理</string>
+    <string name="settings_cat_routing">规则顺序、路由方案、规则集、策略组与策略包</string>
+    <string name="settings_cat_diagnostics">实时连接、内核日志、恢复与自动化</string>
+    <string name="settings_cat_about">指南、更新、许可与源码</string>
+    <string name="settings_guide_tip">第一次使用？指南会带你完成连接、分流、检测和共享。</string>
+    <string name="settings_run_check">隐私检测</string>
+    <string name="share_flow_guest">接收设备</string>
+    <string name="share_flow_exit">出口</string>
+    <string name="share_copied">已复制</string>
+    <string name="share_address_label">地址</string>
+    <string name="share_grant_timer">剩余 %1$s · %2$s</string>
+    <string name="share_traffic_split">各设备下载占比</string>
+    <string name="privacy_coverage">%2$d 项中有 %1$d 项已有最新结果</string>
+    <string name="privacy_run_browser">检测浏览器</string>
+    <string name="privacy_sites_reachable">可达</string>
+    <string name="privacy_sites_unreachable">不可达</string>
+    <string name="guide_quick_start">三步完成连接</string>
+    <string name="guide_step_import">导入订阅链接、文件或二维码。</string>
+    <string name="guide_step_exit">在连接页选择出口，或保持自动选择。</string>
+    <string name="guide_step_connect">点击连接，并允许 Android 建立 VPN。</string>
+    <string name="guide_dns_setup">选择 DNS 方案和协议。测试解析器，保留应答最快的一个。</string>
+    <string name="guide_backup">换手机前导出加密备份，在新设备上恢复。</string>
+</resources>

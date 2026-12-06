@@ -1,0 +1,24 @@
+<resources>
+    <string name="settings_cat_connection">Version IP, DNS d\'amorçage, contournement d\'apps et proxy système</string>
+    <string name="settings_cat_routing">Ordre des règles, préréglages, jeux de règles, groupes et packs</string>
+    <string name="settings_cat_diagnostics">Connexions en direct, journaux, récupération et automatisation</string>
+    <string name="settings_cat_about">Guides, mises à jour, licences et code source</string>
+    <string name="settings_guide_tip">Nouveau sur Weave ? Le guide couvre la connexion, le routage, les tests et le partage.</string>
+    <string name="settings_run_check">Vérifier la confidentialité</string>
+    <string name="share_flow_guest">Appareil invité</string>
+    <string name="share_flow_exit">Sortie</string>
+    <string name="share_copied">Copié</string>
+    <string name="share_address_label">Adresse</string>
+    <string name="share_grant_timer">%1$s restant · %2$s</string>
+    <string name="share_traffic_split">Téléchargement par appareil</string>
+    <string name="privacy_coverage">%1$d zones sur %2$d ont un résultat à jour</string>
+    <string name="privacy_run_browser">Tester le navigateur</string>
+    <string name="privacy_sites_reachable">Accessible</string>
+    <string name="privacy_sites_unreachable">Inaccessible</string>
+    <string name="guide_quick_start">Se connecter en trois étapes</string>
+    <string name="guide_step_import">Importez un lien d\'abonnement, un fichier ou un code QR.</string>
+    <string name="guide_step_exit">Choisissez une sortie sur l\'écran de connexion, ou laissez le mode automatique.</string>
+    <string name="guide_step_connect">Touchez Connecter et autorisez la demande VPN d\'Android.</string>
+    <string name="guide_dns_setup">Choisissez un profil DNS et un protocole. Testez les résolveurs et gardez le plus rapide qui répond.</string>
+    <string name="guide_backup">Exportez une sauvegarde chiffrée avant de changer de téléphone, puis restaurez-la sur le nouvel appareil.</string>
+</resources>
