@@ -130,7 +130,7 @@ class NetworkPrivacyEnhancementsTest {
     }
 
     @Test
-    fun `ipv6 in ipv4 only mode explains mismatch cleanly and localizes without han leakage`() = runBlocking {
+    fun `upstream ipv6 in ipv4 only mode reports the observed address without claiming a leak`() = runBlocking {
         val transport = IpQualityHttpTransport { url, _ ->
             when {
                 url.contains("api4.ipify") -> IpQualityHttpResponse(200, """{"ip":"8.8.8.8"}""", 10)
@@ -143,7 +143,7 @@ class NetworkPrivacyEnhancementsTest {
         val report = IpQualityProbe(transport).run(ipv6Mode = Ipv6Mode.IPV4_ONLY, now = 3_000L)
         val ipv6Check = report.checks.first { it.id == "ipv6" }
         assertEquals(IpQualityState.ATTENTION, ipv6Check.state)
-        assertTrue(ipv6Check.detail.contains("2001:4860:4860:0:0:0:0:8888"))
+        assertEquals("2001:4860:4860:0:0:0:0:8888", ipv6Check.detail)
         for (lang in listOf(WeaveLanguage.ENGLISH, WeaveLanguage.FRENCH, WeaveLanguage.GERMAN)) {
             val translated = localizeWeaveText(ipv6Check.detail, lang)
             assertFalse("Unexpected Han characters in $lang translation: $translated", translated.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN })

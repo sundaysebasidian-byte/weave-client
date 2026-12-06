@@ -307,7 +307,6 @@ class IpQualityProbe(
                     else -> IpQualityState.NOT_TESTED
                 },
                 detail = when {
-                    ipv6 != null && ipv6Mode == Ipv6Mode.IPV4_ONLY -> "检测到 $ipv6；与“仅 IPv4”设置不一致"
                     ipv6 != null -> ipv6
                     else -> "未取得 IPv6 公网地址；这不能单独证明没有 IPv6 泄漏"
                 },

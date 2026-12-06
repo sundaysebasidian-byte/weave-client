@@ -106,10 +106,10 @@ When used, Weave connects to parties outside this project:
 - a separate, user-triggered download from `speed.cloudflare.com` (one sample of up to 1 MiB, with an eight-second deadline). The endpoint sees the exit IP. No body or throughput history is saved;
 - the browser WebRTC check is local and does not contact an external STUN or TURN server.
   Candidates stay in memory. No public candidate is inconclusive, not proof of blocking;
-- independent diagnostic pages (`dnsleaktest.com` and `browserleaks.com`) only after the user
-  taps a named check. They open inside a restricted in-app WebView, operate under their own privacy
-  practices, and can see the current exit IP and data needed for their DNS/browser tests. Weave
-  neither scrapes nor stores their results. Results describe that WebView, not Chrome or other apps;
+- independent diagnostic pages (`dnsleaktest.com` and `browserleaks.com`) open in your system
+  browser only when you tap an external test. The sites follow their own privacy practices and may
+  see your browser's IP address and test data. The results are for that browser, whose route may
+  differ when you use per-app routing. Weave does not read or store these results;
 
 Those parties have their own privacy practices. A subscription provider or
 proxy operator may observe the source IP, connection timing, destination

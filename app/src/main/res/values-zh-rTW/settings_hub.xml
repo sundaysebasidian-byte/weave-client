@@ -27,9 +27,11 @@
     <string name="privacy_local_attention">%1$d 項待處理</string>
     <string name="privacy_about_check">檢測會連線哪些服務</string>
     <string name="privacy_external_title">在系統瀏覽器中複核</string>
+    <string name="privacy_external_route_scope">網站可以看到瀏覽器的出口 IP。瀏覽器可能使用不同的路由。</string>
     <string name="privacy_fix_block_stun">開啟封鎖 UDP STUN</string>
     <string name="privacy_fix_ipv4_only">切換為僅 IPv4</string>
     <string name="privacy_recheck_section">僅重測此項</string>
+    <string name="privacy_run_section">檢測此項</string>
     <string name="privacy_ip_cross_family_mismatch">IPv4 與 IPv6 出口地區不一致，可能存在 IPv6 分流或旁路，請檢查或切換為僅 IPv4。</string>
     <string name="privacy_webrtc_unmatched_host">偵測到本機公網 host 位址，但目前缺少同協定族代理出口可對照。</string>
     <string name="privacy_download_running">正在下載測速樣本…</string>

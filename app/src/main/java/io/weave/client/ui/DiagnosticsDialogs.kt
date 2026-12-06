@@ -286,6 +286,12 @@ private fun ExternalIpTestLinks() {
             fontSize = 11.sp,
             lineHeight = 16.sp,
         )
+        Text(
+            androidx.compose.ui.res.stringResource(io.weave.client.R.string.privacy_external_route_scope),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            translate = false,
+        )
         tests.forEach { (label, url) ->
             TextButton(
                 onClick = {

@@ -29,9 +29,11 @@
     <string name="privacy_local_attention">%1$d للمراجعة</string>
     <string name="privacy_about_check">ما الذي يتصل به الفحص</string>
     <string name="privacy_external_title">التحقق في متصفح النظام</string>
+    <string name="privacy_external_route_scope">يمكن للموقع رؤية عنوان IP لخروج المتصفح. قد يستخدم المتصفح مسارًا مختلفًا.</string>
     <string name="privacy_fix_block_stun">تفعيل حظر UDP STUN</string>
     <string name="privacy_fix_ipv4_only">التبديل إلى IPv4 فقط</string>
     <string name="privacy_recheck_section">إعادة فحص هذا القسم</string>
+    <string name="privacy_run_section">إجراء هذا الفحص</string>
     <string name="privacy_ip_cross_family_mismatch">تُظهر مخارج IPv4 وIPv6 منطقتين مختلفتين؛ راجع توجيه IPv6 أو بدّل إلى IPv4 فقط.</string>
     <string name="privacy_webrtc_unmatched_host">تم كشف عنوان host عام دون مخرج وكيل مطابق من نفس العائلة.</string>
     <string name="privacy_download_running">جارٍ قياس عينة التنزيل…</string>

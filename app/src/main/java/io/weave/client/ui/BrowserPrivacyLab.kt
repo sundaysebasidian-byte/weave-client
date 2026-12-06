@@ -233,6 +233,14 @@ internal fun BrowserPrivacyLabDialog(
                         lineHeight = 17.sp,
                     )
                 }
+                item {
+                    Text(
+                        stringResource(R.string.privacy_external_route_scope),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        translate = false,
+                    )
+                }
                 items(
                     items = listOf(
                         "DNS 泄漏测试" to "https://www.dnsleaktest.com/",

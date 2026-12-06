@@ -28,6 +28,7 @@ import io.weave.client.core.ipquality.IpQualityReport
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.core.vpn.appliedTunIpMode
+import io.weave.client.core.vpn.isCurrentTun
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.AutomaticStrategy
 import io.weave.client.domain.ConnectionState
@@ -506,8 +507,12 @@ class AppViewModel internal constructor(application: Application, initialProfile
             var previousRevision = VpnRuntimeState.snapshot.value.revision
             var previousState = VpnRuntimeState.snapshot.value.state
             var previousMessage = VpnRuntimeState.snapshot.value.message
+            var previouslyAcceptedEvidence = VpnRuntimeState.snapshot.value.isCurrentTun(previousRevision)
             VpnRuntimeState.snapshot.collect { runtime ->
                 val changed = runtime.revision != previousRevision || runtime.state != previousState
+                val acceptsEvidence = runtime.isCurrentTun(runtime.revision)
+                if (changed || (previouslyAcceptedEvidence && !acceptsEvidence)) invalidateDiagnostics()
+                previouslyAcceptedEvidence = acceptsEvidence
                 if (changed) {
                     passiveHealthReadGeneration++
                     subscriptionHealthJob?.cancel()
@@ -518,11 +523,6 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         SubscriptionHealthState(subscriptionId = previous.subscriptionId,
                             error = if (previous.checkedAtMillis != null || previous.running) "网络已变化，请重新测速" else previous.error)
                     }
-                    clearIpQualityState()
-                    mutablePrivacyDns.update { it.copy(stale = it.path != null) }
-                    mutableIpQualityState.update { it.copy(stale = it.report != null) }
-                    mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
-                    mutableDownloadState.value = DownloadProbeState()
                 }
                 previousRevision = runtime.revision
                 previousState = runtime.state
@@ -595,7 +595,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         // Automatic proxy-group failover can change the live exit without
                         // restarting the TUN revision; mark earlier diagnostics historical.
                         if (previousActiveNode != null && currentActiveNode != null && previousActiveNode != currentActiveNode) {
-                            markDiagnosticsStale()
+                            invalidateDiagnostics()
                         }
                         mutableTrafficHistory.update { history ->
                             appendTrafficHistorySample(history, runtime.downloadBytesPerSecond, TRAFFIC_HISTORY_SAMPLES)
@@ -1769,10 +1769,14 @@ class AppViewModel internal constructor(application: Application, initialProfile
 
     private var privacyGeneration = 0L
 
-    private fun markDiagnosticsStale() {
-        mutablePrivacyDns.update { if (it.path != null) it.copy(stale = true) else it }
-        mutableIpQualityState.update { if (it.report != null) it.copy(stale = true) else it }
-        mutableCommonEndpointState.update { if (it.report != null) it.copy(stale = true) else it }
+    private fun invalidateDiagnostics() {
+        // Retire this request before marking its last result historical. A late callback
+        // must not promote an old result after an observed exit or path change.
+        clearIpQualityState()
+        mutablePrivacyDns.update { it.copy(stale = it.path != null) }
+        mutableIpQualityState.update { it.copy(stale = it.report != null) }
+        mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
+        mutableDownloadState.value = DownloadProbeState()
     }
 
     private fun isAnyDiagnosticRunning(): Boolean =

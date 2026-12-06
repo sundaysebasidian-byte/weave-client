@@ -27,9 +27,11 @@
     <string name="privacy_local_attention">%1$d जाँचने हैं</string>
     <string name="privacy_about_check">जाँच किससे संपर्क करती है</string>
     <string name="privacy_external_title">सिस्टम ब्राउज़र में जाँचें</string>
+    <string name="privacy_external_route_scope">साइट आपके ब्राउज़र का एग्ज़िट IP देख सकती है। ब्राउज़र कोई अलग रूट इस्तेमाल कर सकता है।</string>
     <string name="privacy_fix_block_stun">UDP STUN ब्लॉक चालू करें</string>
     <string name="privacy_fix_ipv4_only">केवल IPv4 पर स्विच करें</string>
     <string name="privacy_recheck_section">केवल यह भाग फिर जाँचें</string>
+    <string name="privacy_run_section">यह जाँच चलाएँ</string>
     <string name="privacy_ip_cross_family_mismatch">IPv4 और IPv6 निकास अलग-अलग क्षेत्र दिखा रहे हैं; IPv6 रूट जाँचें या केवल IPv4 चुनें।</string>
     <string name="privacy_webrtc_unmatched_host">समान प्रोटोकॉल के प्रॉक्सी निकास के बिना सार्वजनिक host पता दिखा।</string>
     <string name="privacy_download_running">डाउनलोड नमूना मापा जा रहा है…</string>

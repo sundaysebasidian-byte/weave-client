@@ -463,7 +463,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 hasResult = ipQualityState.report != null,
                                 running = running,
                                 onRun = onRunExitCheck ?: onRunFullCheck,
-                                sectionOnly = onRunExitCheck != null && ipQualityState.report != null,
+                                sectionOnly = onRunExitCheck != null,
                             )
                         }
                         item {
@@ -574,7 +574,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 hasResult = endpointState.report != null,
                                 running = running,
                                 onRun = onRunSitesCheck ?: onRunFullCheck,
-                                sectionOnly = onRunSitesCheck != null && endpointState.report != null,
+                                sectionOnly = onRunSitesCheck != null,
                             )
                         }
                     }
@@ -642,7 +642,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 hasResult = dns.path != null || dns.failure != null,
                                 running = running,
                                 onRun = onRunDnsCheck ?: onRunFullCheck,
-                                sectionOnly = onRunDnsCheck != null && (dns.path != null || dns.failure != null),
+                                sectionOnly = onRunDnsCheck != null,
                             )
                             ExternalPrivacyLinks(
                                 description = stringResource(R.string.privacy_dns_external),
@@ -850,7 +850,7 @@ private fun DiagnosticSectionRunButton(
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     val label = if (sectionOnly) {
-        stringResource(R.string.privacy_recheck_section)
+        stringResource(if (hasResult) R.string.privacy_recheck_section else R.string.privacy_run_section)
     } else {
         resolveAppOwnedCopy(if (hasResult) "重新检测" else "运行完整检测", language, staged = null, released = packaged)
     }
@@ -884,6 +884,12 @@ private fun ExternalPrivacyLinks(
                 translate = false,
             )
         }
+        Text(
+            stringResource(R.string.privacy_external_route_scope),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            translate = false,
+        )
         links.forEach { (label, url) ->
             TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
                 Text(label, modifier = Modifier.weight(1f), translate = false)
