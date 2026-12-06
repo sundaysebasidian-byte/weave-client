@@ -32,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -150,12 +149,12 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
 
         // A background-only UI process has no mirrored VPN state until it binds to :vpn.
         // Obtain that state before choosing the subscription DNS route.
-        withContext(Dispatchers.Main.immediate) { CoreClient.attach(context) }
         try {
-            if (!CoreClient.awaitConnected()) throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
-            refreshDue(due)
+            withRefreshBinding(Dispatchers.Main.immediate, Dispatchers.IO, { CoreClient.attach(context) }, CoreClient::detach) {
+                if (!CoreClient.awaitConnected()) throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
+                refreshDue(due)
+            }
         } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) { CoreClient.detach() }
             currentCoroutineContext().ensureActive()
             deliverSourceAlerts()
         }

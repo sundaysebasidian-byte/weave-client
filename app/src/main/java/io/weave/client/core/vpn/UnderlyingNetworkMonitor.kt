@@ -32,7 +32,10 @@ internal class UnderlyingNetworkMonitor(
     @Volatile
     private var lastPublished: List<Network> = emptyList()
 
-    @Volatile private var receivedSnapshot = false
+    // Synchronous activeNetwork is only a startup fallback until the first usable link has
+    // been observed. A VPN, a blocked network or incomplete callbacks cannot close that window.
+    @Volatile private var sawUsableLink = false
+    private val lostDuringStartup = mutableSetOf<Network>()
     private var listener: ConnectivityManager.NetworkCallback? = null
 
     private fun createCallback() = object : ConnectivityManager.NetworkCallback() {
@@ -41,7 +44,7 @@ internal class UnderlyingNetworkMonitor(
         }
 
         override fun onAvailable(network: Network) = event {
-            synchronized(capabilityLock) { losingUntil -= network }
+            synchronized(capabilityLock) { losingUntil -= network; lostDuringStartup -= network }
             // API 26+ follows this callback with an ordered capability snapshot.
         }
 
@@ -54,7 +57,6 @@ internal class UnderlyingNetworkMonitor(
         }
 
         override fun onLost(network: Network) = event {
-            receivedSnapshot = true
             forgetNetwork(network)
             update(network, false)
         }
@@ -133,10 +135,11 @@ internal class UnderlyingNetworkMonitor(
         val retired = listener
         listener = null
         retired?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
-        receivedSnapshot = false
         tracker.clear()
         paths.clear()
         synchronized(capabilityLock) {
+            sawUsableLink = false
+            lostDuringStartup.clear()
             capabilities.clear()
             blockedNetworks.clear()
             losingUntil.clear()
@@ -146,17 +149,21 @@ internal class UnderlyingNetworkMonitor(
 
     fun currentNetworks(): List<Network> {
         if (!registered) return emptyList()
+        // Read the latch before the list: if it was set, the insertion that set it is
+        // already visible. If it flips during the OS lookup, use a fresh tracked result.
+        val startupWindow = !sawUsableLink
         val tracked = orderedNetworks()
-        if (tracked.isNotEmpty() || receivedSnapshot) return tracked
+        if (tracked.isNotEmpty() || !startupWindow) return tracked
         // A callback can be registered in the small window between ConnectivityManager
         // publishing activeNetwork and delivering its capability callback. Seed the first TUN
         // synchronously from activeNetwork so the core does not fail just because of that race.
-        val active = connectivityManager.activeNetwork ?: return emptyList()
-        return if (!isBlocked(active) && connectivityManager.getNetworkCapabilities(active).isEligible()) {
-            listOf(active)
-        } else {
-            emptyList()
+        val active = connectivityManager.activeNetwork
+        val fromSystem = active?.let(connectivityManager::getNetworkCapabilities)
+        val fallback = synchronized(capabilityLock) {
+            if (registered && active != null && active !in blockedNetworks && active !in lostDuringStartup &&
+                (capabilities[active] ?: fromSystem).isEligible()) listOf(active) else emptyList()
         }
+        return if (sawUsableLink) orderedNetworks() else fallback
     }
 
     private fun initialNetworks(): List<Network> {
@@ -167,8 +174,11 @@ internal class UnderlyingNetworkMonitor(
     }
 
     private fun update(network: Network, eligible: Boolean) {
-        receivedSnapshot = true
         tracker.update(network, eligible)
+        if (eligible && !sawUsableLink) synchronized(capabilityLock) {
+            sawUsableLink = true
+            lostDuringStartup.clear()
+        }
         publishCurrent()
     }
 
@@ -244,6 +254,7 @@ internal class UnderlyingNetworkMonitor(
     private fun forgetNetwork(network: Network) {
         paths.remove(network)
         synchronized(capabilityLock) {
+            if (!sawUsableLink) lostDuringStartup += network
             capabilities -= network
             blockedNetworks -= network
             losingUntil -= network

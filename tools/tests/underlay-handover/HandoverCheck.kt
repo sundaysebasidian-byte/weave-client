@@ -32,8 +32,9 @@ private class Scenario(api: Int) {
     }
     fun link(net: Network, iface: String) = cm.callbacks.onLinkPropertiesChanged(net, LinkProperties(iface))
     fun lost(net: Network) { cm.snapshots.remove(net); cm.callbacks.onLost(net) }
-    fun latest(vararg net: Network) = check(monitor.currentNetworks() == net.toList()) {
-        "expected ${net.toList()}, found ${monitor.currentNetworks()}"
+    fun latest(vararg net: Network) {
+        val observed = monitor.currentNetworks()
+        check(observed == net.toList()) { "expected ${net.toList()}, found $observed" }
     }
 }
 
@@ -98,6 +99,25 @@ fun main() {
         capabilities(wifi); link(wifi, "old"); monitor.stop(); updates.clear()
         monitor.start(); link(wifi, "new")
         check(updates == listOf(wifi) && pathChanges.isEmpty())
+    }
+    test("VPN-only startup seed does not suppress eligible Wi-Fi arriving before callbacks") {
+        monitor.stop(); cm.snapshots[cell] = caps(cell, vpn = true); monitor.start()
+        cm.activeNetwork = wifi; cm.snapshots[wifi] = caps(wifi); latest(wifi)
+        cm.callbacks.onBlockedStatusChanged(wifi, false); latest(wifi)
+        cm.callbacks.onBlockedStatusChanged(wifi, true); latest()
+        cm.callbacks.onBlockedStatusChanged(wifi, false); latest(wifi)
+    }
+    test("early loss excludes only the retired handle until first usable callback") {
+        cm.snapshots[cell] = caps(cell); cm.activeNetwork = cell
+        cm.callbacks.onLost(cell); latest()
+        cm.snapshots[wifi] = caps(wifi); cm.activeNetwork = wifi; latest(wifi)
+    }
+    test("first usable callback racing synchronous lookup returns the callback's actual upstream") {
+        cm.activeNetwork = cell
+        cm.snapshots[cell] = caps(cell)
+        cm.duringCapabilitiesRead = { capabilities(wifi) }
+        latest(wifi)
+        check(updates == listOf(wifi)) // a read must not notify the observer
     }
     test("OS activeNetwork lag cannot resurrect an already lost link") {
         cm.activeNetwork = wifi; capabilities(wifi)

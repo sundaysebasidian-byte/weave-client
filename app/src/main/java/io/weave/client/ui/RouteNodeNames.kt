@@ -26,3 +26,13 @@ internal fun routeNodeNames(
 /** A selected hop remains selected while a new catalog or its display name is being loaded. */
 internal fun NodeRef.displayNameOrId(names: Map<NodeRef, String>): String =
     names[this]?.let(NodeDisplayName::core) ?: nodeId
+
+/** A missing fixed exit is never equivalent to an automatic grant, even while labels load. */
+internal fun grantExitLabel(
+    groupId: String?, node: NodeRef?, names: Map<NodeRef, String>?, groups: Map<String, String>, copy: (String) -> String,
+): String = when {
+    groupId != null -> groups[groupId] ?: copy("策略组引用的节点已不存在")
+    node == null -> copy("自动选择")
+    names == null -> node.nodeId
+    else -> names[node]?.let(NodeDisplayName::core) ?: copy(INVALID_EXIT_LABEL)
+}

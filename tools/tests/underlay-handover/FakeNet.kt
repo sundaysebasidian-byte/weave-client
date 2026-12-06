@@ -35,7 +35,12 @@ class ConnectivityManager {
     val snapshots = mutableMapOf<Network, NetworkCapabilities>()
     var activeNetwork: Network? = null
     val allNetworks get() = snapshots.keys.toTypedArray()
-    fun getNetworkCapabilities(network: Network) = snapshots[network]
+    var duringCapabilitiesRead: (() -> Unit)? = null
+    fun getNetworkCapabilities(network: Network): NetworkCapabilities? {
+        val result = snapshots[network]
+        duringCapabilitiesRead?.let { duringCapabilitiesRead = null; it() }
+        return result
+    }
     fun registerNetworkCallback(@Suppress("UNUSED_PARAMETER") request: NetworkRequest, callback: NetworkCallback) {
         callbacks = callback
     }
