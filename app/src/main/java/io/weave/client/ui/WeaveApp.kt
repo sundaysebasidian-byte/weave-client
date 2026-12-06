@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,6 +92,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NavigationItem
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -729,6 +732,7 @@ fun WeaveApp(
             palette = networkPreferences.weavePalette,
             modifier = Modifier.fillMaxSize(),
         )
+        var settingsReselectRevision by remember { mutableIntStateOf(0) }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -740,7 +744,12 @@ fun WeaveApp(
                     selected = destination,
                     highlighted = pagerState.targetPage,
                     indicatorPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                    onSelect = { destination = it },
+                    onSelect = { target ->
+                        if (target == Destination.SETTINGS && destination == Destination.SETTINGS) {
+                            settingsReselectRevision++
+                        }
+                        destination = target
+                    },
                     onScrub = { position ->
                         // The pages follow the finger directly; no animation is started per tab.
                         if (!pagerGate.scrubbing) {
@@ -873,17 +882,13 @@ fun WeaveApp(
             Destination.SETTINGS -> {
                 val language by viewModel.language.collectAsStateWithLifecycle()
                 val languageFollowsSystem by viewModel.languageFollowsSystem.collectAsStateWithLifecycle()
-                val lanCredentials by viewModel.lanCredentials.collectAsStateWithLifecycle()
-                val lanNodes by viewModel.nodes.collectAsStateWithLifecycle()
-                val lanGroups by viewModel.customGroups.collectAsStateWithLifecycle()
-                val dnsProbeState by viewModel.dnsProbeState.collectAsStateWithLifecycle()
                 SettingsScreen(
                     preferences = networkPreferences,
                     notificationsEnabled = notificationsEnabled,
                     onRequestNotifications = onRequestNotifications,
                     onCancelDnsProbe = viewModel::cancelDnsProbe,
                     language = language,
-                    dnsProbeState = dnsProbeState,
+                    dnsProbeState = DnsProbeState(),
                     contentPadding = innerPadding,
                     onOpenVpnSettings = onOpenVpnSettings,
                     onAutomaticStrategySelected = viewModel::setAutomaticStrategy,
@@ -912,9 +917,6 @@ fun WeaveApp(
                         showLocalRouteRules = true
                     },
                     languageFollowsSystem = languageFollowsSystem,
-                    lanCredentials = lanCredentials,
-                    lanNodes = lanNodes,
-                    lanGroups = lanGroups,
                     onSubscriptionAutoUpdateChanged = viewModel::setSubscriptionAutoUpdate,
                     onBypassDirectAppsChanged = viewModel::setBypassDirectApps,
                     onBootstrapDnsSelected = viewModel::setBootstrapDns,
@@ -940,6 +942,11 @@ fun WeaveApp(
                     quickStartReducedMotion = quickStartReducedMotion,
                     onQuickStartMotionChanged = ::changeQuickStartMotion,
                     onOpenAppUpdates = { showAppUpdates = true },
+                    reselectRevision = settingsReselectRevision,
+                    dnsProbeStateProvider = { viewModel.dnsProbeState.collectAsStateWithLifecycle().value },
+                    lanCredentialsProvider = { viewModel.lanCredentials.collectAsStateWithLifecycle().value },
+                    lanNodesProvider = { viewModel.nodes.collectAsStateWithLifecycle().value },
+                    lanGroupsProvider = { viewModel.customGroups.collectAsStateWithLifecycle().value },
                 )
             }
             }
@@ -1129,7 +1136,7 @@ fun WeaveApp(
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
-            onCancel = { viewModel.clearIpQualityState(); browserProbe.cancelPending() },
+            onCancel = { viewModel.cancelActiveDiagnosticProbe(); browserProbe.cancelPending() },
             downloadState = downloadState,
             onDownloadProbe = viewModel::runDownloadProbe,
             onOpenVpnSettings = onOpenVpnSettings,
@@ -1138,12 +1145,19 @@ fun WeaveApp(
             endpointState = commonEndpointState,
             browserResult = browserProbe.result.takeIf { browserOnCurrentPath },
             browserProbeRequest = expectedBrowserRequest,
-            browserError = browserProbe.error.takeIf { browserOnCurrentPath },
+            browserError = browserProbe.error,
             onRunFullCheck = {
                 startBrowserCheck()
                 viewModel.runIpQualityProbe()
             },
             onRunBrowserCheck = ::startBrowserCheck,
+            onRunDnsCheck = viewModel::runDnsPathProbe,
+            onRunExitCheck = viewModel::runExitOnlyProbe,
+            onRunSitesCheck = viewModel::runSitesOnlyProbe,
+            blockUdpStunEnabled = networkPreferences.blockUdpStun,
+            onEnableBlockUdpStun = { viewModel.setBlockUdpStun(true) },
+            ipv4OnlyEnabled = networkPreferences.ipv6Mode == Ipv6Mode.IPV4_ONLY,
+            onSwitchIpv4Only = { viewModel.setIpv6Mode(Ipv6Mode.IPV4_ONLY) },
             canCreateBrowserProbe = ::currentBrowserPath,
             browserCheckEnabled = browserOnCurrentPath,
             onBrowserResult = {
@@ -1183,12 +1197,18 @@ fun WeaveApp(
                 LazyColumn(Modifier.heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Text("${preview.before} → ${preview.after}", translate = false) }
                     item { Text("确认前不会覆盖现有订阅；改名无法可靠确认时按新增和移除展示。") }
-                    item { Text("新增节点") }
-                    items(addedNames) { Text(it, translate = false) }
-                    item { Text("移除节点") }
-                    items(removedNames) { Text(it, translate = false) }
-                    item { Text("受影响的应用规则") }
-                    items(affected) { Text(it, translate = false) }
+                    item(key = "added-heading") { Text("新增节点") }
+                    itemsIndexed(addedNames, key = { index, name -> "add:$index:$name" }, contentType = { _, _ -> "diff-name" }) { _, name ->
+                        Text(name, translate = false)
+                    }
+                    item(key = "removed-heading") { Text("移除节点") }
+                    itemsIndexed(removedNames, key = { index, name -> "rem:$index:$name" }, contentType = { _, _ -> "diff-name" }) { _, name ->
+                        Text(name, translate = false)
+                    }
+                    item(key = "affected-heading") { Text("受影响的应用规则") }
+                    itemsIndexed(affected, key = { index, name -> "aff:$index:$name" }, contentType = { _, _ -> "diff-name" }) { _, name ->
+                        Text(name, translate = false)
+                    }
                     if (defaultAffected) item { Text("默认出口将失效，需要重新选择。", color = MaterialTheme.colorScheme.error) }
                     if (preview.audit.blocked) item {
                         Text(preview.audit.summary, color = MaterialTheme.colorScheme.error)

@@ -18,8 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class AndroidKeystoreSecretBox : SecretBox {
     override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): String {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val cipher = initCipher(Cipher.ENCRYPT_MODE, null) { getOrCreateKey() }
         cipher.updateAAD(associatedData)
         val ciphertext = cipher.doFinal(plaintext)
         val iv = cipher.iv
@@ -51,10 +50,10 @@ class AndroidKeystoreSecretBox : SecretBox {
         }
 
         return runCatching {
-            Cipher.getInstance(TRANSFORMATION).run {
-                // Never create a key while decrypting: a new key cannot open existing ciphertext,
-                // and generating it from the VPN process could race the UI's first encryption.
-                init(Cipher.DECRYPT_MODE, existingKey(), GCMParameterSpec(GCM_TAG_BITS, bytes, HEADER_BYTES, ivSize))
+            // Never create a key while decrypting: a new key cannot open existing ciphertext,
+            // and generating it from the VPN process could race the UI's first encryption.
+            val spec = GCMParameterSpec(GCM_TAG_BITS, bytes, HEADER_BYTES, ivSize)
+            initCipher(Cipher.DECRYPT_MODE, spec) { existingKey() }.run {
                 updateAAD(associatedData)
                 doFinal(bytes, ciphertextOffset, bytes.size - ciphertextOffset)
             }
@@ -63,17 +62,48 @@ class AndroidKeystoreSecretBox : SecretBox {
         }
     }
 
-    private fun existingKey(): SecretKey = synchronized(KEY_LOCK) {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        checkNotNull(keyStore.getKey(KEY_ALIAS, null) as? SecretKey) { "Keystore key is missing" }
+    private inline fun initCipher(
+        mode: Int,
+        spec: GCMParameterSpec?,
+        keyProvider: () -> SecretKey,
+    ): Cipher {
+        val firstKey = keyProvider()
+        return try {
+            Cipher.getInstance(TRANSFORMATION).apply {
+                if (spec == null) init(mode, firstKey) else init(mode, firstKey, spec)
+            }
+        } catch (error: Exception) {
+            // If the cached opaque Keystore handle became stale, reload once before failing.
+            if (cachedKey !== firstKey) throw error
+            invalidateCachedKey(firstKey)
+            val refreshed = keyProvider()
+            Cipher.getInstance(TRANSFORMATION).apply {
+                if (spec == null) init(mode, refreshed) else init(mode, refreshed, spec)
+            }
+        }
+    }
+
+    private fun existingKey(): SecretKey {
+        cachedKey?.let { return it }
+        return synchronized(KEY_LOCK) {
+            cachedKey?.let { return it }
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            checkNotNull(keyStore.getKey(KEY_ALIAS, null) as? SecretKey) { "Keystore key is missing" }
+                .also { cachedKey = it }
+        }
     }
 
     private fun getOrCreateKey(): SecretKey {
-        synchronized(KEY_LOCK) {
+        cachedKey?.let { return it }
+        return synchronized(KEY_LOCK) {
+            cachedKey?.let { return it }
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
+                cachedKey = it
+                return it
+            }
 
-            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
                 init(
                     KeyGenParameterSpec.Builder(
                         KEY_ALIAS,
@@ -86,13 +116,21 @@ class AndroidKeystoreSecretBox : SecretBox {
                         .build(),
                 )
                 generateKey()
-            }
+            }.also { cachedKey = it }
+        }
+    }
+
+    private fun invalidateCachedKey(expected: SecretKey) {
+        synchronized(KEY_LOCK) {
+            if (cachedKey === expected) cachedKey = null
         }
     }
 
     private companion object {
         // Prevent two first-use callers from replacing the same alias with different keys.
         val KEY_LOCK = Any()
+        @Volatile
+        var cachedKey: SecretKey? = null
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "weave.subscription.master.v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

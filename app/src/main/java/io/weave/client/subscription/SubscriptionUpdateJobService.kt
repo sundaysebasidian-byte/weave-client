@@ -164,11 +164,15 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
 
         var failed = 0
         var applied = false
+        var cachedPins: Map<String, Set<String>>? = null
         try {
             due.forEach { subscription ->
                 currentCoroutineContext().ensureActive()
                 val outcome = runCatching {
-                    repository.autoRefreshRemote(subscription.id) { pinnedNodeIds()[subscription.id].orEmpty() }
+                    repository.autoRefreshRemote(subscription.id) {
+                        val pins = cachedPins ?: pinnedNodeIds().also { cachedPins = it }
+                        pins[subscription.id].orEmpty()
+                    }
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 when (outcome) {
                     is AutoRefreshOutcome.Updated -> {

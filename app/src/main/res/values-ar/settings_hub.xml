@@ -28,4 +28,17 @@
     <string name="privacy_local_ok">لا تحذيرات</string>
     <string name="privacy_local_attention">%1$d للمراجعة</string>
     <string name="privacy_about_check">ما الذي يتصل به الفحص</string>
+    <string name="privacy_external_title">التحقق في متصفح النظام</string>
+    <string name="privacy_fix_block_stun">تفعيل حظر UDP STUN</string>
+    <string name="privacy_fix_ipv4_only">التبديل إلى IPv4 فقط</string>
+    <string name="privacy_recheck_section">إعادة فحص هذا القسم</string>
+    <string name="privacy_ip_cross_family_mismatch">تُظهر مخارج IPv4 وIPv6 منطقتين مختلفتين؛ راجع توجيه IPv6 أو بدّل إلى IPv4 فقط.</string>
+    <string name="privacy_webrtc_unmatched_host">تم كشف عنوان host عام دون مخرج وكيل مطابق من نفس العائلة.</string>
+    <string name="privacy_download_running">جارٍ قياس عينة التنزيل…</string>
+    <string name="privacy_link_ip_test">فحص IP والمخرج</string>
+    <string name="dns_transport_custom_note">يتبع البروتوكول مخطط كل عنوان DNS مخصّص</string>
+    <string name="dns_fake_ip_requires_ipv4">يتطلب تفعيل IPv4</string>
+    <string name="dns_probe_tap_apply">انقر على محلل متاح لاستخدامه مباشرة</string>
+    <string name="settings_delete_confirm_title">حذف هذا العنصر؟</string>
+    <string name="settings_delete_confirm_body">سيؤدي هذا إلى إزالة «%1$s» من التخزين المحلي.</string>
 </resources>

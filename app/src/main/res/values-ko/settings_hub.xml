@@ -26,4 +26,17 @@
     <string name="privacy_local_ok">경고 없음</string>
     <string name="privacy_local_attention">%1$d개 확인 필요</string>
     <string name="privacy_about_check">검사가 연결하는 곳</string>
+    <string name="privacy_external_title">시스템 브라우저에서 확인</string>
+    <string name="privacy_fix_block_stun">UDP STUN 차단 켜기</string>
+    <string name="privacy_fix_ipv4_only">IPv4 전용으로 전환</string>
+    <string name="privacy_recheck_section">이 항목만 다시 확인</string>
+    <string name="privacy_ip_cross_family_mismatch">IPv4와 IPv6 출구 지역이 다릅니다. IPv6 경로를 확인하거나 IPv4 전용으로 전환하세요.</string>
+    <string name="privacy_webrtc_unmatched_host">동일 프로토콜 계열의 프록시 출구 없이 공인 host 주소가 노출되었습니다.</string>
+    <string name="privacy_download_running">다운로드 속도 측정 중…</string>
+    <string name="privacy_link_ip_test">IP 및 출구 확인</string>
+    <string name="dns_transport_custom_note">프로토콜은 사용자 지정 DNS URL 형식에 따라 결정됩니다</string>
+    <string name="dns_fake_ip_requires_ipv4">IPv4를 활성화해야 합니다</string>
+    <string name="dns_probe_tap_apply">연결 가능한 리졸버를 눌러 바로 적용</string>
+    <string name="settings_delete_confirm_title">이 항목을 삭제할까요?</string>
+    <string name="settings_delete_confirm_body">기기 저장소에서 “%1$s” 항목을 제거합니다.</string>
 </resources>

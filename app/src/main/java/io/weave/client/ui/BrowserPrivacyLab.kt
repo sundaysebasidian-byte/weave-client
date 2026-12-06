@@ -316,6 +316,10 @@ internal fun WebRtcExitCrossCheck(
         if (check.exposedHosts.isNotEmpty()) {
             Text("host  ${check.exposedHosts.joinToString()}", color = scheme.error, fontSize = 12.sp, translate = false)
         }
+        if (check.unmatchedHosts.isNotEmpty()) {
+            Text(stringResource(R.string.privacy_webrtc_unmatched_host), color = scheme.error, fontSize = 12.sp, translate = false)
+            Text("host  ${check.unmatchedHosts.joinToString()}", color = scheme.error, fontSize = 12.sp, translate = false)
+        }
     }
 }
 
@@ -354,6 +358,7 @@ internal fun PrivacyProbeWebView(
                 // still be owned by the current composition so it can be cancelled safely.
                 onCreated(this)
                 if (canStart()) {
+                    client.armLoadDeadline(this)
                     loadDataWithBaseURL("https://weave.invalid/", PRIVACY_PROBE_HTML, "text/html", "UTF-8", null)
                 } else {
                     post { onError("网络尚未就绪，请连接并等待恢复后重试") }
@@ -397,12 +402,26 @@ internal class PrivacyProbeClient(
     private val reportDelivered = AtomicBoolean(false)
     private var pollingStarted = false
     private var pendingPoll: Runnable? = null
+    private var loadDeadline: Runnable? = null
+
+    fun armLoadDeadline(view: WebView) {
+        val guard = Runnable {
+            loadDeadline = null
+            if (!pollingStarted && isActive(view)) {
+                deliverError(view, "浏览器检测超时，请重新检测")
+            }
+        }
+        loadDeadline = guard
+        runCatching { view.postDelayed(guard, PROBE_LOAD_DEADLINE_MS) }
+    }
 
     fun cancel(view: WebView) {
         cancelled.set(true)
         reportDelivered.set(true)
         pendingPoll?.let { view.removeCallbacks(it) }
         pendingPoll = null
+        loadDeadline?.let { view.removeCallbacks(it) }
+        loadDeadline = null
     }
 
     override fun shouldOverrideUrlLoading(
@@ -411,6 +430,8 @@ internal class PrivacyProbeClient(
     ): Boolean = true
 
     override fun onPageFinished(view: WebView, url: String) {
+        loadDeadline?.let { view.removeCallbacks(it) }
+        loadDeadline = null
         if (pollingStarted || !isActive(view)) return
         pollingStarted = true
         pollReport(view, attempt = 0)
@@ -419,6 +440,8 @@ internal class PrivacyProbeClient(
     override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
         // Handle both a renderer crash and a low-memory kill without crashing the VPN process.
         pendingPoll?.let { view.removeCallbacks(it) }
+        loadDeadline?.let { view.removeCallbacks(it) }
+        loadDeadline = null
         deliverError(view, "浏览器检测已中断，请重新检测")
         releasePrivacyProbeWebView(view)
         return true
@@ -433,6 +456,7 @@ internal class PrivacyProbeClient(
     private fun deliverError(view: WebView, message: String) {
         if (!cancelled.get() && reportDelivered.compareAndSet(false, true)) {
             pendingPoll = null
+            loadDeadline = null
             onError(message)
         }
     }
@@ -441,10 +465,11 @@ internal class PrivacyProbeClient(
         if (!isActive(view)) return
         try {
             view.evaluateJavascript(
-                "JSON.stringify(window.__weaveReport || null)",
+                "(window.__weaveReport ? JSON.stringify(window.__weaveReport) : null)",
             ) { encoded ->
                 if (!isActive(view)) return@evaluateJavascript
-                val parsed = runCatching { parseBrowserResult(encoded) }.getOrNull()
+                val parsed = if (encoded == "null" || encoded.isNullOrBlank()) null
+                    else runCatching { parseBrowserResult(encoded) }.getOrNull()
                 if (parsed != null) {
                     if (reportDelivered.compareAndSet(false, true)) {
                         pendingPoll = null
@@ -457,7 +482,7 @@ internal class PrivacyProbeClient(
                     }
                     pendingPoll = next
                     runCatching {
-                        if (!view.postDelayed(next, PROBE_POLL_INTERVAL_MS)) {
+                        if (!view.postDelayed(next, probePollDelayMillis(attempt))) {
                             pendingPoll = null
                             deliverError(view, "浏览器检测无法调度，请重新检测")
                         }
@@ -509,8 +534,16 @@ private fun parseBrowserResult(encoded: String): BrowserPrivacyResult {
     )
 }
 
-private const val PROBE_POLL_INTERVAL_MS = 400L
-private const val PROBE_MAX_ATTEMPTS = 30
+internal fun probePollDelayMillis(attempt: Int): Long = when {
+    attempt < 2 -> 50L
+    attempt < 4 -> 80L
+    attempt < 6 -> 120L
+    attempt < 9 -> 200L
+    else -> 350L
+}
+
+private const val PROBE_MAX_ATTEMPTS = 40
+private const val PROBE_LOAD_DEADLINE_MS = 12_000L
 
 private val PRIVACY_PROBE_HTML = """
 <!doctype html><meta charset="utf-8"><script>
@@ -526,13 +559,46 @@ private val PRIVACY_PROBE_HTML = """
     canvasHash: 'unavailable', webGl: 'unavailable', webrtcSupported: false,
     candidates: [], error: ''
   };
-  try {
-    const uad = navigator.userAgentData;
-    if (uad) {
-      const hi = await uad.getHighEntropyValues(['architecture','bitness','mobile','model','platform','platformVersion','uaFullVersion']);
-      r.clientHints = [hi.platform, hi.platformVersion, hi.architecture, hi.bitness, hi.model, hi.mobile ? 'mobile' : 'desktop'].filter(Boolean).join(' · ');
-    }
-  } catch (e) { r.clientHints = 'blocked'; }
+  const hintsTask = (async () => {
+    try {
+      const uad = navigator.userAgentData;
+      if (uad) {
+        const hi = await uad.getHighEntropyValues(['architecture','bitness','mobile','model','platform','platformVersion','uaFullVersion']);
+        r.clientHints = [hi.platform, hi.platformVersion, hi.architecture, hi.bitness, hi.model, hi.mobile ? 'mobile' : 'desktop'].filter(Boolean).join(' · ');
+      }
+    } catch (e) { r.clientHints = 'blocked'; }
+  })();
+  const webrtcTask = (async () => {
+    try {
+      if (!window.RTCPeerConnection) throw new Error('RTCPeerConnection unavailable');
+      r.webrtcSupported = true;
+      // Keep this sample local: Chromium ICE sockets are not bound to DiagnosticNetwork.
+      const pc = new RTCPeerConnection({iceServers:[]});
+      try {
+        pc.createDataChannel('audit');
+        let finishGather;
+        const gathered = new Promise(resolve => { finishGather = resolve; });
+        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') finishGather(true); };
+        pc.onicecandidate = e => {
+          if (!e.candidate) { finishGather(true); return; }
+          const c = e.candidate;
+          const raw = (c.candidate || '').trim().split(/\s+/);
+          const typ = raw.indexOf('typ');
+          r.candidates.push({
+            type: c.type || (typ >= 0 ? raw[typ + 1] : ''),
+            protocol: c.protocol || raw[2] || '',
+            address: c.address || raw[4] || ''
+          });
+        };
+        await pc.setLocalDescription(await pc.createOffer());
+        const complete = pc.iceGatheringState === 'complete' ||
+          await Promise.race([gathered, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
+        if (!complete) r.error = 'ICE gathering timed out';
+      } finally {
+        pc.close();
+      }
+    } catch (e) { r.error = String(e && e.message ? e.message : e); }
+  })();
   try {
     r.privacySignals = [
       'cookies=' + (navigator.cookieEnabled ? 'on' : 'off'),
@@ -556,35 +622,7 @@ private val PRIVACY_PROBE_HTML = """
     const d = g && g.getExtension('WEBGL_debug_renderer_info');
     r.webGl = d ? (g.getParameter(d.UNMASKED_VENDOR_WEBGL) + ' / ' + g.getParameter(d.UNMASKED_RENDERER_WEBGL)) : 'masked';
   } catch (e) { r.webGl = 'blocked'; }
-  try {
-    if (!window.RTCPeerConnection) throw new Error('RTCPeerConnection unavailable');
-    r.webrtcSupported = true;
-    // Keep this sample local: Chromium ICE sockets are not bound to DiagnosticNetwork.
-    const pc = new RTCPeerConnection({iceServers:[]});
-    try {
-    pc.createDataChannel('audit');
-    const gathered = new Promise(resolve => {
-      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(true); };
-    });
-    pc.onicecandidate = e => {
-      if (!e.candidate) return;
-      const c = e.candidate;
-      const raw = (c.candidate || '').trim().split(/\s+/);
-      const typ = raw.indexOf('typ');
-      r.candidates.push({
-        type: c.type || (typ >= 0 ? raw[typ + 1] : ''),
-        protocol: c.protocol || raw[2] || '',
-        address: c.address || raw[4] || ''
-      });
-    };
-    await pc.setLocalDescription(await pc.createOffer());
-    const complete = pc.iceGatheringState === 'complete' ||
-      await Promise.race([gathered, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
-    if (!complete) r.error = 'ICE gathering timed out';
-    } finally {
-      pc.close();
-    }
-  } catch (e) { r.error = String(e && e.message ? e.message : e); }
+  await Promise.all([hintsTask, webrtcTask]);
   window.__weaveReport = r;
 })();
 </script>

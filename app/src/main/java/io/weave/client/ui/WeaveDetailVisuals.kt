@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -222,31 +223,42 @@ internal fun WeaveAreaSparkline(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val strokeWidth = with(LocalDensity.current) { 1.6.dp.toPx() }
     val fillBrush = remember(color) { Brush.verticalGradient(listOf(color.copy(alpha = 0.26f), color.copy(alpha = 0f))) }
-    Canvas(modifier) {
-        val line = Path()
-        val fill = Path()
-        val mirror: (Float) -> Float = { x -> if (rtl) size.width - x else x }
-        writeSparklineGeometry(
-            samples = samples,
-            width = size.width,
-            height = size.height,
-            moveTo = { x, y ->
-                line.moveTo(mirror(x), y)
-                fill.moveTo(mirror(x), y)
-            },
-            cubicTo = { x1, y1, x2, y2, x3, y3 ->
-                line.cubicTo(mirror(x1), y1, mirror(x2), y2, mirror(x3), y3)
-                fill.cubicTo(mirror(x1), y1, mirror(x2), y2, mirror(x3), y3)
-            },
-            finish = { firstX, lastX ->
-                fill.lineTo(mirror(lastX), size.height)
-                fill.lineTo(mirror(firstX), size.height)
-                fill.close()
-            },
-        )
-        drawPath(fill, fillBrush)
-        drawPath(line, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
-    }
+    val stroke = remember(strokeWidth) { Stroke(width = strokeWidth, cap = StrokeCap.Round) }
+    Spacer(
+        modifier.drawWithCache {
+            val line = Path()
+            val fill = Path()
+            val width = size.width
+            val height = size.height
+            fun mirror(x: Float): Float = if (rtl) width - x else x
+            writeSparklineGeometry(
+                samples = samples,
+                width = width,
+                height = height,
+                moveTo = { x, y ->
+                    val mx = mirror(x)
+                    line.moveTo(mx, y)
+                    fill.moveTo(mx, y)
+                },
+                cubicTo = { x1, y1, x2, y2, x3, y3 ->
+                    val mx1 = mirror(x1)
+                    val mx2 = mirror(x2)
+                    val mx3 = mirror(x3)
+                    line.cubicTo(mx1, y1, mx2, y2, mx3, y3)
+                    fill.cubicTo(mx1, y1, mx2, y2, mx3, y3)
+                },
+                finish = { firstX, lastX ->
+                    fill.lineTo(mirror(lastX), height)
+                    fill.lineTo(mirror(firstX), height)
+                    fill.close()
+                },
+            )
+            onDrawBehind {
+                drawPath(fill, fillBrush)
+                drawPath(line, color, style = stroke)
+            }
+        },
+    )
 }
 
 /**

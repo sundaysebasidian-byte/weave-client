@@ -28,4 +28,17 @@
     <string name="privacy_local_ok">No warnings</string>
     <string name="privacy_local_attention">%1$d to review</string>
     <string name="privacy_about_check">What the check contacts</string>
+    <string name="privacy_external_title">Verify in system browser</string>
+    <string name="privacy_fix_block_stun">Enable UDP STUN blocking</string>
+    <string name="privacy_fix_ipv4_only">Switch to IPv4 only</string>
+    <string name="privacy_recheck_section">Retest this area</string>
+    <string name="privacy_ip_cross_family_mismatch">IPv4 and IPv6 exits report different regions; check IPv6 routing or switch to IPv4 only.</string>
+    <string name="privacy_webrtc_unmatched_host">Public host address exposed without a matching proxy exit family.</string>
+    <string name="privacy_download_running">Measuring download sample…</string>
+    <string name="privacy_link_ip_test">IP &amp; exit check</string>
+    <string name="dns_transport_custom_note">Protocol follows each custom DNS URL scheme</string>
+    <string name="dns_fake_ip_requires_ipv4">Requires IPv4 to be enabled</string>
+    <string name="dns_probe_tap_apply">Tap a reachable resolver to use it</string>
+    <string name="settings_delete_confirm_title">Delete this item?</string>
+    <string name="settings_delete_confirm_body">This removes “%1$s” from local storage.</string>
 </resources>

@@ -9,6 +9,7 @@ import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import io.weave.client.core.diagnostics.DiagnosticBusyException
+import io.weave.client.core.diagnostics.DiagnosticPool
 import io.weave.client.core.diagnostics.diagnosticRequest
 import io.weave.client.subscription.BoundedJsonReader
 import kotlinx.coroutines.async
@@ -16,6 +17,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class IpQualityState {
     VERIFIED,
@@ -56,6 +59,7 @@ data class IpQualityMetadata(
     val hosting: Boolean?,
     val anonymous: Boolean?,
     val edgeLocation: String? = null,
+    val countryCode: String? = null,
 )
 
 data class IpQualityReport(
@@ -68,6 +72,7 @@ data class IpQualityReport(
     val completedProbes: Int,
     val totalProbes: Int,
     val elapsedMillis: Long,
+    val crossFamilyRegionMismatch: Boolean = false,
 ) {
     val latencyAttempts: Int get() = latency.sumOf { it.attemptedSamples }
     val latencySuccesses: Int get() = latency.sumOf { it.successfulSamples }
@@ -100,67 +105,106 @@ class IpQualityProbe(
     suspend fun run(
         ipv6Mode: Ipv6Mode = Ipv6Mode.DUAL_STACK,
         now: Long = System.currentTimeMillis(),
+        onProgress: (suspend (IpQualityReport) -> Unit)? = null,
     ): IpQualityReport = coroutineScope {
         val startedAt = System.nanoTime()
+        val progressMutex = Mutex()
+        val partialResults = arrayOfNulls<ProbeResult>(4)
+        val partialLatency = arrayOfNulls<IpQualityLatency>(2)
+        val total = 4 + 2 * LATENCY_SAMPLES
+
+        fun assembleReport(results: List<ProbeResult>, latency: List<IpQualityLatency>): IpQualityReport {
+            val ipv4 = results.firstOrNull { it.label == "IPv4" }?.value as? String
+            val ipv6 = results.firstOrNull { it.label == "IPv6" }?.value as? String
+            val ipWhoMetadata = results.firstOrNull { it.label == "出口信息" }?.value as? IpQualityMetadata
+            val traceMetadata = results.firstOrNull { it.label == "边缘出口" }?.value as? IpQualityMetadata
+            val metadata = mergeMetadata(ipWhoMetadata, traceMetadata)
+            val regionDivergence = hasCrossFamilyRegionMismatch(ipWhoMetadata, traceMetadata)
+            val checks = buildChecks(
+                results = results,
+                latency = latency,
+                ipv4 = ipv4,
+                ipv6 = ipv6,
+                metadata = metadata,
+                addresses = listOfNotNull(ipv4, ipv6, ipWhoMetadata?.ip, traceMetadata?.ip),
+                ipv6Mode = ipv6Mode,
+                crossFamilyRegionMismatch = regionDivergence,
+            )
+            val completed = results.count { it.completed } + latency.sumOf { it.successfulSamples }
+            return IpQualityReport(
+                generatedAtEpochMillis = now,
+                ipv4 = ipv4,
+                ipv6 = ipv6,
+                metadata = metadata,
+                latency = latency,
+                checks = checks,
+                completedProbes = completed,
+                totalProbes = total,
+                elapsedMillis = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L),
+                crossFamilyRegionMismatch = regionDivergence,
+            )
+        }
+
+        suspend fun publishProgress() {
+            val callback = onProgress ?: return
+            val snapshot = progressMutex.withLock {
+                assembleReport(partialResults.filterNotNull(), partialLatency.filterNotNull())
+            }
+            currentCoroutineContext().ensureActive()
+            callback(snapshot)
+        }
+
         // Independent probes must not queue six full timeout windows. On a blocked or broken
         // path the old serial implementation looked frozen for up to 24 seconds.
         val resultJobs = listOf(
             async(Dispatchers.IO) {
-                probe("IPv4", IPV4_ENDPOINT) { body -> IpQualityParsers.ipFromJson(body, IpFamily.IPV4) }
+                probe("IPv4", IPV4_ENDPOINT) { body -> IpQualityParsers.ipFromJson(body, IpFamily.IPV4) }.also {
+                    progressMutex.withLock { partialResults[0] = it }
+                    publishProgress()
+                }
             },
             // Keep this in IPv4-only mode: the endpoint may still observe an IPv6 exit.
             // A proxy can use IPv6 upstream of an IPv4-only client; neither result proves a leak.
             async(Dispatchers.IO) {
-                probe("IPv6", IPV6_ENDPOINT) { body -> IpQualityParsers.ipFromJson(body, IpFamily.IPV6) }
+                probe("IPv6", IPV6_ENDPOINT) { body -> IpQualityParsers.ipFromJson(body, IpFamily.IPV6) }.also {
+                    progressMutex.withLock { partialResults[1] = it }
+                    publishProgress()
+                }
             },
             async(Dispatchers.IO) {
                 probe("出口信息", IPWHO_ENDPOINT) { body ->
                     IpQualityParsers.metadataFromIpWho(body)
+                }.also {
+                    progressMutex.withLock { partialResults[2] = it }
+                    publishProgress()
                 }
             },
             async(Dispatchers.IO) {
                 probe("边缘出口", CLOUDFLARE_TRACE_ENDPOINT) { body ->
                     IpQualityParsers.metadataFromCloudflareTrace(body)
+                }.also {
+                    progressMutex.withLock { partialResults[3] = it }
+                    publishProgress()
                 }
             },
         )
         val latencyJobs = listOf(
             async(Dispatchers.IO) {
-                probeLatencySeries("Cloudflare 204", CLOUDFLARE_204_ENDPOINT)
+                probeLatencySeries("Cloudflare 204", CLOUDFLARE_204_ENDPOINT).also {
+                    progressMutex.withLock { partialLatency[0] = it }
+                    publishProgress()
+                }
             },
             async(Dispatchers.IO) {
-                probeLatencySeries("Google 204", GOOGLE_204_ENDPOINT)
+                probeLatencySeries("Google 204", GOOGLE_204_ENDPOINT).also {
+                    progressMutex.withLock { partialLatency[1] = it }
+                    publishProgress()
+                }
             },
         )
         val results = resultJobs.awaitAll()
         val latency = latencyJobs.awaitAll()
-        val ipv4 = results.firstOrNull { it.label == "IPv4" }?.value as? String
-        val ipv6 = results.firstOrNull { it.label == "IPv6" }?.value as? String
-        val ipWhoMetadata = results.firstOrNull { it.label == "出口信息" }?.value as? IpQualityMetadata
-        val traceMetadata = results.firstOrNull { it.label == "边缘出口" }?.value as? IpQualityMetadata
-        val metadata = mergeMetadata(ipWhoMetadata, traceMetadata)
-        val checks = buildChecks(
-            results = results,
-            latency = latency,
-            ipv4 = ipv4,
-            ipv6 = ipv6,
-            metadata = metadata,
-            addresses = listOfNotNull(ipv4, ipv6, ipWhoMetadata?.ip, traceMetadata?.ip),
-            ipv6Mode = ipv6Mode,
-        )
-        val completed = results.count { it.completed } + latency.sumOf { it.successfulSamples }
-        val total = results.size + latencyJobs.size * LATENCY_SAMPLES
-        IpQualityReport(
-            generatedAtEpochMillis = now,
-            ipv4 = ipv4,
-            ipv6 = ipv6,
-            metadata = metadata,
-            latency = latency,
-            checks = checks,
-            completedProbes = completed,
-            totalProbes = total,
-            elapsedMillis = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L),
-        )
+        assembleReport(results, latency)
     }
 
     private suspend fun probe(
@@ -234,6 +278,7 @@ class IpQualityProbe(
         metadata: IpQualityMetadata?,
         addresses: List<String>,
         ipv6Mode: Ipv6Mode,
+        crossFamilyRegionMismatch: Boolean,
     ): List<IpQualityCheck> = buildList {
         val ipv4Probe = results.firstOrNull { it.label == "IPv4" }
         val ipv6Probe = results.firstOrNull { it.label == "IPv6" }
@@ -263,6 +308,7 @@ class IpQualityProbe(
                     else -> IpQualityState.NOT_TESTED
                 },
                 detail = when {
+                    ipv6 != null && ipv6Mode == Ipv6Mode.IPV4_ONLY -> "检测到 $ipv6；与“仅 IPv4”设置不一致"
                     ipv6 != null -> ipv6
                     else -> "未取得 IPv6 公网地址；这不能单独证明没有 IPv6 泄漏"
                 },
@@ -277,12 +323,12 @@ class IpQualityProbe(
                 id = "consistency",
                 title = "出口一致性",
                 state = when {
-                    mismatch -> IpQualityState.ATTENTION
+                    mismatch || crossFamilyRegionMismatch -> IpQualityState.ATTENTION
                     comparable -> IpQualityState.VERIFIED
                     else -> IpQualityState.UNKNOWN
                 },
                 detail = when {
-                    mismatch -> "不同探测端点返回了多个出口地址；可能存在代理链或网络切换"
+                    mismatch || crossFamilyRegionMismatch -> "不同探测端点返回了多个出口地址；可能存在代理链或网络切换"
                     comparable -> "公开探测端点返回的出口地址没有明显冲突"
                     else -> "出口信息服务没有返回可比对的地址"
                 },
@@ -338,6 +384,18 @@ class IpQualityProbe(
         )
     }
 
+    private fun hasCrossFamilyRegionMismatch(
+        primary: IpQualityMetadata?,
+        trace: IpQualityMetadata?,
+    ): Boolean {
+        val primaryIp = primary?.ip ?: return false
+        val traceIp = trace?.ip ?: return false
+        if (IpAddressValidator.family(primaryIp) == IpAddressValidator.family(traceIp)) return false
+        val primaryCode = primary.countryCode ?: return false
+        val traceCode = trace.countryCode ?: return false
+        return primaryCode != traceCode
+    }
+
     private fun mergeMetadata(
         primary: IpQualityMetadata?,
         trace: IpQualityMetadata?,
@@ -351,6 +409,7 @@ class IpQualityProbe(
             city = primary.city ?: trace.city,
             vpn = if (primary.vpn == true || trace.vpn == true) true else primary.vpn,
             edgeLocation = trace.edgeLocation ?: primary.edgeLocation,
+            countryCode = primary.countryCode ?: trace.countryCode,
         )
     }
 
@@ -381,7 +440,7 @@ internal class UrlConnectionIpQualityTransport(
     override suspend fun get(url: String, timeoutMillis: Int): IpQualityHttpResponse {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true)) { "探测端点必须使用 HTTPS" }
-        return diagnosticRequest(timeoutMillis, open = {
+        return diagnosticRequest(timeoutMillis, pool = DiagnosticPool.IP_QUALITY, open = {
             (open(uri.toURL()) as? HttpURLConnection) ?: error("无法创建 HTTPS 连接")
         }) {
             val started = nanoTime()
@@ -470,15 +529,18 @@ object IpQualityParsers {
             tor = security?.get("tor") as? Boolean,
             hosting = security?.get("hosting") as? Boolean,
             anonymous = security?.get("anonymous") as? Boolean,
+            countryCode = root.text("country_code")?.uppercase(java.util.Locale.ROOT)
+                ?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } },
         )
     }
 
     fun metadataFromCloudflareTrace(raw: String): IpQualityMetadata? {
         val ip = raw.lineValue("ip")?.let(IpAddressValidator::publicIpOrNull)
         if (ip == null) return null
+        val loc = raw.lineValue("loc")?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
         return IpQualityMetadata(
             ip = ip,
-            country = raw.lineValue("loc")?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } },
+            country = loc,
             region = null,
             city = null,
             asn = null,
@@ -491,6 +553,7 @@ object IpQualityParsers {
             hosting = null,
             anonymous = null,
             edgeLocation = raw.lineValue("colo")?.takeIf { it.length == 3 && it.all { c -> c in 'A'..'Z' } },
+            countryCode = loc,
         )
     }
 

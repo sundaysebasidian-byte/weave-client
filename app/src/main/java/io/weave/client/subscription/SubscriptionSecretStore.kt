@@ -91,9 +91,12 @@ class SubscriptionSecretStore(
             // The VPN process only reads subscriptions. Cleanup, migration and index repair are
             // owned by the UI process so a runtime start can never race an import.
             if (!WeaveProcess.isVpnProcess) {
-                cleanPayloadDirectory(payloadDirectory)
-                migrateLegacyNodeMetadata()
-                repairNodeIndexes()
+                var snapshot = preferences
+                cleanPayloadDirectory(payloadDirectory, snapshot)
+                if (migrateLegacyNodeMetadata(snapshot)) {
+                    snapshot = preferences
+                }
+                repairNodeIndexes(snapshot)
             }
         }
     }
@@ -905,8 +908,8 @@ class SubscriptionSecretStore(
             .mapNotNull(::decodeStoredSubscriptionNode)
     }
 
-    private fun migrateLegacyNodeMetadata() {
-        val snapshot = preferences
+    private fun migrateLegacyNodeMetadata(snapshot: SharedPreferences): Boolean {
+        var migrated = false
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().forEach { id ->
             if (snapshot.contains(key(id, "node_metadata_encrypted"))) return@forEach
             val legacy = snapshot.getStringSet(key(id, "node_metadata"), emptySet())
@@ -914,18 +917,21 @@ class SubscriptionSecretStore(
                 .mapNotNull(::decodeStoredSubscriptionNode)
             if (legacy.isEmpty()) return@forEach
             runCatching {
-                snapshot.edit()
-                    .putString(key(id, "node_metadata_encrypted"), encryptNodeMetadata(id, legacy))
-                    .remove(key(id, "node_metadata"))
-                    .commit()
+                if (snapshot.edit()
+                        .putString(key(id, "node_metadata_encrypted"), encryptNodeMetadata(id, legacy))
+                        .remove(key(id, "node_metadata"))
+                        .commit()
+                ) {
+                    migrated = true
+                }
             }
         }
+        return migrated
     }
 
     /** Rebuild a missing/old UI index from the retained encrypted source; never fetch or delete. */
-    private fun repairNodeIndexes() {
-        val parser = SubscriptionPayloadParser()
-        val snapshot = preferences
+    private fun repairNodeIndexes(snapshot: SharedPreferences) {
+        var parser: SubscriptionPayloadParser? = null
         val startup = startupIndexes.get()
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().forEach { id ->
             val envelope = snapshot.getString(key(id, "node_metadata_encrypted"), null)
@@ -937,7 +943,7 @@ class SubscriptionSecretStore(
                 return@forEach
             }
             runCatching {
-                val parsed = parser.parse(readPayload(id, snapshot))
+                val parsed = (parser ?: SubscriptionPayloadParser().also { parser = it }).parse(readPayload(id, snapshot))
                 check(parsed.nodes.isNotEmpty())
                 val remaining = LegacyNodeIdIndex(YamlNodeName::legacyEquivalent)
                 previous.forEach { remaining.add(it.id, it.name, it.protocol) }
@@ -961,20 +967,27 @@ class SubscriptionSecretStore(
         }
     }
 
-    private fun cleanPayloadDirectory(directory: File) {
-        val snapshot = preferences
+    private fun cleanPayloadDirectory(directory: File, snapshot: SharedPreferences) {
         val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
+        val files = directory.listFiles().orEmpty()
+        if (files.isEmpty()) return
         // Older versions moved the active file before committing deletion. Recover that move
         // if the index still refers to the subscription; never discard its only encrypted copy.
-        directory.listFiles().orEmpty().filter { it.extension == DELETED_PAYLOAD_EXTENSION }.forEach { file ->
+        var recovered = false
+        for (file in files) {
+            if (file.extension != DELETED_PAYLOAD_EXTENSION) continue
             val id = file.name.removeSuffix(".$DELETED_PAYLOAD_EXTENSION")
             if (id in ids) {
                 val target = payloadFile(id, snapshot)
-                if (!target.exists()) check(file.renameTo(target)) { "Unable to recover interrupted subscription deletion" }
+                if (!target.exists()) {
+                    check(file.renameTo(target)) { "Unable to recover interrupted subscription deletion" }
+                    recovered = true
+                }
             }
         }
         val referencedFiles = referencedPayloadNames(snapshot)
-        directory.listFiles().orEmpty().forEach { file ->
+        val remaining = if (recovered) directory.listFiles().orEmpty() else files
+        for (file in remaining) {
             if (
                 (file.extension == DELETED_PAYLOAD_EXTENSION && file.name.removeSuffix(".$DELETED_PAYLOAD_EXTENSION") !in ids) ||
                 file.extension == PENDING_PAYLOAD_EXTENSION ||

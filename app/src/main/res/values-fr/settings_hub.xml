@@ -28,4 +28,17 @@
     <string name="privacy_local_ok">Aucun avertissement</string>
     <string name="privacy_local_attention">%1$d à vérifier</string>
     <string name="privacy_about_check">Ce que le test contacte</string>
+    <string name="privacy_external_title">Vérifier dans le navigateur système</string>
+    <string name="privacy_fix_block_stun">Activer le blocage UDP STUN</string>
+    <string name="privacy_fix_ipv4_only">Passer en IPv4 uniquement</string>
+    <string name="privacy_recheck_section">Retester cette section</string>
+    <string name="privacy_ip_cross_family_mismatch">Les sorties IPv4 et IPv6 indiquent des régions différentes ; vérifiez IPv6 ou passez en IPv4 uniquement.</string>
+    <string name="privacy_webrtc_unmatched_host">Adresse host publique exposée sans sortie proxy de la même famille.</string>
+    <string name="privacy_download_running">Mesure du téléchargement en cours…</string>
+    <string name="privacy_link_ip_test">Vérification IP et sortie</string>
+    <string name="dns_transport_custom_note">Le protocole suit le préfixe de chaque URL DNS personnalisée</string>
+    <string name="dns_fake_ip_requires_ipv4">Nécessite l’activation d’IPv4</string>
+    <string name="dns_probe_tap_apply">Touchez un résolveur accessible pour l’utiliser</string>
+    <string name="settings_delete_confirm_title">Supprimer cet élément ?</string>
+    <string name="settings_delete_confirm_body">Cela supprime « %1$s » du stockage local.</string>
 </resources>

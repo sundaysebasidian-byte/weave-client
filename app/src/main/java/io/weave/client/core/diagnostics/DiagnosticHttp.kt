@@ -16,22 +16,31 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal class DiagnosticBusyException : IOException()
 
-// Share bounded worker capacity across all runs. A platform DNS call can ignore both close and
-// interrupt; after the deadline it can occupy a worker, but cannot hold up its caller or publish.
-private fun diagnosticPool(name: String, threads: Int) =
-    ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, ArrayBlockingQueue(6)) { task ->
+internal enum class DiagnosticPool { SITES, IP_QUALITY }
+
+// Share bounded worker capacity per diagnostic lane. Isolating IP-quality probes from common-site
+// probes prevents 9 concurrent full-check requests from oversubscribing one 6-worker queue and
+// burning short 1.5s latency timeouts while waiting behind slow IPv6/DNS sockets.
+private fun diagnosticPool(name: String, threads: Int, queueCapacity: Int = 6) =
+    ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, ArrayBlockingQueue(queueCapacity)) { task ->
         Thread(task, name).apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
 
-private val requests = diagnosticPool("Weave diagnostic HTTP", threads = 6)
-private val aborts = diagnosticPool("Weave diagnostic cancel", threads = 2)
+private val siteRequests = diagnosticPool("Weave diagnostic sites", threads = 6, queueCapacity = 6)
+private val ipRequests = diagnosticPool("Weave diagnostic IP", threads = 6, queueCapacity = 6)
+private val aborts = diagnosticPool("Weave diagnostic cancel", threads = 2, queueCapacity = 16)
 
 internal suspend fun <T : Any> diagnosticRequest(
     timeoutMillis: Int,
+    pool: DiagnosticPool = DiagnosticPool.SITES,
     open: () -> HttpURLConnection,
     read: HttpURLConnection.() -> T,
 ): T {
     require(timeoutMillis > 0)
+    val executor = when (pool) {
+        DiagnosticPool.SITES -> siteRequests
+        DiagnosticPool.IP_QUALITY -> ipRequests
+    }
     return withTimeoutOrNull(timeoutMillis.toLong()) {
         suspendCancellableCoroutine { continuation ->
             val current = AtomicReference<HttpURLConnection>()
@@ -56,7 +65,7 @@ internal suspend fun <T : Any> diagnosticRequest(
             }
             continuation.invokeOnCancellation {
                 request.cancel(true)
-                requests.remove(request)
+                executor.remove(request)
                 if (current.get() != null) {
                     try {
                         aborts.execute { current.get()?.let { runCatching { it.disconnect() } } }
@@ -67,8 +76,8 @@ internal suspend fun <T : Any> diagnosticRequest(
             }
             if (!continuation.isActive) return@suspendCancellableCoroutine
             try {
-                requests.execute(request)
-                if (!continuation.isActive) requests.remove(request)
+                executor.execute(request)
+                if (!continuation.isActive) executor.remove(request)
             } catch (_: RejectedExecutionException) {
                 continuation.resumeWithException(DiagnosticBusyException())
             }

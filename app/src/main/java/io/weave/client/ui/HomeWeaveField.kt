@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -147,36 +150,39 @@ internal fun WeaveStrands(
     val currentTraffic by rememberUpdatedState(traffic)
     val currentStage by rememberUpdatedState(stage)
     val motion = homeMotionAllowed()
-    LaunchedEffect(motion, frayed) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(motion, frayed, lifecycleOwner) {
         if (!motion) return@LaunchedEffect
         // A failed attempt only needs frames until its threads have come to rest.
         val limit = if (frayed) 1.8f else Float.MAX_VALUE
         var elapsed = 0f
-        var last = 0L
         // Throughput changes on a telemetry tick, not on every animation frame.
         var lastRate = 0L
         var target = 0f
-        while (elapsed < limit) {
-            withInfiniteAnimationFrameNanos { now ->
-                val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
-                last = now
-                elapsed += dt
-                val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
-                if (rate != lastRate) {
-                    lastRate = rate
-                    target = trafficLevel(rate)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var last = 0L
+            while (elapsed < limit) {
+                withInfiniteAnimationFrameNanos { now ->
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+                    last = now
+                    elapsed += dt
+                    val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
+                    if (rate != lastRate) {
+                        lastRate = rate
+                        target = trafficLevel(rate)
+                    }
+                    boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
+                    clock.floatValue += dt * (speed.value + boost.floatValue * 1.4f)
                 }
-                boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
-                clock.floatValue += dt * (speed.value + boost.floatValue * 1.4f)
             }
         }
     }
 
-    val strandA by animateColorAsState(
+    val strandA = animateColorAsState(
         if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary.copy(alpha = 0.86f),
         WeaveMotion.standard(), label = "weave-a",
     )
-    val strandB by animateColorAsState(
+    val strandB = animateColorAsState(
         when {
             frayed -> scheme.onSurfaceVariant.copy(alpha = 0.32f)
             stage == WeaveStage.WOVEN -> live.copy(alpha = 0.92f)
@@ -301,13 +307,15 @@ internal fun WeaveStrands(
                                 pathB.lineTo(x, b)
                             }
                         }
+                        val colorA = strandA.value
+                        val colorB = strandB.value
                         val glow = if (fr > 0.5f) 0f else 0.14f + 0.3f * burst
                         if (glow > 0f) {
-                            drawPath(pathB, fadeOf(strandB), alpha = glow * 0.8f, style = glowB)
-                            drawPath(pathA, fadeOf(strandA), alpha = glow, style = glowA)
+                            drawPath(pathB, fadeOf(colorB), alpha = glow * 0.8f, style = glowB)
+                            drawPath(pathA, fadeOf(colorA), alpha = glow, style = glowA)
                         }
-                        val brushA = if (fr > 0f) fadeOf(strandA) else threadOf(strandA, live)
-                        drawPath(pathB, fadeOf(strandB), style = strokeB)
+                        val brushA = if (fr > 0f) fadeOf(colorA) else threadOf(colorA, live)
+                        drawPath(pathB, fadeOf(colorB), style = strokeB)
                         drawPath(pathA, brushA, style = strokeA)
                         // A weave, not a chart: the threads take turns going over each other. A
                         // passes over at the first crossing; B comes back over at the third.
@@ -323,7 +331,7 @@ internal fun WeaveStrands(
                                 segment.lineTo(sx, crossingY(sx))
                             }
                             drawPath(segment, ground.copy(alpha = 0.92f), style = gap)
-                            drawPath(segment, strandB, style = strokeB)
+                            drawPath(segment, colorB, style = strokeB)
                         }
                         if (weaving && reveal < 0.995f) {
                             // The shuttle carrying the thread across.

@@ -67,29 +67,44 @@ internal fun ConnectionAura(state: ConnectionState, modifier: Modifier = Modifie
     val base = if (dark) 0.22f else 0.34f
     Spacer(
         modifier = modifier.drawWithCache {
-            val c = color.value
             val center = Offset(size.width * 0.5f, size.height * 0.3f)
             val radius = size.width * 0.98f
             val second = Offset(size.width * 0.86f, size.height * 0.08f)
             val r2 = size.width * 0.55f
-            val wash = Brush.radialGradient(
-                0f to c.copy(alpha = base),
-                0.45f to c.copy(alpha = base * 0.42f),
-                1f to Color.Transparent,
-                center = center,
-                radius = radius,
-            )
-            val counterLight = Brush.radialGradient(
-                listOf(c.copy(alpha = base * 0.5f), Color.Transparent),
-                center = second,
-                radius = r2,
-            )
+            var lastColor = Color.Unspecified
+            var wash: Brush? = null
+            var counterLight: Brush? = null
             onDrawBehind {
-                // Opacity can animate at the display rate without rebuilding either shader.
+                // Read animated state in draw phase only so color transitions never invalidate drawWithCache.
                 val s = strength.value * breath.value
                 if (s <= 0.005f) return@onDrawBehind
-                drawCircle(brush = wash, radius = radius, center = center, alpha = s)
-                drawCircle(brush = counterLight, radius = r2, center = second, alpha = s)
+                val c = color.value
+                val cachedWash = wash
+                val cachedCounter = counterLight
+                val currentWash: Brush
+                val currentCounter: Brush
+                if (c != lastColor || cachedWash == null || cachedCounter == null) {
+                    lastColor = c
+                    currentWash = Brush.radialGradient(
+                        0f to c.copy(alpha = base),
+                        0.45f to c.copy(alpha = base * 0.42f),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    )
+                    currentCounter = Brush.radialGradient(
+                        listOf(c.copy(alpha = base * 0.5f), Color.Transparent),
+                        center = second,
+                        radius = r2,
+                    )
+                    wash = currentWash
+                    counterLight = currentCounter
+                } else {
+                    currentWash = cachedWash
+                    currentCounter = cachedCounter
+                }
+                drawCircle(brush = currentWash, radius = radius, center = center, alpha = s)
+                drawCircle(brush = currentCounter, radius = r2, center = second, alpha = s)
             }
         },
     )

@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import android.system.OsConstants
 import androidx.compose.runtime.Immutable
+import io.weave.client.lowerHex
 import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.security.SecretBox
 import io.weave.client.subscription.ClashYamlCodec
@@ -58,75 +59,186 @@ object RuleSetParser {
     const val MAX_SETS = 32
     private const val MAX_ENTRY_LENGTH = 300
 
-    private val DOMAIN = Regex("""(?i)(?:\+\.|\*\.|\.)?(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?""")
-    private val CLASSICAL_DOMAIN = Regex("""(?i)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?""")
     private val CLASSICAL_TYPES = setOf(
         "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "DST-PORT",
         "PROCESS-NAME", "GEOSITE", "GEOIP", "IP-ASN",
     )
+    private val NO_RESOLVE_TYPES = setOf("IP-CIDR", "IP-CIDR6", "GEOIP", "IP-ASN")
     private val YAML_PAYLOAD = Regex("""(?:^|[,{])[ \t]*(?:payload|'payload'|"payload")[ \t]*:""")
-    private val PORT = Regex("""[0-9]{1,5}(?:-[0-9]{1,5})?""")
-    private val ASCII_ASN = Regex("""(?:0|[1-9][0-9]{0,9})""")
-    private val TOKEN = Regex("""[A-Za-z0-9_.@!+-]{1,128}""")
 
     fun parse(body: String, behavior: RuleSetBehavior): List<String> {
         val trimmed = body.trimStart('\uFEFF')
-        val hasYamlPayload = trimmed.lineSequence().map(String::trimStart)
-            .filterNot { it.startsWith('#') || it.startsWith("//") }
-            .any(YAML_PAYLOAD::containsMatchIn)
+        val hasYamlPayload = trimmed.contains("payload") &&
+            trimmed.lineSequence().map(String::trimStart)
+                .filterNot { it.startsWith('#') || it.startsWith("//") }
+                .any { line -> line.contains("payload") && YAML_PAYLOAD.containsMatchIn(line) }
         val raw = if (hasYamlPayload) {
             val root = runCatching { ClashYamlCodec.read(trimmed) }
                 .getOrElse { throw RuleSetException("规则集 YAML 格式无效") }
             (root["payload"] as? List<*>)?.map { it?.toString().orEmpty() }
                 ?: throw RuleSetException("规则集缺少 payload 列表")
         } else {
-            trimmed.lineSequence().toList()
+            null
         }
-        val entries = raw.asSequence()
-            .map { it.trim().trim('\'', '"') }
-            .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("//") }
-            .map { normalize(it, behavior) }
-            .distinct()
-            .toList()
-        if (entries.isEmpty()) throw RuleSetException("规则集没有有效条目")
-        if (entries.size > MAX_ENTRIES_PER_SET) throw RuleSetException("规则集条目超过 $MAX_ENTRIES_PER_SET 条上限")
-        return entries
+        val estimatedCapacity = if (raw != null) {
+            minOf(MAX_ENTRIES_PER_SET, raw.size).coerceAtLeast(16)
+        } else {
+            minOf(MAX_ENTRIES_PER_SET, (trimmed.length / 20).coerceAtLeast(16))
+        }
+        val seen = LinkedHashSet<String>(estimatedCapacity)
+        fun acceptCleaned(cleaned: String) {
+            if (cleaned.isEmpty() || cleaned[0] == '#' || (cleaned.length >= 2 && cleaned[0] == '/' && cleaned[1] == '/')) return
+            val normalized = normalize(cleaned, behavior)
+            if (seen.add(normalized) && seen.size > MAX_ENTRIES_PER_SET) {
+                throw RuleSetException("规则集条目超过 $MAX_ENTRIES_PER_SET 条上限")
+            }
+        }
+        if (raw != null) {
+            for (line in raw) acceptCleaned(line.trim().trim('\'', '"'))
+        } else {
+            var start = 0
+            val len = trimmed.length
+            while (start <= len) {
+                val end = trimmed.indexOf('\n', start).let { if (it < 0) len else it }
+                var s = start
+                var e = end
+                while (s < e && trimmed[s].isWhitespace()) s++
+                while (e > s && trimmed[e - 1].isWhitespace()) e--
+                while (s < e && (trimmed[s] == '\'' || trimmed[s] == '"')) s++
+                while (e > s && (trimmed[e - 1] == '\'' || trimmed[e - 1] == '"')) e--
+                if (s < e) {
+                    val first = trimmed[s]
+                    if (first != '#' && !(first == '/' && s + 1 < e && trimmed[s + 1] == '/')) {
+                        acceptCleaned(trimmed.substring(s, e))
+                    }
+                }
+                if (end == len) break
+                start = end + 1
+            }
+        }
+        if (seen.isEmpty()) throw RuleSetException("规则集没有有效条目")
+        return ArrayList(seen)
     }
 
     private fun normalize(entry: String, behavior: RuleSetBehavior): String {
-        if (entry.length > MAX_ENTRY_LENGTH || entry.any { it.isISOControl() }) throw invalid()
+        if (entry.length > MAX_ENTRY_LENGTH || hasControlChar(entry)) throw invalid()
         return when (behavior) {
-            RuleSetBehavior.DOMAIN -> entry.lowercase().also { if (!DOMAIN.matches(it)) throw invalid() }
+            RuleSetBehavior.DOMAIN -> {
+                if (!isValidDomain(entry, allowPrefix = true)) throw invalid()
+                lowercaseAscii(entry)
+            }
             RuleSetBehavior.IPCIDR -> entry.also { if (!validCidr(it)) throw invalid() }
             RuleSetBehavior.CLASSICAL -> classical(entry)
         }
     }
 
+    private fun hasControlChar(value: String): Boolean {
+        for (i in 0 until value.length) {
+            if (value[i].isISOControl()) return true
+        }
+        return false
+    }
+
+    private fun lowercaseAscii(value: String): String {
+        for (i in 0 until value.length) {
+            if (value[i] in 'A'..'Z') return value.lowercase(java.util.Locale.ROOT)
+        }
+        return value
+    }
+
+    /** Exact zero-backtracking equivalent of DOMAIN / CLASSICAL_DOMAIN regexes. */
+    private fun isValidDomain(value: String, allowPrefix: Boolean): Boolean {
+        val len = value.length
+        if (len == 0) return false
+        var pos = 0
+        if (allowPrefix) {
+            if (len >= 2 && (value[0] == '+' || value[0] == '*') && value[1] == '.') {
+                pos = 2
+            } else if (value[0] == '.') {
+                pos = 1
+            }
+        }
+        if (pos >= len) return false
+        var labelStart = pos
+        while (pos <= len) {
+            val endOfLabel = pos == len || value[pos] == '.'
+            if (endOfLabel) {
+                val labelLen = pos - labelStart
+                if (labelLen !in 1..63) return false
+                if (!isDomainEdgeChar(value[labelStart]) || !isDomainEdgeChar(value[pos - 1])) return false
+                if (pos == len) return true
+                labelStart = pos + 1
+            } else {
+                val c = value[pos]
+                if (!isDomainEdgeChar(c) && c != '-') return false
+            }
+            pos++
+        }
+        return false
+    }
+
+    private fun isDomainEdgeChar(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
+
+    private fun isValidAsn(value: String): Boolean {
+        val len = value.length
+        if (len !in 1..10) return false
+        if (len > 1 && value[0] == '0') return false
+        for (i in 0 until len) {
+            if (value[i] !in '0'..'9') return false
+        }
+        val parsed = value.toLongOrNull() ?: return false
+        return parsed in 0..4_294_967_295
+    }
+
+    private fun isValidToken(value: String): Boolean {
+        val len = value.length
+        if (len !in 1..128) return false
+        for (i in 0 until len) {
+            val c = value[i]
+            val ok = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+                c == '_' || c == '.' || c == '@' || c == '!' || c == '+' || c == '-'
+            if (!ok) return false
+        }
+        return true
+    }
+
     private fun classical(entry: String): String {
-        val parts = entry.split(',').map(String::trim)
-        val type = parts.first().uppercase()
-        if (type !in CLASSICAL_TYPES || parts.size !in 2..3) throw invalid()
-        val value = parts[1]
-        val option = parts.getOrNull(2)
-        if (option != null && (option != "no-resolve" || type !in setOf("IP-CIDR", "IP-CIDR6", "GEOIP", "IP-ASN"))) {
+        val firstComma = entry.indexOf(',')
+        if (firstComma < 0) throw invalid()
+        val secondComma = entry.indexOf(',', firstComma + 1)
+        if (secondComma >= 0 && entry.indexOf(',', secondComma + 1) >= 0) throw invalid()
+        val type = entry.substring(0, firstComma).trim().uppercase(java.util.Locale.ROOT)
+        if (type !in CLASSICAL_TYPES) throw invalid()
+        val value = (if (secondComma < 0) entry.substring(firstComma + 1) else entry.substring(firstComma + 1, secondComma)).trim()
+        val option = if (secondComma < 0) null else entry.substring(secondComma + 1).trim()
+        if (option != null && (option != "no-resolve" || type !in NO_RESOLVE_TYPES)) {
             throw invalid()
         }
         val valid = when (type) {
-            "DOMAIN", "DOMAIN-SUFFIX" -> CLASSICAL_DOMAIN.matches(value)
+            "DOMAIN", "DOMAIN-SUFFIX" -> isValidDomain(value, allowPrefix = false)
             "IP-CIDR" -> LocalRouteRuleValidator.parseIpv4Cidr(value) != null
             "IP-CIDR6" -> LocalRouteRuleValidator.parseIpv6Cidr(value) != null
             "DST-PORT" -> validPort(value)
-            "IP-ASN" -> ASCII_ASN.matches(value) && value.toLongOrNull()?.let { it in 0..4_294_967_295 } == true
-            else -> TOKEN.matches(value)
+            "IP-ASN" -> isValidAsn(value)
+            else -> isValidToken(value)
         }
         if (!valid) throw invalid()
-        return listOfNotNull(type, value, option).joinToString(",")
+        return if (option == null) "$type,$value" else "$type,$value,$option"
     }
 
     private fun validPort(value: String): Boolean {
-        if (!PORT.matches(value)) return false
+        val len = value.length
+        if (len !in 1..11) return false
         val dash = value.indexOf('-')
-        if (dash < 0) return value.toIntOrNull()?.let { it in 0..65535 } == true
+        if (dash < 0) {
+            if (len > 5) return false
+            for (i in 0 until len) if (value[i] !in '0'..'9') return false
+            return value.toIntOrNull()?.let { it in 0..65535 } == true
+        }
+        if (dash !in 1..5 || len - dash - 1 !in 1..5) return false
+        for (i in 0 until dash) if (value[i] !in '0'..'9') return false
+        for (i in dash + 1 until len) if (value[i] !in '0'..'9') return false
         val start = value.substring(0, dash).toIntOrNull() ?: return false
         val end = value.substring(dash + 1).toIntOrNull() ?: return false
         return start in 0..65535 && end in 0..65535 && start <= end
@@ -138,10 +250,18 @@ object RuleSetParser {
 
     private fun invalid() = RuleSetException("规则集包含无法校验的条目，已拒绝导入")
 
-    fun sha256(entries: List<String>): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(entries.joinToString("\n").toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+    internal fun sha256Bytes(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).lowerHex()
+
+    fun sha256(entries: List<String>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val newline = byteArrayOf('\n'.code.toByte())
+        entries.forEachIndexed { index, entry ->
+            if (index > 0) digest.update(newline)
+            digest.update(entry.toByteArray(Charsets.UTF_8))
+        }
+        return digest.digest().lowerHex()
+    }
 }
 
 object RuleSetCompiler {
@@ -439,7 +559,28 @@ class RemoteRuleSetStore(
 
     private fun readEntries(record: Record): List<String> {
         val set = record.set
-        val body = secretBox.decrypt(payloadFile(record).readText(), payloadAad(set.id)).toString(Charsets.UTF_8)
+        val rawBytes = secretBox.decrypt(payloadFile(record).readText(), payloadAad(set.id))
+        val body = rawBytes.toString(Charsets.UTF_8)
+        // Stored payloads are written in canonical newline-joined form whose exact UTF-8 SHA-256
+        // is authenticated in index.enc. When the hash matches, avoid re-running up to 200k
+        // per-line validators on every VPN start while keeping identical integrity checks.
+        if (set.sha256 != null && set.entryCount > 0 && RuleSetParser.sha256Bytes(rawBytes) == set.sha256) {
+            val fast = ArrayList<String>(set.entryCount)
+            var start = 0
+            val len = body.length
+            var validCanonical = len > 0
+            while (validCanonical && start <= len) {
+                val end = body.indexOf('\n', start).let { if (it < 0) len else it }
+                if (end == start) {
+                    validCanonical = false
+                    break
+                }
+                fast.add(body.substring(start, end))
+                if (end == len) break
+                start = end + 1
+            }
+            if (validCanonical && fast.size == set.entryCount) return fast
+        }
         val entries = RuleSetParser.parse(body, set.behavior)
         require(entries.size == set.entryCount && RuleSetParser.sha256(entries) == set.sha256)
         return entries

@@ -139,6 +139,8 @@ internal class ClashProviderResolver(
 
 /** Data-only YAML with bounded aliases/depth/expansion and no reflective deserialization. */
 internal object ClashYamlCodec {
+    private val STRICT_BOOL_PATTERN: Pattern = Pattern.compile("^(?:true|True|TRUE|false|False|FALSE)$")
+
     private fun yaml(onAnchor: (() -> Unit)? = null): Yaml {
         val loader = LoaderOptions().apply {
             isAllowDuplicateKeys = false
@@ -162,7 +164,7 @@ internal object ClashYamlCodec {
         val resolver = object : Resolver() {
             override fun addImplicitResolvers() {
                 // Mihomo treats plain yes/no/on/off as strings, not YAML 1.1 booleans.
-                addImplicitResolver(Tag.BOOL, Pattern.compile("^(?:true|True|TRUE|false|False|FALSE)$"), "tTfF")
+                addImplicitResolver(Tag.BOOL, STRICT_BOOL_PATTERN, "tTfF")
                 addImplicitResolver(Tag.INT, INT, "-+0123456789")
                 addImplicitResolver(Tag.FLOAT, FLOAT, "-+0123456789.")
                 addImplicitResolver(Tag.MERGE, MERGE, "<")

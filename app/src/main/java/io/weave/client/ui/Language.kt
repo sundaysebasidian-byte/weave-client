@@ -45,6 +45,48 @@ internal fun rememberAppOwnedCopy(language: WeaveLanguage = LocalWeaveLanguage.c
 }
 
 private val TRANSLATION_REGEX_CACHE = ConcurrentHashMap<String, Regex>()
+private const val LOCALIZE_CACHE_MAX_ENTRIES = 1024
+private const val LOCALIZE_CACHE_MAX_TEXT_LENGTH = 256
+private val BUILTIN_LOCALIZE_CACHES = Array(WeaveLanguage.entries.size) { ConcurrentHashMap<String, String>(256) }
+
+private class StagedLocalizeCache(val locale: StagedComposeLocale) {
+    val entries = ConcurrentHashMap<String, String>(256)
+}
+
+@Volatile
+private var stagedLocalizeCache: StagedLocalizeCache? = null
+
+private fun localizeCacheFor(language: WeaveLanguage, locale: StagedComposeLocale?): ConcurrentHashMap<String, String> {
+    if (locale == null) return BUILTIN_LOCALIZE_CACHES[language.ordinal]
+    val current = stagedLocalizeCache
+    if (current != null && current.locale === locale) return current.entries
+    val fresh = StagedLocalizeCache(locale)
+    stagedLocalizeCache = fresh
+    return fresh.entries
+}
+
+private fun cacheLocalized(cache: ConcurrentHashMap<String, String>, key: String, value: String) {
+    if (cache.size >= LOCALIZE_CACHE_MAX_ENTRIES) cache.clear()
+    cache[key] = value
+}
+
+private fun hasErrorCodeSuffix(text: String): Boolean {
+    val len = text.length
+    return len >= 6 &&
+        text[len - 1] == ']' &&
+        text[len - 2] in '1'..'6' &&
+        text[len - 3] == '0' &&
+        text[len - 4] == 'S' &&
+        text[len - 5] == '[' &&
+        text[len - 6] == ' '
+}
+
+private fun hasNonAscii(text: String): Boolean {
+    for (index in 0 until text.length) {
+        if (text[index].code > 0x7F) return true
+    }
+    return false
+}
 
 /**
  * Some runtime messages are assembled from other localized messages. Keep that composition
@@ -52,7 +94,7 @@ private val TRANSLATION_REGEX_CACHE = ConcurrentHashMap<String, Regex>()
  * localization (the audit test exercises every visible literal).
  */
 private const val MAX_TRANSLATION_DEPTH = 12
-private val TRANSLATION_DEPTH = ThreadLocal.withInitial<Int> { 0 }
+private val TRANSLATION_DEPTH = ThreadLocal.withInitial { IntArray(1) }
 
 /** Dynamic UI patterns are stable constants; compile each one once instead of per text render. */
 private fun translationRegex(pattern: String): Regex {
@@ -74,29 +116,77 @@ internal fun localizeStagedWeaveText(text: String, locale: StagedComposeLocale):
     localizeWeaveText(text, WeaveLanguage.ENGLISH, locale)
 
 private fun localizeWeaveText(text: String, language: WeaveLanguage, locale: StagedComposeLocale?): String {
-    if (language == WeaveLanguage.SIMPLIFIED_CHINESE || text.isBlank()) return text
-    val depth = TRANSLATION_DEPTH.get() ?: 0
+    if (language == WeaveLanguage.SIMPLIFIED_CHINESE || text.isEmpty()) return text
+    val depthSlot = TRANSLATION_DEPTH.get()!!
+    val depth = depthSlot[0]
     if (depth >= MAX_TRANSLATION_DEPTH) return text
-    locale?.lookupStatic(text)?.let { return it }
-    subscriptionPolicyCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
-    routeReviewCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
-    nodeReviewCopy(text, locale?.languageTag ?: language.localeTag)?.let { return it }
-    laneALocalize(text, locale?.languageTag ?: language.localeTag).takeIf { it != text }?.let { return it }
-    translationTable(language)[text]?.let { return locale?.static(text) ?: it }
 
-    TRANSLATION_DEPTH.set(depth + 1)
-    return try {
-        translateCommonPatterns(text, language, locale) ?: text
-    } finally {
-        TRANSLATION_DEPTH.set(depth)
+    val nonAscii = hasNonAscii(text)
+    if (!nonAscii) {
+        if (text.isBlank()) return text
+        val asciiStaticHit = if (locale != null) {
+            locale.lookupStatic(text) ?: translationTable(language)[text]?.let { locale.static(text) }
+        } else {
+            translationTable(language)[text]
+        }
+        if (asciiStaticHit != null) return asciiStaticHit
+        if (!hasErrorCodeSuffix(text)) return text
+        depthSlot[0] = depth + 1
+        return try {
+            translateCommonPatterns(text, language, locale, nonAscii = false) ?: text
+        } finally {
+            depthSlot[0] = depth
+        }
     }
+
+    val cache = if (depth == 0 && text.length <= LOCALIZE_CACHE_MAX_TEXT_LENGTH) {
+        localizeCacheFor(language, locale)
+    } else {
+        null
+    }
+    cache?.get(text)?.let { return it }
+    if (text.isBlank()) return text
+
+    val tag = locale?.languageTag ?: language.localeTag
+    val staticHit = locale?.lookupStatic(text)
+        ?: subscriptionPolicyCopy(text, tag)
+        ?: routeReviewCopy(text, tag)
+        ?: nodeReviewCopy(text, tag)
+        ?: laneALocalize(text, tag).takeIf { it != text }
+        ?: translationTable(language)[text]?.let { locale?.static(text) ?: it }
+    if (staticHit != null) {
+        if (cache != null) cacheLocalized(cache, text, staticHit)
+        return staticHit
+    }
+
+    depthSlot[0] = depth + 1
+    val resolved = try {
+        translateCommonPatterns(text, language, locale, nonAscii = true) ?: text
+    } finally {
+        depthSlot[0] = depth
+    }
+    if (cache != null) cacheLocalized(cache, text, resolved)
+    return resolved
 }
 
 private fun translatePattern(pattern: String, text: String): Pair<String, MatchResult>? =
     translationRegex(pattern).matchEntire(text)?.let { pattern to it }
 
-private fun translateCommonPatterns(text: String, language: WeaveLanguage, locale: StagedComposeLocale?): String? {
+private fun translateCommonPatterns(
+    text: String,
+    language: WeaveLanguage,
+    locale: StagedComposeLocale?,
+    nonAscii: Boolean = true,
+): String? {
     fun localize(value: String): String = localizeWeaveText(value, language, locale)
+    if (!nonAscii) {
+        translatePattern("^(.*) \\[(S0[1-6])\\]$", text)?.let { (pattern, match) ->
+            val message = localize(match.groupValues[1])
+            val code = match.groupValues[2]
+            return locale?.format("legacy:$pattern#compose", "message" to message, "code" to code) ?: "$message [$code]"
+        }
+        return null
+    }
     translateV2Patterns(text, language, locale)?.let { return it }
     if (text.startsWith("安全拦截 · ")) {
         val securityBlock = localize("安全拦截")

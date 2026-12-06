@@ -430,8 +430,22 @@ private fun PolicyPackRow(
                     modifier = Modifier.weight(1f),
                     translate = false,
                 )
+                var confirmDelete by remember(pack.id) { mutableStateOf(false) }
+                if (confirmDelete) {
+                    WeaveDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text(stringResource(R.string.settings_delete_confirm_title), translate = false) },
+                        text = { Text(stringResource(R.string.settings_delete_confirm_body, pack.name), translate = false) },
+                        confirmButton = {
+                            TextButton(onClick = { confirmDelete = false; onDelete(pack.id) }) {
+                                Text("删除", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+                    )
+                }
                 TextButton(
-                    onClick = { onDelete(pack.id) },
+                    onClick = { confirmDelete = true },
                     enabled = enabled,
                     modifier = Modifier.heightIn(min = WeaveUiTokens.minTouchTarget),
                 ) {

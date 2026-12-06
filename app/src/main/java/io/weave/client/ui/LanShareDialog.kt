@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,8 +138,8 @@ internal fun LanProxySharingDialog(
     val trustedLink = if (trust.hotspotOnly) hotspot.binding else trustedShareLink(trust.wifi, links)
     val active = foreground && enabled && connected && (!trust.restricted || trustedLink != null)
     var addresses by remember { mutableStateOf(emptyList<String>()) }
-    var selectedAddress by remember { mutableStateOf<String?>(null) }
-    var protocol by remember { mutableStateOf("socks5") }
+    var selectedAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    var protocol by rememberSaveable { mutableStateOf("socks5") }
     var devices by remember { mutableStateOf<List<SharedDevice>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
@@ -219,9 +221,15 @@ internal fun LanProxySharingDialog(
                 LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
                     modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     item {
-                        Row(Modifier.heightIn(min = WeaveUiTokens.minTouchTarget), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = WeaveUiTokens.minTouchTarget)
+                                .toggleable(value = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onToggle),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            WeaveSwitch(enabled, onToggle)
+                            WeaveSwitch(enabled, onCheckedChange = null)
                         }
                     }
                     item {
@@ -280,7 +288,7 @@ internal fun LanProxySharingDialog(
                                         try {
                                             withContext(Dispatchers.IO) { trustStore.clear() }
                                             trust = TrustedLanPolicy(false)
-                                            if (connected) WeaveVpnService.reload(app)
+                                            if (connected && enabled) WeaveVpnService.reload(app)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (_: Exception) {
@@ -299,7 +307,7 @@ internal fun LanProxySharingDialog(
                                             try {
                                                 withContext(Dispatchers.IO) { trustStore.pin(id) }
                                                 trust = TrustedLanPolicy(true, id)
-                                                if (connected) WeaveVpnService.reload(app)
+                                                if (connected && enabled) WeaveVpnService.reload(app)
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {

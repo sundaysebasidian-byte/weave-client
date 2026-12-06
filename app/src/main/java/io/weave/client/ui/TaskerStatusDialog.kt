@@ -24,6 +24,7 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
     var access by remember { mutableStateOf<Access?>(null) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
         val result = withContext(Dispatchers.IO) { runCatching { TaskerStatusAccess.state(context) } }
         access = result.getOrNull()
@@ -48,9 +49,13 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
                 if (access == Access.ON) {
                     Text(stringResource(R.string.tasker_status_query), translate = false)
                     TextButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
-                    }) { Text(stringResource(R.string.tasker_status_copy), translate = false) }
+                        val ok = runCatching {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
+                        }.isSuccess
+                        copied = ok
+                        if (!ok) failed = true
+                    }) { Text(stringResource(if (copied) R.string.share_copied else R.string.tasker_status_copy), translate = false) }
                 }
             }
         },
@@ -76,6 +81,6 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
                 }
             }
         },
-        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(android.R.string.cancel), translate = false) } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("完成") } },
     )
 }

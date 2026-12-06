@@ -26,4 +26,17 @@
     <string name="privacy_local_ok">無警告</string>
     <string name="privacy_local_attention">%1$d 項待處理</string>
     <string name="privacy_about_check">檢測會連線哪些服務</string>
+    <string name="privacy_external_title">在系統瀏覽器中複核</string>
+    <string name="privacy_fix_block_stun">開啟封鎖 UDP STUN</string>
+    <string name="privacy_fix_ipv4_only">切換為僅 IPv4</string>
+    <string name="privacy_recheck_section">僅重測此項</string>
+    <string name="privacy_ip_cross_family_mismatch">IPv4 與 IPv6 出口地區不一致，可能存在 IPv6 分流或旁路，請檢查或切換為僅 IPv4。</string>
+    <string name="privacy_webrtc_unmatched_host">偵測到本機公網 host 位址，但目前缺少同協定族代理出口可對照。</string>
+    <string name="privacy_download_running">正在下載測速樣本…</string>
+    <string name="privacy_link_ip_test">IP 與出口複核</string>
+    <string name="dns_transport_custom_note">解析協定由自訂位址前綴自動決定</string>
+    <string name="dns_fake_ip_requires_ipv4">需要啟用 IPv4 協定</string>
+    <string name="dns_probe_tap_apply">點擊可達解析器即可直接套用</string>
+    <string name="settings_delete_confirm_title">確認刪除？</string>
+    <string name="settings_delete_confirm_body">將從本機移除「%1$s」。</string>
 </resources>
