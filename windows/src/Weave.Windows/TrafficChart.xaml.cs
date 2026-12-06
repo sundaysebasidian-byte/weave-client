@@ -11,15 +11,14 @@ public sealed partial class TrafficChart : UserControl
 {
     private const double Top = 16, Bottom = 12;
     private TrafficSeries? _series;
-    private double _seconds = 2;
     private bool _active;
 
     public TrafficChart() => InitializeComponent();
 
-    /// <summary>Redraws from the series. <paramref name="seconds"/> is the time one sample stands for (for the hover read-out).</summary>
+    /// <summary>Redraws from the series. Hover uses the period that each sample actually represented.</summary>
     public void SetData(TrafficSeries series, double seconds, bool active)
     {
-        _series = series; _seconds = seconds; _active = active;
+        _series = series; _active = active;
         Redraw();
     }
 
@@ -37,7 +36,7 @@ public sealed partial class TrafficChart : UserControl
         {
             DownLine.Data = Line(new WinPoint(0, baseline), new WinPoint(w, baseline));
             DownLine.Opacity = 0.3;
-            Area.Data = null; UpLine.Data = null; Head.Opacity = 0;
+            Area.Data = null; UpLine.Data = null; Head.Opacity = 0; Cursor.Opacity = 0; Tip.Opacity = 0;
             return;
         }
         DownLine.Opacity = 1;
@@ -87,7 +86,7 @@ public sealed partial class TrafficChart : UserControl
         var cursorX = (index + offset) * Host.ActualWidth / (series.Capacity - 1);
         Canvas.SetLeft(Cursor, cursorX);
         Cursor.Opacity = 0.35;
-        var ago = (series.Count - 1 - index) * _seconds;
+        var ago = series.SecondsAgo(index);
         TipText.Text = $"{(ago < 1 ? "now" : "−" + ago.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " s")}   ↓ {RateFormat.Format(series.DownAt(index))}   ↑ {RateFormat.Format(series.UpAt(index))}";
         Tip.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         Tip.Margin = new Thickness(Math.Clamp(cursorX + 12, 0, Math.Max(0, Host.ActualWidth - Tip.DesiredSize.Width)), 0, 0, 0);

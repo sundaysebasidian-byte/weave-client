@@ -26,6 +26,8 @@ $solution = Join-Path $PSScriptRoot "Weave.Windows.sln"
 $runtime = if ($Platform -eq "ARM64") { "win-arm64" } else { "win-x64" }
 
 Write-Host "Building $Configuration|$Platform..."
+dotnet run --project (Join-Path $PSScriptRoot 'tests\Weave.UpdateProbe') -c $Configuration
+if ($LASTEXITCODE -ne 0) { throw "Update trust and staging checks failed" }
 dotnet build $solution /p:Configuration=$Configuration /p:Platform=$Platform
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 $env:WEAVE_TEST_CORE = Join-Path $PSScriptRoot 'src\Weave.Windows\runtime\mihomo.exe'

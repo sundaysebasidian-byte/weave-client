@@ -43,7 +43,7 @@ public sealed partial class MainWindow : Window
     private DateTimeOffset? _diagnosticsMeasuredAt;
     private readonly string _themePath = Path.Combine(AppPaths.DataRoot, "appearance.txt");
     // Ctrl+1..6 follow the sidebar order, not the page numbers.
-    private static readonly string[] AcceleratorPages = { "0", "1", "2", "4", "5", "3" };
+    private static readonly string[] AcceleratorPages = { "0", "2", "1", "3", "4", "5" };
     // AdaptiveTrigger in MainWindow.xaml switches to the compact layout below this many effective pixels of client width.
     // The preview window's outer width includes ~16 px of frame, so 640 lands at ~624 and stays under the threshold.
     private const double CompactLayoutThreshold = 720;
@@ -118,7 +118,8 @@ public sealed partial class MainWindow : Window
             () => DispatcherQueue.TryEnqueue(ShowFromTray),
             () => DispatcherQueue.TryEnqueue(TrayToggleConnection),
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
-            () => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck));
+            () => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck),
+            message => DispatcherQueue.TryEnqueue(() => { ShowFromTray(); Toast(message, MessageKind.Warning); }));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
         {
@@ -591,15 +592,23 @@ public sealed partial class MainWindow : Window
     {
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先勾选需要更新的订阅"); return; }
-        await RunActionAsync(async () =>
+        await RunCancellableAsync(async token =>
         {
-            var count = 0;
-            foreach (var record in selected)
-            {
-                if (!record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
-                if (await UpdateSubscriptionWithReviewAsync(record, record.Name, record.Source)) count++;
-            }
-            MessageText.Text = L.F($"已更新 {count} 份远程订阅；本地文件需重新导入。分流引用的旧节点若已移除，需要重新选择。");
+            int updated = 0, unchanged = 0, failed = 0, skipped = 0;
+            await ProfileRefresh.RunBatchAsync(selected,
+                (record, ct) => UpdateSubscriptionWithReviewAsync(record, record.Name, record.Source, ct),
+                (record, outcome) => {
+                    (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(outcome);
+                    switch (outcome)
+                    {
+                        case ProfileRefreshResult.Updated: updated++; break;
+                        case ProfileRefreshResult.Unchanged: unchanged++; break;
+                        case ProfileRefreshResult.Declined or ProfileRefreshResult.LocalFile: skipped++; break;
+                        default: failed++; break;
+                    }
+                }, token);
+            if (failed > 0) _messageKind = MessageKind.Warning;
+            MessageText.Text = L.F($"已更新 {updated} · 无变化 {unchanged} · 跳过 {skipped} · 失败 {failed}");
         });
     }
 
@@ -617,7 +626,11 @@ public sealed partial class MainWindow : Window
             CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             DefaultButton = ContentDialogButton.Primary };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await RunActionAsync(async () => { if (await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text)) MessageText.Text = L.T("订阅已保存"); });
+            await RunCancellableAsync(async token => {
+                var result = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
+                (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(result);
+                if (result != ProfileRefreshResult.Declined) MessageText.Text = L.T(result == ProfileRefreshResult.Updated ? "订阅已保存" : "已是最新");
+            });
     }
 
     private async void ExportSubscriptions_Click(object sender, RoutedEventArgs e)

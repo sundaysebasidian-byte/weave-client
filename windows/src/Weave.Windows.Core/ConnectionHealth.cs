@@ -40,7 +40,8 @@ public static class ConnectionHealth
                 using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 // Only successful HTTPS responses confirm the check. A proxy-generated
                 // 502, captive portal redirect, or 403 is not proof of working Internet.
-                return response.IsSuccessStatusCode;
+                // The endpoints are generate_204; a captive portal often answers with a 200 HTML login page.
+                return response.StatusCode == HttpStatusCode.NoContent;
             }
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException) { return false; }
         }).ToList();

@@ -23,8 +23,8 @@ internal sealed class AppRouteStore
         }
 
         var json = _protector.Unprotect(File.ReadAllBytes(_path));
-        return JsonSerializer.Deserialize<List<WindowsAppRoute>>(json, Options)
-            ?? new List<WindowsAppRoute>();
+        try { return JsonSerializer.Deserialize<List<WindowsAppRoute>>(json, Options) ?? []; }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(json); }
     }
 
     public void Save(IEnumerable<WindowsAppRoute> routes)

@@ -146,6 +146,53 @@ public sealed class BrokerClientTests
         Assert.False(pair.Client.IsReady);
     }
 
+    [Fact]
+    public async Task OlderServiceDeclinesInspectionWithoutLosingItsExistingTunnel()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var request = await pair.ReadAsync();
+        await pair.ReplyAsync(new(request.Id, Runtime: new(8123, false, new Dictionary<string, int>()), Ready: true));
+        await start;
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var capability = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(capability.Id, Ready: true));
+        await Assert.ThrowsAsync<IOException>(() => listing);
+        Assert.True(pair.Client.IsReady);
+        var ping = pair.Client.CheckReadyAsync(pair.Token);
+        var next = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(next.Id, Ready: true));
+        Assert.True(await ping);
+    }
+
+    [Fact]
+    public async Task CompatibleServiceReceivesOnlyTypedListAndSingleIdOperations()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1"]));
+        var list = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        var id = Guid.NewGuid();
+        await pair.ReplyAsync(new(list.Id, Connections: new(1, [new(id,"example.com","TCP","Match",10,20)])));
+        Assert.Equal(id, Assert.Single((await listing).Rows).Id);
+        var close = pair.Client.CloseConnectionAsync(id, pair.Token);
+        var stop = Assert.IsType<BrokerCloseConnection>(await pair.ReadAsync());
+        Assert.Equal(id, stop.ConnectionId);
+        await pair.ReplyAsync(new(stop.Id, Ready: true));
+        await close;
+    }
+
+    [Theory]
+    [InlineData(null, "TCP", "Match")]
+    [InlineData("example.com", null, "Match")]
+    [InlineData("example.com", "TCP", null)]
+    [InlineData("example.com", "FTP", "Match")]
+    public void MalformedConnectionLabelsAreInvalidEvenBeforeSerializing(string? host, string? network, string? rule)
+    {
+        Assert.False(BrokerClient.IsValidConnectionSnapshot(new(1, [new(Guid.NewGuid(), host!, network!, rule!, 0, 0)])));
+    }
+
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
 

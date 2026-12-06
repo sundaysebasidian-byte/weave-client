@@ -54,6 +54,25 @@ public sealed class MihomoProcess : IAsyncDisposable
         }
     }
 
+    private MihomoController ReadyController()
+    {
+        lock (_gate)
+        {
+            if (!_ready || _process is not { HasExited: false } || _controller is null)
+                throw new IOException(L.T("当前连接已失效，请重新连接"));
+            return _controller;
+        }
+    }
+
+    public Task<int?> ProbeNodeAsync(string name, CancellationToken token) =>
+        ReadyController().ProbeNodeAsync(name, token);
+
+    public Task<(long Down, long Up)> ReadTrafficAsync(CancellationToken token) =>
+        ReadyController().ReadTrafficAsync(token);
+
+    public Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token) => ReadyController().ListConnectionsAsync(token);
+    public Task CloseConnectionAsync(Guid id, CancellationToken token) => ReadyController().CloseConnectionAsync(id, token);
+
     public Task StartAsync(RuntimeBundle bundle, CancellationToken cancellationToken = default) =>
         RunOperationAsync(async token => { await StartCoreAsync(bundle, token).ConfigureAwait(false); return true; }, cancellationToken);
 
@@ -119,6 +138,7 @@ public sealed class MihomoProcess : IAsyncDisposable
         };
         try
         {
+            LocalMixedPort.EnsureAvailable(bundle.MixedPort);
             if (!process.Start()) throw new InvalidOperationException(L.T("无法启动 Mihomo"));
         }
         catch { process.Dispose(); throw; }
@@ -287,28 +307,45 @@ public sealed class MihomoProcess : IAsyncDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        while (true)
+        var stage = "controller";
+        try
         {
-            timeout.Token.ThrowIfCancellationRequested();
-            if (process.HasExited)
-            {
-                throw new InvalidOperationException(L.F($"Mihomo 启动失败：{LastDiagnostics}"));
-            }
-
-            try
-            {
-                var tunReady = !bundle.RequiresTun || (OperatingSystem.IsWindows() &&
-                    NetworkInterface.GetAllNetworkInterfaces().Any(adapter =>
-                        adapter.Name.Equals(bundle.TunDevice, StringComparison.OrdinalIgnoreCase) &&
-                        adapter.OperationalStatus == OperationalStatus.Up));
-                if (tunReady && await _controller!.IsReadyAsync(bundle, timeout.Token).ConfigureAwait(false) &&
-                    await _readinessProbe!.IsForwardingAsync(bundle.ReadinessListenPort, timeout.Token).ConfigureAwait(false)) return;
-            }
-            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or NetworkInformationException)
+            while (true)
             {
                 timeout.Token.ThrowIfCancellationRequested();
+                if (process.HasExited)
+                    throw new InvalidOperationException(L.F($"Mihomo 启动失败：{LastDiagnostics}"));
+
+                try
+                {
+                    stage = "TUN adapter";
+                    if (!bundle.RequiresTun || (OperatingSystem.IsWindows() &&
+                        NetworkInterface.GetAllNetworkInterfaces().Any(adapter =>
+                            adapter.Name.Equals(bundle.TunDevice, StringComparison.OrdinalIgnoreCase) &&
+                            adapter.OperationalStatus == OperationalStatus.Up)))
+                    {
+                        stage = "controller";
+                        if (await _controller!.IsReadyAsync(bundle, timeout.Token).ConfigureAwait(false))
+                        {
+                            stage = "forwarding tunnel";
+                            if (await _readinessProbe!.IsForwardingAsync(bundle.ReadinessListenPort, timeout.Token).ConfigureAwait(false))
+                            {
+                                stage = "mixed proxy";
+                                if (await CoreReadinessProbe.IsMixedProxyListeningAsync(bundle.MixedPort, timeout.Token).ConfigureAwait(false))
+                                    return;
+                            }
+                        }
+                    }
+                }
+                catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or NetworkInformationException)
+                { timeout.Token.ThrowIfCancellationRequested(); }
+                await Task.Delay(250, timeout.Token).ConfigureAwait(false);
             }
-            await Task.Delay(250, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            TestLogObserver?.Invoke($"Readiness deadline: last unmet stage: {stage}.");
+            throw;
         }
     }
 

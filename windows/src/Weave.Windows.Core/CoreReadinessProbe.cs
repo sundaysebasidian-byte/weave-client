@@ -50,6 +50,29 @@ internal sealed class CoreReadinessProbe : IAsyncDisposable
         }
     }
 
+    // The fixed forwarding tunnel has its own listener. Even with a responsive
+    // controller it cannot prove the local proxy port used by Windows is accepting.
+    internal static async Task<bool> IsMixedProxyListeningAsync(int port, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        using var connection = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        try
+        {
+            await connection.ConnectAsync(IPAddress.Loopback, port, deadline.Token).ConfigureAwait(false);
+            var stream = connection.GetStream();
+            await stream.WriteAsync(new byte[] { 5, 1, 0 }, deadline.Token).ConfigureAwait(false);
+            var response = new byte[2];
+            await stream.ReadExactlyAsync(response, deadline.Token).ConfigureAwait(false);
+            return response[0] == 5 && response[1] == 0;
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return false;
+        }
+    }
+
     private async Task ServeAsync()
     {
         try

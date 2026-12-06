@@ -55,7 +55,10 @@ public sealed class TrafficSeries(int capacity = 60)
 {
     private readonly long[] _down = new long[capacity];
     private readonly long[] _up = new long[capacity];
+    private readonly double[] _sampleTime = new double[capacity];
+    private int _start;
     private int _count;
+    private double _elapsed;
 
     public int Capacity => capacity;
     public int Count => _count;
@@ -66,22 +69,24 @@ public sealed class TrafficSeries(int capacity = 60)
     public void Add(long down, long up, double seconds = 2)
     {
         down = Math.Max(0, down); up = Math.Max(0, up);
-        if (_count == capacity)
-        {
-            Array.Copy(_down, 1, _down, 0, capacity - 1);
-            Array.Copy(_up, 1, _up, 0, capacity - 1);
-            _count--;
-        }
-        _down[_count] = down; _up[_count] = up; _count++;
+        if (capacity <= 0 || !double.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException();
+        var slot = (_start + _count) % capacity;
+        if (_count == capacity) _start = (_start + 1) % capacity;
+        else _count++;
+        _elapsed += seconds;
+        _sampleTime[slot] = _elapsed;
+        _down[slot] = down; _up[slot] = up;
         TotalDown += (long)(down * seconds); TotalUp += (long)(up * seconds);
     }
 
-    public void Clear() { _count = 0; TotalDown = 0; TotalUp = 0; }
+    public void Clear() { _start = 0; _count = 0; _elapsed = 0; TotalDown = 0; TotalUp = 0; }
 
-    public long LastDown => _count == 0 ? 0 : _down[_count - 1];
-    public long LastUp => _count == 0 ? 0 : _up[_count - 1];
-    public long DownAt(int index) => _down[index];
-    public long UpAt(int index) => _up[index];
+    private int Slot(int index) => (uint)index < (uint)_count ? (_start + index) % capacity : throw new ArgumentOutOfRangeException(nameof(index));
+    public long LastDown => _count == 0 ? 0 : DownAt(_count - 1);
+    public long LastUp => _count == 0 ? 0 : UpAt(_count - 1);
+    public long DownAt(int index) => _down[Slot(index)];
+    public long UpAt(int index) => _up[Slot(index)];
+    public double SecondsAgo(int index) => _elapsed - _sampleTime[Slot(index)];
 
     /// <summary>Vertical scale shared by both lines: never below 256 KB/s so quiet links do not look busy.</summary>
     public double ScaleMax()
@@ -98,7 +103,7 @@ public sealed class TrafficSeries(int capacity = 60)
     {
         var scale = ScaleMax();
         var values = new double[_count];
-        for (var i = 0; i < _count; i++) values[i] = source[i] / scale;
+        for (var i = 0; i < _count; i++) values[i] = source[Slot(i)] / scale;
         return values;
     }
 }

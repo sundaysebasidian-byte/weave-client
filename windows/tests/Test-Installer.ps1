@@ -25,9 +25,10 @@ if (Test-Path $sentinel) { throw 'Existing user-data sentinel must not be overwr
 New-Item -ItemType Directory -Force (Split-Path $sentinel -Parent) | Out-Null
 [IO.File]::WriteAllText($sentinel, [Guid]::NewGuid().ToString())
 $sentinelHash = (Get-FileHash $sentinel -Algorithm SHA256).Hash
-function Invoke-Setup($file, $name, [bool] $success = $true) {
+function Invoke-Setup($file, $name, [bool] $success = $true, [switch] $SilentUpdateMode) {
     $log = Join-Path $results "$name.log"
     $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=`"$log`"")
+    if ($SilentUpdateMode) { $args += '/WEAVEUPDATE' }
     $process = Start-Process -FilePath $file -ArgumentList $args -PassThru -WorkingDirectory (Split-Path $file -Parent)
     try {
         if (-not $process.WaitForExit(240000)) {
@@ -37,6 +38,9 @@ function Invoke-Setup($file, $name, [bool] $success = $true) {
             throw "$name setup timed out; recovery files retained."
         }
         $process.Refresh()
+        if ($SilentUpdateMode -and (Select-String -LiteralPath $log -SimpleMatch 'Weave update relaunch requested' -Quiet)) {
+            throw 'Silent or failed update attempted an interactive relaunch.'
+        }
         $steps.Add(@{ name = $name; exitCode = $process.ExitCode; expectedSuccess = $success })
         if (($process.ExitCode -eq 0) -ne $success) { Get-Content $log -Tail 70; throw "$name returned unexpected exit code $($process.ExitCode)" }
     } finally { $process.Dispose() }
@@ -173,10 +177,17 @@ try {
     if ($oldService.State -ne 'Running') { throw 'Upgrade fixture requires the preceding running service.' }
     & (Join-Path $PSScriptRoot 'Set-RestrictedServiceProcess.ps1') -ServiceProcessId $oldService.ProcessId |
         Tee-Object (Join-Path $results 'restricted-service-process.txt')
-    Invoke-Setup $package 'upgrade-writable-shortcut-restricted-running-service'
+    Invoke-Setup $package 'upgrade-writable-shortcut-restricted-running-service' -SilentUpdateMode
     if (Test-Path (Join-Path $install 'setup-pending.txt')) { throw 'Upgrade left recovery pending.' }
     $second = Service-Image
     $secondShortcuts = @(Shortcut-Hashes $second)
+    $relaunchId = Split-Path (Split-Path (Split-Path $second.Trim('"') -Parent) -Parent) -Leaf
+    $denialLog = Join-Path $results 'elevated-update-relaunch-denied.log'
+    $denial = Start-Process -FilePath (Join-Path $install 'setup\Weave.Setup.exe') -ArgumentList @('relaunch', ('"' + $install + '"'), $relaunchId) -RedirectStandardError $denialLog -Wait -PassThru
+    try { if ($denial.ExitCode -eq 0 -or (Get-Content -Raw $denialLog) -notlike '*Will not relaunch Weave under an elevated token*') {
+        throw 'Relaunch must fail before opening the GUI when the installer has no unelevated caller.'
+    } } finally { $denial.Dispose() }
+    $steps.Add(@{ name = 'elevated-update-relaunch-denied'; expectedFailure = $true })
     if ($first -eq $second) { throw 'Upgrade did not stage a distinct version.' }
     if (-not $gui.WaitForExit(10000)) { throw 'Upgrade left the previous GUI running.' }
     if (-not $guiLauncher.WaitForExit(10000)) { throw 'Ordinary-user GUI launcher did not exit.' }
@@ -189,7 +200,7 @@ try {
 
     & $Compiler "/DBuildId=$BuildId" '/DSyntheticServiceFailure=1' (Join-Path $root 'installer.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Failure fixture installer compilation failed.' }
-    Invoke-Setup (Join-Path $root 'artifacts\installer\Weave-Windows-synthetic-failure-test.exe') 'activation-failure' $false
+    Invoke-Setup (Join-Path $root 'artifacts\installer\Weave-Windows-synthetic-failure-test.exe') 'activation-failure' $false -SilentUpdateMode
     if ((Service-Image) -ne $second) { throw 'Failed activation did not restore the preceding service.' }
     $restoredShortcuts = @(Shortcut-Hashes $second)
     for ($i = 0; $i -lt $secondShortcuts.Count; $i++) {

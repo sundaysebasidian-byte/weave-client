@@ -67,7 +67,14 @@ public sealed class DataPathTests(ITestOutputHelper output)
                 while (coreLog.Count > 128) coreLog.TryDequeue(out _);
             } };
             Assert.True((await process.ValidateConfigAsync(bundle, timeout.Token)).IsValid);
-            await process.StartAsync(bundle, timeout.Token);
+            try { await process.StartAsync(bundle, timeout.Token); }
+            catch
+            {
+                output.WriteLine($"Startup ports: mixed={bundle.MixedPort}; controller={bundle.ControllerPort}; probe={bundle.ReadinessListenPort}; target={bundle.ReadinessTargetPort}");
+                output.WriteLine("Synthetic fixture startup log:\n" + string.Join("\n", coreLog));
+                if (tun) await SyntheticNetworkSnapshot.RecordAsync(output.WriteLine);
+                throw;
+            }
             using var handler = new SocketsHttpHandler { UseProxy = !tun, Proxy = new WebProxy($"http://127.0.0.1:{bundle.MixedPort}") };
             using var client = new HttpClient(handler);
             // .invalid cannot resolve or succeed through a direct fallback. Only the

@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Weave.Windows.Core;
 
 /// <summary>Per-session authenticated loopback API, never exposed to the LAN.</summary>
-public sealed class MihomoController : IDisposable
+public sealed partial class MihomoController : IDisposable
 {
     private readonly HttpClient _client;
     public MihomoController(RuntimeBundle bundle, HttpMessageHandler? handler = null)
@@ -96,7 +96,8 @@ public sealed class MihomoController : IDisposable
                 foreach (var item in answer.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("type", out var recordType) &&
                         recordType.ValueKind == JsonValueKind.Number && recordType.TryGetInt32(out var recordCode) && recordCode == code &&
-                        item.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String && IPAddress.TryParse(data.GetString(), out var ip))
+                        item.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String && IPAddress.TryParse(data.GetString(), out var ip) &&
+                        ip.AddressFamily == (code == 1 ? System.Net.Sockets.AddressFamily.InterNetwork : System.Net.Sockets.AddressFamily.InterNetworkV6))
                         values.Add(ip);
                 return values.ToArray();
             }
@@ -135,11 +136,24 @@ public sealed class MihomoController : IDisposable
         var size = 0;
         while (size < buffer.Length)
         {
-            var count = await stream.ReadAsync(buffer.AsMemory(size, 1), timeout.Token).ConfigureAwait(false);
+            var count = await stream.ReadAsync(buffer.AsMemory(size), timeout.Token).ConfigureAwait(false);
             if (count == 0) break;
-            if (buffer[size++] == 10) break;
+            var newline = Array.IndexOf(buffer, (byte)'\n', size, count);
+            if (newline >= 0) { size = newline; break; }
+            size += count;
+            if (size == buffer.Length) throw new IOException("Traffic sample is too large.");
         }
         using var json = JsonDocument.Parse(buffer.AsMemory(0, size));
-        return (json.RootElement.GetProperty("down").GetInt64(), json.RootElement.GetProperty("up").GetInt64());
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !TryCounter(json.RootElement, "down", out var down) || !TryCounter(json.RootElement, "up", out var up))
+            throw new IOException("Invalid traffic sample.");
+        return (down, up);
+
+        static bool TryCounter(JsonElement frame, string key, out long counter)
+        {
+            counter = 0;
+            return frame.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+                value.TryGetInt64(out counter) && counter >= 0;
+        }
     }
 }

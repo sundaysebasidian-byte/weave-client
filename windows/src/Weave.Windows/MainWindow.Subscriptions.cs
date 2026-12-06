@@ -9,11 +9,11 @@ public sealed partial class MainWindow
     private string? _missingFixedNodeId;
     private string? _missingSubscriptionId;
 
-    private async Task<bool> UpdateSubscriptionWithReviewAsync(SubscriptionRecord record, string name, string source)
+    private async Task<ProfileRefreshResult> UpdateSubscriptionWithReviewAsync(SubscriptionRecord record, string name, string source, CancellationToken token)
     {
         var selected = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         var nodeId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
-        var changed = await _model.EditAsync(record, name, source, _lifetime.Token, async (before, after) =>
+        var changed = await _model.EditAsync(record, name, source, token, async (before, after) =>
         {
             var retained = after.Nodes.Select(node => node.Id).ToHashSet();
             var previous = before.Nodes.Select(node => node.Id).ToHashSet();
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         });
-        if (changed && selected?.Id == record.Id)
+        if (changed == ProfileRefreshResult.Updated && selected?.Id == record.Id)
         {
             var updated = _model.Subscriptions.First(item => item.Id == record.Id);
             SubscriptionComboBox.SelectedItem = updated;
@@ -50,6 +50,33 @@ public sealed partial class MainWindow
             ShowNodes(updated.Nodes);
         }
         return changed;
+    }
+
+    private async void UndoSubscriptionRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var before = _model.Subscriptions.FirstOrDefault(record => record.Id == _model.UndoableSubscriptionId);
+        if (before is null) { MessageText.Text = L.T("本次运行没有可撤销的订阅更新"); return; }
+        var dialog = new ContentDialog {
+            Title = L.T("撤销上次订阅更新"), Content = before.Name + "\n" + L.T("恢复更新前的节点和配置。当前连接不变，重连后生效。"),
+            PrimaryButtonText = L.T("恢复"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot,
+            RequestedTheme = RootGrid.ActualTheme, DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await RunActionAsync(async () => {
+            var wasSelected = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id == before.Id;
+            var desiredId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
+            var restored = await _model.UndoSubscriptionAsync(before, _lifetime.Token);
+            if (wasSelected)
+            {
+                SubscriptionComboBox.SelectedItem = restored;
+                NodeComboBox.SelectedItem = restored.Nodes.FirstOrDefault(n => n.Id == desiredId);
+                _missingFixedNodeId = desiredId is not null && NodeComboBox.SelectedItem is null ? desiredId : null;
+                NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
+                ShowNodes(restored.Nodes);
+            }
+            MessageText.Text = L.T("已恢复上次更新前的订阅");
+        });
     }
 
     private void DefaultNode_Changed(object sender, SelectionChangedEventArgs e)

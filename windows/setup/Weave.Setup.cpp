@@ -122,7 +122,7 @@ bool Under(const fs::path& path, const fs::path& folder) {
 }
 // The default is Program Files\Weave. A chosen folder must be a dedicated "Weave" folder on a local fixed drive, outside Windows,
 // user profiles and ProgramData; the ancestor and tree checks below then decide whether its ACLs are safe for a SYSTEM service.
-fs::path MachineRoot(const wchar_t* supplied) {
+fs::path MachineRoot(const wchar_t* supplied, bool checkAllVersions = true) {
     const fs::path standard = KnownFolder(FOLDERID_ProgramFilesX64) / L"Weave";
     std::wstring text(supplied);
     while (text.size() > 3 && (text.back() == L'\\' || text.back() == L'/')) text.pop_back();
@@ -137,7 +137,9 @@ fs::path MachineRoot(const wchar_t* supplied) {
             if (Under(root, KnownFolder(id))) Fail("Windows, user profile and ProgramData folders cannot hold the installation", ERROR_ACCESS_DENIED);
     }
     CheckAncestors(root);
-    if (fs::exists(root)) CheckTree(root);
+    if (fs::exists(root)) {
+        if (checkAllVersions) CheckTree(root); else CheckEntry(root);
+    }
     return root;
 }
 fs::path Image(const fs::path& root, const std::wstring& id) { return root / L"versions" / id / L"service" / L"Weave.Core.Service.exe"; }
@@ -490,6 +492,26 @@ void RequireClosedGui(const fs::path& root) {
     } while (Process32NextW(snapshot.value, &entry));
     if (GetLastError() != ERROR_NO_MORE_FILES) Fail("Application enumeration was interrupted");
 }
+void RelaunchAsOriginalUser(const wchar_t* suppliedRoot, const std::wstring& id) {
+    Handle token(nullptr);
+    Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.value), "Read relaunch identity");
+    TOKEN_ELEVATION elevation{}; DWORD received = 0;
+    Require(GetTokenInformation(token.value, TokenElevation, &elevation, sizeof elevation, &received) && !elevation.TokenIsElevated,
+        "Will not relaunch Weave under an elevated token");
+    const auto root = MachineRoot(suppliedRoot, false);
+    ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
+    Require(manager.value != nullptr, "Open service manager for relaunch");
+    CheckEntry(root / L"versions");
+    const auto current = InspectService(manager.value, root);
+    if (!current.exists || current.id != id || !current.running) Fail("Relaunch requires the committed active release", ERROR_INVALID_STATE);
+    const auto gui = Gui(root, id);
+    std::wstring command = L"\"" + gui.wstring() + L"\" --weave-after-update";
+    STARTUPINFOW startup{}; startup.cb = sizeof startup;
+    PROCESS_INFORMATION proc{};
+    Require(CreateProcessW(gui.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+        gui.parent_path().c_str(), &startup, &proc), "Relaunch Weave");
+    Handle process(proc.hProcess), thread(proc.hThread);
+}
 void Execute(const std::wstring& command, const fs::path& root, const std::wstring& id, SC_HANDLE manager) {
     if (command == L"inspect") { InspectService(manager, root); return; }
     if (command == L"begin") {
@@ -546,6 +568,11 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc != 4 || (std::wstring(argv[1]) != L"inspect" && std::wstring(argv[1]) != L"uninstall" && !ReleaseId(argv[3])))
             Fail("Invalid setup arguments", ERROR_INVALID_PARAMETER);
+        if (std::wstring(argv[1]) == L"relaunch") {
+            // ExecAsOriginalUser may fall back to the setup token. This branch fails closed.
+            RelaunchAsOriginalUser(argv[2], argv[3]);
+            return 0;
+        }
         BYTE admins[SECURITY_MAX_SID_SIZE]; DWORD size = sizeof admins; BOOL elevated = FALSE;
         Require(CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &size) && CheckTokenMembership(nullptr, admins, &elevated) && elevated,
             "Administrator authorization is required");

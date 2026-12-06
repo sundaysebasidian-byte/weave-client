@@ -110,6 +110,9 @@ public sealed partial class MainWindow
         return WinColor.FromArgb(255, (byte)(r1 + (r2 - r1) * amount), (byte)(g1 + (g2 - g1) * amount), (byte)(b1 + (b2 - b1) * amount));
     }
 
+    // Cool greys the theme bases are drawn toward (Android minimal light canvas F4F6F8, minimal dark 0B0E13).
+    private const string ColdLight = "F0F3F7", ColdDark = "0D1015";
+
     private static void SetThemeBrushes(bool dark, ThemeColors c)
     {
         var d = ThemeDictionary(dark);
@@ -125,9 +128,14 @@ public sealed partial class MainWindow
             for (var i = 0; i < stops.Length; i++) collection[i].Color = stops[i];
         }
         const string White = "FFFFFF", Black = "000000";
-        Solid("WeaveCanvasBrush", Rgb(c.Base));
-        Solid("WeaveCardBrush", Blend(c.Base, dark ? White : White, dark ? 0.06 : 0.55));
-        Solid("WeavePopBrush", Blend(c.Base, White, dark ? 0.10 : 0.62));
+        // Cold neutral ground, as on Android's minimal palettes: every theme keeps a trace of its own base, but the canvas and
+        // the surfaces built on it read as cool grey. Ink, accent, ribbon and sun still carry the theme.
+        var ground = Hex(Blend(c.Base, dark ? ColdDark : ColdLight, dark ? 0.75 : 0.80));
+        Solid("WeaveCanvasBrush", Rgb(ground));
+        Solid("WeaveCardBrush", Blend(ground, White, dark ? 0.06 : 0.55));
+        Solid("WeavePopBrush", Blend(ground, White, dark ? 0.09 : 0.70));
+        // The current page's pill in the rail: a step of ink on the ground, opaque so Mica cannot wash it out.
+        Solid("WeaveActiveFillBrush", Blend(ground, c.Ink, dark ? 0.12 : 0.10));
         Solid("WeaveInkBrush", Rgb(c.Ink));
         Solid("WeaveMutedBrush", Rgb(c.Muted));
         Solid("WeaveFaintBrush", Rgb(c.Faint));
@@ -139,8 +147,8 @@ public sealed partial class MainWindow
         Solid("WeaveSubtleFillBrush", Rgb(c.Ink, dark ? 0.08 : 0.06));
         Solid("WeaveSubtlePressedBrush", Rgb(c.Ink, dark ? 0.14 : 0.11));
         Solid("WeaveSelectedBrush", dark ? Rgb(White, 0.10) : Rgb(White, 0.85));
-        // Dark glass is tinted with the theme rather than plain white, so tiles read as coloured depth, not grey slabs.
-        Solid("WeaveTileBrush", dark ? WithAlpha(Blend(Hex(Blend(c.Base, c.Knot[0], 0.10)), White, 0.07), 0.74) : Rgb(White, 0.52));
+        // Dark tiles carry only a breath of the ribbon colour over the cold ground, so they read as depth, not tinted slabs.
+        Solid("WeaveTileBrush", dark ? WithAlpha(Blend(Hex(Blend(ground, c.Knot[0], 0.05)), White, 0.07), 0.78) : Rgb(White, 0.56));
         Solid("WeaveTileStrokeBrush", dark ? Rgb(White, 0.11) : Rgb(White, 0.80));
         Solid("WeaveTileOuterBrush", dark ? Rgb(White, 0) : Rgb(c.Ink, 0.07));
         Solid("WeaveSuccessBrush", Rgb(c.Success));
@@ -155,16 +163,17 @@ public sealed partial class MainWindow
         Gradient("WeaveActionPressedBrush", Rgb(c.Accent2), Blend(c.Accent2, Black, 0.14));
         for (var i = 0; i < 3; i++)
         {
-            // Washes carry the theme; they are a little richer than the palette values so the canvas has depth behind the glass.
-            var start = Rgb(c.Wash[i]); start.A = (byte)Math.Min(255, Math.Round(start.A * (dark ? 1.45 : 1.15))); var clear = start; clear.A = 0;
+            // Washes are a faint breath of the theme at the window's corners, quieter than the palette values so the ground stays neutral.
+            var start = Rgb(c.Wash[i]); start.A = (byte)Math.Min(255, Math.Round(start.A * (dark ? 0.80 : 0.55))); var clear = start; clear.A = 0;
             Gradient("WeaveWash" + i + "Brush", start, clear);
         }
-        var area = Rgb(c.Knot[1]); area.A = 0x6B; var none = area; none.A = 0;
+        // The area under the traffic line is a shade of ink: the middle ribbon colour is teal in several themes.
+        var area = Blend(c.Ink, c.Knot[0], 0.35); area.A = dark ? (byte)0x40 : (byte)0x30; var none = area; none.A = 0;
         Gradient("WeaveChartAreaBrush", area, none);
         Gradient("WeaveChartLineBrush", Rgb(c.Knot[0]), Rgb(c.Knot[2]));
         Solid("WeaveChartDotBrush", Rgb(c.Knot[2]));
-        // The hero's warm pool takes the theme's sun, blended toward the ribbon so it never reads as a flat orange disc.
-        var glowCore = Blend(c.Sun, c.Knot[1], 0.35);
+        // The hero's pool takes the theme's sun, blended toward the outer ribbon so it never reads as a flat orange disc.
+        var glowCore = Blend(c.Sun, c.Knot[2], 0.35);
         WinColor Alpha(WinColor colour, byte a) { colour.A = a; return colour; }
         Gradient("WeaveHeroGlowBrush", Alpha(glowCore, dark ? (byte)0x8C : (byte)0x7A), Alpha(glowCore, dark ? (byte)0x2E : (byte)0x26), Alpha(glowCore, 0));
     }

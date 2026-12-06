@@ -42,11 +42,16 @@ public sealed class MihomoConfigBuilder
         // records that did not pass through this version of the import UI.
         ProxyProviderSecurity.CheckTotalSize(usable);
         var providers = usable.ToDictionary(item => item.Id, ProxyProviderSecurity.Validate, StringComparer.Ordinal);
-        var mixedPort = AvailablePort();
+        var mixedPort = LocalMixedPort.Select();
         var controllerPort = AvailablePort(mixedPort);
         var readinessListenPort = AvailablePort(mixedPort, controllerPort);
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+        // Check the whole configuration before persisting any credential-bearing
+        // provider snippets; stale routes or invalid options leave no partial session.
+        var yaml = BuildYaml(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret)
+            + ReadinessTunnel(readinessListenPort, readinessTargetPort);
 
         var providersDirectory = Path.Combine(runtimeDirectory, "providers");
         Directory.CreateDirectory(providersDirectory);
@@ -58,9 +63,12 @@ public sealed class MihomoConfigBuilder
                 if (!File.Exists(source)) throw new InvalidDataException(L.T("国内直连规则库缺失，请重新安装完整发行包"));
                 var expected = file == "GeoIP.dat" ? "1e49d985b16d13f3407d43582af64e0431c76e204a97460e5a8f859537687d13"
                     : "b2c9500f8e3403126a99f47bd9a5bced435c04316823b914bab6d5ee639e8cb7";
-                if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant() != expected)
+                // Verify the exact bytes that the core will open, not a prior read of its source.
+                var target = Path.Combine(runtimeDirectory, file);
+                File.Copy(source, target);
+                using var staged = File.OpenRead(target);
+                if (!Convert.ToHexString(SHA256.HashData(staged)).Equals(expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(L.T("国内直连规则库完整性校验失败，请重新安装完整发行包"));
-                File.Copy(source, Path.Combine(runtimeDirectory, file));
             }
         }
         foreach (var subscription in usable)
@@ -70,8 +78,6 @@ public sealed class MihomoConfigBuilder
         }
 
         var configPath = Path.Combine(runtimeDirectory, "config.yaml");
-        var yaml = BuildYaml(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret)
-            + ReadinessTunnel(readinessListenPort, readinessTargetPort);
         File.WriteAllText(configPath, yaml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         var requiredSelections = new Dictionary<string, string>
         {
@@ -208,9 +214,13 @@ public sealed class MihomoConfigBuilder
         }
         if (options.RoutingMode == RoutingMode.Rule)
         {
+            // An explicit executable should win over a generic rule for every
+            // process with that filename. Other custom rules keep their old priority.
+            foreach (var rule in options.DomainRules.Where(rule => rule.Kind == "PROCESS-PATH"))
+                builder.AppendLine($"  - {YamlString(rule.Compile())}");
             foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
                 builder.AppendLine($"  - {YamlString(rule)}");
-            foreach (var rule in options.DomainRules) builder.AppendLine($"  - {YamlString(rule.Compile())}");
+            foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
             builder.AppendLine("  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
             builder.AppendLine("  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve");
             builder.AppendLine("  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve");
@@ -227,7 +237,7 @@ public sealed class MihomoConfigBuilder
 
     private static void AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
     {
-        var addressSpace = options.EnableTun ? TunAddressSpace.Current() : null;
+        var addressSpace = options.EnableTun ? TunAddressSpace.Current(options.Ipv6Enabled) : null;
         builder.AppendLine($"mixed-port: {mixedPort}");
         builder.AppendLine("bind-address: 127.0.0.1");
         builder.AppendLine($"external-controller: 127.0.0.1:{controllerPort}");
@@ -289,7 +299,7 @@ public sealed class MihomoConfigBuilder
     private static RuntimeBundle BuildDirect(WindowsNetworkOptions options, string directory)
     {
         if (Directory.Exists(directory)) throw new InvalidDataException(L.T("运行目录已存在"));
-        var mixedPort = AvailablePort();
+        var mixedPort = LocalMixedPort.Select();
         var controllerPort = AvailablePort(mixedPort);
         var readinessListenPort = AvailablePort(mixedPort, controllerPort);
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);

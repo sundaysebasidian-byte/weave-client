@@ -30,9 +30,15 @@ public sealed class SubscriptionImporter : IDisposable
     public SubscriptionRecord ImportText(string name, string source, string payload)
     {
         var root = ClashPayloadParser.Read(Normalize(payload));
-        if (ClashPayloadParser.Find(root, "proxy-providers") is YamlMappingNode { Children.Count: > 0 })
-            throw new InvalidDataException(L.T("配置含外部节点提供器。请导入 HTTPS 订阅链接，或从原客户端导出包含全部节点的配置。"));
-        return MakeRecord(name, source, root);
+        var nodes = ReadInlineNodes(root);
+        foreach (var provider in Providers(root))
+        {
+            if (ClashPayloadParser.Scalar(provider, "type") != "inline" ||
+                ClashPayloadParser.Find(provider, "payload") is not YamlSequenceNode embedded)
+                throw new InvalidDataException(L.T("配置含外部节点提供器。请导入 HTTPS 订阅链接，或从原客户端导出包含全部节点的配置。"));
+            foreach (var node in embedded.Children) nodes.Add(node);
+        }
+        return MakeRecord(name, source, new YamlMappingNode(new YamlScalarNode("proxies"), nodes));
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default)
@@ -52,19 +58,9 @@ public sealed class SubscriptionImporter : IDisposable
             throw new InvalidDataException(L.T("节点提供器存在循环或超过安全上限"));
         var text = await DownloadAsync(uri, budget, token).ConfigureAwait(false);
         var root = ClashPayloadParser.Read(Normalize(text));
-        var result = new YamlSequenceNode();
-        if (ClashPayloadParser.Find(root, "proxies") is YamlSequenceNode inline)
-            foreach (var node in inline.Children) result.Add(node);
-        if (ClashPayloadParser.Find(root, "proxy-providers") is YamlMappingNode providers)
+        var result = ReadInlineNodes(root);
+        foreach (var provider in Providers(root))
         {
-            foreach (var entry in providers.Children.Values)
-            {
-                if (entry is not YamlMappingNode provider)
-                    throw new InvalidDataException(L.T("节点提供器格式无效"));
-                // Never silently discard filtering/overrides, which could change routing semantics.
-                if (new[] { "filter", "exclude-filter", "exclude-type", "override", "header" }
-                    .Any(key => ClashPayloadParser.Find(provider, key) is not null))
-                    throw new InvalidDataException(L.T("此提供器包含过滤、覆盖或自订请求头，请导出完整节点配置后导入"));
                 var type = ClashPayloadParser.Scalar(provider, "type");
                 YamlSequenceNode nodes;
                 if (type == "inline" && ClashPayloadParser.Find(provider, "payload") is YamlSequenceNode embedded)
@@ -73,10 +69,34 @@ public sealed class SubscriptionImporter : IDisposable
                     nodes = await ResolveAsync(ValidateUri(url), new HashSet<string>(visited), budget, depth + 1, token).ConfigureAwait(false);
                 else throw new InvalidDataException(L.T("仅支持 HTTPS 或内嵌节点提供器；不会读取提供器指定的本地文件"));
                 foreach (var node in nodes.Children) result.Add(node);
-            }
         }
         return result;
     }
+
+    private static YamlSequenceNode ReadInlineNodes(YamlMappingNode root) =>
+        ClashPayloadParser.Find(root, "proxies") switch
+        {
+            null => new(),
+            YamlSequenceNode sequence => new(sequence.Children),
+            _ => throw new InvalidDataException(L.T("节点提供器格式无效")),
+        };
+
+    private static IEnumerable<YamlMappingNode> Providers(YamlMappingNode root)
+    {
+        var value = ClashPayloadParser.Find(root, "proxy-providers");
+        if (value is null) yield break;
+        if (value is not YamlMappingNode map) throw new InvalidDataException(L.T("节点提供器格式无效"));
+        foreach (var entry in map.Children.Values)
+        {
+            if (entry is not YamlMappingNode provider) throw new InvalidDataException(L.T("节点提供器格式无效"));
+            foreach (var key in ProviderModifiers)
+                if (ClashPayloadParser.Find(provider, key) is not null)
+                    throw new InvalidDataException(L.T("此提供器包含过滤、覆盖或自订请求头，请导出完整节点配置后导入"));
+            yield return provider;
+        }
+    }
+
+    private static readonly string[] ProviderModifiers = ["filter", "exclude-filter", "exclude-type", "override", "header"];
 
     private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, CancellationToken token)
     {
@@ -105,7 +125,7 @@ public sealed class SubscriptionImporter : IDisposable
                 if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
-            return new UTF8Encoding(false, true).GetString(memory.ToArray());
+            return new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
         }
         throw new InvalidDataException(L.T("订阅重定向过多"));
     }
@@ -123,6 +143,9 @@ public sealed class SubscriptionImporter : IDisposable
     internal static string ReadFilePayload(Stream stream, CancellationToken token = default)
     {
         using var memory = new MemoryStream();
+        token.ThrowIfCancellationRequested();
+        if (stream.CanSeek && stream.Length - stream.Position > MaxBytes)
+            throw new InvalidDataException(L.T("文件不存在或超过 5 MiB"));
         var buffer = new byte[16384];
         int count;
         while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)

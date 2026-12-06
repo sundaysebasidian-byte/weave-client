@@ -30,7 +30,14 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
                 await DisposeAsync().ConfigureAwait(false);
                 return new(request.Id, Ready: false);
             case BrokerStatus:
-                return new(request.Id, Ready: IsReady);
+                // v1's strict decoder rejects unknown properties, so use its existing string-list
+                // slot on *status* only. Old clients read Ready; old services return no capabilities.
+                return new(request.Id, Ready: IsReady, Addresses: ["connection-inspector-v1"]);
+            case BrokerConnections:
+                return new(request.Id, Connections: await Controller().ListConnectionsAsync(token).ConfigureAwait(false));
+            case BrokerCloseConnection close:
+                await Controller().CloseConnectionAsync(close.ConnectionId, token).ConfigureAwait(false);
+                return new(request.Id, Ready: true);
             case BrokerResolve resolve:
                 if (resolve.Host is not { Length: > 0 and <= 253 } || resolve.Host.Any(char.IsControl) ||
                     Uri.CheckHostName(resolve.Host) != UriHostNameType.Dns) throw new InvalidDataException("Invalid service DNS name.");
@@ -113,7 +120,7 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
         {
             try
             {
-                CleanupPending = !runtime.CleanupAfterCoreExit();
+                CleanupPending = !await runtime.CleanupAfterCoreExitAsync().ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { CleanupPending = true; }
             finally { _runtime = null; runtime.Dispose(); }

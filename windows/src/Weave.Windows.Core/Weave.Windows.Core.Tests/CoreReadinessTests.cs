@@ -9,6 +9,24 @@ namespace Weave.Windows.Core.Tests;
 public sealed class CoreReadinessTests
 {
     [Theory]
+    [InlineData(5, 0, true)]
+    [InlineData(5, 255, false)]
+    [InlineData(4, 0, false)]
+    public async Task MixedPortMustSpeakConfiguredProxyProtocol(byte version, byte method, bool ready)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var probe = CoreReadinessProbe.IsMixedProxyListeningAsync(Port(listener), deadline.Token);
+        using var peer = await listener.AcceptTcpClientAsync(deadline.Token);
+        var request = new byte[3];
+        await peer.GetStream().ReadExactlyAsync(request, deadline.Token);
+        Assert.Equal(new byte[] { 5, 1, 0 }, request);
+        await peer.GetStream().WriteAsync(new byte[] { version, method },deadline.Token);
+        Assert.Equal(ready, await probe);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LoadedControllerCannotReportReadyUntilForwardingStarts(bool cancelWhileLoading)

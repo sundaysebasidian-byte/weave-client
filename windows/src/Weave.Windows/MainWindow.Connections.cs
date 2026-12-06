@@ -1,0 +1,114 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Weave.Windows.Core;
+
+namespace Weave.Windows;
+
+public sealed partial class MainWindow
+{
+    private bool _connectionsOpen;
+
+    private bool _eventsOpen;
+    private async void OpenSessionEvents_Click(object sender, RoutedEventArgs e)
+    {
+        if (_eventsOpen || _connectionsOpen) return;
+        _eventsOpen = true;
+        try
+        {
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var list = new ListView { SelectionMode = ListViewSelectionMode.None, MinWidth = 265, MaxHeight = 360 };
+            var refresh = new Button { Content = L.T("刷新") };
+            var clear = new Button { Content = L.T("清除记录") };
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            controls.Children.Add(refresh); controls.Children.Add(clear);
+            var body = new StackPanel { Spacing = 10 };
+            body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list);
+            void Render()
+            {
+                list.Items.Clear();
+                foreach (var row in _model.SessionEvents.Latest())
+                    list.Items.Add($"{row.At.ToLocalTime():HH:mm:ss}    {L.T(row.MessageKey)}");
+                status.Text = list.Items.Count == 0 ? L.T("暂无会话事件") : L.T("仅保留本次运行的连接状态，不记录访问目标。");
+                clear.IsEnabled = list.Items.Count != 0;
+            }
+            refresh.Click += (_, _) => Render();
+            clear.Click += (_, _) => { _model.SessionEvents.Clear(); Render(); };
+            Render();
+            var dialog = new ContentDialog { Title = L.T("连接事件"), XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭") };
+            await dialog.ShowAsync();
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
+        finally { _eventsOpen = false; }
+    }
+
+    // Called by the Connections entry. Fetch only while this sheet is open and at the
+    // user's request: inspection does not log destinations or introduce a polling timer.
+    private async void OpenConnections_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connectionsOpen || _eventsOpen) return;
+        if (_model.ActiveConnection is not { } session || !_model.IsConnected || _model.IsPreviewSession)
+        { MessageText.Text = L.T("请先连接，再查看活动连接"); return; }
+        _connectionsOpen = true;
+        using var life = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var token = life.Token;
+        try
+        {
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 370, MinWidth = 280,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var refresh = new Button { Content = L.T("刷新") };
+            var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            controls.Children.Add(refresh); controls.Children.Add(closeOne);
+            var body = new StackPanel { Spacing = 12 };
+            body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list);
+            var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭"),
+                DefaultButton = ContentDialogButton.Close };
+            var busy = false;
+
+            async Task ReloadAsync(Guid? endId = null)
+            {
+                if (busy || token.IsCancellationRequested) return;
+                busy = true;
+                closeOne.IsEnabled = refresh.IsEnabled = false;
+                list.Items.Clear(); status.Text = L.T("正在读取连接…");
+                try
+                {
+                    if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
+                    var snapshot = await _model.ListConnectionsAsync(session, token);
+                    if (token.IsCancellationRequested) return;
+                    foreach (var row in snapshot.Rows)
+                    {
+                        var details = new StackPanel { Spacing = 2 };
+                        details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
+                            TextTrimming = TextTrimming.CharacterEllipsis });
+                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {Volume(row.Download)}   ↑ {Volume(row.Upload)}",
+                            FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
+                        list.Items.Add(new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+                    }
+                    status.Text = snapshot.Total == 0 ? L.T("暂无活动连接") :
+                        L.F($"已显示 {snapshot.Rows.Length} / {snapshot.Total} 个连接");
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
+                    OperationCanceledException or System.Text.Json.JsonException)
+                { if (!token.IsCancellationRequested) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
+                finally { busy = false; if (!token.IsCancellationRequested) refresh.IsEnabled = true; }
+            }
+            list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
+            refresh.Click += async (_, _) => await ReloadAsync();
+            closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
+            dialog.Opened += async (_, _) => await ReloadAsync();
+            dialog.Closing += (_, _) => life.Cancel();
+            await dialog.ShowAsync();
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
+        finally { life.Cancel(); _connectionsOpen = false; }
+
+        static string Volume(long value) { var (amount, unit) = RateFormat.Total(value); return $"{amount} {unit}"; }
+    }
+}

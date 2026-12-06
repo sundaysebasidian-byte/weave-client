@@ -8,8 +8,10 @@
 [Setup]
 AppId={{C6EC73B9-A01E-493F-A9E3-BC1747C219F1}
 AppName=Weave
-AppVersion=0.5.0
-AppVerName=Weave Windows 0.5.0 RC2
+AppVersion=0.5.1
+VersionInfoVersion=0.5.1.0
+VersionInfoProductTextVersion=0.5.1
+AppVerName=Weave Windows 0.5.1
 DefaultDirName={autopf}\Weave
 ; Fresh installs may choose the folder; upgrades keep the folder the service is registered in.
 UsePreviousAppDir=yes
@@ -30,7 +32,7 @@ OutputDir=artifacts\installer
 #ifdef SyntheticServiceFailure
 OutputBaseFilename=Weave-Windows-synthetic-failure-test
 #else
-OutputBaseFilename=Weave-Windows-0.5.0-rc2-{#Copy(BuildId, 1, 8)}-x64-Setup
+OutputBaseFilename=Weave-Windows-0.5.1-x64-Setup
 #endif
 Compression=lzma2
 SolidCompression=yes
@@ -56,7 +58,7 @@ Name: "{group}\Weave"; Filename: "{code:GetReleaseDir}\Weave.Windows.exe"; Worki
 Name: "{autodesktop}\Weave"; Filename: "{code:GetReleaseDir}\Weave.Windows.exe"; WorkingDir: "{code:GetReleaseDir}"
 
 [Run]
-Filename: "{code:GetReleaseDir}\Weave.Windows.exe"; WorkingDir: "{code:GetReleaseDir}"; Description: "Launch Weave"; Check: InstallationCommitted; Flags: postinstall nowait skipifsilent unchecked runasoriginaluser
+Filename: "{code:GetReleaseDir}\Weave.Windows.exe"; WorkingDir: "{code:GetReleaseDir}"; Description: "Launch Weave"; Check: ManualLaunchOffered; Flags: postinstall nowait skipifsilent unchecked runasoriginaluser
 
 [Code]
 var
@@ -67,6 +69,7 @@ var
   LastOperationError: String;
   MaintenanceMutex: THandle;
   InstallationError: String;
+  UpdateMode: Boolean;
 
 function CreateMaintenanceMutex(Attributes: THandle; InitialOwner: Integer; Name: String): THandle;
   external 'CreateMutexW@kernel32.dll stdcall';
@@ -111,7 +114,11 @@ begin
 end;
 
 function InitializeSetup: Boolean;
+var
+  I: Integer;
 begin
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/WEAVEUPDATE') = 0 then UpdateMode := True;
   Result := AcquireMaintenanceMutex;
 end;
 
@@ -212,9 +219,9 @@ begin
   SuppressibleMsgBox(InstallationError, mbError, MB_OK, IDOK);
 end;
 
-function InstallationCommitted: Boolean;
+function ManualLaunchOffered: Boolean;
 begin
-  Result := TransactionCommitted;
+  Result := TransactionCommitted and not UpdateMode;
 end;
 
 function GetCustomSetupExitCode: Integer;
@@ -232,6 +239,9 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+  Helper: String;
 begin
   if CurStep = ssPostInstall then begin
     if not SetupOperation('activate', ExpandConstant('{tmp}\Weave.Setup.exe'), GetReleaseId) then begin
@@ -243,6 +253,18 @@ begin
       Exit;
     end;
     TransactionCommitted := True;
+  end
+  else if (CurStep = ssDone) and TransactionCommitted and UpdateMode and not WizardSilent then begin
+    // The native helper checks its actual token, the active version and the protected executable path.
+    Log('Weave update relaunch requested');
+    Helper := ExpandConstant('{app}\setup\Weave.Setup.exe');
+    try
+      if ExecAsOriginalUser(Helper, 'relaunch "' + ExpandConstant('{app}') + '" "' + GetReleaseId + '"',
+        ExtractFileDir(Helper), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then Exit;
+    except
+      Log(GetExceptionMessage);
+    end;
+    SuppressibleMsgBox('Weave was updated. Open it again from the Start menu.', mbInformation, MB_OK, IDOK);
   end;
 end;
 

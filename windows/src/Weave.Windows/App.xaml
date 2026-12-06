@@ -10,12 +10,14 @@
                 <ResourceDictionary>
                 <!-- Appearance tokens. MainWindow.ApplyAppearance rewrites these brushes in place for the chosen theme and mode,
                      so every key must exist in both dictionaries with the same brush type. The values below are the default
-                     theme (Impression, Sunrise) and only matter for the first frames before the saved choice is applied. -->
+                     theme (Impression, Sunrise) on the cold neutral ground and only matter for the first frames before the
+                     saved choice is applied. -->
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Light">
-                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#F3EDE3"/>
-                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#FBF8F2"/>
-                        <SolidColorBrush x:Key="WeavePopBrush" Color="#F8F4EC"/>
+                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#F0F1F3"/>
+                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#F8F8F9"/>
+                        <SolidColorBrush x:Key="WeavePopBrush" Color="#FAFAFB"/>
+                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#D9DBE1"/>
                         <SolidColorBrush x:Key="WeaveInkBrush" Color="#27324F"/>
                         <SolidColorBrush x:Key="WeaveMutedBrush" Color="#5E657F"/>
                         <SolidColorBrush x:Key="WeaveFaintBrush" Color="#A3A7B8"/>
@@ -40,20 +42,19 @@
                         <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#2F3A64" Offset="0"/><GradientStop Color="#232C50" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3A4676" Offset="0"/><GradientStop Color="#2B3560" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#232C50" Offset="0"/><GradientStop Color="#1B2240" Offset="1"/></LinearGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#99E8C9AD" Offset="0"/><GradientStop Color="#00E8C9AD" Offset="0.76"/></RadialGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#73B9C7D6" Offset="0"/><GradientStop Color="#00B9C7D6" Offset="0.76"/></RadialGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#59CBC4D8" Offset="0"/><GradientStop Color="#00CBC4D8" Offset="0.76"/></RadialGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveChartAreaBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#6B7BA3A3" Offset="0"/><GradientStop Color="#007BA3A3" Offset="1"/></LinearGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#54E8C9AD" Offset="0"/><GradientStop Color="#00E8C9AD" Offset="0.76"/></RadialGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#3FB9C7D6" Offset="0"/><GradientStop Color="#00B9C7D6" Offset="0.76"/></RadialGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#31CBC4D8" Offset="0"/><GradientStop Color="#00CBC4D8" Offset="0.76"/></RadialGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveChartAreaBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#30293358" Offset="0"/><GradientStop Color="#00293358" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveChartLineBrush" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#2B3866" Offset="0"/><GradientStop Color="#A599C2" Offset="1"/></LinearGradientBrush>
                         <SolidColorBrush x:Key="WeaveChartDotBrush" Color="#A599C2"/>
-                        <RadialGradientBrush x:Key="WeaveHeroGlowBrush"><GradientStop Color="#99E5775B" Offset="0"/><GradientStop Color="#33E5775B" Offset="0.5"/><GradientStop Color="#00E5775B" Offset="1"/></RadialGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveTileSheenBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#B3FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.42"/></LinearGradientBrush>
-                        <!-- No drop-down chevrons: the field itself reads as a choice. -->
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundDisabled" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocused" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocusedPressed" Color="Transparent"/>
-    
+                        <RadialGradientBrush x:Key="WeaveHeroGlowBrush"><GradientStop Color="#7AC07A82" Offset="0"/><GradientStop Color="#26C07A82" Offset="0.5"/><GradientStop Color="#00C07A82" Offset="1"/></RadialGradientBrush>
+                        <!-- A faint top light, not a gloss: tiles read as paper on the ground. -->
+                        <LinearGradientBrush x:Key="WeaveTileSheenBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#59FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.36"/></LinearGradientBrush>
+                        <!-- Selected items in stock lists and drop-downs: palette ink, never the Windows accent. -->
+                        <StaticResource x:Key="ComboBoxItemPillFillBrush" ResourceKey="WeaveInkBrush"/>
+                        <StaticResource x:Key="ListViewItemSelectionIndicatorBrush" ResourceKey="WeaveInkBrush"/>
+
                         <!-- Control states follow the palette instead of the Windows accent colour. -->
                         <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="WeaveInkBrush"/>
                         <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="WeaveCardBrush"/>
@@ -108,9 +109,10 @@
                     </ResourceDictionary>
     
                     <ResourceDictionary x:Key="Dark">
-                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#14161D"/>
-                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#1D2029"/>
-                        <SolidColorBrush x:Key="WeavePopBrush" Color="#232733"/>
+                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#0E1117"/>
+                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#1C1F24"/>
+                        <SolidColorBrush x:Key="WeavePopBrush" Color="#23262B"/>
+                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#2A2C31"/>
                         <SolidColorBrush x:Key="WeaveInkBrush" Color="#EFE8DE"/>
                         <SolidColorBrush x:Key="WeaveMutedBrush" Color="#A2A5B4"/>
                         <SolidColorBrush x:Key="WeaveFaintBrush" Color="#5B5F70"/>
@@ -135,20 +137,17 @@
                         <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#E3A47E" Offset="0"/><GradientStop Color="#D38E66" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#EAB28F" Offset="0"/><GradientStop Color="#DB9A74" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D38E66" Offset="0"/><GradientStop Color="#C27D55" Offset="1"/></LinearGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#994A2D22" Offset="0"/><GradientStop Color="#004A2D22" Offset="0.76"/></RadialGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#99232C4A" Offset="0"/><GradientStop Color="#00232C4A" Offset="0.76"/></RadialGradientBrush>
-                        <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#662E2436" Offset="0"/><GradientStop Color="#002E2436" Offset="0.76"/></RadialGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveChartAreaBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#6B5E9C98" Offset="0"/><GradientStop Color="#005E9C98" Offset="1"/></LinearGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#7A4A2D22" Offset="0"/><GradientStop Color="#004A2D22" Offset="0.76"/></RadialGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#7A232C4A" Offset="0"/><GradientStop Color="#00232C4A" Offset="0.76"/></RadialGradientBrush>
+                        <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#522E2436" Offset="0"/><GradientStop Color="#002E2436" Offset="0.76"/></RadialGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveChartAreaBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#40C6C6D1" Offset="0"/><GradientStop Color="#00C6C6D1" Offset="1"/></LinearGradientBrush>
                         <LinearGradientBrush x:Key="WeaveChartLineBrush" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#6E81BD" Offset="0"/><GradientStop Color="#9F8FC2" Offset="1"/></LinearGradientBrush>
                         <SolidColorBrush x:Key="WeaveChartDotBrush" Color="#9F8FC2"/>
-                        <RadialGradientBrush x:Key="WeaveHeroGlowBrush"><GradientStop Color="#99E5775B" Offset="0"/><GradientStop Color="#33E5775B" Offset="0.5"/><GradientStop Color="#00E5775B" Offset="1"/></RadialGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveTileSheenBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#1AFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.42"/></LinearGradientBrush>
-                        <!-- No drop-down chevrons: the field itself reads as a choice. -->
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundDisabled" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocused" Color="Transparent"/>
-                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocusedPressed" Color="Transparent"/>
-    
+                        <RadialGradientBrush x:Key="WeaveHeroGlowBrush"><GradientStop Color="#8CC88188" Offset="0"/><GradientStop Color="#2EC88188" Offset="0.5"/><GradientStop Color="#00C88188" Offset="1"/></RadialGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveTileSheenBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#0FFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.36"/></LinearGradientBrush>
+                        <StaticResource x:Key="ComboBoxItemPillFillBrush" ResourceKey="WeaveInkBrush"/>
+                        <StaticResource x:Key="ListViewItemSelectionIndicatorBrush" ResourceKey="WeaveInkBrush"/>
+
                         <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="WeaveInkBrush"/>
                         <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="WeaveCardBrush"/>
                         <StaticResource x:Key="AccentButtonBackground" ResourceKey="WeaveActionBrush"/>
@@ -207,9 +206,12 @@
             <local:UiText x:Key="UiText" />
 
             <!-- Type: Segoe UI Variable for Latin and figures, Microsoft YaHei UI for body Chinese, DengXian Light for large Chinese.
-                 YaHei only has Regular and Bold, so hierarchy comes from size, colour and spacing, not from weight. -->
+                 YaHei only has Regular and Bold, so body hierarchy comes from size, colour and spacing; only titles and
+                 section labels use a heavier weight. -->
             <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text,Microsoft YaHei UI</FontFamily>
             <FontFamily x:Key="WeaveDisplayFont">Segoe UI Variable Display,DengXian Light,Microsoft YaHei UI Light</FontFamily>
+            <!-- Semibold titles: the light Chinese faces have no heavier weight, so headings fall back to YaHei UI instead. -->
+            <FontFamily x:Key="WeaveTitleFont">Segoe UI Variable Display,Microsoft YaHei UI</FontFamily>
             <FontFamily x:Key="WeaveMicroFont">Segoe UI Variable Small,Segoe UI Variable Text,Microsoft YaHei UI</FontFamily>
 
             <!-- Spacing 4 / 8 / 12 / 16 / 24 / 32. Radii: control 10, row 15, tile 22. -->
@@ -230,9 +232,11 @@
             <Style x:Key="SecondaryText" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="LineHeight" Value="20"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <Style x:Key="BodyStrongText" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
             <Style x:Key="MicroText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveMicroFont}"/><Setter Property="FontSize" Value="11"/><Setter Property="CharacterSpacing" Value="140"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
-            <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource MicroText}"/>
-            <Style x:Key="SubtitleText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveDisplayFont}"/><Setter Property="FontSize" Value="20"/><Setter Property="LineHeight" Value="28"/><Setter Property="FontWeight" Value="Light"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
-            <Style x:Key="TitleText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveDisplayFont}"/><Setter Property="FontSize" Value="28"/><Setter Property="LineHeight" Value="36"/><Setter Property="FontWeight" Value="Light"/><Setter Property="CharacterSpacing" Value="-10"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
+            <!-- Hierarchy follows Android's scale: page title 28 semibold (headlineMedium), card title 18 semibold (titleLarge),
+                 section label 12 semibold in the muted tone (labelLarge). Untracked, so Chinese labels stay evenly set. -->
+            <Style x:Key="SectionTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="CharacterSpacing" Value="20"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
+            <Style x:Key="SubtitleText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveTitleFont}"/><Setter Property="FontSize" Value="18"/><Setter Property="LineHeight" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="CharacterSpacing" Value="-5"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
+            <Style x:Key="TitleText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveTitleFont}"/><Setter Property="FontSize" Value="28"/><Setter Property="LineHeight" Value="34"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="CharacterSpacing" Value="-15"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
             <!-- Figures: light, tabular, so live numbers never change width. -->
             <Style x:Key="NumberText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveDisplayFont}"/><Setter Property="FontWeight" Value="Light"/><Setter Property="CharacterSpacing" Value="-15"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
             <Style x:Key="UnitText" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
@@ -243,7 +247,61 @@
             <!-- BasedOn keeps the themed WinUI templates; without it these implicit styles would replace them and bypass the
                  accent overrides above (the toggle fell back to the Windows accent colour). -->
             <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="Padding" Value="16,6"/><Setter Property="MinHeight" Value="34"/><Setter Property="FontSize" Value="14"/></Style>
-            <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="34"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
+            <!-- Drop-down: a quiet filled field with no chevron; the fill, hover wash and the rim that firms up while open
+                 mark it as a choice. Part names match the stock template so selection, placeholder, header, keyboard
+                 navigation and popup placement keep working. BasedOn keeps the stock items panel and scrolling setters. -->
+            <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+                <Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="34"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="12,5,12,6"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/>
+                <Setter Property="Background" Value="{ThemeResource WeaveSubtleFillBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource WeaveRimBrush}"/><Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+                    <Grid x:Name="LayoutRoot">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal"/>
+                                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="HighlightBackground.Opacity" Value="1"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="HighlightBackground.Opacity" Value="1"/><Setter Target="HighlightBackground.Background" Value="{ThemeResource WeaveSubtlePressedBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="ContentPresenter.Opacity" Value="0.4"/><Setter Target="Background.Opacity" Value="0.5"/></VisualState.Setters></VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="FocusStates">
+                                <VisualState x:Name="Focused"/>
+                                <VisualState x:Name="FocusedPressed"/>
+                                <VisualState x:Name="Unfocused"/>
+                                <VisualState x:Name="PointerFocused"/>
+                                <VisualState x:Name="FocusedDropDown"/>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="DropDownStates">
+                                <VisualState x:Name="Opened"><VisualState.Setters><Setter Target="Background.BorderBrush" Value="{ThemeResource WeaveMutedBrush}"/><Setter Target="HighlightBackground.Opacity" Value="1"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Closed"/>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="HeaderContentPresenter" x:DeferLoadStrategy="Lazy" Visibility="Collapsed" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{ThemeResource WeaveInkBrush}" Margin="0,0,0,8" TextWrapping="Wrap" VerticalAlignment="Top"/>
+                        <Border x:Name="Background" Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Control.IsTemplateFocusTarget="True"/>
+                        <Border x:Name="HighlightBackground" Grid.Row="1" Background="{ThemeResource WeaveSubtleFillBrush}" CornerRadius="{TemplateBinding CornerRadius}" Opacity="0" IsHitTestVisible="False"/>
+                        <ContentPresenter x:Name="ContentPresenter" Grid.Row="1" Margin="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                            <TextBlock x:Name="PlaceholderTextBlock" Text="{TemplateBinding PlaceholderText}" Foreground="{ThemeResource WeaveMutedBrush}" TextTrimming="CharacterEllipsis"/>
+                        </ContentPresenter>
+                        <!-- Stock part names kept for the control's own bookkeeping; nothing is drawn. -->
+                        <Border x:Name="DropDownOverlay" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False"/>
+                        <FontIcon x:Name="DropDownGlyph" Grid.Row="1" Visibility="Collapsed" Glyph="&#xE70D;" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                        <Popup x:Name="Popup">
+                            <Border x:Name="PopupBorder" Background="{ThemeResource WeavePopBrush}" BorderBrush="{ThemeResource WeaveRimBrush}" BorderThickness="1" Padding="0,4" CornerRadius="12" HorizontalAlignment="Stretch" BackgroundSizing="InnerBorderEdge">
+                                <ScrollViewer x:Name="ScrollViewer" Foreground="{ThemeResource WeaveInkBrush}" MinWidth="{Binding TemplateSettings.DropDownContentMinWidth, RelativeSource={RelativeSource Mode=TemplatedParent}}"
+                                    VerticalSnapPointsType="OptionalSingle" VerticalSnapPointsAlignment="Near" ZoomMode="Disabled"
+                                    HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}" HorizontalScrollMode="{TemplateBinding ScrollViewer.HorizontalScrollMode}"
+                                    VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" VerticalScrollMode="{TemplateBinding ScrollViewer.VerticalScrollMode}"
+                                    IsHorizontalRailEnabled="{TemplateBinding ScrollViewer.IsHorizontalRailEnabled}" IsVerticalRailEnabled="{TemplateBinding ScrollViewer.IsVerticalRailEnabled}"
+                                    IsDeferredScrollingEnabled="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}" BringIntoViewOnFocusChange="{TemplateBinding ScrollViewer.BringIntoViewOnFocusChange}"
+                                    AutomationProperties.AccessibilityView="Raw">
+                                    <ItemsPresenter Margin="0,1"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style>
             <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="34"/><Setter Property="BorderBrush" Value="{ThemeResource WeaveRimBrush}"/><Setter Property="BorderThickness" Value="1"/></Style>
             <Style TargetType="ToggleSwitch" BasedOn="{StaticResource DefaultToggleSwitchStyle}"><Setter Property="MinWidth" Value="0"/><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/></Style>
 
@@ -353,7 +411,9 @@
                 <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Background" Value="{ThemeResource WeaveSubtleFillBrush}"/>
             </Style>
 
-            <!-- Sidebar entry: icon above a short label. Selection, hover and indicator are visual states. -->
+            <!-- Sidebar entry: icon above a short label. As on Android's dock, the page you are on sits in a filled pill with
+                 ink content and a semibold label; a short ink bar repeats the cue without relying on colour. Hover washes a
+                 separate layer, so pointing at the current page never hides its pill. -->
             <Style x:Key="WeaveNavItem" TargetType="RadioButton">
                 <Setter Property="GroupName" Value="WeaveNavigation"/>
                 <Setter Property="Width" Value="56"/><Setter Property="Height" Value="58"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="0"/>
@@ -367,11 +427,11 @@
                             <VisualStateGroup x:Name="CommonStates">
                                 <VisualState x:Name="Normal"/>
                                 <VisualState x:Name="PointerOver"><VisualState.Setters>
-                                    <Setter Target="Surface.Background" Value="{ThemeResource WeaveSubtleFillBrush}"/>
+                                    <Setter Target="Hover.Background" Value="{ThemeResource WeaveSubtleFillBrush}"/>
                                     <Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/>
                                 </VisualState.Setters></VisualState>
                                 <VisualState x:Name="Pressed"><VisualState.Setters>
-                                    <Setter Target="Surface.Background" Value="{ThemeResource WeaveSubtlePressedBrush}"/>
+                                    <Setter Target="Hover.Background" Value="{ThemeResource WeaveSubtlePressedBrush}"/>
                                     <Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/>
                                 </VisualState.Setters></VisualState>
                                 <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Presenter.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
@@ -380,22 +440,25 @@
                                 <VisualState x:Name="Unchecked"/>
                                 <VisualState x:Name="Indeterminate"/>
                                 <VisualState x:Name="Checked"><VisualState.Setters>
-                                    <Setter Target="Surface.Background" Value="{ThemeResource WeaveTileBrush}"/>
+                                    <Setter Target="Surface.Background" Value="{ThemeResource WeaveActiveFillBrush}"/>
                                     <Setter Target="Surface.BorderBrush" Value="{ThemeResource WeaveTileStrokeBrush}"/>
                                     <Setter Target="Indicator.Opacity" Value="1"/>
                                     <Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/>
+                                    <Setter Target="Presenter.FontWeight" Value="SemiBold"/>
                                 </VisualState.Setters></VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <Border x:Name="Surface" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"/>
+                        <Border x:Name="Hover" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent" IsHitTestVisible="False"/>
                         <!-- OpacityTransition can dereference a missing composition object before the first frame. -->
-                        <Rectangle x:Name="Indicator" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Margin="1,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{ThemeResource WeaveSunBrush}" Opacity="0"/>
+                        <Rectangle x:Name="Indicator" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" Margin="1,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{ThemeResource WeaveInkBrush}" Opacity="0"/>
                         <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
 
-            <!-- Rows in lists. Hover washes the row, selection fills it and lights a sun-coloured bar. Focus uses the system ring. -->
+            <!-- Rows in lists. Hover washes the row, selection fills it and shows a short ink bar. Focus uses the system ring.
+                 The sun colour is kept for connection signals, so selection never competes with them. -->
             <Style x:Key="WeaveListRow" TargetType="ListViewItem">
                 <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,2"/><Setter Property="MinHeight" Value="0"/>
                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -413,7 +476,7 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <Border x:Name="Fill" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent"/>
-                        <Rectangle x:Name="Bar" Width="3" RadiusX="1.5" RadiusY="1.5" Margin="0,13" HorizontalAlignment="Left" Fill="{ThemeResource WeaveSunBrush}" Opacity="0"/>
+                        <Rectangle x:Name="Bar" Width="3" RadiusX="1.5" RadiusY="1.5" Margin="0,13" HorizontalAlignment="Left" Fill="{ThemeResource WeaveInkBrush}" Opacity="0"/>
                         <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
@@ -436,7 +499,7 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <Border x:Name="Fill" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1"/>
-                        <Rectangle x:Name="Bar" Width="3" RadiusX="1.5" RadiusY="1.5" Margin="0,16" HorizontalAlignment="Left" Fill="{ThemeResource WeaveSunBrush}" Opacity="0"/>
+                        <Rectangle x:Name="Bar" Width="3" RadiusX="1.5" RadiusY="1.5" Margin="0,16" HorizontalAlignment="Left" Fill="{ThemeResource WeaveInkBrush}" Opacity="0"/>
                         <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>

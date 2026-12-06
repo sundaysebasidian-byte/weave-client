@@ -44,6 +44,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.ProcessExit += (_, _) => _instanceLock?.Dispose();
             MainWindow = new MainWindow();
             MainWindow.Activate();
+            _ = MainWindow.WatchWindowsUpdatesAsync();
         }
         catch (Exception error) { RecordStartupFailure(error); throw; }
     }
