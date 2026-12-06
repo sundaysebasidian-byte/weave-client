@@ -417,8 +417,22 @@ internal fun RuleSetEditorDialog(
             ) { Text(if (!rotating) "下载并保存" else if (reviewPin) "确认指纹并换钥" else "核对新公钥") }
         },
         dismissButton = {
+            var confirmDelete by remember { mutableStateOf(false) }
+            if (confirmDelete && onDelete != null) {
+                WeaveDialog(
+                    onDismissRequest = { confirmDelete = false },
+                    title = { Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.settings_delete_confirm_title), translate = false) },
+                    text = { Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.settings_delete_confirm_body, name.ifBlank { initial?.name.orEmpty() }), translate = false) },
+                    confirmButton = {
+                        TextButton(onClick = { confirmDelete = false; onDelete() }) {
+                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+                )
+            }
             Row {
-                onDelete?.let { TextButton(onClick = it) { Text("删除", color = MaterialTheme.colorScheme.error) } }
+                onDelete?.let { TextButton(onClick = { confirmDelete = true }) { Text("删除", color = MaterialTheme.colorScheme.error) } }
                 TextButton(onClick = onDismiss) { Text("取消") }
             }
         },

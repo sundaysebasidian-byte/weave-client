@@ -27,6 +27,8 @@ import io.weave.client.core.ipquality.IpQualityProbe
 import io.weave.client.core.ipquality.IpQualityReport
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
+import io.weave.client.core.vpn.appliedTunIpMode
+import io.weave.client.core.vpn.isCurrentTun
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.AutomaticStrategy
 import io.weave.client.domain.ConnectionState
@@ -61,7 +63,10 @@ import io.weave.client.routing.CustomProxyGroupValidator
 import io.weave.client.routing.GroupProfileStore
 import io.weave.client.routing.LocalRouteRule
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -279,6 +284,10 @@ class AppViewModel internal constructor(application: Application, initialProfile
 
     private val mutableNetworkPreferences = MutableStateFlow(initialProfile.settings.routing.network)
     val networkPreferences = mutableNetworkPreferences.asStateFlow()
+    val weavePalette = mutableNetworkPreferences
+        .map { it.weavePalette }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialProfile.settings.routing.network.weavePalette)
 
     private val mutableLanguage = MutableStateFlow(
         initialProfile.settings.explicitLanguage
@@ -498,8 +507,12 @@ class AppViewModel internal constructor(application: Application, initialProfile
             var previousRevision = VpnRuntimeState.snapshot.value.revision
             var previousState = VpnRuntimeState.snapshot.value.state
             var previousMessage = VpnRuntimeState.snapshot.value.message
+            var previouslyAcceptedEvidence = VpnRuntimeState.snapshot.value.isCurrentTun(previousRevision)
             VpnRuntimeState.snapshot.collect { runtime ->
                 val changed = runtime.revision != previousRevision || runtime.state != previousState
+                val acceptsEvidence = runtime.isCurrentTun(runtime.revision)
+                if (changed || (previouslyAcceptedEvidence && !acceptsEvidence)) invalidateDiagnostics()
+                previouslyAcceptedEvidence = acceptsEvidence
                 if (changed) {
                     passiveHealthReadGeneration++
                     subscriptionHealthJob?.cancel()
@@ -510,10 +523,6 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         SubscriptionHealthState(subscriptionId = previous.subscriptionId,
                             error = if (previous.checkedAtMillis != null || previous.running) "网络已变化，请重新测速" else previous.error)
                     }
-                    clearIpQualityState()
-                    mutableIpQualityState.update { it.copy(stale = it.report != null) }
-                    mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
-                    mutableDownloadState.value = DownloadProbeState()
                 }
                 previousRevision = runtime.revision
                 previousState = runtime.state
@@ -580,7 +589,14 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         !mutableDashboardVisible.value || mutableDashboardScrolling.value
                     ) return@collectLatest
                     if (runtime != null) {
+                        val previousActiveNode = mutableDashboard.value.activeNode?.name
                         mutableDashboard.update { it.withRuntime(runtime) }
+                        val currentActiveNode = mutableDashboard.value.activeNode?.name
+                        // Automatic proxy-group failover can change the live exit without
+                        // restarting the TUN revision; mark earlier diagnostics historical.
+                        if (previousActiveNode != null && currentActiveNode != null && previousActiveNode != currentActiveNode) {
+                            invalidateDiagnostics()
+                        }
                         mutableTrafficHistory.update { history ->
                             appendTrafficHistorySample(history, runtime.downloadBytesPerSecond, TRAFFIC_HISTORY_SAMPLES)
                         }
@@ -664,12 +680,18 @@ class AppViewModel internal constructor(application: Application, initialProfile
     }
 
     fun privacyReport(): PrivacyObservationReport {
-        val preferences = mutableNetworkPreferences.value
+        val saved = mutableNetworkPreferences.value
+        val appliedIpMode = VpnRuntimeState.snapshot.value.appliedTunIpMode()
+        val effective = if (appliedIpMode != null && appliedIpMode != saved.ipv6Mode) {
+            saved.copy(ipv6Mode = appliedIpMode)
+        } else {
+            saved
+        }
         return PrivacyObservatory.inspect(
             connectionState = if (VpnRuntimeState.snapshot.value.pathStatus == io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK)
                 ConnectionState.ERROR else mutableDashboard.value.connectionState,
             routingMode = mutableDashboard.value.routingMode,
-            preferences = preferences,
+            preferences = effective,
             routes = mutableRoutes.value,
             defaultTarget = mutableDashboard.value.defaultRouteTarget,
             lockdownEnabled = io.weave.client.core.vpn.SystemVpnProtection.lockdownEnabled(),
@@ -707,7 +729,8 @@ class AppViewModel internal constructor(application: Application, initialProfile
     )
 
     fun setDnsTransport(transport: DnsTransport) = saveNetworkPreferences(
-        "正在安全切换加密 DNS", { it.copy(dnsTransport = transport) },
+        if (mutableNetworkPreferences.value.dnsProfile == DnsProfile.CUSTOM) null else "正在安全切换加密 DNS",
+        { it.copy(dnsTransport = transport) },
         { settingsStore.setDnsTransport(transport) },
     )
 
@@ -1746,86 +1769,133 @@ class AppViewModel internal constructor(application: Application, initialProfile
 
     private var privacyGeneration = 0L
 
-    fun runIpQualityProbe() {
-        if (privacyProbeJob?.isActive == true || downloadProbeJob?.isActive == true ||
+    private fun invalidateDiagnostics() {
+        // Retire this request before marking its last result historical. A late callback
+        // must not promote an old result after an observed exit or path change.
+        clearIpQualityState()
+        mutablePrivacyDns.update { it.copy(stale = it.path != null) }
+        mutableIpQualityState.update { it.copy(stale = it.report != null) }
+        mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
+        mutableDownloadState.value = DownloadProbeState()
+    }
+
+    private fun isAnyDiagnosticRunning(): Boolean =
+        privacyProbeJob?.isActive == true ||
+            downloadProbeJob?.isActive == true ||
+            mutablePrivacyDns.value.running ||
             mutableIpQualityState.value.running ||
             mutableCommonEndpointState.value.running
-        ) return
-        val pathRevision = VpnRuntimeState.snapshot.value.revision
+
+    fun runIpQualityProbe() = launchPrivacyDiagnostic(runDns = true, runExit = true, runSites = true)
+
+    fun runDnsPathProbe() = launchPrivacyDiagnostic(runDns = true, runExit = false, runSites = false)
+
+    fun runExitOnlyProbe() = launchPrivacyDiagnostic(runDns = false, runExit = true, runSites = false)
+
+    fun runSitesOnlyProbe() = launchPrivacyDiagnostic(runDns = false, runExit = false, runSites = true)
+
+    private fun launchPrivacyDiagnostic(runDns: Boolean, runExit: Boolean, runSites: Boolean) {
+        if (isAnyDiagnosticRunning()) return
+        val runtime = VpnRuntimeState.snapshot.value
+        val pathRevision = runtime.revision
         val network = io.weave.client.core.diagnostics.DiagnosticNetwork.capture(getApplication())
         if (network == null || !VpnRuntimeState.acceptsEvidence(pathRevision)) {
-            mutablePrivacyDns.value = PrivacyDnsState(failure = PrivacyDnsFailure.NO_TUNNEL)
-            mutableIpQualityState.value = IpQualityProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
-            mutableCommonEndpointState.value = CommonEndpointProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
+            if (runDns) mutablePrivacyDns.value = PrivacyDnsState(failure = PrivacyDnsFailure.NO_TUNNEL)
+            if (runExit) mutableIpQualityState.value = IpQualityProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
+            if (runSites) mutableCommonEndpointState.value = CommonEndpointProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             return
         }
         // Keep the last completed report visible while a refresh runs. Replacing it with an
         // empty loading state made the evidence card flash between “—” and a spinner and gave no
         // useful information during a slow IPv6 or captive-portal probe.
-        mutableIpQualityState.update { it.copy(running = true, error = null) }
-        mutableCommonEndpointState.update { it.copy(running = true, error = null, progress = emptyList()) }
-        mutablePrivacyDns.value = PrivacyDnsState(running = true)
+        if (runExit) mutableIpQualityState.update { it.copy(running = true, error = null) }
+        if (runSites) mutableCommonEndpointState.update { it.copy(running = true, error = null, progress = emptyList()) }
+        if (runDns) mutablePrivacyDns.update { it.copy(running = true, failure = null) }
         val generation = ++privacyGeneration
         fun stillCurrent() = generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(pathRevision)
         privacyProbeJob = viewModelScope.launch {
             val preferences = mutableNetworkPreferences.value
+            val effectiveIpMode = runtime.appliedTunIpMode() ?: preferences.ipv6Mode
             coroutineScope {
-                launch {
-                    val result = probeSafely {
-                        io.weave.client.core.diagnostics.CoreApi(getApplication()).probeActiveDns(!preferences.ipv6Mode.ipv4Enabled)
+                if (runDns) {
+                    launch {
+                        val result = probeSafely {
+                            io.weave.client.core.diagnostics.CoreApi(getApplication()).probeActiveDns(!effectiveIpMode.ipv4Enabled)
+                        }
+                        if (stillCurrent()) mutablePrivacyDns.value = result.fold(
+                            onSuccess = { PrivacyDnsState(path = it, stale = false) },
+                            onFailure = { PrivacyDnsState(failure = PrivacyDnsFailure.QUERY_FAILED) },
+                        )
                     }
-                    if (stillCurrent()) mutablePrivacyDns.value = result.fold(
-                        onSuccess = { PrivacyDnsState(path = it) },
-                        onFailure = { PrivacyDnsState(failure = PrivacyDnsFailure.QUERY_FAILED) },
-                    )
                 }
-                val ipDeferred = async(Dispatchers.IO) {
-                    probeSafely { IpQualityProbe(network).run(ipv6Mode = preferences.ipv6Mode) }
-                }
-                val endpointDeferred = async(Dispatchers.IO) {
-                    probeSafely {
-                        CommonEndpointProbe(network).run(onResult = { result ->
-                            withContext(Dispatchers.Main) {
-                                if (stillCurrent()) mutableCommonEndpointState.update { state ->
-                                    // The report UI already renders fixed endpoint slots in order.
-                                    state.copy(progress = state.progress + result)
+                val ipDeferred = if (runExit) {
+                    async(Dispatchers.IO) {
+                        probeSafely {
+                            IpQualityProbe(network).run(
+                                ipv6Mode = effectiveIpMode,
+                                onProgress = { partial ->
+                                    withContext(Dispatchers.Main) {
+                                        if (stillCurrent()) {
+                                            mutableIpQualityState.update { state ->
+                                                state.copy(report = partial, stale = false)
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                } else null
+                val endpointDeferred = if (runSites) {
+                    async(Dispatchers.IO) {
+                        probeSafely {
+                            CommonEndpointProbe(network).run(onResult = { result ->
+                                withContext(Dispatchers.Main) {
+                                    if (stillCurrent()) mutableCommonEndpointState.update { state ->
+                                        // The report UI already renders fixed endpoint slots in order.
+                                        state.copy(progress = state.progress + result)
+                                    }
                                 }
-                            }
-                        })
+                            })
+                        }
                     }
-                }
+                } else null
                 // Publish each independent result as soon as it settles. A broken IPv6 endpoint
                 // must not hide already-completed site reachability evidence (and vice versa).
-                launch {
-                    ipDeferred.await().onSuccess { report ->
-                        if (!stillCurrent()) return@onSuccess
-                        mutableIpQualityState.update {
-                            it.copy(running = false, report = report, error = null, stale = false)
-                        }
-                    }.onFailure { error ->
-                        if (!stillCurrent()) return@onFailure
-                        mutableIpQualityState.update {
-                            it.copy(
-                                running = false,
-                                error = error.message ?: "IP 质量检测失败",
-                            )
+                if (ipDeferred != null) {
+                    launch {
+                        ipDeferred.await().onSuccess { report ->
+                            if (!stillCurrent()) return@onSuccess
+                            mutableIpQualityState.update {
+                                it.copy(running = false, report = report, error = null, stale = false)
+                            }
+                        }.onFailure { error ->
+                            if (!stillCurrent()) return@onFailure
+                            mutableIpQualityState.update {
+                                it.copy(
+                                    running = false,
+                                    error = error.message ?: "IP 质量检测失败",
+                                )
+                            }
                         }
                     }
                 }
-                launch {
-                    endpointDeferred.await().onSuccess { report ->
-                        if (!stillCurrent()) return@onSuccess
-                        if (report.availableCount > 0) VpnRuntimeState.confirmReachable(pathRevision)
-                        mutableCommonEndpointState.update {
-                            it.copy(running = false, report = report, error = null, stale = false, progress = emptyList())
-                        }
-                    }.onFailure { error ->
-                        if (!stillCurrent()) return@onFailure
-                        mutableCommonEndpointState.update {
-                            it.copy(
-                                running = false,
-                                error = error.message ?: "常用站点检测失败",
-                            )
+                if (endpointDeferred != null) {
+                    launch {
+                        endpointDeferred.await().onSuccess { report ->
+                            if (!stillCurrent()) return@onSuccess
+                            if (report.availableCount > 0) VpnRuntimeState.confirmReachable(pathRevision)
+                            mutableCommonEndpointState.update {
+                                it.copy(running = false, report = report, error = null, stale = false, progress = emptyList())
+                            }
+                        }.onFailure { error ->
+                            if (!stillCurrent()) return@onFailure
+                            mutableCommonEndpointState.update {
+                                it.copy(
+                                    running = false,
+                                    error = error.message ?: "常用站点检测失败",
+                                )
+                            }
                         }
                     }
                 }
@@ -1837,14 +1907,24 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
+    fun cancelActiveDiagnosticProbe() {
+        if (downloadProbeJob?.isActive == true) {
+            downloadProbeJob?.cancel()
+            downloadProbeJob = null
+            mutableDownloadState.update { it.copy(running = false) }
+            return
+        }
+        clearIpQualityState()
+    }
+
     fun clearIpQualityState() {
-        mutablePrivacyDns.value = PrivacyDnsState()
         privacyGeneration++
         downloadProbeJob?.cancel()
         downloadProbeJob = null
         mutableDownloadState.update { it.copy(running = false) }
         privacyProbeJob?.cancel()
         privacyProbeJob = null
+        mutablePrivacyDns.update { it.stopped() }
         mutableIpQualityState.update { it.stopped() }
         mutableCommonEndpointState.update { it.stopped() }
     }

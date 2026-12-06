@@ -5,7 +5,9 @@ import io.weave.client.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.webkit.WebView
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -31,11 +35,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -107,7 +113,10 @@ internal data class PrivacyDnsState(
     val running: Boolean = false,
     val path: io.weave.client.core.diagnostics.CoreApi.DnsPath? = null,
     val failure: PrivacyDnsFailure? = null,
-)
+    val stale: Boolean = false,
+) {
+    fun stopped(): PrivacyDnsState = copy(running = false, stale = stale || (running && path != null))
+}
 
 private enum class DiagnosticSection(val label: String?) {
     OVERVIEW(null), HISTORY(null), LOCAL("本地策略"), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
@@ -134,6 +143,13 @@ internal fun NetworkPrivacyCenterDialog(
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
     systemAlwaysOn: Boolean? = null,
+    onRunDnsCheck: (() -> Unit)? = null,
+    onRunExitCheck: (() -> Unit)? = null,
+    onRunSitesCheck: (() -> Unit)? = null,
+    blockUdpStunEnabled: Boolean = true,
+    onEnableBlockUdpStun: (() -> Unit)? = null,
+    ipv4OnlyEnabled: Boolean = true,
+    onSwitchIpv4Only: (() -> Unit)? = null,
     renderBrowserProbe: @Composable (
         () -> Boolean, (WebView) -> Unit, (BrowserPrivacyResult) -> Unit, (String) -> Unit,
     ) -> Unit = { canStart, onCreated, onResult, onError ->
@@ -145,6 +161,9 @@ internal fun NetworkPrivacyCenterDialog(
     val packaged = LocalReleasedAppCopy.current
     fun measurementCopy(source: String): String =
         resolveAppOwnedCopy(source, language, staged = null, released = packaged)
+    fun openExternal(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
     // Give even a retiring callback its own state delegate, never the new request's view.
     var webView by remember(browserProbeRequest) { mutableStateOf<WebView?>(null) }
     var summaryPreview by remember { mutableStateOf<String?>(null) }
@@ -152,6 +171,10 @@ internal fun NetworkPrivacyCenterDialog(
         ipQualityState.stale, endpointState.stale, dns) { mutableStateOf(false) }
     val browserRunning = browserProbeRequest != null && browserResult == null && browserError == null
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
+    val tabsState = rememberLazyListState()
+    LaunchedEffect(section) {
+        tabsState.animateScrollToItem(section.ordinal)
+    }
     val running = dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
     val webRtc = webRtcCrossCheck(
         result = browserResult?.takeIf { browserError == null },
@@ -220,7 +243,11 @@ internal fun NetworkPrivacyCenterDialog(
                         )
                     }
                 }
-                androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.testTag("diagnostic-tabs"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = tabsState,
+                    modifier = Modifier.testTag("diagnostic-tabs"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     items(DiagnosticSection.entries, key = { it.name }) { tab ->
                         androidx.compose.material3.FilterChip(
                             selected = section == tab, onClick = { section = tab },
@@ -228,6 +255,10 @@ internal fun NetworkPrivacyCenterDialog(
                             modifier = Modifier.testTag("diagnostic-" + tab.name),
                         )
                     }
+                }
+                val endpointsById = remember(endpointState.running, endpointState.progress, endpointState.report) {
+                    val visibleResults = if (endpointState.running) endpointState.progress else endpointState.report?.results.orEmpty()
+                    visibleResults.associateBy { it.endpoint.id }
                 }
                 LazyColumn(
                     state = key(section) { androidx.compose.foundation.lazy.rememberLazyListState() },
@@ -259,9 +290,8 @@ internal fun NetworkPrivacyCenterDialog(
                             report = report,
                             ipState = ipQualityState,
                             endpointState = endpointState,
-                            browserResult = browserResult,
                             browserRunning = browserRunning,
-                            browserError = browserError != null,
+                            downloadRunning = downloadState.running,
                             dns = dns,
                             webRtc = webRtc.verdict,
                             onSection = { section = it },
@@ -269,11 +299,18 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
                         TextButton(onClick = {
-                            summaryPreview = DiagnosticSafeSummary.build(BuildConfig.VERSION_NAME, report,
-                                ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale || ipQualityState.error != null || endpointState.error != null,
-                                browserResult != null, browserResult?.candidates?.size ?: 0,
-                                dns.path?.answered, dns.path?.elapsedMs,
-                                webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null })
+                            summaryPreview = DiagnosticSafeSummary.build(
+                                BuildConfig.VERSION_NAME,
+                                report,
+                                ipQualityState.report,
+                                endpointState.report,
+                                ipQualityState.stale || endpointState.stale || dns.stale || ipQualityState.error != null || endpointState.error != null || dns.failure != null,
+                                browserResult != null,
+                                browserResult?.candidates?.size ?: 0,
+                                dns.path?.answered,
+                                dns.path?.elapsedMs,
+                                webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null || browserError != null },
+                            )
                         }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
                             Text(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"))
                         }
@@ -291,34 +328,11 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                         }
                     }
-                    if ((ipQualityState.stale || endpointState.stale) &&
-                        section in setOf(DiagnosticSection.OVERVIEW, DiagnosticSection.EXIT, DiagnosticSection.SITES)
+                    if ((ipQualityState.stale || endpointState.stale || dns.stale) &&
+                        section in setOf(DiagnosticSection.OVERVIEW, DiagnosticSection.EXIT, DiagnosticSection.SITES, DiagnosticSection.DNS)
                     ) {
                         item { Text(l("历史结果：节点、网络或配置已变化，请重新检测。"),
                             color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                    }
-                    if (section == DiagnosticSection.EXIT) item {
-                        TextButton(onClick = onDownloadProbe, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                            Text(measurementCopy("下载测速（最多 1 MiB）"))
-                        }
-                        Text(stringResource(R.string.net_download_scope),
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        downloadState.measurement?.takeUnless { downloadState.running }?.let { measured ->
-                            measured.bodyMegabitsPerSecond?.let { rate ->
-                                DiagnosticDownloadReading(rate, measured.bytes / 1024, measured.bodyMillis)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                observedHeadersShare(measured.elapsedNanos, measured.headersNanos)?.let {
-                                    DiagnosticMeasureBar(it, split = true)
-                                }
-                                DiagnosticMeasurementTime(measured.measuredAt)
-                            }
-                        }
-                        downloadState.error?.let { Text(measurementCopy(it), color = MaterialTheme.colorScheme.error) }
                     }
                     if (section == DiagnosticSection.BROWSER && browserRunning) {
                         item {
@@ -362,6 +376,13 @@ internal fun NetworkPrivacyCenterDialog(
                             NetworkObservationRow(observation)
                         }
 
+                        if (onEnableBlockUdpStun != null && !blockUdpStunEnabled) {
+                            item {
+                                OutlinedButton(onClick = onEnableBlockUdpStun, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.privacy_fix_block_stun), translate = false)
+                                }
+                            }
+                        }
                         item {
                             TextButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
                                 Text(
@@ -377,7 +398,7 @@ internal fun NetworkPrivacyCenterDialog(
                             Text(stringResource(R.string.privacy_route_retest),
                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (ipQualityState.running && ipQualityState.report == null) {
+                        if (ipQualityState.running) {
                             item {
                                 DiagnosticProgress(
                                     label = stringResource(R.string.net_reading_exit),
@@ -391,7 +412,30 @@ internal fun NetworkPrivacyCenterDialog(
                             val ipReport = requireNotNull(ipQualityState.report)
                             item { DiagnosticMeasurementTime(ipReport.generatedAtEpochMillis) }
                             item { NetworkIpIdentityCard(ipReport) }
-                            item { NetworkLatencySummary(ipReport) }
+                            if (ipReport.crossFamilyRegionMismatch) {
+                                item {
+                                    Text(
+                                        stringResource(R.string.privacy_ip_cross_family_mismatch),
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        translate = false,
+                                    )
+                                }
+                            }
+                            if (onSwitchIpv4Only != null && !ipv4OnlyEnabled &&
+                                (ipReport.crossFamilyRegionMismatch ||
+                                    ipReport.checks.any { it.id == "ipv6" && it.state == IpQualityState.ATTENTION })
+                            ) {
+                                item {
+                                    OutlinedButton(onClick = onSwitchIpv4Only, modifier = Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.privacy_fix_ipv4_only), translate = false)
+                                    }
+                                }
+                            }
+                            if (ipReport.latency.isNotEmpty()) {
+                                item { NetworkLatencySummary(ipReport) }
+                            }
                             items(
                                 items = ipReport.checks.filterNot { it.id == "dns" || it.id == "webrtc" },
                                 key = { "ip:${it.id}" },
@@ -414,7 +458,48 @@ internal fun NetworkPrivacyCenterDialog(
                                 )
                             }
                         }
-                        item { DiagnosticSectionRunButton(ipQualityState.report != null, running, onRunFullCheck) }
+                        item {
+                            DiagnosticSectionRunButton(
+                                hasResult = ipQualityState.report != null,
+                                running = running,
+                                onRun = onRunExitCheck ?: onRunFullCheck,
+                                sectionOnly = onRunExitCheck != null,
+                            )
+                        }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = onDownloadProbe, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                                    Text(measurementCopy("下载测速（最多 1 MiB）"), translate = false)
+                                }
+                                Text(stringResource(R.string.net_download_scope),
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (downloadState.running) {
+                                    DiagnosticProgress(stringResource(R.string.privacy_download_running))
+                                }
+                                downloadState.measurement?.takeUnless { downloadState.running }?.let { measured ->
+                                    measured.bodyMegabitsPerSecond?.let { rate ->
+                                        DiagnosticDownloadReading(rate, measured.bytes / 1024, measured.bodyMillis)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            stringResource(R.string.net_download_phases, measured.headersMillis, measured.bodyMillis),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        observedHeadersShare(measured.elapsedNanos, measured.headersNanos)?.let {
+                                            DiagnosticMeasureBar(it, split = true)
+                                        }
+                                        DiagnosticMeasurementTime(measured.measuredAt)
+                                    }
+                                }
+                                downloadState.error?.let { Text(measurementCopy(it), color = MaterialTheme.colorScheme.error, translate = false) }
+                            }
+                        }
+                        item {
+                            ExternalPrivacyLinks(
+                                links = listOf(stringResource(R.string.privacy_link_ip_test) to "https://browserleaks.com/ip"),
+                                onOpen = ::openExternal,
+                            )
+                        }
                     }
                     if (section == DiagnosticSection.SITES) {
                         item { DiagnosticsSectionTitle(l("常用站点与解锁入口"), Icons.Rounded.Language) }
@@ -449,12 +534,10 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                         }
                         if (endpointState.running || endpointState.report != null) {
-                            val visibleResults = if (endpointState.running) endpointState.progress else endpointState.report!!.results
-                            val byId = visibleResults.associateBy { it.endpoint.id }
                             // Fixed keyed slots prevent faster requests from moving cards under the finger.
                             items(io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS,
                                 key = { "endpoint:${it.id}" }, contentType = { "common-endpoint" }) { endpoint ->
-                                CommonEndpointRow(byId[endpoint.id], endpoint)
+                                CommonEndpointRow(endpointsById[endpoint.id], endpoint)
                             }
                         }
                         if (endpointState.report != null && !endpointState.running) {
@@ -486,7 +569,14 @@ internal fun NetworkPrivacyCenterDialog(
                                 )
                             }
                         }
-                        item { DiagnosticSectionRunButton(endpointState.report != null, running, onRunFullCheck) }
+                        item {
+                            DiagnosticSectionRunButton(
+                                hasResult = endpointState.report != null,
+                                running = running,
+                                onRun = onRunSitesCheck ?: onRunFullCheck,
+                                sectionOnly = onRunSitesCheck != null,
+                            )
+                        }
                     }
                     if (section == DiagnosticSection.BROWSER) {
                         item {
@@ -503,6 +593,15 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                             item { BrowserIdentitySummary(browser, language) }
                             item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
+                            if (onEnableBlockUdpStun != null && !blockUdpStunEnabled &&
+                                (webRtc.verdict.leak || webRtc.unmatchedHosts.isNotEmpty())
+                            ) {
+                                item {
+                                    OutlinedButton(onClick = onEnableBlockUdpStun, modifier = Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.privacy_fix_block_stun), translate = false)
+                                    }
+                                }
+                            }
                             item { BrowserCandidatesSummary(browser, language) }
                         }
 
@@ -513,6 +612,16 @@ internal fun NetworkPrivacyCenterDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.privacy_run_browser), translate = false)
                             }
+                        }
+                        item {
+                            ExternalPrivacyLinks(
+                                description = stringResource(R.string.privacy_external_browser),
+                                links = listOf(
+                                    l("WebRTC 泄漏测试") to "https://browserleaks.com/webrtc",
+                                    l("浏览器身份表面") to "https://browserleaks.com/javascript",
+                                ),
+                                onOpen = ::openExternal,
+                            )
                         }
                     }
                     if (section == DiagnosticSection.DNS) item {
@@ -526,7 +635,20 @@ internal fun NetworkPrivacyCenterDialog(
                                 dns.path != null -> DnsPathReading(dns.path)
                                 else -> Text(l("尚未检测"))
                             }
-                            DiagnosticSectionRunButton(dns.path != null || dns.failure != null, running, onRunFullCheck)
+                            if (dns.running && dns.path != null) {
+                                DnsPathReading(dns.path)
+                            }
+                            DiagnosticSectionRunButton(
+                                hasResult = dns.path != null || dns.failure != null,
+                                running = running,
+                                onRun = onRunDnsCheck ?: onRunFullCheck,
+                                sectionOnly = onRunDnsCheck != null,
+                            )
+                            ExternalPrivacyLinks(
+                                description = stringResource(R.string.privacy_dns_external),
+                                links = listOf(l("DNS 泄漏测试") to "https://www.dnsleaktest.com/"),
+                                onOpen = ::openExternal,
+                            )
                         }
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
@@ -562,9 +684,8 @@ private fun DiagnosticsSummary(
     report: PrivacyObservationReport,
     ipState: IpQualityProbeState,
     endpointState: CommonEndpointProbeState,
-    browserResult: BrowserPrivacyResult?,
     browserRunning: Boolean,
-    browserError: Boolean,
+    downloadRunning: Boolean,
     dns: PrivacyDnsState,
     webRtc: WebRtcVerdict,
     onSection: (DiagnosticSection) -> Unit,
@@ -572,11 +693,20 @@ private fun DiagnosticsSummary(
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val checking = ipState.running || endpointState.running || browserRunning || dns.running
-    val changed = ipState.stale || endpointState.stale
+    val checking = ipState.running || endpointState.running || browserRunning || dns.running || downloadRunning
+    val changed = ipState.stale || endpointState.stale || dns.stale
     val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
     val localWarning = report.attentionCount > 0
-    val webRtcUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN, WebRtcVerdict.NO_PUBLIC_CANDIDATE)
+    val ip = ipState.report
+    val endpoints = endpointState.report
+    val ipAttention = ip != null && (
+        ip.crossFamilyRegionMismatch ||
+            ip.checks.any { it.state == IpQualityState.ATTENTION && it.id != "proxy" }
+        )
+    val sitesAttention = endpoints != null && endpoints.results.isNotEmpty() && endpoints.availableCount == 0
+    val dnsAttention = dns.path?.answered == false
+    val hasAttention = localWarning || webRtc.leak || ipAttention || sitesAttention || dnsAttention
+    val webRtcErrorOrUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN)
     val untested = copy("未检测")
     val unknown = copy("未知")
     val testing = copy("检测中…")
@@ -585,28 +715,27 @@ private fun DiagnosticsSummary(
     val overall = when {
         checking -> testing to EvidenceTone.RUNNING
         changed -> retest to EvidenceTone.ATTENTION
-        localWarning || webRtc.leak -> copy("注意") to EvidenceTone.ATTENTION
-        explicitFailure || webRtcUnknown || dns.path?.answered == false ->
+        hasAttention -> copy("注意") to EvidenceTone.ATTENTION
+        explicitFailure || webRtcErrorOrUnknown ->
             unknown to EvidenceTone.UNKNOWN
-        ipState.report != null || endpointState.report != null || dns.path != null || webRtc.clear ->
+        ip != null || endpoints != null || dns.path != null || webRtc.clear || webRtc == WebRtcVerdict.NO_PUBLIC_CANDIDATE ->
             null to EvidenceTone.QUIET
         else -> untested to EvidenceTone.QUIET
     }
-    val ip = ipState.report
     val ipMetric = when {
         ipState.running -> testing to EvidenceTone.RUNNING
         ipState.stale -> retest to EvidenceTone.ATTENTION
         ipState.error != null -> unknown to EvidenceTone.UNKNOWN
         ip == null -> untested to EvidenceTone.QUIET
+        ip.crossFamilyRegionMismatch -> copy("注意") to EvidenceTone.ATTENTION
         else -> when {
-            ip.ipv4 != null && ip.ipv6 != null -> "IPv4 · IPv6" to EvidenceTone.OBSERVED
-            ip.ipv4 != null -> "IPv4" to EvidenceTone.OBSERVED
-            ip.ipv6 != null -> "IPv6" to EvidenceTone.OBSERVED
+            ip.ipv4 != null && ip.ipv6 != null -> "IPv4 · IPv6" to if (ipAttention) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
+            ip.ipv4 != null -> "IPv4" to if (ipAttention) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
+            ip.ipv6 != null -> "IPv6" to if (ipAttention) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
             else -> unknown to EvidenceTone.UNKNOWN
         }
     }
     val browserMetric = webRtcMetric(webRtc, unknown, testing, untested)
-    val endpoints = endpointState.report
     val siteMetric = when {
         endpointState.running ->
             "${endpointState.progress.size}/${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}" to EvidenceTone.RUNNING
@@ -619,6 +748,7 @@ private fun DiagnosticsSummary(
     }
     val dnsMetric = when {
         dns.running -> testing to EvidenceTone.RUNNING
+        dns.stale -> retest to EvidenceTone.ATTENTION
         dns.failure != null -> unknown to EvidenceTone.UNKNOWN
         dns.path == null -> untested to EvidenceTone.QUIET
         dns.path.answered -> "${dns.path.elapsedMs} ms" to EvidenceTone.OBSERVED
@@ -640,10 +770,10 @@ private fun DiagnosticsSummary(
         ) {
             val covered = privacyEvidenceCoverage(
                 local = report.observations.isNotEmpty(),
-                exit = ip != null && !ipState.stale && ipState.error == null && !ipState.running,
+                exit = ip != null && ip.completedProbes > 0 && !ipState.stale && ipState.error == null && !ipState.running,
                 sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
                 browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
-                dns = dns.path != null,
+                dns = dns.path != null && !dns.stale && !dns.running,
             )
             val coverageLabel = stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -651,7 +781,7 @@ private fun DiagnosticsSummary(
                     fraction = covered / PRIVACY_EVIDENCE_AREAS.toFloat(),
                     size = 56.dp,
                     stroke = 5.dp,
-                    color = if (localWarning || changed || webRtc.leak) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    color = if (hasAttention || changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.semantics { contentDescription = coverageLabel },
                 ) {
                     Text(
@@ -709,12 +839,21 @@ internal const val PRIVACY_EVIDENCE_AREAS = 5
 internal fun privacyEvidenceCoverage(local: Boolean, exit: Boolean, sites: Boolean, browser: Boolean, dns: Boolean): Int =
     listOf(local, exit, sites, browser, dns).count { it }
 
-/** Runs the full check from inside a section, so a result never needs a trip back to the overview. */
+/** Runs the section or full check from inside a tab, avoiding a trip back to Overview. */
 @Composable
-private fun DiagnosticSectionRunButton(hasResult: Boolean, running: Boolean, onRun: () -> Unit) {
+private fun DiagnosticSectionRunButton(
+    hasResult: Boolean,
+    running: Boolean,
+    onRun: () -> Unit,
+    sectionOnly: Boolean = false,
+) {
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
-    val label = resolveAppOwnedCopy(if (hasResult) "重新检测" else "运行完整检测", language, staged = null, released = packaged)
+    val label = if (sectionOnly) {
+        stringResource(if (hasResult) R.string.privacy_recheck_section else R.string.privacy_run_section)
+    } else {
+        resolveAppOwnedCopy(if (hasResult) "重新检测" else "运行完整检测", language, staged = null, released = packaged)
+    }
     if (hasResult) {
         TextButton(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
             Text(label, translate = false)
@@ -724,6 +863,38 @@ private fun DiagnosticSectionRunButton(hasResult: Boolean, running: Boolean, onR
             Icon(Icons.Rounded.Speed, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(label, translate = false)
+        }
+    }
+}
+
+@Composable
+private fun ExternalPrivacyLinks(
+    links: List<Pair<String, String>>,
+    onOpen: (String) -> Unit,
+    description: String? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title), Icons.Rounded.Language)
+        if (description != null) {
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                translate = false,
+            )
+        }
+        Text(
+            stringResource(R.string.privacy_external_route_scope),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            translate = false,
+        )
+        links.forEach { (label, url) ->
+            TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
+                Text(label, modifier = Modifier.weight(1f), translate = false)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+            }
         }
     }
 }
@@ -783,14 +954,15 @@ private fun NetworkIpIdentityCard(report: IpQualityReport) {
                 "${metadata?.country ?: localizeWeaveText("未知地区", language)}${metadata?.region?.let { " · $it" } ?: ""}${metadata?.city?.let { " · $it" } ?: ""}",
                 fontWeight = FontWeight.Bold,
             )
-            Text("IPv4  ${report.ipv4 ?: "—"}", fontSize = 12.sp)
-            Text("IPv6  ${report.ipv6 ?: "—"}", fontSize = 12.sp)
+            Text("IPv4  ${report.ipv4 ?: "—"}", fontSize = 12.sp, translate = false)
+            Text("IPv6  ${report.ipv6 ?: "—"}", fontSize = 12.sp, translate = false)
             Text(
                 "ASN  ${metadata?.asn ?: "—"} · ${metadata?.organization ?: metadata?.isp ?: localizeWeaveText("未知运营商", language)}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                translate = false,
             )
             metadata?.edgeLocation?.let {
                 Text("${localizeWeaveText("边缘节点  $it", language)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -838,11 +1010,12 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
 private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     val language = LocalWeaveLanguage.current
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(latency.provider, modifier = Modifier.weight(1f), fontSize = 12.sp)
+        Text(latency.provider, modifier = Modifier.weight(1f), fontSize = 12.sp, translate = false)
         Text(
             latency.latencyMs?.let { "P50 $it ms" } ?: localizeWeaveText("失败", language),
             color = if (latency.latencyMs != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
             fontSize = 11.sp,
+            translate = false,
         )
     }
     observedLatencyFraction(latency.latencyMs, latency.successfulSamples, scaleMillis)?.let {
@@ -850,7 +1023,7 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     }
     Text(
         "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { "$it ms" } ?: "—"}",
-        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, translate = false,
     )
     Text(
         probeResultText(
@@ -912,13 +1085,13 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         Icon(icon, contentDescription = localizeWeaveText(label, language), tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(endpoint.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            Text(endpoint.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, translate = false)
+            Text(endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, translate = false)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Surface(color = color.copy(alpha = 0.08f), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) {
                 Text(localizeWeaveText(label, language), color = color, fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp), translate = false)
             }
             Text(
                 buildString {
@@ -931,12 +1104,15 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
+                translate = false,
             )
         }
     }
-    if (result != null && result.state != CommonEndpointState.VERIFIED && result.statusCode == null) {
+    if (result != null && result.state != CommonEndpointState.VERIFIED &&
+        result.detail.isNotBlank() && result.statusCode?.let { it in 300..399 } != true
+    ) {
         Text(localizeWeaveText(result.detail, language), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp, lineHeight = 16.sp)
+            fontSize = 11.sp, lineHeight = 16.sp, translate = false)
     }
     if (result?.statusCode?.let { it in 300..399 } == true) {
         Text(stringResource(R.string.privacy_redirect), color = MaterialTheme.colorScheme.onSurfaceVariant,

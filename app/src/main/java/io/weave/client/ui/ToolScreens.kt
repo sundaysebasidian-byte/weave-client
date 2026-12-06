@@ -189,8 +189,8 @@ internal fun SubscriptionAutoUpdateDialog(
     onDismiss: () -> Unit,
     onSave: (hours: Int, unmeteredOnly: Boolean) -> Unit,
 ) {
-    var selectedHours by remember { mutableStateOf(hours) }
-    var unmetered by remember { mutableStateOf(unmeteredOnly) }
+    var selectedHours by rememberSaveable { mutableStateOf(hours) }
+    var unmetered by rememberSaveable { mutableStateOf(unmeteredOnly) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val intervals = listOf(0, 6, 12, 24)
     WeaveDialog(
@@ -227,12 +227,24 @@ internal fun SubscriptionAutoUpdateDialog(
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = WeaveUiTokens.minTouchTarget)
+                            .toggleable(
+                                value = unmetered,
+                                enabled = selectedHours > 0,
+                                role = Role.Switch,
+                                onValueChange = { unmetered = it },
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text("仅在不计流量的网络", fontWeight = FontWeight.SemiBold)
                             Text("通常是 Wi‑Fi；避免消耗移动数据", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         }
-                        WeaveSwitch(checked = unmetered, onCheckedChange = { unmetered = it }, enabled = selectedHours > 0)
+                        WeaveSwitch(checked = unmetered, onCheckedChange = null, enabled = selectedHours > 0)
                     }
                 }
             }

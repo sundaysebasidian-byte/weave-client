@@ -151,7 +151,9 @@ class MainActivity : ComponentActivity() {
                 return@setContent
             }
             val model = ready.model
-            val networkPreferences by model.networkPreferences.collectAsStateWithLifecycle()
+            // Observe only the palette at the activity root so non-appearance settings edits
+            // (DNS, IPv6, auto-update, etc.) never recompose WeaveTheme across the entire tree.
+            val weavePalette by model.weavePalette.collectAsStateWithLifecycle()
             val language by model.language.collectAsStateWithLifecycle()
             // A packaged locale and its direction are published together only after verification.
             // The original fallback context stays in use for every missing or unsupported package.
@@ -180,7 +182,7 @@ class MainActivity : ComponentActivity() {
                 LocalResources provides resourceContext.resources,
                 LocalLayoutDirection provides direction,
             ) {
-                WeaveTheme(palette = networkPreferences.weavePalette) {
+                WeaveTheme(palette = weavePalette) {
                     WeaveApp(
                         viewModel = model,
                         notificationsEnabled = notificationsEnabled,
@@ -389,7 +391,11 @@ class MainActivity : ComponentActivity() {
                 // Some Android builds only expose the app-wide page.
             }
         }
-        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
     }
 
     override fun onStart() {

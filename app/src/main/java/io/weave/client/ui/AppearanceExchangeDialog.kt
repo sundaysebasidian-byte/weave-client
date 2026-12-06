@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
 import io.weave.client.domain.WeavePalette
 import io.weave.client.transfer.AppearanceExchange
@@ -75,10 +78,18 @@ internal fun AppearanceExchangeDialog(
         copied = true
     }
 
+    val canGoBack = step == LookStep.SEND || step == LookStep.RECEIVE
     WeaveDialog(
         onDismissRequest = { if (!busy) dismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, dismissOnBackPress = !canGoBack),
         title = { Text(stringResource(R.string.look_exchange), translate = false) },
         text = {
+            BackHandler(enabled = canGoBack && !busy) {
+                step = LookStep.HOME
+                input = ""
+                failed = false
+                copied = false
+            }
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (step) {
@@ -177,6 +188,23 @@ internal fun AppearanceExchangeDialog(
                 if (failed) Text(stringResource(R.string.look_error), translate = false, color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(android.R.string.cancel), translate = false) } },
+        confirmButton = {
+            TextButton(onClick = dismiss, enabled = !busy) {
+                Text(if (step == LookStep.DONE) "完成" else "取消")
+            }
+        },
+        dismissButton = if (canGoBack) {
+            {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        step = LookStep.HOME
+                        input = ""
+                        failed = false
+                        copied = false
+                    },
+                ) { Text("返回") }
+            }
+        } else null,
     )
 }

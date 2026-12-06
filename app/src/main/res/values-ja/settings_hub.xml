@@ -26,4 +26,19 @@
     <string name="privacy_local_ok">警告なし</string>
     <string name="privacy_local_attention">%1$d 件を確認</string>
     <string name="privacy_about_check">検査の接続先</string>
+    <string name="privacy_external_title">システムブラウザで再確認</string>
+    <string name="privacy_external_route_scope">サイトにはブラウザの出口 IP が見えます。ブラウザは別の経路を使う場合があります。</string>
+    <string name="privacy_fix_block_stun">UDP STUN ブロックを有効にする</string>
+    <string name="privacy_fix_ipv4_only">IPv4 のみに切り替える</string>
+    <string name="privacy_recheck_section">この項目のみ再測定</string>
+    <string name="privacy_run_section">この項目を検査</string>
+    <string name="privacy_ip_cross_family_mismatch">IPv4 と IPv6 の出口地域が異なります。IPv6 経路を確認するか IPv4 のみに切り替えてください。</string>
+    <string name="privacy_webrtc_unmatched_host">対応するプロキシ出口ファミリーがない公開 host アドレスが検出されました。</string>
+    <string name="privacy_download_running">ダウンロード速度を測定中…</string>
+    <string name="privacy_link_ip_test">IP と出口の確認</string>
+    <string name="dns_transport_custom_note">プロトコルはカスタム DNS の URL スキームに従います</string>
+    <string name="dns_fake_ip_requires_ipv4">IPv4 を有効にする必要があります</string>
+    <string name="dns_probe_tap_apply">到達可能なリゾルバをタップして適用</string>
+    <string name="settings_delete_confirm_title">この項目を削除しますか？</string>
+    <string name="settings_delete_confirm_body">「%1$s」を端末から削除します。</string>
 </resources>

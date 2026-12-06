@@ -387,15 +387,19 @@ class CoreApi(private val context: Context) {
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
                     startedAt = value.text("start").take(40),
-                    hasMeasuredCounters = listOf("upload", "download").all { key ->
-                        when (val count = value.opt(key)) { is Int -> count >= 0; is Long -> count >= 0L; else -> false }
-                    },
+                    hasMeasuredCounters = isNonNegativeLong(value.opt("upload")) && isNonNegativeLong(value.opt("download")),
                     observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
                     observedRule = value.text("rule").take(40),
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
                 json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
+        }
+
+        private fun isNonNegativeLong(value: Any?): Boolean = when (value) {
+            is Int -> value >= 0
+            is Long -> value >= 0L
+            else -> false
         }
 
         private const val MAX_CONNECTIONS = 500

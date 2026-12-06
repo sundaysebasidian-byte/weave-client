@@ -28,4 +28,19 @@
     <string name="privacy_local_ok">Keine Warnungen</string>
     <string name="privacy_local_attention">%1$d prüfen</string>
     <string name="privacy_about_check">Was der Test kontaktiert</string>
+    <string name="privacy_external_title">Im Systembrowser prüfen</string>
+    <string name="privacy_external_route_scope">Die Website kann die Ausgangs-IP des Browsers sehen. Der Browser kann eine andere Route verwenden.</string>
+    <string name="privacy_fix_block_stun">UDP-STUN-Blockierung aktivieren</string>
+    <string name="privacy_fix_ipv4_only">Auf Nur IPv4 wechseln</string>
+    <string name="privacy_recheck_section">Diesen Bereich erneut prüfen</string>
+    <string name="privacy_run_section">Diesen Test starten</string>
+    <string name="privacy_ip_cross_family_mismatch">IPv4- und IPv6-Ausgänge zeigen verschiedene Regionen; IPv6 prüfen oder auf Nur IPv4 wechseln.</string>
+    <string name="privacy_webrtc_unmatched_host">Öffentliche Host-Adresse ohne passenden Proxy-Ausgang derselben Protokollfamilie.</string>
+    <string name="privacy_download_running">Download-Stichprobe wird gemessen…</string>
+    <string name="privacy_link_ip_test">IP- &amp; Ausgangsprüfung</string>
+    <string name="dns_transport_custom_note">Das Protokoll richtet sich nach dem Schema jeder eigenen DNS-URL</string>
+    <string name="dns_fake_ip_requires_ipv4">Erfordert aktiviertes IPv4</string>
+    <string name="dns_probe_tap_apply">Erreichbaren Resolver zum Übernehmen antippen</string>
+    <string name="settings_delete_confirm_title">Dieses Element löschen?</string>
+    <string name="settings_delete_confirm_body">Dadurch wird „%1$s“ lokal entfernt.</string>
 </resources>

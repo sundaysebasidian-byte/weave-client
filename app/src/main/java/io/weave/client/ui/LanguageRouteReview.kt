@@ -1,18 +1,24 @@
 package io.weave.client.ui
 
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 internal fun routeReviewCopy(source: String, tag: String): String? =
     routeReviewRows[source]?.get(reviewLocaleColumn(tag))
 
-internal fun reviewLocaleColumn(tag: String): Int {
-    val variant = Locale.forLanguageTag(tag)
-    return when (variant.language) {
-        "zh" -> if (variant.script == "Hant" || variant.country in setOf("TW", "HK", "MO")) 1 else 0
-        "ja" -> 3; "fr" -> 4; "de" -> 5; "es" -> 6; "ko" -> 7; "ar" -> 8; "hi" -> 9; "ru" -> 10
-        else -> 2
+private val reviewLocaleColumns = ConcurrentHashMap<String, Int>(16)
+
+internal fun reviewLocaleColumn(tag: String): Int =
+    reviewLocaleColumns[tag] ?: run {
+        val variant = Locale.forLanguageTag(tag)
+        val column = when (variant.language) {
+            "zh" -> if (variant.script == "Hant" || variant.country in setOf("TW", "HK", "MO")) 1 else 0
+            "ja" -> 3; "fr" -> 4; "de" -> 5; "es" -> 6; "ko" -> 7; "ar" -> 8; "hi" -> 9; "ru" -> 10
+            else -> 2
+        }
+        if (reviewLocaleColumns.size < 64) reviewLocaleColumns[tag] = column
+        column
     }
-}
 
 private val routeReviewRows by lazy {
     """

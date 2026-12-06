@@ -28,6 +28,7 @@ internal data class WebRtcCrossCheck(
     val exit: Set<String> = emptySet(),
     val reflected: Set<String> = emptySet(),
     val exposedHosts: Set<String> = emptySet(),
+    val unmatchedHosts: Set<String> = emptySet(),
 )
 
 internal fun webRtcCrossCheck(
@@ -48,6 +49,7 @@ internal fun webRtcCrossCheck(
     val hosts = publicOf("host")
     fun comparable(address: String) = exit.any { it.isIpv6() == address.isIpv6() }
     val exposed = hosts.filter { comparable(it) && it !in exit }.toSet()
+    val unmatchedHosts = hosts.filter { !comparable(it) }.toSet()
     val verdict = when {
         hosts.isEmpty() && reflected.isEmpty() -> WebRtcVerdict.NO_PUBLIC_CANDIDATE
         exitRunning -> WebRtcVerdict.RUNNING
@@ -58,7 +60,7 @@ internal fun webRtcCrossCheck(
         reflected.isEmpty() -> WebRtcVerdict.NO_PUBLIC_CANDIDATE
         else -> WebRtcVerdict.MATCHES_EXIT
     }
-    return WebRtcCrossCheck(verdict, exit, reflected, exposed)
+    return WebRtcCrossCheck(verdict, exit, reflected, exposed, unmatchedHosts)
 }
 
 private fun String.isIpv6(): Boolean = ':' in this

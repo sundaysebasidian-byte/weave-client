@@ -23,7 +23,14 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
     private val file = File(directory, "$name.xml")
     private val atomicFile = AtomicFile(file)
     init { require(name in STORES) { "Unknown settings store" } }
-    @Volatile private var snapshot: Map<String, Any> = transaction { read() }
+    // Load lazily on first read so write-only `crossProcessPreferences(name).edit()...commit()`
+    // callers skip a redundant file lock and full XML parse before Editor.commit()'s locked read.
+    @Volatile private var loadedSnapshot: Map<String, Any>? = null
+
+    private fun currentSnapshot(): Map<String, Any> {
+        loadedSnapshot?.let { return it }
+        return transaction { loadedSnapshot ?: read().also { loadedSnapshot = it } }
+    }
 
     private fun <T> transaction(block: () -> T): T = ProfileStorage.access(appContext) { synchronized(LOCKS.getOrPut(file.path) { Any() }) {
         check(directory.isDirectory || directory.mkdirs()) { "Settings directory unavailable" }
@@ -107,20 +114,20 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
         }
     }
 
-    override fun getAll(): MutableMap<String, *> = snapshot.let { current ->
+    override fun getAll(): MutableMap<String, *> = currentSnapshot().let { current ->
         current.mapValuesTo(LinkedHashMap(current.size + current.size / 3 + 1)) { (_, value) ->
             if (value is Set<*>) value.toSet() else value
         }
     }
-    override fun contains(key: String) = snapshot.containsKey(key)
-    override fun getString(key: String, defValue: String?) = snapshot[key]?.let { it as String } ?: defValue
+    override fun contains(key: String) = currentSnapshot().containsKey(key)
+    override fun getString(key: String, defValue: String?) = currentSnapshot()[key]?.let { it as String } ?: defValue
     @Suppress("UNCHECKED_CAST")
     override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? =
-        (snapshot[key] as Set<String>?)?.toMutableSet() ?: defValues?.toMutableSet()
-    override fun getInt(key: String, defValue: Int) = snapshot[key]?.let { it as Int } ?: defValue
-    override fun getLong(key: String, defValue: Long) = snapshot[key]?.let { it as Long } ?: defValue
-    override fun getFloat(key: String, defValue: Float) = snapshot[key]?.let { it as Float } ?: defValue
-    override fun getBoolean(key: String, defValue: Boolean) = snapshot[key]?.let { it as Boolean } ?: defValue
+        (currentSnapshot()[key] as Set<String>?)?.toMutableSet() ?: defValues?.toMutableSet()
+    override fun getInt(key: String, defValue: Int) = currentSnapshot()[key]?.let { it as Int } ?: defValue
+    override fun getLong(key: String, defValue: Long) = currentSnapshot()[key]?.let { it as Long } ?: defValue
+    override fun getFloat(key: String, defValue: Float) = currentSnapshot()[key]?.let { it as Float } ?: defValue
+    override fun getBoolean(key: String, defValue: Boolean) = currentSnapshot()[key]?.let { it as Boolean } ?: defValue
     override fun edit(): SharedPreferences.Editor = Editor()
     override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
         throw UnsupportedOperationException("Acquire a fresh snapshot after an IPC update")
@@ -151,7 +158,7 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
             // AtomicFile.openRead has already recovered or cleaned interrupted prior writes.
             // Unchanged values do not need serialization, disk sync or a replacement inode.
             if (dirty || !file.isFile) write(current)
-            snapshot = current
+            loadedSnapshot = current
             changed.clear()
             clear = false
             true

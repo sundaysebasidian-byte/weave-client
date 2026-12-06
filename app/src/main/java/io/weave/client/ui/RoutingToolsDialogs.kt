@@ -244,11 +244,25 @@ internal fun LocalRouteRulesDialog(
                                     fontSize = 11.sp,
                                 )
                             }
+                            var confirmDelete by remember(rule.id) { mutableStateOf(false) }
+                            if (confirmDelete) {
+                                WeaveDialog(
+                                    onDismissRequest = { confirmDelete = false },
+                                    title = { Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.settings_delete_confirm_title), translate = false) },
+                                    text = { Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.settings_delete_confirm_body, rule.value), translate = false) },
+                                    confirmButton = {
+                                        TextButton(onClick = { confirmDelete = false; onDelete(rule.id) }) {
+                                            Text("删除", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    },
+                                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+                                )
+                            }
                             WeaveSwitch(
                                 checked = rule.enabled,
                                 onCheckedChange = { onToggle(rule.id, it) },
                             )
-                            IconButton(onClick = { onDelete(rule.id) }) {
+                            IconButton(onClick = { confirmDelete = true }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = localizedContentDescription("删除规则"))
                             }
                         }

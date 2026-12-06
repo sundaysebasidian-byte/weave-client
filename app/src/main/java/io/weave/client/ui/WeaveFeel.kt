@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.draw.drawWithCache
@@ -325,9 +326,9 @@ internal object WeaveTouch {
 }
 
 /** Observes touches inside this layout without consuming them, for [WeaveTouch]. */
-internal fun Modifier.recordWeaveTouches(): Modifier {
-    val origin = floatArrayOf(0f, 0f)
-    return this
+internal fun Modifier.recordWeaveTouches(): Modifier = composed {
+    val origin = remember { floatArrayOf(0f, 0f) }
+    Modifier
         .onGloballyPositioned {
             val p = it.positionOnScreen()
             origin[0] = p.x

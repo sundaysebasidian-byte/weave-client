@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
@@ -44,13 +45,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.R
 import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.DnsRoutingMode
 import io.weave.client.domain.DnsTransport
@@ -68,12 +73,13 @@ internal fun DnsSettingsDialog(
     onTransportSelected: (DnsTransport) -> Unit,
     onProbeProviders: () -> Unit,
     onFakeIpChanged: (Boolean) -> Unit = {},
+    onCancelProbe: (() -> Unit)? = null,
 ) {
-    var editingCustom by remember { mutableStateOf(false) }
-    var choosingTransport by remember { mutableStateOf(false) }
-    var choosingRouting by remember { mutableStateOf(false) }
-    var showingProbe by remember { mutableStateOf(false) }
-    var endpoint by remember { mutableStateOf(preferences.customDnsEndpoint) }
+    var editingCustom by rememberSaveable { mutableStateOf(false) }
+    var choosingTransport by rememberSaveable { mutableStateOf(false) }
+    var choosingRouting by rememberSaveable { mutableStateOf(false) }
+    var showingProbe by rememberSaveable { mutableStateOf(false) }
+    var endpoint by rememberSaveable { mutableStateOf(preferences.customDnsEndpoint) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val endpointTooLong = endpoint.length > MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT
@@ -88,7 +94,11 @@ internal fun DnsSettingsDialog(
 
     WeaveDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        properties = DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn, dismissOnBackPress = !showingChildPanel, dismissOnClickOutside = !saving),
+        properties = DialogProperties(
+            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+            dismissOnBackPress = !showingChildPanel,
+            dismissOnClickOutside = !saving && !showingChildPanel,
+        ),
         title = {
             Text(
                 when {
@@ -108,7 +118,13 @@ internal fun DnsSettingsDialog(
             when {
                 showingProbe -> DnsProbePanel(
                     state = probeState,
+                    activeProfile = preferences.dnsProfile,
                     onProbe = onProbeProviders,
+                    onCancelProbe = onCancelProbe,
+                    onSelectProfile = { profile ->
+                        onProfileSelected(profile)
+                        onDismiss()
+                    },
                 )
                 choosingTransport -> Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -175,12 +191,35 @@ internal fun DnsSettingsDialog(
                     DnsRuntimePath(preferences)
                     PrivateHostsPreview(preferences.usesFakeIp)
                     WeaveDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Fake-IP", modifier = Modifier.weight(1f), translate = false)
+                    val fakeIpEnabled = preferences.ipv6Mode.ipv4Enabled
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = WeaveUiTokens.minTouchTarget)
+                            .toggleable(
+                                value = preferences.usesFakeIp,
+                                enabled = fakeIpEnabled,
+                                role = Role.Switch,
+                                onValueChange = onFakeIpChanged,
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Fake-IP", translate = false)
+                            if (!fakeIpEnabled) {
+                                Text(
+                                    stringResource(R.string.dns_fake_ip_requires_ipv4),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    translate = false,
+                                )
+                            }
+                        }
                         WeaveSwitch(
                             checked = preferences.usesFakeIp,
-                            enabled = preferences.ipv6Mode.ipv4Enabled,
-                            onCheckedChange = onFakeIpChanged,
+                            enabled = fakeIpEnabled,
+                            onCheckedChange = null,
                         )
                     }
                     DnsProfile.entries.forEach { profile ->
@@ -200,10 +239,15 @@ internal fun DnsSettingsDialog(
                         )
                     }
                     Spacer(Modifier.height(6.dp))
+                    val customProfile = preferences.dnsProfile == DnsProfile.CUSTOM
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { choosingTransport = true }
+                            .heightIn(min = WeaveUiTokens.minTouchTarget)
+                            .then(
+                                if (customProfile) Modifier.alpha(0.62f)
+                                else Modifier.clickable { choosingTransport = true },
+                            )
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -214,8 +258,18 @@ internal fun DnsSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
+                            if (customProfile) {
+                                Text(
+                                    stringResource(R.string.dns_transport_custom_note),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    translate = false,
+                                )
+                            }
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = localizedContentDescription("选择协议"))
+                        if (!customProfile) {
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = localizedContentDescription("选择协议"))
+                        }
                     }
                     WeaveDivider()
                     Row(
@@ -284,7 +338,10 @@ internal fun DnsSettingsDialog(
 @Composable
 private fun DnsProbePanel(
     state: DnsProbeState,
+    activeProfile: DnsProfile,
     onProbe: () -> Unit,
+    onCancelProbe: (() -> Unit)?,
+    onSelectProfile: (DnsProfile) -> Unit,
 ) {
     val copy = rememberAppOwnedCopy()
     Column(
@@ -314,6 +371,11 @@ private fun DnsProbePanel(
             }
             Text(if (state.running) "检测中…" else "检测全部 DNS")
         }
+        if (state.running && onCancelProbe != null) {
+            TextButton(onClick = onCancelProbe, modifier = Modifier.fillMaxWidth()) {
+                Text("取消检测")
+            }
+        }
         state.error?.let {
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -322,19 +384,46 @@ private fun DnsProbePanel(
         val (ordered, slowestMs) = remember(state.results, state.running) {
             dnsProbePanelRows(state.running, state.results)
         }
+        if (!state.running && state.results.values.any { it.available }) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.dns_probe_tap_apply),
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.sp,
+                translate = false,
+            )
+        }
         ResolverHistoryPanel(state)
         ordered.forEach { profile ->
                 val result = state.results[profile]
+                val selectable = !state.running && result?.available == true
                 WeaveDivider()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (selectable) Modifier.clickable(role = Role.Button) { onSelectProfile(profile) }
+                            else Modifier,
+                        )
                         .padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(profile.label, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(profile.label, fontWeight = FontWeight.SemiBold)
+                                if (profile == activeProfile) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                             Text(
                                 result?.detail ?: "尚未检测",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

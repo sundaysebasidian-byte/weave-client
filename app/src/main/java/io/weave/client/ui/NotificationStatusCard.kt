@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material3.*
@@ -13,17 +14,23 @@ import io.weave.client.R
 
 @Composable
 internal fun NotificationStatusCard(enabled: Boolean, onRequest: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassPanel(
+        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.NotificationsNone, contentDescription = null)
-                Text(stringResource(R.string.notification_control_title), style = MaterialTheme.typography.titleSmall)
+                Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.notification_control_title), style = MaterialTheme.typography.titleSmall, translate = false)
             }
-            Text(stringResource(if (enabled) R.string.notification_control_enabled else R.string.notification_control_disabled),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(if (enabled) R.string.notification_control_enabled else R.string.notification_control_disabled),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                translate = false,
+            )
             if (!enabled) TextButton(onClick = onRequest, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.notification_control_action))
+                Text(stringResource(R.string.notification_control_action), translate = false)
             }
         }
     }

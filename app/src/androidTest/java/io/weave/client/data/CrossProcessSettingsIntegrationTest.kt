@@ -26,6 +26,29 @@ class CrossProcessSettingsIntegrationTest {
         fresh.edit().remove("qa_ui").remove("qa_remote").commit()
     }
 
+    @Test fun concurrentFirstReadCannotReplaceAPublishedCommit() {
+        val name = "runtime_settings_v1"
+        val key = "qa_concurrent_first_read"
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            repeat(16) { index ->
+                val prefs = context.crossProcessPreferences(name)
+                val start = CountDownLatch(1)
+                val reader = executor.submit {
+                    start.await()
+                    prefs.getInt(key, -1)
+                }
+                start.countDown()
+                assertTrue(prefs.edit().putInt(key, index).commit())
+                reader.get(5, TimeUnit.SECONDS)
+                assertEquals(index, prefs.getInt(key, -1))
+            }
+        } finally {
+            executor.shutdownNow()
+            context.crossProcessPreferences(name).edit().remove(key).commit()
+        }
+    }
+
     @Test fun reusedEditorDoesNotReplayAlreadyCommittedChanges() = withRemote { remote, replies ->
         val name = "runtime_settings_v1"
         val editor = context.crossProcessPreferences(name).edit().putInt("qa_reused", 1)

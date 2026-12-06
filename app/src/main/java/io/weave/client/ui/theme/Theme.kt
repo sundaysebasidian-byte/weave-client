@@ -355,30 +355,44 @@ fun WeaveTheme(
             palette == WeavePalette.MINIMAL_WHITE_GREEN -> false
         else -> darkTheme
     }
-    val tokens = paletteTokens(palette, resolvedDarkTheme)
+    val tokens = androidx.compose.runtime.remember(palette, resolvedDarkTheme) { paletteTokens(palette, resolvedDarkTheme) }
+    val colorScheme = androidx.compose.runtime.remember(palette, resolvedDarkTheme) {
+        materialColors(
+            tokens = tokens,
+            dark = resolvedDarkTheme,
+            minimalDark = palette.forceDark,
+            minimalLight = palette == WeavePalette.MINIMAL_LIGHT,
+            minimalWhiteGreen = palette == WeavePalette.MINIMAL_WHITE_GREEN,
+            minimalPaper = palette == WeavePalette.MINIMAL_PAPER,
+        )
+    }
     // System bar icons follow the app's palette, not the system theme: a dark palette on a light
     // system would otherwise leave dark icons on a dark canvas.
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
-        androidx.compose.runtime.SideEffect {
+        androidx.compose.runtime.LaunchedEffect(view, resolvedDarkTheme) {
             val window = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
-                .filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return@SideEffect
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return@LaunchedEffect
             androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !resolvedDarkTheme
                 isAppearanceLightNavigationBars = !resolvedDarkTheme
             }
         }
     }
+    val rippleConfig = androidx.compose.runtime.remember(colorScheme.primary) {
+        androidx.compose.material3.RippleConfiguration(
+            color = colorScheme.primary,
+            rippleAlpha = androidx.compose.material.ripple.RippleAlpha(
+                draggedAlpha = 0.10f,
+                focusedAlpha = 0.10f,
+                hoveredAlpha = 0.06f,
+                pressedAlpha = 0.10f,
+            ),
+        )
+    }
     CompositionLocalProvider(LocalWeavePalette provides palette) {
         MaterialTheme(
-            colorScheme = materialColors(
-                tokens = tokens,
-                dark = resolvedDarkTheme,
-                minimalDark = palette.forceDark,
-                minimalLight = palette == WeavePalette.MINIMAL_LIGHT,
-                minimalWhiteGreen = palette == WeavePalette.MINIMAL_WHITE_GREEN,
-                minimalPaper = palette == WeavePalette.MINIMAL_PAPER,
-            ),
+            colorScheme = colorScheme,
             typography = WeaveTypography,
             shapes = WeaveShapes,
             content = {
@@ -387,19 +401,10 @@ fun WeaveTheme(
                 // even when the color scheme itself correctly switches to dark mode.
                 // One press language everywhere: custom clickables get Weave's soft light, and
                 // Material components keep their ripple but in the palette's own ink, quieter.
-                val ink = MaterialTheme.colorScheme.primary
                 CompositionLocalProvider(
-                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalContentColor provides colorScheme.onBackground,
                     androidx.compose.foundation.LocalIndication provides io.weave.client.ui.WeaveIndication,
-                    androidx.compose.material3.LocalRippleConfiguration provides androidx.compose.material3.RippleConfiguration(
-                        color = ink,
-                        rippleAlpha = androidx.compose.material.ripple.RippleAlpha(
-                            draggedAlpha = 0.10f,
-                            focusedAlpha = 0.10f,
-                            hoveredAlpha = 0.06f,
-                            pressedAlpha = 0.10f,
-                        ),
-                    ),
+                    androidx.compose.material3.LocalRippleConfiguration provides rippleConfig,
                     content = content,
                 )
             },

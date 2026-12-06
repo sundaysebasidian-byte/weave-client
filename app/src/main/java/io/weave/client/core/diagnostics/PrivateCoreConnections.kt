@@ -32,10 +32,12 @@ object PrivateCoreConnections {
         }
     }
 
+    private val IPV4_LITERAL = Regex("[0-9]+(\\.[0-9]+){3}")
+
     /** The core's query API returns upstream addresses, not the DNS server's fake-IP mapping. */
     fun resolve(context: Context, hostname: String): Array<InetAddress> {
         val host = URLEncoder.encode(hostname, Charsets.UTF_8.name())
-        val answers = listOf("A" to 1, "AAAA" to 28).map { (type, code) -> runCatching {
+        fun queryFamily(type: String, code: Int): List<InetAddress> = runCatching {
             val reply = request(context, "/dns/query?name=$host&type=$type", 65_536)
             check(reply.getInt("Status") == 0) { "Core DNS query failed" }
             val records = reply.optJSONArray("Answer") ?: return@runCatching emptyList()
@@ -45,10 +47,19 @@ object PrivateCoreConnections {
                 if (record.getInt("type") != code) return@mapNotNull null
                 val literal = record.getString("data")
                 check(literal.length in 2..45 && literal.all { it in "0123456789abcdefABCDEF:." } &&
-                    (if (code == 1) literal.matches(Regex("[0-9]+(\\.[0-9]+){3}")) else ':' in literal)) { "Invalid core DNS address" }
+                    (if (code == 1) IPV4_LITERAL.matches(literal) else ':' in literal)) { "Invalid core DNS address" }
                 InetAddress.getByName(literal)
             }
-        } }.flatMap { it.getOrDefault(emptyList()) } // One usable address family is sufficient.
+        }.getOrDefault(emptyList())
+        // Run AAAA lookup in parallel with A lookup so dual-stack resolution finishes in ~1 RTT.
+        val aaaaResult = java.util.concurrent.atomic.AtomicReference<List<InetAddress>>(emptyList())
+        val aaaaThread = Thread({ aaaaResult.set(queryFamily("AAAA", 28)) }, "Weave core DNS AAAA").apply {
+            isDaemon = true
+            start()
+        }
+        val aRecords = queryFamily("A", 1)
+        runCatching { aaaaThread.join(2_500) }
+        val answers = aRecords + aaaaResult.get() // One usable address family is sufficient.
         check(answers.isNotEmpty()) { "Core DNS returned no addresses" }
         return answers.distinct().toTypedArray()
     }

@@ -33,6 +33,7 @@ class DiagnosticSummaryUiTest {
         running: Boolean,
         dns: PrivacyDnsState = PrivacyDnsState(),
         browser: BrowserPrivacyResult? = null,
+        onRunDnsCheck: (() -> Unit)? = null,
     ) {
         val row = CommonEndpointResult(CommonEndpointProbe.COMMON_ENDPOINTS.first(),
             CommonEndpointState.ATTENTION, null, null, "域名解析失败", EndpointFailure.DNS)
@@ -47,6 +48,7 @@ class DiagnosticSummaryUiTest {
                         progress = if (running) listOf(row) + extraProgress else emptyList()),
                     browserResult = browser, browserProbeRequest = null, browserError = null,
                     onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
+                    onRunDnsCheck = onRunDnsCheck,
                     canCreateBrowserProbe = { false }, browserCheckEnabled = false,
                     onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
                 )
@@ -76,6 +78,17 @@ class DiagnosticSummaryUiTest {
         compose.onNodeWithText("未知").assertIsDisplayed()
         compose.onNodeWithText("0 ICE").assertDoesNotExist()
         capture("privacy-browser-no-candidates.png")
+    }
+
+    @Test fun firstDnsCheckLabelsAndRunsOnlyThatSection() {
+        var dnsRuns = 0
+        show(running = false, onRunDnsCheck = { dnsRuns++ })
+        openTab("DNS")
+        val label = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(io.weave.client.R.string.privacy_run_section)
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText(label))
+        compose.onNodeWithText(label).assertIsEnabled().performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, dnsRuns) }
     }
 
     @Test fun browserCheckIsDisabledWithoutAnEligibleTunnel() {

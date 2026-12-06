@@ -5,6 +5,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -184,226 +191,319 @@ internal fun SettingsScreen(
     onOpenRoutingPresets: () -> Unit = {},
     onGuideConnect: () -> Unit = {},
     onGuideRoutes: () -> Unit = {},
+    reselectRevision: Int = 0,
+    dnsProbeStateProvider: (@Composable () -> DnsProbeState)? = null,
+    lanCredentialsProvider: (@Composable () -> Pair<String, String>?)? = null,
+    lanNodesProvider: (@Composable () -> List<ProxyNode>)? = null,
+    lanGroupsProvider: (@Composable () -> List<CustomProxyGroup>)? = null,
 ) {
-    var showLookExchange by remember { mutableStateOf(false) }
-    var showTaskerStatus by remember { mutableStateOf(false) }
-    var showPalette by remember { mutableStateOf(false) }
-    var showLanguage by remember { mutableStateOf(false) }
+    var showLookExchange by rememberSaveable { mutableStateOf(false) }
+    var showTaskerStatus by rememberSaveable { mutableStateOf(false) }
+    var showPalette by rememberSaveable { mutableStateOf(false) }
+    var showLanguage by rememberSaveable { mutableStateOf(false) }
     val packagedLanguages = LocalPackagedLanguagePicker.current
     val copy = rememberAppOwnedCopy(language)
     val routingPresetLabel = rememberLaneACopy()("路由方案")
-    var showAutomaticStrategy by remember { mutableStateOf(false) }
-    var showStrategyScope by remember { mutableStateOf(false) }
+    var showAutomaticStrategy by rememberSaveable { mutableStateOf(false) }
+    var showStrategyScope by rememberSaveable { mutableStateOf(false) }
     var showDnsSettings by rememberSaveable { mutableStateOf(false) }
-    var showIpv6Mode by remember { mutableStateOf(false) }
-    var showSecurityDetails by remember { mutableStateOf(false) }
-    var showOpenSourceDetails by remember { mutableStateOf(false) }
+    var showIpv6Mode by rememberSaveable { mutableStateOf(false) }
+    var showSecurityDetails by rememberSaveable { mutableStateOf(false) }
+    var showOpenSourceDetails by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
-    var showRoutingDetails by remember { mutableStateOf(false) }
-    var showAutoUpdate by remember { mutableStateOf(false) }
-    var showBootstrapDns by remember { mutableStateOf(false) }
+    var showRoutingDetails by rememberSaveable { mutableStateOf(false) }
+    var showAutoUpdate by rememberSaveable { mutableStateOf(false) }
+    var showBootstrapDns by rememberSaveable { mutableStateOf(false) }
     var showLanProxy by rememberSaveable { mutableStateOf(false) }
-    var showAlwaysOn by remember { mutableStateOf(false) }
+    var showAlwaysOn by rememberSaveable { mutableStateOf(false) }
     // The category page that is open, if any; it survives rotation and tab switches.
     var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     var query by rememberSaveable { mutableStateOf("") }
     val uriHandler = LocalUriHandler.current
     val linkContext = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val lookExchangeLabel = stringResource(R.string.look_exchange)
+    val catConnectionSummary = stringResource(R.string.settings_cat_connection)
+    val catRoutingSummary = stringResource(R.string.settings_cat_routing)
+    val catDiagnosticsSummary = stringResource(R.string.settings_cat_diagnostics)
+    val catAboutSummary = stringResource(R.string.settings_cat_about)
+    val taskerStatusLabel = stringResource(R.string.tasker_status_title)
+    val usageGuideLabel = stringResource(R.string.usage_guide)
     val githubDescription = stringResource(R.string.about_github_description)
     val cannotOpenLink = stringResource(R.string.about_github_unavailable)
-    val sections = listOf(
-        SettingsSection(
-            key = "appearance",
-            title = "外观与语言",
-            entries = listOf(
-                ThemeEntry(
-                    title = "外观",
-                    subtitle = listOf(preferences.weavePalette.group.label, preferences.weavePalette.label)
-                        .joinToString(" · ", transform = copy),
-                    selected = preferences.weavePalette,
-                    onSelect = onPaletteSelected,
-                    onOpen = { showPalette = true },
+    val packagedActive = packagedLanguages?.active
+    val sections = remember(
+        preferences,
+        language,
+        languageFollowsSystem,
+        packagedActive,
+        copy,
+        quickStartReducedMotion,
+        lookExchangeLabel,
+        routingPresetLabel,
+        catConnectionSummary,
+        catRoutingSummary,
+        catDiagnosticsSummary,
+        catAboutSummary,
+        taskerStatusLabel,
+        usageGuideLabel,
+        githubDescription,
+        cannotOpenLink,
+    ) {
+        listOf(
+            SettingsSection(
+                key = "appearance",
+                title = "外观与语言",
+                entries = listOf(
+                    ThemeEntry(
+                        title = "外观",
+                        subtitle = listOf(preferences.weavePalette.group.label, preferences.weavePalette.label)
+                            .joinToString(" · ", transform = copy),
+                        selected = preferences.weavePalette,
+                        onSelect = onPaletteSelected,
+                        onOpen = { showPalette = true },
+                    ),
+                    LinkEntry(Icons.Rounded.SwapVert, lookExchangeLabel, null, keywords = listOf("theme", "palette", "share")) { showLookExchange = true },
+                    LinkEntry(
+                        Icons.Rounded.Language,
+                        "语言",
+                        when (packagedActive) {
+                            null -> if (languageFollowsSystem) "${copy("跟随系统")} · ${language.nativeLabel}" else language.nativeLabel
+                            else -> if (packagedActive.followsSystem) "${copy("跟随系统")} · ${packagedActive.nativeLabel}" else packagedActive.nativeLabel
+                        },
+                        translateSubtitle = false,
+                        keywords = listOf("locale", "language"),
+                    ) { showLanguage = true },
+                    ToggleEntry(Icons.Rounded.AutoAwesome, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
                 ),
-                LinkEntry(Icons.Rounded.SwapVert, stringResource(R.string.look_exchange), null) { showLookExchange = true },
-                LinkEntry(
-                    Icons.Rounded.Language,
-                    "语言",
-                    when (val active = packagedLanguages?.active) {
-                        null -> if (languageFollowsSystem) "${copy("跟随系统")} · ${language.nativeLabel}" else language.nativeLabel
-                        else -> if (active.followsSystem) "${copy("跟随系统")} · ${active.nativeLabel}" else active.nativeLabel
+            ),
+            // The overview tiles open these four directly; the rows appear only in search results.
+            SettingsSection(
+                key = "dns-connection",
+                title = "DNS 与连接",
+                searchOnly = true,
+                entries = listOf(
+                    LinkEntry(
+                        Icons.Rounded.Dns,
+                        "DNS",
+                        preferences.dnsProfile.label,
+                        keywords = listOf("DoH", "DoT", "DoQ", "Fake-IP", "Cloudflare", "AdGuard", "Quad9", "Google", "Ali", "Tencent", "resolver"),
+                    ) { showDnsSettings = true },
+                    LinkEntry(
+                        Icons.Rounded.Speed,
+                        "自动节点策略",
+                        preferences.automaticStrategy.label,
+                        keywords = listOf("url-test", "fallback", "load-balance", "auto", "latency"),
+                    ) {
+                        showAutomaticStrategy = true
                     },
-                ) { showLanguage = true },
-                ToggleEntry(Icons.Rounded.AutoAwesome, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged),
+                    LinkEntry(
+                        Icons.Rounded.Wifi,
+                        "Weave Share",
+                        if (preferences.lanSharing) "已开启" else "未开启",
+                        keywords = listOf("LAN", "Wi-Fi", "hotspot", "SOCKS5", "HTTP", "share", "proxy"),
+                    ) { showLanProxy = true },
+                    LinkEntry(
+                        Icons.Rounded.Sync,
+                        "自动更新订阅",
+                        when (preferences.subscriptionAutoUpdateHours) {
+                            0 -> "未开启"
+                            else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
+                        },
+                        keywords = listOf("subscription", "refresh", "schedule", "Wi-Fi"),
+                    ) { showAutoUpdate = true },
+                ),
             ),
-        ),
-        // The overview tiles open these four directly; the rows appear only in search results.
-        SettingsSection(
-            key = "dns-connection",
-            title = "DNS 与连接",
-            searchOnly = true,
-            entries = listOf(
-                LinkEntry(
-                    Icons.Rounded.Dns,
-                    "DNS",
-                    preferences.dnsProfile.label,
-                ) { showDnsSettings = true },
-                LinkEntry(Icons.Rounded.Speed, "自动节点策略", preferences.automaticStrategy.label) {
-                    showAutomaticStrategy = true
-                },
-                LinkEntry(
-                    Icons.Rounded.Wifi,
-                    "Weave Share",
-                    if (preferences.lanSharing) "已开启" else "未开启",
-                ) { showLanProxy = true },
-                LinkEntry(
-                    Icons.Rounded.Sync,
-                    "自动更新订阅",
-                    when (preferences.subscriptionAutoUpdateHours) {
-                        0 -> "未开启"
-                        else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
+            SettingsSection(
+                key = "protection",
+                title = "安全保护",
+                entries = listOf(
+                    LinkEntry(
+                        Icons.Rounded.Visibility,
+                        "网络与隐私检测",
+                        null,
+                        keywords = listOf("WebRTC", "IP", "DNS", "leak", "speed", "privacy", "browser"),
+                        onClick = onOpenPrivacyObservatory,
+                    ),
+                    LinkEntry(
+                        Icons.Rounded.Bolt,
+                        "Always-on 与断网保护",
+                        if (preferences.reconnectAfterBoot) "已开启" else null,
+                        keywords = listOf("Always-on", "kill-switch", "boot", "reconnect", "lockdown"),
+                    ) { showAlwaysOn = true },
+                    LinkEntry(
+                        Icons.Rounded.Security,
+                        "安全与隐私",
+                        null,
+                        keywords = listOf("Keystore", "AES", "telemetry", "privacy", "security"),
+                    ) { showSecurityDetails = true },
+                    // The caveat shows only while the switch is on, when it actually applies.
+                    ToggleEntry(
+                        Icons.Rounded.Block,
+                        "阻止 UDP STUN",
+                        "降低 WebRTC 暴露风险；可能影响音视频通话",
+                        preferences.blockUdpStun,
+                        onBlockUdpStunChanged,
+                        keywords = listOf("WebRTC", "STUN", "UDP", "leak", "3478"),
+                    ),
+                ),
+            ),
+            SettingsSection(
+                key = "data",
+                title = "数据管理",
+                entries = listOf(
+                    LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
+                    LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
+                ),
+            ),
+            // Less common settings live on their own category pages. Each tile states what is inside
+            // and which of its switches are on, so nothing important is hidden behind the tile.
+            SettingsSection(
+                key = "connection-advanced",
+                title = "连接进阶",
+                icon = Icons.Rounded.Tune,
+                summary = catConnectionSummary,
+                activeTitles = listOfNotNull(
+                    "直连应用绕过 VPN".takeIf { preferences.bypassDirectApps },
+                    "系统 HTTP 代理".takeIf { preferences.systemHttpProxy },
+                ),
+                entries = listOf(
+                    LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label, keywords = listOf("IPv4", "IPv6", "dual-stack", "TUN")) { showIpv6Mode = true },
+                    LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope")) { showStrategyScope = true },
+                    LinkEntry(Icons.Rounded.Dns, "引导 DNS", preferences.bootstrapDns.label, keywords = listOf("bootstrap", "DNS", "DoH", "DoT")) {
+                        showBootstrapDns = true
                     },
-                ) { showAutoUpdate = true },
-            ),
-        ),
-        SettingsSection(
-            key = "protection",
-            title = "安全保护",
-            entries = listOf(
-                LinkEntry(Icons.Rounded.Visibility, "网络与隐私检测", null, onOpenPrivacyObservatory),
-                LinkEntry(Icons.Rounded.Bolt, "Always-on 与断网保护", null) { showAlwaysOn = true },
-                LinkEntry(Icons.Rounded.Security, "安全与隐私", null) { showSecurityDetails = true },
-                // The caveat shows only while the switch is on, when it actually applies.
-                ToggleEntry(
-                    Icons.Rounded.Block, "阻止 UDP STUN", "降低 WebRTC 暴露风险；可能影响音视频通话",
-                    preferences.blockUdpStun, onBlockUdpStunChanged,
+                    ToggleEntry(
+                        Icons.Rounded.Apps, "直连应用绕过 VPN", "选为直连的应用不进入隧道；Always-on 阻断时可能无法联网",
+                        preferences.bypassDirectApps, onBypassDirectAppsChanged,
+                        keywords = listOf("bypass", "split", "direct", "VPN"),
+                    ),
+                    // Port text mirrors MihomoConfigAssembler.MIXED_PORT.
+                    ToggleEntry(
+                        Icons.Rounded.Language, "系统 HTTP 代理", "127.0.0.1:7890，本机其他应用也能访问",
+                        preferences.systemHttpProxy, onSystemHttpProxyChanged,
+                        keywords = listOf("HTTP", "proxy", "7890", "localhost", "127.0.0.1"),
+                    ),
                 ),
             ),
-        ),
-        SettingsSection(
-            key = "data",
-            title = "数据管理",
-            entries = listOf(
-                LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, onOpenBackup),
-                LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, onOpenLanTransfer),
-            ),
-        ),
-        // Less common settings live on their own category pages. Each tile states what is inside
-        // and which of its switches are on, so nothing important is hidden behind the tile.
-        SettingsSection(
-            key = "connection-advanced",
-            title = "连接进阶",
-            icon = Icons.Rounded.Tune,
-            summary = stringResource(R.string.settings_cat_connection),
-            activeTitles = listOfNotNull(
-                "直连应用绕过 VPN".takeIf { preferences.bypassDirectApps },
-                "系统 HTTP 代理".takeIf { preferences.systemHttpProxy },
-            ),
-            entries = listOf(
-                LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label) { showIpv6Mode = true },
-                LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label) { showStrategyScope = true },
-                LinkEntry(Icons.Rounded.Dns, "引导 DNS", preferences.bootstrapDns.label) {
-                    showBootstrapDns = true
-                },
-                ToggleEntry(
-                    Icons.Rounded.Apps, "直连应用绕过 VPN", "选为直连的应用不进入隧道；Always-on 阻断时可能无法联网",
-                    preferences.bypassDirectApps, onBypassDirectAppsChanged,
-                ),
-                // Port text mirrors MihomoConfigAssembler.MIXED_PORT.
-                ToggleEntry(
-                    Icons.Rounded.Language, "系统 HTTP 代理", "127.0.0.1:7890，本机其他应用也能访问",
-                    preferences.systemHttpProxy, onSystemHttpProxyChanged,
+            SettingsSection(
+                key = "routing",
+                title = "路由与规则",
+                icon = Icons.Rounded.Route,
+                summary = catRoutingSummary,
+                activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
+                entries = listOf(
+                    LinkEntry(Icons.Rounded.Tune, "高级路由", null, keywords = listOf("priority", "order", "routing")) { showRoutingDetails = true },
+                    LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, keywords = listOf("YAML", "preset", "profile"), onClick = onOpenRoutingPresets),
+                    ToggleEntry(
+                        Icons.Rounded.Language, "国内智能直连", null,
+                        preferences.domesticDirect, onDomesticDirectChanged,
+                        keywords = listOf("GeoIP", "GeoSite", "CN", "China", "direct"),
+                    ),
+                    LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
+                    LinkEntry(Icons.Rounded.CloudDownload, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
+                    LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
+                    LinkEntry(Icons.Rounded.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
                 ),
             ),
-        ),
-        SettingsSection(
-            key = "routing",
-            title = "路由与规则",
-            icon = Icons.Rounded.Route,
-            summary = stringResource(R.string.settings_cat_routing),
-            activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
-            entries = listOf(
-                LinkEntry(Icons.Rounded.Tune, "高级路由", null) { showRoutingDetails = true },
-                LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, onOpenRoutingPresets),
-                ToggleEntry(
-                    Icons.Rounded.Language, "国内智能直连", null,
-                    preferences.domesticDirect, onDomesticDirectChanged,
+            SettingsSection(
+                key = "diagnostics",
+                title = "诊断",
+                icon = Icons.Rounded.Speed,
+                summary = catDiagnosticsSummary,
+                entries = listOf(
+                    LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active"), onClick = onOpenConnections),
+                    LinkEntry(Icons.Rounded.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
+                    LinkEntry(Icons.Rounded.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
+                    LinkEntry(Icons.Rounded.Settings, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
                 ),
-                LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, onOpenLocalRouteRules),
-                LinkEntry(Icons.Rounded.CloudDownload, "远程规则集", null, onOpenRuleSets),
-                LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, onOpenCustomGroups),
-                LinkEntry(Icons.Rounded.Policy, "离线策略包", null, onOpenPolicyPacks),
             ),
-        ),
-        SettingsSection(
-            key = "diagnostics",
-            title = "诊断",
-            icon = Icons.Rounded.Speed,
-            summary = stringResource(R.string.settings_cat_diagnostics),
-            entries = listOf(
-                LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, onOpenConnections),
-                LinkEntry(Icons.Rounded.Info, "内核日志", null, onOpenLogs),
-                LinkEntry(Icons.Rounded.Lock, "恢复中心", null, onOpenRecoveryCenter),
-                LinkEntry(Icons.Rounded.Settings, stringResource(R.string.tasker_status_title), null) { showTaskerStatus = true },
+            SettingsSection(
+                key = "about",
+                title = "关于",
+                icon = Icons.Rounded.Info,
+                summary = catAboutSummary,
+                entries = listOf(
+                    LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
+                    LinkEntry(Icons.Rounded.Info, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
+                    LinkEntry(Icons.Rounded.CloudDownload, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
+                    LinkEntry(Icons.Rounded.Policy, "Weave ${BuildConfig.VERSION_NAME}", null, keywords = listOf("Mihomo", "GPL", "license", "version", "open-source")) {
+                        showOpenSourceDetails = true
+                    },
+                    LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
+                    LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false, keywords = listOf("GitHub", "source", "repo")) {
+                        try {
+                            uriHandler.openUri("https://github.com/sundaysebasidian-byte/weave-client")
+                        } catch (_: IllegalArgumentException) {
+                            Toast.makeText(linkContext, cannotOpenLink, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ),
             ),
-        ),
-        SettingsSection(
-            key = "about",
-            title = "关于",
-            icon = Icons.Rounded.Info,
-            summary = stringResource(R.string.settings_cat_about),
-            entries = listOf(
-                LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, onOpenQuickStart),
-                LinkEntry(Icons.Rounded.Info, stringResource(R.string.usage_guide), null) { showGuide = true },
-                LinkEntry(Icons.Rounded.CloudDownload, "应用更新", null, onOpenAppUpdates),
-                LinkEntry(Icons.Rounded.Policy, "Weave ${BuildConfig.VERSION_NAME}", null) {
-                    showOpenSourceDetails = true
-                },
-                LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, onShowVpnDisclosure),
-                LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription) {
-                    try {
-                        uriHandler.openUri("https://github.com/sundaysebasidian-byte/weave-client")
-                    } catch (_: IllegalArgumentException) {
-                        Toast.makeText(linkContext, cannotOpenLink, Toast.LENGTH_SHORT).show()
-                    }
-                },
-            ),
-        ),
-    )
+        )
+    }
     val releasedCopy = LocalReleasedAppCopy.current
     val stagedCopy = LocalStagedWeaveLocale.current
     val searchTerm = query.trim()
     val searching = searchTerm.isNotEmpty()
     // While searching, every group shows only its matching rows, and category pages open flat so
-    // a match is never hidden behind a tile.
-    val shown = if (searching) {
-        sections.mapNotNull { section ->
-            val groupMatches = matchesSettingsCopy(section.title, searchTerm, language, releasedCopy, stagedCopy)
-            (if (groupMatches) section.entries else section.entries.filter { it.matches(searchTerm, language, releasedCopy, stagedCopy) })
-                .takeIf { it.isNotEmpty() }
-                ?.let { section.copy(entries = it, icon = null) }
+    // a match is never hidden behind a tile. Skip synthetic group-title matching on `searchOnly`
+    // buckets so searching "DNS" does not surface unrelated tiles like Weave Share or Auto-update.
+    val shown = remember(sections, searchTerm, language, releasedCopy, stagedCopy) {
+        if (searchTerm.isNotEmpty()) {
+            sections.mapNotNull { section ->
+                val groupMatches = !section.searchOnly && (
+                    matchesSettingsCopy(section.title, searchTerm, language, releasedCopy, stagedCopy) ||
+                        (section.summary != null && section.summary.contains(searchTerm, ignoreCase = true))
+                    )
+                (if (groupMatches) section.entries else section.entries.filter { it.matches(searchTerm, language, releasedCopy, stagedCopy) })
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { section.copy(entries = it, icon = null) }
+            }
+        } else {
+            sections.filter { it.icon == null && !it.searchOnly }
         }
-    } else {
-        sections.filter { it.icon == null && !it.searchOnly }
     }
-    val categories = sections.filter { it.icon != null }
-    val category = categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
-    BackHandler(enabled = category != null) { openCategory = null }
+    val categories = remember(sections) { sections.filter { it.icon != null } }
+    val category = remember(categories, openCategory, searching) {
+        categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
+    }
+    BackHandler(enabled = category != null || searching) {
+        if (searching) {
+            query = ""
+            focusManager.clearFocus()
+        } else {
+            openCategory = null
+        }
+    }
 
-    val listState = rememberSmoothLazyListState()
-    // A newly opened page or the return to the main list starts at its top, not at the old offset.
-    var listedCategory by remember { mutableStateOf(category?.key) }
-    LaunchedEffect(category?.key) {
-        if (listedCategory != category?.key) {
-            listedCategory = category?.key
-            listState.scrollToItem(0)
+    // Separate scroll states keep the main Settings scroll offset intact when drilling into
+    // a category page under "更多" and returning, while every newly opened category starts at top.
+    val mainListState = rememberSmoothLazyListState()
+    val categoryListState = key(category?.key) { rememberSmoothLazyListState() }
+    val activeListState = if (category != null) categoryListState else mainListState
+    var handledReselect by remember { mutableIntStateOf(reselectRevision) }
+    LaunchedEffect(reselectRevision) {
+        if (reselectRevision != handledReselect) {
+            handledReselect = reselectRevision
+            openCategory = null
+            query = ""
+            focusManager.clearFocus()
+            mainListState.animateScrollToItem(0)
+        }
+    }
+    LaunchedEffect(mainListState, searching) {
+        if (!searching) return@LaunchedEffect
+        snapshotFlow { mainListState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) focusManager.clearFocus()
         }
     }
     LazyColumn(
-        state = listState,
+        state = activeListState,
         modifier = Modifier
-            .weaveScrollRefreshRate(listState)
-            .weaveCompactTitle(category?.title ?: "设置", listState)
+            .weaveScrollRefreshRate(activeListState)
+            .weaveCompactTitle(category?.title ?: "设置", activeListState)
             .testTag("settings-list")
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
@@ -414,15 +514,15 @@ internal fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
     ) {
         if (category != null) {
-            entranceItem("settings", "category-${category.key}", 0) {
+            entranceItem("settings", "category-${category.key}", 0, contentType = "settings-category-header") {
                 SettingsCategoryHeader(category) { openCategory = null }
             }
-            entranceItem("settings", "category-${category.key}-rows", 1) {
+            entranceItem("settings", "category-${category.key}-rows", 1, contentType = "settings-group") {
                 SettingsGroup { SettingEntries(category.entries) }
             }
             return@LazyColumn
         }
-        entranceItem("settings", "header", 0) {
+        entranceItem("settings", "header", 0, contentType = "settings-header") {
             Column(modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 12.dp)) {
                 Text(
                     "设置",
@@ -437,9 +537,9 @@ internal fun SettingsScreen(
             }
         }
         if (!searching) {
-            entranceItem("settings", "overview", 1) {
-                SettingsOverviewCard(
-                    tiles = listOf(
+            entranceItem("settings", "overview", 1, contentType = "settings-overview") {
+                val quickTiles = remember(preferences, copy) {
+                    listOf(
                         SettingsQuickTile(Icons.Rounded.Dns, "DNS", copy(preferences.dnsProfile.label), active = true) {
                             showDnsSettings = true
                         },
@@ -459,29 +559,32 @@ internal fun SettingsScreen(
                             ),
                             active = preferences.subscriptionAutoUpdateHours != 0,
                         ) { showAutoUpdate = true },
-                    ),
+                    )
+                }
+                SettingsOverviewCard(
+                    tiles = quickTiles,
                     onOpenGuide = { showGuide = true },
                     onOpenPrivacy = onOpenPrivacyObservatory,
                 )
             }
         }
         shown.forEachIndexed { index, section ->
-            entranceItem("settings", section.key, index + 2) {
-                SettingsGroup(title = section.title) { SettingEntries(section.entries) }
+            entranceItem("settings", section.key, index + 2, contentType = "settings-group") {
+                SettingsGroup(title = section.title) { SettingEntries(section.entries, forceShowToggleSubtitles = searching) }
             }
         }
         if (!searching) {
-            entranceItem("settings", "categories", shown.size + 2) {
+            entranceItem("settings", "categories", shown.size + 2, contentType = "settings-categories") {
                 SettingsCategoryGrid(categories) { openCategory = it }
             }
-            entranceItem("settings", "notifications", shown.size + 3) {
+            entranceItem("settings", "notifications", shown.size + 3, contentType = "settings-notifications") {
                 Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                     NotificationStatusCard(notificationsEnabled, onRequestNotifications)
                 }
             }
         }
         if (shown.isEmpty()) {
-            item(key = "no-match") {
+            item(key = "no-match", contentType = "settings-no-match") {
                 WeaveStateBlock(
                     title = "没有匹配的设置",
                     modifier = Modifier.testTag("settings-no-match").semantics { liveRegion = LiveRegionMode.Polite },
@@ -655,15 +758,18 @@ internal fun SettingsScreen(
         )
     }
     if (showLanProxy) {
+        val activeLanCredentials = lanCredentialsProvider?.invoke() ?: lanCredentials
+        val activeLanNodes = lanNodesProvider?.invoke() ?: lanNodes
+        val activeLanGroups = lanGroupsProvider?.invoke() ?: lanGroups
         DisposableEffect(Unit) { onDispose(onHideLanCredentials) }
         LanProxySharingDialog(
             enabled = preferences.lanSharing,
-            credentials = lanCredentials,
+            credentials = activeLanCredentials,
             onToggle = onLanSharingChanged,
             onReveal = onRevealLanCredentials,
             onHideCredentials = onHideLanCredentials,
-            nodes = lanNodes,
-            groups = lanGroups,
+            nodes = activeLanNodes,
+            groups = activeLanGroups,
             onDismiss = { showLanProxy = false },
         )
     }
@@ -672,11 +778,24 @@ internal fun SettingsScreen(
             onDismissRequest = { showAlwaysOn = false },
             title = { Text("Always-on 与断网保护") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text("在 Android 的 VPN 设置中选择 Weave 和始终开启。可同时启用无 VPN 时阻止连接。")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = WeaveUiTokens.minTouchTarget)
+                            .toggleable(
+                                value = preferences.reconnectAfterBoot,
+                                role = Role.Switch,
+                                onValueChange = onReconnectAfterBootChanged,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text("重启解锁后尝试重连", modifier = Modifier.weight(1f))
-                        WeaveSwitch(checked = preferences.reconnectAfterBoot, onCheckedChange = onReconnectAfterBootChanged)
+                        WeaveSwitch(checked = preferences.reconnectAfterBoot, onCheckedChange = null)
                     }
                     Text("系统没有始终开启选项时，可尝试恢复上次连接。手动断开后不会恢复。系统限制重连时，也不会阻止其他网络流量。")
                 }
@@ -686,10 +805,11 @@ internal fun SettingsScreen(
         )
     }
     if (showDnsSettings) {
+        val activeDnsProbeState = dnsProbeStateProvider?.invoke() ?: dnsProbeState
         DisposableEffect(Unit) { onDispose { onCancelDnsProbe() } }
         DnsSettingsDialog(
             preferences = preferences,
-            probeState = dnsProbeState,
+            probeState = activeDnsProbeState,
             onDismiss = { showDnsSettings = false },
             onProfileSelected = onDnsProfileSelected,
             onRoutingModeSelected = onDnsRoutingModeSelected,
@@ -697,6 +817,7 @@ internal fun SettingsScreen(
             onTransportSelected = onDnsTransportSelected,
             onProbeProviders = onProbeDnsProviders,
             onFakeIpChanged = onFakeIpChanged,
+            onCancelProbe = onCancelDnsProbe,
         )
     }
     if (showIpv6Mode) {
@@ -735,8 +856,8 @@ internal fun SettingsScreen(
     if (showGuide) {
         UsageGuideDialog(
             onDismiss = { showGuide = false },
-            onConnect = { showGuide = false; onGuideConnect() },
-            onRoutes = { showGuide = false; onGuideRoutes() },
+            onConnect = { showGuide = false; openCategory = null; onGuideConnect() },
+            onRoutes = { showGuide = false; openCategory = null; onGuideRoutes() },
             onPrivacy = { showGuide = false; onOpenPrivacyObservatory() },
             onShare = { showGuide = false; showLanProxy = true },
             onDns = { showGuide = false; showDnsSettings = true },
@@ -790,15 +911,17 @@ internal fun matchesSettingsCopy(
 private sealed interface SettingEntry {
     val title: String
     val subtitle: String?
+    val keywords: List<String> get() = emptyList()
 
-    /** Matches the localized words people read as well as the Chinese source, ignoring case. */
+    /** Matches the localized words people read as well as the Chinese source and technical keywords, ignoring case. */
     fun matches(
         query: String,
         language: WeaveLanguage,
         released: ReleasedAppCopy?,
         staged: StagedComposeLocale?,
     ): Boolean = matchesSettingsCopy(title, query, language, released, staged) ||
-        (subtitle != null && matchesSettingsCopy(subtitle!!, query, language, released, staged))
+        (subtitle != null && matchesSettingsCopy(subtitle!!, query, language, released, staged)) ||
+        keywords.any { it.contains(query, ignoreCase = true) }
 }
 
 private val SettingEntry.rowIcon: ImageVector?
@@ -812,6 +935,8 @@ private data class LinkEntry(
     val icon: ImageVector,
     override val title: String,
     override val subtitle: String?,
+    val translateSubtitle: Boolean = true,
+    override val keywords: List<String> = emptyList(),
     val onClick: () -> Unit,
 ) : SettingEntry
 
@@ -822,6 +947,7 @@ private data class ToggleEntry(
     override val subtitle: String?,
     val checked: Boolean,
     val onCheckedChange: (Boolean) -> Unit,
+    override val keywords: List<String> = emptyList(),
 ) : SettingEntry
 
 private data class ThemeEntry(
@@ -831,6 +957,8 @@ private data class ThemeEntry(
     val onSelect: (WeavePalette) -> Unit,
     val onOpen: () -> Unit,
 ) : SettingEntry {
+    override val keywords: List<String> = listOf("theme", "dark", "light", "palette", "color")
+
     override fun matches(
         query: String,
         language: WeaveLanguage,
@@ -854,12 +982,12 @@ private data class SettingsSection(
 )
 
 @Composable
-private fun ColumnScope.SettingEntries(entries: List<SettingEntry>) {
+private fun ColumnScope.SettingEntries(entries: List<SettingEntry>, forceShowToggleSubtitles: Boolean = false) {
     entries.forEachIndexed { index, entry ->
         if (index > 0) WeaveDivider()
         when (entry) {
-            is LinkEntry -> LinkSetting(entry.icon, entry.title, entry.subtitle, entry.onClick)
-            is ToggleEntry -> ToggleSetting(entry.icon, entry.title, entry.subtitle, entry.checked, entry.onCheckedChange)
+            is LinkEntry -> LinkSetting(entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle, onClick = entry.onClick)
+            is ToggleEntry -> ToggleSetting(entry.icon, entry.title, entry.subtitle, entry.checked, entry.onCheckedChange, forceShowSubtitle = forceShowToggleSubtitles)
             is ThemeEntry -> ThemeSetting(entry)
         }
     }
@@ -870,7 +998,13 @@ private fun ColumnScope.SettingEntries(entries: List<SettingEntry>) {
 private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val language = LocalWeaveLanguage.current
-    val placeholder = resolveAppOwnedCopy("搜索设置", language, staged = null, released = LocalReleasedAppCopy.current)
+    val focusManager = LocalFocusManager.current
+    val placeholder = resolveAppOwnedCopy(
+        "搜索设置",
+        language,
+        staged = LocalStagedWeaveLocale.current,
+        released = LocalReleasedAppCopy.current,
+    )
     var focused by remember { mutableStateOf(false) }
     val container by androidx.compose.animation.animateColorAsState(
         if (focused) scheme.surface else scheme.surfaceVariant,
@@ -886,6 +1020,8 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
         modifier = Modifier
@@ -935,18 +1071,40 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
 private fun ThemeSetting(entry: ThemeEntry) {
     val scheme = MaterialTheme.colorScheme
     val language = LocalWeaveLanguage.current
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    LaunchedEffect(entry.selected) {
+        val index = WeavePalette.entries.indexOf(entry.selected)
+        if (index > 0) {
+            val targetPx = with(density) { (index * 54).dp.roundToPx() }
+            if (scrollState.maxValue > 0 && (targetPx < scrollState.value || targetPx > scrollState.value + 160)) {
+                scrollState.animateScrollTo(targetPx.coerceAtMost(scrollState.maxValue))
+            }
+        }
+    }
     Column {
-        LinkSetting(Icons.Rounded.AutoAwesome, entry.title, entry.subtitle, entry.onOpen)
+        LinkSetting(Icons.Rounded.AutoAwesome, entry.title, entry.subtitle, translateSubtitle = false, onClick = entry.onOpen)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(scrollState)
                 // 48dp targets around the 42dp swatches; offsets keep the circles aligned with the title.
                 .padding(start = WeaveUiTokens.rowHorizontal + 41.dp, end = WeaveUiTokens.rowHorizontal, bottom = 11.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            WeavePalette.entries.forEach { palette ->
+            val minimalCount = MinimalPalettes.size
+            WeavePalette.entries.forEachIndexed { index, palette ->
+                if (index == minimalCount) {
+                    Box(
+                        Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(scheme.outlineVariant.copy(alpha = 0.6f)),
+                    )
+                }
                 val selected = palette == entry.selected
                 val ring by androidx.compose.animation.core.animateFloatAsState(
                     if (selected) 1f else 0f,
@@ -954,12 +1112,13 @@ private fun ThemeSetting(entry: ThemeEntry) {
                     label = "swatch-ring",
                 )
                 val (paper, ink) = swatchPair(palette)
+                val swatchLabel = remember(palette, language) { localizeWeaveText(palette.label, language) }
                 Box(
                     modifier = Modifier
                         .size(WeaveUiTokens.minTouchTarget)
                         .clip(CircleShape)
                         .selectable(selected = selected, role = Role.RadioButton) { entry.onSelect(palette) }
-                        .semantics { contentDescription = localizeWeaveText(palette.label, language) }
+                        .semantics { contentDescription = swatchLabel }
                         .testTag("settings-swatch-${palette.name}"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1023,7 +1182,7 @@ private fun SettingsGroup(
 @Composable
 private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit) {
     Column(
-        modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 4.dp),
+        modifier = Modifier.padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         IconButton(
@@ -1175,22 +1334,44 @@ private fun SettingsOverviewCard(
                     if (row.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = onOpenPrivacy,
-                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
-                ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val stackActions = LocalDensity.current.fontScale >= 1.5f
+            if (stackActions) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onOpenPrivacy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onOpenGuide,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                androidx.compose.material3.FilledTonalButton(
-                    onClick = onOpenGuide,
-                    modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = onOpenPrivacy,
+                        modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onOpenGuide,
+                        modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -1201,9 +1382,12 @@ private fun SettingsOverviewCard(
 private fun SettingsQuickTileView(tile: SettingsQuickTile, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val ink = if (tile.active) scheme.primary else scheme.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
     androidx.compose.material3.Surface(
         onClick = tile.onClick,
+        interactionSource = interaction,
         modifier = modifier
+            .pressScale(interaction)
             .heightIn(min = 72.dp)
             .semantics(mergeDescendants = true) {}
             .testTag("settings-quick-${tile.icon.name}"),
@@ -1259,6 +1443,7 @@ internal fun LinkSetting(
     icon: ImageVector,
     title: String,
     subtitle: String?,
+    translateSubtitle: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1298,6 +1483,7 @@ internal fun LinkSetting(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
+                        translate = translateSubtitle,
                     )
                 },
             ) { measurables, constraints ->
@@ -1343,6 +1529,7 @@ private fun ToggleSetting(
     subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    forceShowSubtitle: Boolean = false,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // The whole row is one switch target, so TalkBack announces a single control and the
@@ -1366,7 +1553,7 @@ private fun ToggleSetting(
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f).animateContentSize(WeaveMotion.quick())) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (checked && subtitle != null) {
+            if ((checked || forceShowSubtitle) && subtitle != null) {
                 Text(
                     subtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1519,30 +1706,7 @@ private fun AppearanceOptionRow(
 
 @Composable
 private fun PaletteSwatch(palette: WeavePalette) {
-    val colors = when (palette) {
-        WeavePalette.MINIMAL_PAPER -> listOf(Color(0xFF171717), Color(0xFFF0F0F0), Color.White)
-        WeavePalette.MINIMAL_LIGHT -> listOf(
-            Color(0xFF1D252D), Color(0xFFDCE7EE), Color(0xFFF4F6F8),
-        )
-        WeavePalette.MINIMAL_DARK -> listOf(
-            Color(0xFFF1F3F6), Color(0xFFC5DCEB), Color(0xFF0B0E13),
-        )
-        WeavePalette.MINIMAL_WHITE_GREEN -> listOf(
-            Color(0xFF151813), Color(0xFF2C6E16), Color.White,
-        )
-        WeavePalette.IMPRESSION_SUNRISE -> listOf(
-            Color(0xFF3E5875), Color(0xFFA0BAB1), Color(0xFFDF9A7D),
-        )
-        WeavePalette.WATER_LILIES -> listOf(
-            Color(0xFF405D6B), Color(0xFF97BDB5), Color(0xFFAAA1C3),
-        )
-        WeavePalette.POPPY_FIELD -> listOf(
-            Color(0xFF5A5260), Color(0xFFAAB8A0), Color(0xFFD88970),
-        )
-        WeavePalette.TWILIGHT_GARDEN -> listOf(
-            Color(0xFF3C456E), Color(0xFF9CAFC0), Color(0xFFD8947C),
-        )
-    }
+    val colors = PaletteSwatchColors.getValue(palette)
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         colors.forEach { color ->
             Box(
@@ -1554,6 +1718,17 @@ private fun PaletteSwatch(palette: WeavePalette) {
         }
     }
 }
+
+private val PaletteSwatchColors: Map<WeavePalette, List<Color>> = mapOf(
+    WeavePalette.MINIMAL_PAPER to listOf(Color(0xFF171717), Color(0xFFF0F0F0), Color.White),
+    WeavePalette.MINIMAL_LIGHT to listOf(Color(0xFF1D252D), Color(0xFFDCE7EE), Color(0xFFF4F6F8)),
+    WeavePalette.MINIMAL_DARK to listOf(Color(0xFFF1F3F6), Color(0xFFC5DCEB), Color(0xFF0B0E13)),
+    WeavePalette.MINIMAL_WHITE_GREEN to listOf(Color(0xFF151813), Color(0xFF2C6E16), Color.White),
+    WeavePalette.IMPRESSION_SUNRISE to listOf(Color(0xFF3E5875), Color(0xFFA0BAB1), Color(0xFFDF9A7D)),
+    WeavePalette.WATER_LILIES to listOf(Color(0xFF405D6B), Color(0xFF97BDB5), Color(0xFFAAA1C3)),
+    WeavePalette.POPPY_FIELD to listOf(Color(0xFF5A5260), Color(0xFFAAB8A0), Color(0xFFD88970)),
+    WeavePalette.TWILIGHT_GARDEN to listOf(Color(0xFF3C456E), Color(0xFF9CAFC0), Color(0xFFD8947C)),
+)
 
 private val MinimalPalettes: List<WeavePalette> by lazy { WeavePalette.entries.filter { it.group == WeaveAppearanceGroup.MINIMAL } }
 private val ArtPalettes: List<WeavePalette> by lazy { WeavePalette.entries.filter { it.group == WeaveAppearanceGroup.ART } }

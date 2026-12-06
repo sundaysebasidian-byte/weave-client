@@ -72,7 +72,8 @@ grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
 
 for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
   staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
-  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically; do
+  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically \
+  concurrentFirstReadCannotReplaceAPublishedCommit; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
 done
 
@@ -151,6 +152,7 @@ quality_cases=(
   io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask
   io.weave.client.ui.ProductGuideUiTest#disabledShareHasInstructionsAndNoPairingSecrets
   io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate
+  io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice

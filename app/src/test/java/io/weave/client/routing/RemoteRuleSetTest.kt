@@ -10,6 +10,14 @@ class RemoteRuleSetTest {
         assertEquals(listOf("+.example.com", ".example.org", "example.net"), entries)
     }
 
+    @Test fun `accepts CR LF and CRLF in one plaintext rule set`() {
+        val body = "# legacy\rExample.com\r\n.example.net\nexample.org\r"
+        assertEquals(
+            listOf("example.com", ".example.net", "example.org"),
+            RuleSetParser.parse(body, RuleSetBehavior.DOMAIN),
+        )
+    }
+
     @Test fun `parses yaml payloads`() {
         val entries = RuleSetParser.parse("payload:\n  - '10.0.0.0/8'\n  - '2001:db8::/32'\n", RuleSetBehavior.IPCIDR)
         assertEquals(listOf("10.0.0.0/8", "2001:db8::/32"), entries)
