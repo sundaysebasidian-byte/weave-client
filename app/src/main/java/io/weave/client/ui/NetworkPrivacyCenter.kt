@@ -134,6 +134,11 @@ internal fun NetworkPrivacyCenterDialog(
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
     systemAlwaysOn: Boolean? = null,
+    renderBrowserProbe: @Composable (
+        () -> Boolean, (WebView) -> Unit, (BrowserPrivacyResult) -> Unit, (String) -> Unit,
+    ) -> Unit = { canStart, onCreated, onResult, onError ->
+        PrivacyProbeWebView(canStart, onCreated, onResult, onError)
+    },
 ) {
     val context = LocalContext.current
     val language = LocalWeaveLanguage.current
@@ -199,15 +204,15 @@ internal fun NetworkPrivacyCenterDialog(
                 // Keep the probe owned by the dialog, outside LazyColumn's recycling lifecycle.
                 if (browserRunning) {
                     key(browserProbeRequest) {
-                        PrivacyProbeWebView(
-                            canStart = canCreateBrowserProbe,
-                            onCreated = { webView = it },
-                            onResult = {
+                        renderBrowserProbe(
+                            canCreateBrowserProbe,
+                            { webView = it },
+                            {
                                 releasePrivacyProbeWebView(webView)
                                 webView = null
                                 onBrowserResult(it)
                             },
-                            onError = {
+                            {
                                 releasePrivacyProbeWebView(webView)
                                 webView = null
                                 onBrowserError(it)
@@ -331,7 +336,11 @@ internal fun NetworkPrivacyCenterDialog(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                                TextButton(onClick = onRunBrowserCheck, enabled = browserCheckEnabled && !running) {
+                                TextButton(
+                                    onClick = onRunBrowserCheck,
+                                    enabled = browserCheckEnabled && !running,
+                                    modifier = Modifier.testTag("diagnostic-retry-browser"),
+                                ) {
                                     Text(l("重新检测"))
                                 }
                             }
@@ -540,7 +549,10 @@ internal fun NetworkPrivacyCenterDialog(
         },
         confirmButton = {
             // While a run is active the button stops it and keeps the dialog and earlier results open.
-            TextButton(onClick = if (running) onCancel else onDismiss) { Text(l(if (running) "取消检测" else "完成")) }
+            TextButton(
+                onClick = if (running) onCancel else onDismiss,
+                modifier = Modifier.testTag("diagnostic-dismiss-or-cancel"),
+            ) { Text(l(if (running) "取消检测" else "完成")) }
         },
     )
 }
