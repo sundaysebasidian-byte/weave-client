@@ -133,6 +133,7 @@ awk '
 quality_cases=(
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
+  io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#stateDistinguishesAlwaysOnFromLockdownAndUnknown
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#notificationOnlyOffersDisconnectForUserControlledConnections
   io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown
