@@ -13,8 +13,8 @@
     <string name="share_traffic_split">デバイス別ダウンロード</string>
     <string name="privacy_coverage">%2$d 項目中 %1$d 項目に最新の結果があります</string>
     <string name="privacy_run_browser">ブラウザを確認</string>
-    <string name="privacy_sites_reachable">到達可能</string>
-    <string name="privacy_sites_unreachable">到達不可</string>
+    <string name="privacy_sites_verified">確認済み</string>
+    <string name="privacy_sites_unverified">未確認</string>
     <string name="guide_quick_start">3 ステップで接続</string>
     <string name="guide_step_import">購読リンク、ファイル、QR コードを読み込みます。</string>
     <string name="guide_step_exit">接続画面で出口を選ぶか、自動のままにします。</string>

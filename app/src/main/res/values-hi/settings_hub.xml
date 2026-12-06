@@ -13,8 +13,8 @@
     <string name="share_traffic_split">डिवाइस के अनुसार डाउनलोड</string>
     <string name="privacy_coverage">%2$d में से %1$d क्षेत्रों के ताज़ा परिणाम हैं</string>
     <string name="privacy_run_browser">ब्राउज़र जाँचें</string>
-    <string name="privacy_sites_reachable">पहुँच योग्य</string>
-    <string name="privacy_sites_unreachable">पहुँच से बाहर</string>
+    <string name="privacy_sites_verified">सत्यापित</string>
+    <string name="privacy_sites_unverified">सत्यापित नहीं</string>
     <string name="guide_quick_start">तीन चरणों में कनेक्ट करें</string>
     <string name="guide_step_import">सदस्यता लिंक, फ़ाइल या QR कोड आयात करें।</string>
     <string name="guide_step_exit">कनेक्शन स्क्रीन पर निकास चुनें, या स्वचालित रहने दें।</string>

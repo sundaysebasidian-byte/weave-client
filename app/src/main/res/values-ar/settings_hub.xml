@@ -13,8 +13,8 @@
     <string name="share_traffic_split">التنزيل حسب الجهاز</string>
     <string name="privacy_coverage">%1$d من %2$d مجالات لها نتائج حديثة</string>
     <string name="privacy_run_browser">فحص المتصفح</string>
-    <string name="privacy_sites_reachable">متاح</string>
-    <string name="privacy_sites_unreachable">غير متاح</string>
+    <string name="privacy_sites_verified">تم التحقق</string>
+    <string name="privacy_sites_unverified">لم يُتحقق منه</string>
     <string name="guide_quick_start">اتصل في ثلاث خطوات</string>
     <string name="guide_step_import">استورد رابط اشتراك أو ملفًا أو رمز QR.</string>
     <string name="guide_step_exit">اختر مخرجًا في شاشة الاتصال، أو اتركه تلقائيًا.</string>

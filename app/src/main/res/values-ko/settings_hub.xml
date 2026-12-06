@@ -13,8 +13,8 @@
     <string name="share_traffic_split">기기별 다운로드</string>
     <string name="privacy_coverage">%2$d개 영역 중 %1$d개에 최신 결과가 있습니다</string>
     <string name="privacy_run_browser">브라우저 점검</string>
-    <string name="privacy_sites_reachable">연결 가능</string>
-    <string name="privacy_sites_unreachable">연결 불가</string>
+    <string name="privacy_sites_verified">확인됨</string>
+    <string name="privacy_sites_unverified">미확인</string>
     <string name="guide_quick_start">세 단계로 연결</string>
     <string name="guide_step_import">구독 링크, 파일 또는 QR 코드를 가져옵니다.</string>
     <string name="guide_step_exit">연결 화면에서 출구를 고르거나 자동으로 둡니다.</string>
