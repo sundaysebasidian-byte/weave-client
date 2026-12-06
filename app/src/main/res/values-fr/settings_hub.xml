@@ -21,10 +21,10 @@
     <string name="guide_dns_setup">Choisissez un profil DNS et un protocole. Testez les résolveurs et gardez le plus rapide qui répond.</string>
     <string name="guide_backup">Exportez une sauvegarde chiffrée avant de changer de téléphone, puis restaurez-la sur le nouvel appareil.</string>
     <string name="privacy_webrtc_host_exposed">WebRTC expose une adresse publique de cet appareil qui n\'est pas la sortie du proxy.</string>
-    <string name="privacy_webrtc_stun_blocked_detail">Le blocage STUN fonctionne : WebRTC n\'a renvoyé aucune adresse publique.</string>
+
     <string name="privacy_webrtc_leak">Fuite possible</string>
     <string name="privacy_webrtc_ok">Correspond à la sortie</string>
-    <string name="privacy_webrtc_stun_blocked">STUN bloqué</string>
+
     <string name="privacy_local_ok">Aucun avertissement</string>
     <string name="privacy_local_attention">%1$d à vérifier</string>
     <string name="privacy_about_check">Ce que le test contacte</string>

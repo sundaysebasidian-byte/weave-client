@@ -21,10 +21,8 @@
     <string name="guide_dns_setup">Выберите профиль и протокол DNS. Проверьте резолверы и оставьте самый быстрый из ответивших.</string>
     <string name="guide_backup">Перед сменой телефона экспортируйте зашифрованную копию и восстановите её на новом устройстве.</string>
     <string name="privacy_webrtc_host_exposed">WebRTC раскрывает публичный адрес этого устройства, который не совпадает с выходом прокси.</string>
-    <string name="privacy_webrtc_stun_blocked_detail">Блокировка STUN работает: WebRTC не вернул публичный адрес.</string>
     <string name="privacy_webrtc_leak">Возможна утечка</string>
     <string name="privacy_webrtc_ok">Совпадает с выходом</string>
-    <string name="privacy_webrtc_stun_blocked">STUN заблокирован</string>
     <string name="privacy_local_ok">Предупреждений нет</string>
     <string name="privacy_local_attention">Проверить: %1$d</string>
     <string name="privacy_about_check">Куда обращается проверка</string>

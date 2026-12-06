@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS 검사는 ipify, ipwho.is, Cloudflare, Google 및 표시된 사이트로 요청을 보냅니다. 각 서비스는 해당 요청의 외부 IP를 볼 수 있습니다. 브라우저 검사는 Cloudflare STUN 서버에 공개 WebRTC 주소를 요청합니다. DNS · example.com.</string>
+    <string name="net_active_disclosure">HTTPS 검사는 ipify, ipwho.is, Cloudflare, Google 및 표시된 사이트로 요청을 보냅니다. 각 서비스는 해당 요청의 외부 IP를 볼 수 있습니다. 브라우저 검사는 기기에서만 실행하며 외부 STUN 서버에 연결하지 않습니다. 결과는 메모리에만 남습니다. DNS · example.com.</string>
     <string name="net_link_snapshot">Android에서 확인한 기본 네트워크</string>
     <string name="net_seen">확인됨</string>
     <string name="net_not_seen">확인되지 않음</string>

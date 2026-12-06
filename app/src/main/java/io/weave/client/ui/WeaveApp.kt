@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.core.vpn.isCurrentTun
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1101,13 +1102,26 @@ fun WeaveApp(
     }
 
     if (showNetworkPrivacyCenter) {
+        val context = LocalContext.current
         val probeRuntime by io.weave.client.core.vpn.VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
         val expectedRevision = probeRuntime.revision
         var browserRevision by remember { mutableStateOf(expectedRevision) }
-        val browserOnCurrentPath = browserRevision == expectedRevision
+        val browserOnCurrentPath = browserRevision == expectedRevision && probeRuntime.isCurrentTun(expectedRevision)
         val expectedBrowserRequest = browserProbeRequest.takeIf { browserOnCurrentPath }
-        LaunchedEffect(expectedRevision) {
-            if (browserRevision != expectedRevision) {
+        fun currentBrowserPath() =
+            io.weave.client.core.vpn.VpnRuntimeState.acceptsEvidence(expectedRevision) &&
+                io.weave.client.core.diagnostics.DiagnosticNetwork.capture(context) != null
+        val noBrowserPath = "网络尚未就绪，请连接并等待恢复后重试"
+        fun startBrowserCheck() {
+            browserPrivacyResult = null
+            browserPrivacyError = null
+            browserRevision = expectedRevision
+            val available = currentBrowserPath()
+            browserProbeRequest = if (available) BrowserProbeRequest() else null
+            if (!available) browserPrivacyError = noBrowserPath
+        }
+        LaunchedEffect(expectedRevision, browserOnCurrentPath) {
+            if (!browserOnCurrentPath) {
                 browserPrivacyResult = null
                 browserPrivacyError = null
                 browserProbeRequest = null
@@ -1124,7 +1138,6 @@ fun WeaveApp(
             diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
-            stunBlocked = networkPreferences.blockUdpStun,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
             onCancel = { viewModel.clearIpQualityState(); browserProbeRequest = null },
             downloadState = downloadState,
@@ -1137,19 +1150,12 @@ fun WeaveApp(
             browserProbeRequest = expectedBrowserRequest,
             browserError = browserPrivacyError.takeIf { browserOnCurrentPath },
             onRunFullCheck = {
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                // Without the tunnel the WebView would report the bare network as if it were the VPN path.
-                browserProbeRequest = BrowserProbeRequest().takeIf {
-                    diagnosticDashboard.connectionState == io.weave.client.domain.ConnectionState.CONNECTED
-                }
+                startBrowserCheck()
                 viewModel.runIpQualityProbe()
             },
-            onRunBrowserCheck = {
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                browserProbeRequest = BrowserProbeRequest()
-            },
+            onRunBrowserCheck = ::startBrowserCheck,
+            canCreateBrowserProbe = ::currentBrowserPath,
+            browserCheckEnabled = browserOnCurrentPath,
             onBrowserResult = {
                 if (expectedBrowserRequest?.canPublish(
                         browserProbeRequest,
@@ -1157,8 +1163,14 @@ fun WeaveApp(
                         io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
                     ) == true
                 ) {
-                    browserPrivacyError = null
-                    browserPrivacyResult = it
+                    if (currentBrowserPath()) {
+                        browserPrivacyError = null
+                        browserPrivacyResult = it
+                    } else {
+                        browserProbeRequest = null
+                        browserPrivacyResult = null
+                        browserPrivacyError = noBrowserPath
+                    }
                 }
             },
             onBrowserError = {
@@ -1168,8 +1180,9 @@ fun WeaveApp(
                         io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
                     ) == true
                 ) {
+                    browserProbeRequest = null
                     browserPrivacyResult = null
-                    browserPrivacyError = it
+                    browserPrivacyError = if (currentBrowserPath()) it else noBrowserPath
                 }
             },
             onDismiss = {

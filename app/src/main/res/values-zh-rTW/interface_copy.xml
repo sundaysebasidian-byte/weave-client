@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">僅檢測應用程式內 WebView，不代表 Chrome 或其他應用程式的隱私狀態。</string>
     <string name="privacy_external_browser">WebView 不能代表 Chrome、Firefox 的擴充功能、Secure DNS 或 WebRTC 策略。以下頁面將由系統瀏覽器開啟。</string>
-    <string name="privacy_local_probe">向 Cloudflare 的 STUN 伺服器查詢 WebRTC 公網位址，並與出口比對。結果只在記憶體中顯示。</string>
+    <string name="privacy_local_probe">瀏覽器檢測僅在本機進行，不連線至外部 STUN 伺服器。結果只保留在記憶體中。</string>
     <string name="privacy_no_candidates">未取得 WebRTC 候選位址，無法判斷是否洩漏。</string>
     <string name="privacy_route_retest">結果僅代表檢測當時的出口；切換節點或網路後請重測。更新期間保留上次結果，不代表本次成功。</string>
     <string name="privacy_site_prompt">執行完整檢測後測試 X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook 與 Disney+ 的目前出口連通性。</string>

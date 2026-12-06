@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">يتصل فحص HTTPS بخدمات ipify وipwho.is وCloudflare وGoogle والمواقع المذكورة. يرى كل موقع عنوان الخروج لطلبه. يسأل فحص المتصفح خادم STUN التابع لـ Cloudflare عن عنوان WebRTC العام. DNS · example.com.</string>
+    <string name="net_active_disclosure">يتصل فحص HTTPS بخدمات ipify وipwho.is وCloudflare وGoogle والمواقع المذكورة. يرى كل موقع عنوان الخروج لطلبه. فحص المتصفح محلي ولا يتصل بخادم STUN خارجي. تبقى النتائج في الذاكرة. DNS · example.com.</string>
     <string name="net_link_snapshot">الشبكة الافتراضية التي يراها Android</string>
     <string name="net_seen">تم رصده</string>
     <string name="net_not_seen">لم يُرصد</string>

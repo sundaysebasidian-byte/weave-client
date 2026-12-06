@@ -123,6 +123,8 @@ internal fun NetworkPrivacyCenterDialog(
     browserError: String?,
     onRunFullCheck: () -> Unit,
     onRunBrowserCheck: () -> Unit,
+    canCreateBrowserProbe: () -> Boolean,
+    browserCheckEnabled: Boolean,
     onBrowserResult: (BrowserPrivacyResult) -> Unit,
     onBrowserError: (String) -> Unit,
     onOpenVpnSettings: () -> Unit,
@@ -132,7 +134,6 @@ internal fun NetworkPrivacyCenterDialog(
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
     systemAlwaysOn: Boolean? = null,
-    stunBlocked: Boolean = false,
 ) {
     val context = LocalContext.current
     val language = LocalWeaveLanguage.current
@@ -150,9 +151,8 @@ internal fun NetworkPrivacyCenterDialog(
     val webRtc = webRtcCrossCheck(
         result = browserResult?.takeIf { browserError == null },
         browserRunning = browserRunning,
-        exitAddresses = listOf(ipQualityState.report?.ipv4, ipQualityState.report?.ipv6, ipQualityState.report?.metadata?.ip),
+        exitAddresses = ipQualityState.webRtcExitAddresses(),
         exitRunning = ipQualityState.running,
-        stunBlocked = stunBlocked,
     ).let { if (browserError != null && !browserRunning) WebRtcCrossCheck(WebRtcVerdict.UNAVAILABLE) else it }
     var showScope by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
@@ -200,6 +200,7 @@ internal fun NetworkPrivacyCenterDialog(
                 if (browserRunning) {
                     key(browserProbeRequest) {
                         PrivacyProbeWebView(
+                            canStart = canCreateBrowserProbe,
                             onCreated = { webView = it },
                             onResult = {
                                 releasePrivacyProbeWebView(webView)
@@ -264,7 +265,7 @@ internal fun NetworkPrivacyCenterDialog(
                     if (section == DiagnosticSection.OVERVIEW) item {
                         TextButton(onClick = {
                             summaryPreview = DiagnosticSafeSummary.build(BuildConfig.VERSION_NAME, report,
-                                ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale,
+                                ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale || ipQualityState.error != null || endpointState.error != null,
                                 browserResult != null, browserResult?.candidates?.size ?: 0,
                                 dns.path?.answered, dns.path?.elapsedMs,
                                 webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null })
@@ -276,6 +277,7 @@ internal fun NetworkPrivacyCenterDialog(
                         item {
                             TextButton(
                                 onClick = onRunBrowserCheck,
+                                enabled = browserCheckEnabled,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Rounded.Visibility, contentDescription = null)
@@ -329,7 +331,7 @@ internal fun NetworkPrivacyCenterDialog(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(l(error), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                                TextButton(onClick = onRunBrowserCheck) {
+                                TextButton(onClick = onRunBrowserCheck, enabled = browserCheckEnabled && !running) {
                                     Text(l("重新检测"))
                                 }
                             }
@@ -478,6 +480,9 @@ internal fun NetworkPrivacyCenterDialog(
                         item { DiagnosticSectionRunButton(endpointState.report != null, running, onRunFullCheck) }
                     }
                     if (section == DiagnosticSection.BROWSER) {
+                        item {
+                            Text(stringResource(R.string.privacy_local_probe), style = MaterialTheme.typography.bodySmall)
+                        }
                         browserResult?.let { browser ->
                             item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
                             item {
@@ -488,12 +493,13 @@ internal fun NetworkPrivacyCenterDialog(
                                 }
                             }
                             item { BrowserIdentitySummary(browser, language) }
-                            item { WebRtcExitCrossCheck(browser, ipQualityState, language, stunBlocked) }
+                            item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
                             item { BrowserCandidatesSummary(browser, language) }
                         }
 
                         if (!browserRunning && browserResult == null && browserError == null) item {
-                            Button(onClick = onRunBrowserCheck, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = onRunBrowserCheck, enabled = browserCheckEnabled && !running,
+                                modifier = Modifier.fillMaxWidth().testTag("diagnostic-run-browser")) {
                                 Icon(Icons.Rounded.Visibility, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.privacy_run_browser), translate = false)
@@ -622,8 +628,8 @@ private fun DiagnosticsSummary(
         ) {
             val covered = privacyEvidenceCoverage(
                 local = report.observations.isNotEmpty(),
-                exit = ip != null && !ipState.stale,
-                sites = endpoints != null && !endpointState.stale,
+                exit = ip != null && !ipState.stale && ipState.error == null && !ipState.running,
+                sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
                 browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
                 dns = dns.path != null,
             )
@@ -681,7 +687,6 @@ private fun webRtcMetric(verdict: WebRtcVerdict, unknown: String, testing: Strin
         WebRtcVerdict.RUNNING -> testing to EvidenceTone.RUNNING
         WebRtcVerdict.HOST_EXPOSED, WebRtcVerdict.MISMATCH -> stringResource(R.string.privacy_webrtc_leak) to EvidenceTone.ATTENTION
         WebRtcVerdict.MATCHES_EXIT -> stringResource(R.string.privacy_webrtc_ok) to EvidenceTone.OBSERVED
-        WebRtcVerdict.STUN_BLOCKED -> stringResource(R.string.privacy_webrtc_stun_blocked) to EvidenceTone.OBSERVED
         WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN, WebRtcVerdict.NO_PUBLIC_CANDIDATE -> unknown to EvidenceTone.UNKNOWN
     }
 

@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Tested: Weave’s built-in browser</string>
     <string name="privacy_external_browser">Open a test in your system browser to check its DNS and WebRTC settings.</string>
-    <string name="privacy_local_probe">Asks Cloudflare\'s STUN server for the public WebRTC address and compares it with the exit. Results stay in memory.</string>
+    <string name="privacy_local_probe">The browser check is local: no external STUN server. Results stay in memory.</string>
     <string name="privacy_no_candidates">No WebRTC candidates found. Leak status is unknown.</string>
     <string name="privacy_route_retest">Retest after switching nodes or networks. Previous results stay visible during refresh.</string>
     <string name="privacy_site_prompt">Run a full check to see which sites respond.</string>

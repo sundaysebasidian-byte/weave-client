@@ -41,7 +41,8 @@ class InterfaceCopyTest(unittest.TestCase):
 
     def test_local_browser_disclosure_matches_the_probe(self):
         browser = (UI / "BrowserPrivacyLab.kt").read_text()
-        self.assertIn("stun:stun.cloudflare.com:3478", browser)
+        self.assertIn("iceServers:[]", browser)
+        self.assertNotIn("stun:stun.cloudflare.com:3478", browser)
         self.assertNotIn("stun.l.google.com", browser)
         self.assertIn("R.string.privacy_local_probe", browser)
         center = (UI / "NetworkPrivacyCenter.kt").read_text()
@@ -51,7 +52,7 @@ class InterfaceCopyTest(unittest.TestCase):
             rows = strings(RES / locale / "interface_copy.xml")
             self.assertIn("STUN", rows["privacy_local_probe"])
             self.assertNotIn("google.com", rows["privacy_local_probe"])
-            self.assertIn("Cloudflare", rows["privacy_local_probe"])
+            self.assertNotIn("Cloudflare", rows["privacy_local_probe"])
             self.assertNotEqual(rows["privacy_view_scope"], rows["privacy_no_candidates"])
 
     def test_common_endpoint_summary_does_not_call_unverified_sites_unreachable(self):

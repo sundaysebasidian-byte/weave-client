@@ -28,3 +28,6 @@ app/release/
 captures/
 app/src/main/assets/geodata/cache.db
 .DS_Store
+
+__pycache__/
+*.pyc

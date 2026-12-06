@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">アプリ内 WebView のみを検査します。Chrome や他のアプリのプライバシー状態は示しません。</string>
     <string name="privacy_external_browser">WebView は Chrome や Firefox の拡張機能、Secure DNS、WebRTC ポリシーを再現しません。以下のページはシステムブラウザーで開きます。</string>
-    <string name="privacy_local_probe">Cloudflare の STUN サーバーに公開 WebRTC アドレスを問い合わせ、出口と比較します。結果はメモリ内だけに保持します。</string>
+    <string name="privacy_local_probe">ブラウザー検査は端末内で実行し、外部 STUN サーバーに接続しません。結果はメモリにのみ保持します。</string>
     <string name="privacy_no_candidates">WebRTC 候補が見つかりません。漏えいの有無は不明です。</string>
     <string name="privacy_route_retest">結果は測定時の出口を示します。ノードやネットワーク変更後は再測定してください。更新中の前回結果は今回の成功を意味しません。</string>
     <string name="privacy_site_prompt">完全検査を実行すると、X、TikTok、YouTube、Google、GPT、Claude、Netflix、Facebook、Disney+ への現在の出口からの接続性を確認します。</string>

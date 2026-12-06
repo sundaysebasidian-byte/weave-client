@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Solo se analiza el componente WebView de esta aplicación. El resultado no indica el nivel de privacidad de Chrome ni de otras aplicaciones.</string>
     <string name="privacy_external_browser">WebView no refleja las extensiones ni la configuración de DNS seguro o de WebRTC de Chrome y Firefox. Las siguientes páginas se abrirán en el navegador del sistema.</string>
-    <string name="privacy_local_probe">Pide al servidor STUN de Cloudflare la dirección WebRTC pública y la compara con la salida. Los resultados solo se guardan en memoria.</string>
+    <string name="privacy_local_probe">La prueba del navegador es local y no usa servidores STUN externos. Los resultados quedan en memoria.</string>
     <string name="privacy_no_candidates">No se encontraron candidatos WebRTC. No se ha podido determinar si hay fugas.</string>
     <string name="privacy_route_retest">Los resultados corresponden a la salida en el momento de la prueba. Si cambias de nodo o de red, repite la prueba. Los resultados anteriores se muestran mientras se actualizan, pero no indican una nueva comprobación satisfactoria.</string>
     <string name="privacy_site_prompt">Ejecuta la prueba completa para comprobar si puedes llegar desde la salida actual a X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook y Disney+.</string>

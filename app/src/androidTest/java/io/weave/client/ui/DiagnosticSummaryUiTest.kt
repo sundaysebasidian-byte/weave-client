@@ -47,6 +47,7 @@ class DiagnosticSummaryUiTest {
                         progress = if (running) listOf(row) + extraProgress else emptyList()),
                     browserResult = browser, browserProbeRequest = null, browserError = null,
                     onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
+                    canCreateBrowserProbe = { false }, browserCheckEnabled = false,
                     onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
                 )
             }
@@ -75,6 +76,13 @@ class DiagnosticSummaryUiTest {
         compose.onNodeWithText("未知").assertIsDisplayed()
         compose.onNodeWithText("0 ICE").assertDoesNotExist()
         capture("privacy-browser-no-candidates.png")
+    }
+
+    @Test fun browserCheckIsDisabledWithoutAnEligibleTunnel() {
+        show(false)
+        openTab("BROWSER")
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasTestTag("diagnostic-run-browser"))
+        compose.onNodeWithTag("diagnostic-run-browser").assertIsNotEnabled()
     }
 
     @Test fun nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate() {

@@ -104,9 +104,8 @@ When used, Weave connects to parties outside this project:
   still see the exit for its request, and a 401/403/429 means the service responded but may require
   login, region access or rate-limit clearance;
 - a separate, user-triggered download from `speed.cloudflare.com` (one sample of up to 1 MiB, with an eight-second deadline). The endpoint sees the exit IP. No body or throughput history is saved;
-- Cloudflare's public STUN endpoint (`stun.cloudflare.com:3478`) for one WebRTC ICE probe only when the
-  user runs the network privacy check or the browser check. The endpoint can see the request's network
-  exit. ICE candidates and browser-surface fields remain in memory and are not uploaded by Weave;
+- the browser WebRTC check is local and does not contact an external STUN or TURN server.
+  Candidates stay in memory. No public candidate is inconclusive, not proof of blocking;
 - independent diagnostic pages (`dnsleaktest.com` and `browserleaks.com`) only after the user
   taps a named check. They open inside a restricted in-app WebView, operate under their own privacy
   practices, and can see the current exit IP and data needed for their DNS/browser tests. Weave

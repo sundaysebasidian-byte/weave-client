@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS की जाँच ipify, ipwho.is, Cloudflare, Google और सूची वाली साइट को अनुरोध भेजती है। हर सेवा को अनुरोध का आउटबाउंड IP पता दिखता है। ब्राउज़र जाँच Cloudflare के STUN सर्वर से सार्वजनिक WebRTC पता पूछती है। DNS · example.com.</string>
+    <string name="net_active_disclosure">HTTPS की जाँच ipify, ipwho.is, Cloudflare, Google और सूची वाली साइट को अनुरोध भेजती है। हर सेवा को अनुरोध का आउटबाउंड IP पता दिखता है। ब्राउज़र की जाँच स्थानीय है और किसी बाहरी STUN सर्वर से नहीं जुड़ती। नतीजे मेमोरी में रहते हैं। DNS · example.com.</string>
     <string name="net_link_snapshot">Android को दिख रहा डिफ़ॉल्ट नेटवर्क</string>
     <string name="net_seen">मिला</string>
     <string name="net_not_seen">नहीं मिला</string>

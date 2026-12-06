@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Getestet wird nur die integrierte WebView, nicht Chrome oder andere Apps.</string>
     <string name="privacy_external_browser">Die WebView bildet Erweiterungen, Secure DNS oder WebRTC-Richtlinien von Chrome und Firefox nicht ab. Die folgenden Seiten werden im Systembrowser geöffnet.</string>
-    <string name="privacy_local_probe">Fragt den STUN-Server von Cloudflare nach der öffentlichen WebRTC-Adresse und vergleicht sie mit dem Ausgang. Ergebnisse bleiben im Arbeitsspeicher.</string>
+    <string name="privacy_local_probe">Die Browserprüfung läuft lokal, ohne externen STUN-Server. Ergebnisse bleiben im Arbeitsspeicher.</string>
     <string name="privacy_no_candidates">Keine WebRTC-Kandidaten gefunden. Ob ein Leck vorliegt, ist unklar.</string>
     <string name="privacy_route_retest">Ergebnisse gelten für den Ausgang zum Messzeitpunkt. Nach Knoten- oder Netzwechsel erneut testen. Während der Aktualisierung sichtbare alte Ergebnisse bestätigen keinen neuen Erfolg.</string>
     <string name="privacy_site_prompt">Starten Sie die vollständige Prüfung, um die Erreichbarkeit von X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook und Disney+ über den aktuellen Ausgang zu testen.</string>

@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">يقتصر الفحص على WebView داخل التطبيق ولا يبيّن حالة الخصوصية في Chrome أو التطبيقات الأخرى.</string>
     <string name="privacy_external_browser">لا يعكس WebView إضافات Chrome أو Firefox ولا إعداداتهما لـ Secure DNS أو WebRTC. تُفتح الصفحات التالية في متصفح النظام.</string>
-    <string name="privacy_local_probe">يسأل خادم STUN التابع لـ Cloudflare عن عنوان WebRTC العام ويقارنه بعنوان الخروج. تبقى النتائج في الذاكرة.</string>
+    <string name="privacy_local_probe">فحص المتصفح محلي ولا يتصل بخادم STUN خارجي. تبقى النتائج في الذاكرة.</string>
     <string name="privacy_no_candidates">لم يُعثر على عناوين WebRTC مرشحة. حالة التسرب غير معروفة.</string>
     <string name="privacy_route_retest">النتائج تخص نقطة الخروج وقت القياس. أعد الاختبار بعد تغيير العُقدة أو الشبكة. بقاء النتائج السابقة أثناء التحديث لا يعني نجاح الاختبار الجديد.</string>
     <string name="privacy_site_prompt">شغّل الفحص الكامل للتحقق من إمكانية الوصول من نقطة الخروج الحالية إلى X وTikTok وYouTube وGoogle وGPT وClaude وNetflix وFacebook وDisney+.</string>

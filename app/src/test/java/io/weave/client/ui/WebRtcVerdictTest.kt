@@ -20,8 +20,7 @@ class WebRtcVerdictTest {
         exit: List<String?> = listOf("1.1.1.1"),
         browserRunning: Boolean = false,
         exitRunning: Boolean = false,
-        stunBlocked: Boolean = false,
-    ) = webRtcCrossCheck(result, browserRunning, exit, exitRunning, stunBlocked).verdict
+    ) = webRtcCrossCheck(result, browserRunning, exit, exitRunning).verdict
 
     @Test fun `reflected address equal to the exit is clear`() {
         val v = verdict(result("srflx" to "1.1.1.1", "host" to "192.168.1.5"))
@@ -50,23 +49,30 @@ class WebRtcVerdictTest {
         )
     }
 
-    @Test fun `no reflected address with the STUN rule on means the block worked`() {
-        val v = verdict(result("host" to "10.0.0.2"), stunBlocked = true)
-        assertEquals(WebRtcVerdict.STUN_BLOCKED, v)
-        assertTrue(v.clear)
+    @Test fun `no reflected address is inconclusive`() {
+        val v = verdict(result("host" to "10.0.0.2"))
+        assertEquals(WebRtcVerdict.NO_PUBLIC_CANDIDATE, v)
+        assertFalse(v.clear)
     }
 
     @Test fun `ipv6 reflection is not compared with an ipv4 only exit`() {
         assertEquals(WebRtcVerdict.EXIT_UNKNOWN, verdict(result("srflx" to "2606:4700:4700::1111")))
     }
 
-    @Test fun `mixed families compare only the matching family`() {
+    @Test fun `one family cannot clear an unmatched family`() {
         val v = verdict(result("srflx" to "1.1.1.1", "srflx" to "2606:4700:4700::1001"))
-        assertEquals(WebRtcVerdict.MATCHES_EXIT, v)
+        assertEquals(WebRtcVerdict.EXIT_UNKNOWN, v)
     }
 
     @Test fun `missing exit gives no verdict`() {
         assertEquals(WebRtcVerdict.EXIT_UNKNOWN, verdict(result("srflx" to "8.8.8.8"), exit = listOf(null)))
+    }
+
+    @Test fun `failed or partial sample is not clear`() {
+        assertEquals(WebRtcVerdict.UNAVAILABLE, verdict(result("srflx" to "1.1.1.1", error = "timeout")))
+        assertEquals(WebRtcVerdict.EXIT_UNKNOWN, verdict(result("host" to "9.9.9.9"), exit = emptyList()))
+        assertEquals(WebRtcVerdict.NO_PUBLIC_CANDIDATE, verdict(result("host" to "1.1.1.1")))
+        assertFalse(verdict(result("host" to "1.1.1.1")).clear)
     }
 
     @Test fun `running states and unsupported webview`() {
