@@ -16,10 +16,12 @@ import io.weave.client.ui.localizeWeaveText
 import io.weave.client.ui.probePollDelayMillis
 import io.weave.client.ui.webRtcCrossCheck
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,6 +74,32 @@ class NetworkPrivacyEnhancementsTest {
         assertEquals("8.8.8.8", finalReport.ipv4)
         assertEquals("2001:4860:4860:0:0:0:0:8888", finalReport.ipv6)
         assertEquals(finalReport.totalProbes, finalReport.completedProbes)
+    }
+
+    @Test
+    fun `progress deliveries cannot overlap or roll back`() = runBlocking {
+        val currentCallbacks = AtomicInteger()
+        val maxCallbacks = AtomicInteger()
+        val completed = CopyOnWriteArrayList<Int>()
+        val laterDelivery = CompletableDeferred<Unit>()
+        val transport = IpQualityHttpTransport { _, _ -> IpQualityHttpResponse(204, "", 10) }
+
+        withTimeout(3_000) {
+            IpQualityProbe(transport).run(onProgress = { report ->
+                val count = currentCallbacks.incrementAndGet()
+                maxCallbacks.accumulateAndGet(count, ::maxOf)
+                try {
+                    if (count > 1) laterDelivery.complete(Unit)
+                    withTimeoutOrNull(75L) { laterDelivery.await() }
+                    completed.add(report.completedProbes)
+                } finally {
+                    currentCallbacks.decrementAndGet()
+                }
+            })
+        }
+        assertTrue(completed.isNotEmpty())
+        assertEquals(1, maxCallbacks.get())
+        assertEquals(completed.sorted(), completed.toList())
     }
 
     @Test

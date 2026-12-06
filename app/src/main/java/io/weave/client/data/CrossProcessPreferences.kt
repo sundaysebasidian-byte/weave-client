@@ -29,7 +29,7 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
 
     private fun currentSnapshot(): Map<String, Any> {
         loadedSnapshot?.let { return it }
-        return transaction { read() }.also { loadedSnapshot = it }
+        return transaction { loadedSnapshot ?: read().also { loadedSnapshot = it } }
     }
 
     private fun <T> transaction(block: () -> T): T = ProfileStorage.access(appContext) { synchronized(LOCKS.getOrPut(file.path) { Any() }) {

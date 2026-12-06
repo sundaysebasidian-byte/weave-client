@@ -72,7 +72,8 @@ grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
 
 for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
   staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
-  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically; do
+  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically \
+  concurrentFirstReadCannotReplaceAPublishedCommit; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
 done
 

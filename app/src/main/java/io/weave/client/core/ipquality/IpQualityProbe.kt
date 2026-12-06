@@ -147,11 +147,10 @@ class IpQualityProbe(
 
         suspend fun publishProgress() {
             val callback = onProgress ?: return
-            val snapshot = progressMutex.withLock {
-                assembleReport(partialResults.filterNotNull(), partialLatency.filterNotNull())
+            progressMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                callback(assembleReport(partialResults.filterNotNull(), partialLatency.filterNotNull()))
             }
-            currentCoroutineContext().ensureActive()
-            callback(snapshot)
         }
 
         // Independent probes must not queue six full timeout windows. On a blocked or broken

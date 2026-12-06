@@ -99,7 +99,8 @@ object RuleSetParser {
             var start = 0
             val len = trimmed.length
             while (start <= len) {
-                val end = trimmed.indexOf('\n', start).let { if (it < 0) len else it }
+                var end = start
+                while (end < len && trimmed[end] != '\n' && trimmed[end] != '\r') end++
                 var s = start
                 var e = end
                 while (s < e && trimmed[s].isWhitespace()) s++
@@ -113,7 +114,7 @@ object RuleSetParser {
                     }
                 }
                 if (end == len) break
-                start = end + 1
+                start = end + if (trimmed[end] == '\r' && end + 1 < len && trimmed[end + 1] == '\n') 2 else 1
             }
         }
         if (seen.isEmpty()) throw RuleSetException("规则集没有有效条目")
