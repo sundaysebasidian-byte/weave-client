@@ -13,16 +13,14 @@ internal enum class WebRtcVerdict {
     /** The STUN-reflected address differs from the HTTPS exit. */
     MISMATCH,
     MATCHES_EXIT,
-    /** No reflected address came back while the STUN rule is on: the block worked. */
-    STUN_BLOCKED,
-    /** A reflected address came back but there is no HTTPS exit to compare it with. */
+    /** There is no comparable current HTTPS exit for one or more candidates. */
     EXIT_UNKNOWN,
-    /** Neither a reflected address nor a STUN block explains the result. */
+    /** No public candidate was observed; this is not proof that traffic was blocked. */
     NO_PUBLIC_CANDIDATE,
     ;
 
     val leak: Boolean get() = this == HOST_EXPOSED || this == MISMATCH
-    val clear: Boolean get() = this == MATCHES_EXIT || this == STUN_BLOCKED
+    val clear: Boolean get() = this == MATCHES_EXIT
 }
 
 internal data class WebRtcCrossCheck(
@@ -37,31 +35,34 @@ internal fun webRtcCrossCheck(
     browserRunning: Boolean,
     exitAddresses: Collection<String?>,
     exitRunning: Boolean,
-    stunBlocked: Boolean,
 ): WebRtcCrossCheck {
     if (browserRunning) return WebRtcCrossCheck(WebRtcVerdict.RUNNING)
     if (result == null) return WebRtcCrossCheck(WebRtcVerdict.NOT_TESTED)
-    if (!result.webrtcSupported) return WebRtcCrossCheck(WebRtcVerdict.UNAVAILABLE)
+    if (!result.webrtcSupported || result.error != null) return WebRtcCrossCheck(WebRtcVerdict.UNAVAILABLE)
     val exit = exitAddresses.mapNotNull { it?.let(IpAddressValidator::publicIpOrNull) }.toSet()
     fun publicOf(type: String) = result.candidates
         .filter { it.type.equals(type, ignoreCase = true) }
         .mapNotNull { IpAddressValidator.publicIpOrNull(it.address) }
         .toSet()
     val reflected = publicOf("srflx") + publicOf("prflx")
-    // mDNS-obfuscated host candidates never parse; a parsed public one is the device's own address.
-    val exposed = publicOf("host") - exit
-    // A reflected address can be compared only with an exit address of the same family.
-    val comparable = reflected.filter { address -> exit.any { it.isIpv6() == address.isIpv6() } }
+    val hosts = publicOf("host")
+    fun comparable(address: String) = exit.any { it.isIpv6() == address.isIpv6() }
+    val exposed = hosts.filter { comparable(it) && it !in exit }.toSet()
     val verdict = when {
-        exposed.isNotEmpty() -> WebRtcVerdict.HOST_EXPOSED
-        reflected.isEmpty() && stunBlocked -> WebRtcVerdict.STUN_BLOCKED
-        reflected.isEmpty() -> if (result.error != null) WebRtcVerdict.UNAVAILABLE else WebRtcVerdict.NO_PUBLIC_CANDIDATE
+        hosts.isEmpty() && reflected.isEmpty() -> WebRtcVerdict.NO_PUBLIC_CANDIDATE
         exitRunning -> WebRtcVerdict.RUNNING
-        comparable.isEmpty() -> WebRtcVerdict.EXIT_UNKNOWN
-        comparable.all(exit::contains) -> WebRtcVerdict.MATCHES_EXIT
-        else -> WebRtcVerdict.MISMATCH
+        exposed.isNotEmpty() -> WebRtcVerdict.HOST_EXPOSED
+        reflected.any { comparable(it) && it !in exit } -> WebRtcVerdict.MISMATCH
+        (hosts + reflected).any { !comparable(it) } -> WebRtcVerdict.EXIT_UNKNOWN
+        // A local host-only sample cannot prove that the WebRTC exit matches HTTPS.
+        reflected.isEmpty() -> WebRtcVerdict.NO_PUBLIC_CANDIDATE
+        else -> WebRtcVerdict.MATCHES_EXIT
     }
     return WebRtcCrossCheck(verdict, exit, reflected, exposed)
 }
 
 private fun String.isIpv6(): Boolean = ':' in this
+
+internal fun IpQualityProbeState.webRtcExitAddresses(): List<String?> =
+    report?.takeUnless { stale || error != null || running }
+        ?.let { listOf(it.ipv4, it.ipv6, it.metadata?.ip) }.orEmpty()

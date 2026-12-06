@@ -21,10 +21,8 @@
     <string name="guide_dns_setup">DNS プロファイルとプロトコルを選び、リゾルバをテストして最も速く応答したものを使います。</string>
     <string name="guide_backup">機種変更の前に暗号化バックアップを書き出し、新しい端末で復元します。</string>
     <string name="privacy_webrtc_host_exposed">WebRTC がプロキシの出口ではない、この端末の公開アドレスを公開しています。</string>
-    <string name="privacy_webrtc_stun_blocked_detail">STUN ブロックが機能しています。WebRTC は公開アドレスを返しませんでした。</string>
     <string name="privacy_webrtc_leak">漏えいの可能性</string>
     <string name="privacy_webrtc_ok">出口と一致</string>
-    <string name="privacy_webrtc_stun_blocked">STUN をブロック</string>
     <string name="privacy_local_ok">警告なし</string>
     <string name="privacy_local_attention">%1$d 件を確認</string>
     <string name="privacy_about_check">検査の接続先</string>

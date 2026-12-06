@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS checks contact ipify, ipwho.is, Cloudflare, Google and the listed sites. Each can see the exit used for its request. The browser check asks Cloudflare\'s STUN server for its public WebRTC address. DNS · example.com.</string>
+    <string name="net_active_disclosure">HTTPS checks contact ipify, ipwho.is, Cloudflare, Google and the listed sites. Each can see the exit used for its request. The browser check is local: no external STUN server. Results stay in memory. DNS · example.com.</string>
     <string name="net_link_snapshot">Default network seen by Android</string>
     <string name="net_seen">Seen</string>
     <string name="net_not_seen">Not seen</string>

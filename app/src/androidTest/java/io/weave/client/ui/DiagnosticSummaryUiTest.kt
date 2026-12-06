@@ -47,6 +47,7 @@ class DiagnosticSummaryUiTest {
                         progress = if (running) listOf(row) + extraProgress else emptyList()),
                     browserResult = browser, browserProbeRequest = null, browserError = null,
                     onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
+                    canCreateBrowserProbe = { false }, browserCheckEnabled = false,
                     onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
                 )
             }
@@ -75,6 +76,93 @@ class DiagnosticSummaryUiTest {
         compose.onNodeWithText("未知").assertIsDisplayed()
         compose.onNodeWithText("0 ICE").assertDoesNotExist()
         capture("privacy-browser-no-candidates.png")
+    }
+
+    @Test fun browserCheckIsDisabledWithoutAnEligibleTunnel() {
+        show(false)
+        openTab("BROWSER")
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasTestTag("diagnostic-run-browser"))
+        compose.onNodeWithTag("diagnostic-run-browser").assertIsNotEnabled()
+    }
+
+    @Test fun browserProbeRetiresCanceledCallbacksAndAllowsRetryAfterSameRevisionPathLoss() {
+        val revision = 42L
+        val noPath = "网络尚未就绪，请连接并等待恢复后重试"
+        val session = BrowserProbeSession()
+        var pathAvailable = true
+        var dialogVisible by mutableStateOf(true)
+        val callbacks = mutableListOf<Pair<(BrowserPrivacyResult) -> Unit, (String) -> Unit>>()
+        val syntheticResult = BrowserPrivacyResult(
+            userAgent = "Synthetic lifecycle UA", platform = "", languages = "", timezone = "", screen = "",
+            hardware = "", clientHints = "", privacySignals = "", canvasHash = "", webGl = "",
+            webrtcSupported = true, candidates = emptyList(), error = null,
+        )
+        compose.setContent {
+            val request = session.request
+            WeaveTheme {
+                if (dialogVisible) NetworkPrivacyCenterDialog(
+                    report = PrivacyObservationReport(1, emptyList()),
+                    ipQualityState = IpQualityProbeState(), endpointState = CommonEndpointProbeState(),
+                    browserResult = session.result, browserProbeRequest = request, browserError = session.error,
+                    onRunFullCheck = {}, onRunBrowserCheck = { session.start(pathAvailable, noPath) },
+                    onBrowserResult = {
+                        session.finish(request, revision, revision, { pathAvailable }, noPath, result = it)
+                    },
+                    onBrowserError = {
+                        session.finish(request, revision, revision, { pathAvailable }, noPath, error = it)
+                    },
+                    canCreateBrowserProbe = { pathAvailable }, browserCheckEnabled = true,
+                    onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {},
+                    onCancel = session::cancelPending, onDismiss = { dialogVisible = false; session.clear() },
+                    renderBrowserProbe = { _, _, onResult, onError ->
+                        androidx.compose.runtime.DisposableEffect(Unit) {
+                            callbacks += onResult to onError
+                            onDispose {}
+                        }
+                    },
+                )
+            }
+        }
+        fun runBrowserCheck() {
+            compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasTestTag("diagnostic-run-browser"))
+            compose.onNodeWithTag("diagnostic-run-browser").assertIsEnabled().performClick()
+        }
+        openTab("BROWSER")
+        runBrowserCheck()
+        compose.onNodeWithTag("diagnostic-dismiss-or-cancel").performClick()
+        runBrowserCheck()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(2, callbacks.size)
+            val pending = requireNotNull(session.request)
+            callbacks[0].first(syntheticResult)
+            callbacks[0].second("old renderer error")
+            org.junit.Assert.assertSame(pending, session.request)
+            org.junit.Assert.assertNull(session.result)
+            org.junit.Assert.assertNull(session.error)
+            pathAvailable = false
+            callbacks[1].first(syntheticResult)
+            org.junit.Assert.assertNull(session.request)
+            org.junit.Assert.assertNull(session.result)
+            org.junit.Assert.assertEquals(noPath, session.error)
+            pathAvailable = true
+        }
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasTestTag("diagnostic-retry-browser"))
+        compose.onNodeWithTag("diagnostic-retry-browser").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(3, callbacks.size)
+            callbacks[2].first(syntheticResult)
+            session.cancelPending()
+            org.junit.Assert.assertEquals(syntheticResult, session.result)
+            org.junit.Assert.assertNull(session.request)
+            org.junit.Assert.assertNull(session.error)
+        }
+        compose.onNodeWithTag("diagnostic-dismiss-or-cancel").performClick()
+        compose.onNodeWithTag("diagnostic-tabs").assertDoesNotExist()
+        compose.runOnIdle {
+            callbacks[2].second("late error after dismiss")
+            org.junit.Assert.assertNull(session.result)
+            org.junit.Assert.assertNull(session.error)
+        }
     }
 
     @Test fun nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate() {

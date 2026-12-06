@@ -21,10 +21,8 @@
     <string name="guide_dns_setup">DNS प्रोफ़ाइल और प्रोटोकॉल चुनें। रिज़ॉल्वर जाँचें और सबसे तेज़ उत्तर देने वाला रखें।</string>
     <string name="guide_backup">फ़ोन बदलने से पहले एन्क्रिप्टेड बैकअप निर्यात करें और नए डिवाइस पर पुनर्स्थापित करें।</string>
     <string name="privacy_webrtc_host_exposed">WebRTC इस डिवाइस का एक सार्वजनिक पता दिखा रहा है जो प्रॉक्सी का निकास नहीं है।</string>
-    <string name="privacy_webrtc_stun_blocked_detail">STUN ब्लॉक काम कर रहा है: WebRTC ने कोई सार्वजनिक पता नहीं लौटाया।</string>
     <string name="privacy_webrtc_leak">संभावित लीक</string>
     <string name="privacy_webrtc_ok">निकास से मेल खाता है</string>
-    <string name="privacy_webrtc_stun_blocked">STUN ब्लॉक</string>
     <string name="privacy_local_ok">कोई चेतावनी नहीं</string>
     <string name="privacy_local_attention">%1$d जाँचने हैं</string>
     <string name="privacy_about_check">जाँच किससे संपर्क करती है</string>

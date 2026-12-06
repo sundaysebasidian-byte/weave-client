@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Испытанию подвергаются только входящие в систему WebView, а не Chrome или другие приложения.</string>
     <string name="privacy_external_browser">WebView не отражает расширения Chrome или Firefox, безопасный DNS или политики WebRTC. Следующие страницы откроются в системном браузере.</string>
-    <string name="privacy_local_probe">Запрашивает у STUN-сервера Cloudflare публичный адрес WebRTC и сравнивает его с выходом. Результаты остаются в памяти.</string>
+    <string name="privacy_local_probe">Браузерная проверка выполняется локально, без обращения к внешнему серверу STUN. Результаты остаются в памяти.</string>
     <string name="privacy_no_candidates">Кандидаты WebRTC не найдены. Определить наличие утечки не удалось.</string>
     <string name="privacy_route_retest">Результаты отражают выезд на момент измерения. Повторите измерение после смены узла или сети. Ранние результаты сохраняются при обновлении и не означают новое успешное соединение.</string>
     <string name="privacy_site_prompt">Запустить полный тест для проверки подключения из текущего выхода к X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook и Disney+.</string>

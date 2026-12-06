@@ -21,10 +21,8 @@
     <string name="guide_dns_setup">选择 DNS 方案和协议。测试解析器，保留应答最快的一个。</string>
     <string name="guide_backup">换手机前导出加密备份，在新设备上恢复。</string>
     <string name="privacy_webrtc_host_exposed">WebRTC 暴露了本机的公网地址，它不是代理出口。</string>
-    <string name="privacy_webrtc_stun_blocked_detail">STUN 拦截生效：WebRTC 没有返回公网地址。</string>
     <string name="privacy_webrtc_leak">可能泄露</string>
     <string name="privacy_webrtc_ok">与出口一致</string>
-    <string name="privacy_webrtc_stun_blocked">STUN 已拦截</string>
     <string name="privacy_local_ok">无警告</string>
     <string name="privacy_local_attention">%1$d 项待处理</string>
     <string name="privacy_about_check">检测会联系哪些服务</string>

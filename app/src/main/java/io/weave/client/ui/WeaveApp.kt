@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.core.vpn.isCurrentTun
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -466,9 +467,7 @@ fun WeaveApp(
     var disclosureMode by rememberSaveable { mutableStateOf<VpnDisclosureMode?>(null) }
     var showRouteLens by remember { mutableStateOf(false) }
     var showNetworkPrivacyCenter by remember { mutableStateOf(false) }
-    var browserPrivacyResult by remember { mutableStateOf<BrowserPrivacyResult?>(null) }
-    var browserPrivacyError by remember { mutableStateOf<String?>(null) }
-    var browserProbeRequest by remember { mutableStateOf<BrowserProbeRequest?>(null) }
+    val browserProbe = remember { BrowserProbeSession() }
     var showRecoveryCenter by remember { mutableStateOf(false) }
     var showPolicyPacks by remember { mutableStateOf(false) }
     var showRoutingPresets by remember { mutableStateOf(false) }
@@ -645,7 +644,7 @@ fun WeaveApp(
         showPolicyPacks ||
         showLocalRouteRules ||
         showRecoveryCenter ||
-        browserProbeRequest != null
+        browserProbe.request != null
     LaunchedEffect(sensitiveSurfaceVisible) {
         // Sensitive URLs, credentials and one-time transfer keys should not enter screenshots or
         // the recent-apps preview. Normal navigation remains screenshot-friendly.
@@ -694,9 +693,7 @@ fun WeaveApp(
                 viewModel.cancelForegroundDiagnostics()
                 showNetworkPrivacyCenter = false
                 // Do not compare candidates from a closed dialog against a later exit.
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                browserProbeRequest = null
+                browserProbe.clear()
             }
             updateVisibility()
         }
@@ -1101,16 +1098,23 @@ fun WeaveApp(
     }
 
     if (showNetworkPrivacyCenter) {
+        val context = LocalContext.current
         val probeRuntime by io.weave.client.core.vpn.VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
         val expectedRevision = probeRuntime.revision
         var browserRevision by remember { mutableStateOf(expectedRevision) }
-        val browserOnCurrentPath = browserRevision == expectedRevision
-        val expectedBrowserRequest = browserProbeRequest.takeIf { browserOnCurrentPath }
-        LaunchedEffect(expectedRevision) {
-            if (browserRevision != expectedRevision) {
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                browserProbeRequest = null
+        val browserOnCurrentPath = browserRevision == expectedRevision && probeRuntime.isCurrentTun(expectedRevision)
+        val expectedBrowserRequest = browserProbe.request.takeIf { browserOnCurrentPath }
+        fun currentBrowserPath() =
+            io.weave.client.core.vpn.VpnRuntimeState.acceptsEvidence(expectedRevision) &&
+                io.weave.client.core.diagnostics.DiagnosticNetwork.capture(context) != null
+        val noBrowserPath = "网络尚未就绪，请连接并等待恢复后重试"
+        fun startBrowserCheck() {
+            browserRevision = expectedRevision
+            browserProbe.start(currentBrowserPath(), noBrowserPath)
+        }
+        LaunchedEffect(expectedRevision, browserOnCurrentPath) {
+            if (!browserOnCurrentPath) {
+                browserProbe.clear()
                 browserRevision = expectedRevision
             }
         }
@@ -1124,60 +1128,38 @@ fun WeaveApp(
             diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
-            stunBlocked = networkPreferences.blockUdpStun,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
-            onCancel = { viewModel.clearIpQualityState(); browserProbeRequest = null },
+            onCancel = { viewModel.clearIpQualityState(); browserProbe.cancelPending() },
             downloadState = downloadState,
             onDownloadProbe = viewModel::runDownloadProbe,
             onOpenVpnSettings = onOpenVpnSettings,
             report = privacyReport,
             ipQualityState = ipQualityState,
             endpointState = commonEndpointState,
-            browserResult = browserPrivacyResult.takeIf { browserOnCurrentPath },
+            browserResult = browserProbe.result.takeIf { browserOnCurrentPath },
             browserProbeRequest = expectedBrowserRequest,
-            browserError = browserPrivacyError.takeIf { browserOnCurrentPath },
+            browserError = browserProbe.error.takeIf { browserOnCurrentPath },
             onRunFullCheck = {
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                // Without the tunnel the WebView would report the bare network as if it were the VPN path.
-                browserProbeRequest = BrowserProbeRequest().takeIf {
-                    diagnosticDashboard.connectionState == io.weave.client.domain.ConnectionState.CONNECTED
-                }
+                startBrowserCheck()
                 viewModel.runIpQualityProbe()
             },
-            onRunBrowserCheck = {
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                browserProbeRequest = BrowserProbeRequest()
-            },
+            onRunBrowserCheck = ::startBrowserCheck,
+            canCreateBrowserProbe = ::currentBrowserPath,
+            browserCheckEnabled = browserOnCurrentPath,
             onBrowserResult = {
-                if (expectedBrowserRequest?.canPublish(
-                        browserProbeRequest,
-                        expectedRevision,
-                        io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
-                    ) == true
-                ) {
-                    browserPrivacyError = null
-                    browserPrivacyResult = it
-                }
+                browserProbe.finish(expectedBrowserRequest, expectedRevision,
+                    io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
+                    ::currentBrowserPath, noBrowserPath, result = it)
             },
             onBrowserError = {
-                if (expectedBrowserRequest?.canPublish(
-                        browserProbeRequest,
-                        expectedRevision,
-                        io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
-                    ) == true
-                ) {
-                    browserPrivacyResult = null
-                    browserPrivacyError = it
-                }
+                browserProbe.finish(expectedBrowserRequest, expectedRevision,
+                    io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.revision,
+                    ::currentBrowserPath, noBrowserPath, error = it)
             },
             onDismiss = {
                 showNetworkPrivacyCenter = false
                 // Do not compare candidates from a closed dialog against a later exit.
-                browserPrivacyResult = null
-                browserPrivacyError = null
-                browserProbeRequest = null
+                browserProbe.clear()
                 viewModel.clearIpQualityState()
             },
         )

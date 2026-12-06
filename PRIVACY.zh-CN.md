@@ -46,7 +46,7 @@ Weave Next 的 Android ARM64 官方构建默认在打开应用时查询 GitHub �
 - 公共 HTTPS IP 质量端点（`api4.ipify.org`、`api6.ipify.org`、`ipwho.is`、`www.cloudflare.com/cdn-cgi/trace`、`cp.cloudflare.com/generate_204` 和 `www.gstatic.com/generate_204`），仅在用户点击“IP 质量检测”时访问。这些端点可以看到各自请求使用的出口（可能直连），并可能返回 IP、地区、ASN 和安全标签等元数据。Weave 将报告保存在内存中，不发送到 Weave 服务。
 - 常用网站可达性端点（`x.com`、`www.tiktok.com`、`www.youtube.com`、`www.google.com/generate_204`、`chatgpt.com`、`claude.ai`、`www.netflix.com`、`www.facebook.com` 和 `www.disneyplus.com`），仅在 VPN 已连接、用户运行完整的“网络与隐私检测”时访问。Weave 发送带字节范围的小型 HTTPS `GET` 请求，只记录状态和往返时间，不读取或保留页面内容。网站仍能看到该请求的出口；401／403／429 表示服务已响应，但可能仍需登录、地区访问权限或解除限流。
 - 下载测速端点（`speed.cloudflare.com`），只在单独点击下载测速后访问一次，最多读取 1 MiB 正文，总时限 8 秒。端点可以看到该请求的出口 IP。应用不保存正文或测速历史。
-- Cloudflare 公共 STUN 端点（`stun.cloudflare.com:3478`），仅在用户运行网络与隐私检测或浏览器检测时，进行一次 WebRTC ICE 探测。该端点可以看到请求的网络出口。ICE 候选项和浏览器环境字段保留在内存中，Weave 不上传这些信息。
+- 浏览器 WebRTC 检测仅在本机运行，不联系外部 STUN 或 TURN 服务。候选项只保留在内存中。未获得公网候选不代表已验证拦截。
 - 独立诊断页面（`dnsleaktest.com` 和 `browserleaks.com`），仅在用户点击相应检测项后打开。页面在受限的应用内 WebView 中运行，遵循各自的隐私实践，可以看到当前出口 IP 及完成 DNS／浏览器测试所需的数据。Weave 不抓取或存储其结果。结果描述的是该 WebView，不代表 Chrome 或其他应用。
 
 这些服务方有各自的隐私实践。订阅提供方或代理运营者可能观察到来源 IP、连接时间、目标元数据，以及未经过独立端到端加密的流量。Weave 不会对第三方节点作出缺乏依据的“零知识”承诺。

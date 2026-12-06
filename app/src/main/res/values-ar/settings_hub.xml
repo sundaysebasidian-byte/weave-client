@@ -21,10 +21,10 @@
     <string name="guide_dns_setup">اختر ملف DNS والبروتوكول. اختبر المحللات واحتفظ بأسرعها استجابة.</string>
     <string name="guide_backup">صدّر نسخة احتياطية مشفرة قبل تغيير الهاتف واستعدها على الجهاز الجديد.</string>
     <string name="privacy_webrtc_host_exposed">يكشف WebRTC عنوانًا عامًا لهذا الجهاز ليس عنوان خروج الوكيل.</string>
-    <string name="privacy_webrtc_stun_blocked_detail">حظر STUN يعمل: لم يُرجع WebRTC أي عنوان عام.</string>
+
     <string name="privacy_webrtc_leak">تسرّب محتمل</string>
     <string name="privacy_webrtc_ok">يطابق الخروج</string>
-    <string name="privacy_webrtc_stun_blocked">STUN محظور</string>
+
     <string name="privacy_local_ok">لا تحذيرات</string>
     <string name="privacy_local_attention">%1$d للمراجعة</string>
     <string name="privacy_about_check">ما الذي يتصل به الفحص</string>

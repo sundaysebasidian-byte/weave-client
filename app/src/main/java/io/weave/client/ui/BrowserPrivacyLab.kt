@@ -282,15 +282,13 @@ internal fun WebRtcExitCrossCheck(
     result: BrowserPrivacyResult,
     exitProbe: IpQualityProbeState,
     language: WeaveLanguage,
-    stunBlocked: Boolean = false,
 ) {
     fun l(source: String) = localizeWeaveText(source, language)
     val check = webRtcCrossCheck(
         result = result,
         browserRunning = false,
-        exitAddresses = listOf(exitProbe.report?.ipv4, exitProbe.report?.ipv6, exitProbe.report?.metadata?.ip),
+        exitAddresses = exitProbe.webRtcExitAddresses(),
         exitRunning = exitProbe.running,
-        stunBlocked = stunBlocked,
     )
     val scheme = MaterialTheme.colorScheme
     val (message, color) = when (check.verdict) {
@@ -298,9 +296,11 @@ internal fun WebRtcExitCrossCheck(
         WebRtcVerdict.HOST_EXPOSED -> stringResource(R.string.privacy_webrtc_host_exposed) to scheme.error
         WebRtcVerdict.MISMATCH -> l("WebRTC 公网候选与 HTTPS 代理出口不一致，请检查分流或泄漏。") to scheme.error
         WebRtcVerdict.MATCHES_EXIT -> l("WebRTC 公网候选与 HTTPS 代理出口一致。") to scheme.secondary
-        WebRtcVerdict.STUN_BLOCKED -> stringResource(R.string.privacy_webrtc_stun_blocked_detail) to scheme.secondary
         WebRtcVerdict.EXIT_UNKNOWN -> l("未取得可比对的 HTTPS 代理出口，WebRTC 结果保持未知。") to scheme.tertiary
-        WebRtcVerdict.UNAVAILABLE -> l("当前 WebView 不支持 RTCPeerConnection，结果未知。") to scheme.tertiary
+        WebRtcVerdict.UNAVAILABLE -> l(
+            if (!result.webrtcSupported) "当前 WebView 不支持 RTCPeerConnection，结果未知。"
+            else "浏览器检测已中断，请重新检测",
+        ) to scheme.tertiary
         WebRtcVerdict.NO_PUBLIC_CANDIDATE, WebRtcVerdict.NOT_TESTED ->
             l("未取得可比对的 WebRTC 公网候选，不作无泄漏结论。") to scheme.tertiary
     }
@@ -322,6 +322,7 @@ internal fun WebRtcExitCrossCheck(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun PrivacyProbeWebView(
+    canStart: () -> Boolean = { true },
     onCreated: (WebView) -> Unit,
     onResult: (BrowserPrivacyResult) -> Unit,
     onError: (String) -> Unit,
@@ -352,13 +353,11 @@ internal fun PrivacyProbeWebView(
                 // Publish the instance before loading HTML. A very fast WebView callback must
                 // still be owned by the current composition so it can be cancelled safely.
                 onCreated(this)
-                loadDataWithBaseURL(
-                    "https://weave.invalid/",
-                    PRIVACY_PROBE_HTML,
-                    "text/html",
-                    "UTF-8",
-                    null,
-                )
+                if (canStart()) {
+                    loadDataWithBaseURL("https://weave.invalid/", PRIVACY_PROBE_HTML, "text/html", "UTF-8", null)
+                } else {
+                    post { onError("网络尚未就绪，请连接并等待恢复后重试") }
+                }
             }
         },
         onRelease = ::releasePrivacyProbeWebView,
@@ -560,11 +559,12 @@ private val PRIVACY_PROBE_HTML = """
   try {
     if (!window.RTCPeerConnection) throw new Error('RTCPeerConnection unavailable');
     r.webrtcSupported = true;
-    // One public STUN server so the reflected (srflx) address can be compared with the exit.
-    const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});
+    // Keep this sample local: Chromium ICE sockets are not bound to DiagnosticNetwork.
+    const pc = new RTCPeerConnection({iceServers:[]});
+    try {
     pc.createDataChannel('audit');
     const gathered = new Promise(resolve => {
-      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(true); };
     });
     pc.onicecandidate = e => {
       if (!e.candidate) return;
@@ -578,8 +578,12 @@ private val PRIVACY_PROBE_HTML = """
       });
     };
     await pc.setLocalDescription(await pc.createOffer());
-    await Promise.race([gathered, new Promise(resolve => setTimeout(resolve, 5000))]);
-    pc.close();
+    const complete = pc.iceGatheringState === 'complete' ||
+      await Promise.race([gathered, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
+    if (!complete) r.error = 'ICE gathering timed out';
+    } finally {
+      pc.close();
+    }
   } catch (e) { r.error = String(e && e.message ? e.message : e); }
   window.__weaveReport = r;
 })();

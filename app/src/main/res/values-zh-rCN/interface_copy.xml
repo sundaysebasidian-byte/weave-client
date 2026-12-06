@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">检测范围：Weave 内置浏览器</string>
     <string name="privacy_external_browser">在系统浏览器中检查它的 DNS 和 WebRTC 设置。</string>
-    <string name="privacy_local_probe">向 Cloudflare 的 STUN 服务器查询 WebRTC 公网地址，并与出口比对。结果仅在内存中显示。</string>
+    <string name="privacy_local_probe">浏览器检测仅在本机进行，不访问外部 STUN 服务。结果只保留在内存中。</string>
     <string name="privacy_no_candidates">未取得 WebRTC 候选地址，无法判断是否泄漏。</string>
     <string name="privacy_route_retest">换节点或网络后请重测。刷新时显示上次结果。</string>
     <string name="privacy_site_prompt">运行完整检测，查看哪些站点可达。</string>

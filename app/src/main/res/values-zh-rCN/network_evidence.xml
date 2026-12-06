@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">HTTPS 检测会联系 ipify、ipwho.is、Cloudflare、Google 和下方站点，各站点可看到对应请求的出口。浏览器检测会向 Cloudflare 的 STUN 服务器查询 WebRTC 公网地址。 DNS · example.com.</string>
+    <string name="net_active_disclosure">HTTPS 检测会联系 ipify、ipwho.is、Cloudflare、Google 和下方站点，各站点可看到对应请求的出口。浏览器检测仅在本机进行，不访问外部 STUN 服务。结果只保留在内存中。 DNS · example.com.</string>
     <string name="net_link_snapshot">Android 看到的应用默认网络</string>
     <string name="net_seen">可见</string>
     <string name="net_not_seen">未见</string>
