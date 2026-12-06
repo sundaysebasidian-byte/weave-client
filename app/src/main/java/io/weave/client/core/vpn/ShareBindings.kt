@@ -18,9 +18,9 @@ internal fun hotspotBinding(
     val name = wifiInterfaces.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
     val addresses = addressesOf(name).filter {
         (it is Inet4Address && it.isSiteLocalAddress) || (it is Inet6Address && it.address[0].toInt() and 0xfe == 0xfc)
-    }.sortedBy { it !is Inet4Address }.mapNotNull {
+    }.mapNotNull {
         it.hostAddress?.substringBefore('%')
-    }.distinct().take(8)
+    }.distinct().sortedWith(compareBy<String> { ':' in it }.thenBy { it }).take(8)
     return if (addresses.isEmpty()) null else HotspotBinding(name, addresses)
 }
 

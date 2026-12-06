@@ -71,8 +71,21 @@ internal object QuickStartPolicy {
     }
 
     fun usableNodes(subscriptions: List<Subscription>, nodes: List<ProxyNode>): List<ProxyNode> {
-        val liveIds = subscriptions.filter { it.enabled && it.hasRuntimePayload }.map { it.id }.toSet()
+        if (nodes.isEmpty()) return emptyList()
+        val liveIds = liveProviderIds(subscriptions)
+        if (liveIds.isEmpty()) return emptyList()
         return nodes.filter { it.subscriptionId in liveIds }
+    }
+
+    /** The import button only needs evidence of one usable node, never a projected catalog. */
+    fun hasUsableNode(subscriptions: List<Subscription>, nodes: List<ProxyNode>): Boolean {
+        if (nodes.isEmpty()) return false
+        val liveIds = liveProviderIds(subscriptions)
+        return liveIds.isNotEmpty() && nodes.any { it.subscriptionId in liveIds }
+    }
+
+    private fun liveProviderIds(subscriptions: List<Subscription>): Set<String> = buildSet {
+        for (source in subscriptions) if (source.enabled && source.hasRuntimePayload) add(source.id)
     }
 
     /** Direct and reject choices are valid routes, but cannot complete a proxy-node guide step. */

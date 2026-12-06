@@ -109,6 +109,19 @@ class QuickStartStateTest {
         assertTrue(QuickStartPolicy.usableNodes(listOf(indexed.copy(enabled = false)), nodes).isEmpty())
     }
 
+    @Test fun `finishing import stops after the first live node and avoids scanning an unusable catalog`() {
+        val source = Subscription("s1", "Imported nodes", 32_768)
+        var reads = 0
+        val many = object : AbstractList<ProxyNode>() {
+            override val size = 32_768
+            override fun get(index: Int): ProxyNode { reads++; return node }
+        }
+        assertFalse(QuickStartPolicy.hasUsableNode(listOf(source.copy(enabled = false)), many))
+        assertTrue(QuickStartPolicy.usableNodes(listOf(source.copy(hasRuntimePayload = false)), many).isEmpty())
+        assertEquals(0, reads)
+        assertTrue(QuickStartPolicy.hasUsableNode(listOf(source), many))
+        assertEquals(1, reads)
+    }
     @Test fun `custom groups require existing members and a valid optional entry`() {
         val target=RouteTarget(RouteKind.GROUP,"Group",groupId="g1")
         val group=CustomProxyGroup(id="g1",name="Example",members=listOf(NodeRef("s1","n1")))

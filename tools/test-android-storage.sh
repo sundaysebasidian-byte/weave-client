@@ -73,7 +73,10 @@ grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
 for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
   staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
   batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically \
-  concurrentFirstReadCannotReplaceAPublishedCommit; do
+  concurrentFirstReadCannotReplaceAPublishedCommit \
+  staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp \
+  disabledOrMeteredDuringRefreshNeverAppliesPendingData \
+  unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
 done
 
@@ -156,6 +159,7 @@ quality_cases=(
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
+  io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings
   io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
   io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt
   io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider
@@ -175,6 +179,8 @@ quality_cases=(
   io.weave.client.core.ipc.TaskerStatusProviderIntegrationTest#onlyTheExactStatusPathCanBeGrantedAndUnpairedQueryIsDenied
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess
   io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup
+  io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#fullDraftRemainsSaveableAndAllowsAnAccessibleOneForOneReplacement
+  io.weave.client.ui.AppIconCacheDeviceTest#fullSizeAndMissingRouteBadgesCannotAccumulateUnboundedPixelsOrKeys
   io.weave.client.ui.ExactBindingPreviewUiTest#ninthSourceShowsItsOwnBindingsWithoutEditing
   io.weave.client.ui.ManualBatchDialogTest#selectedRowsAndOnlyExplicitTagChangesReachSave
   io.weave.client.core.engine.ManualSocksNodeIntegrationTest#encryptedCreateAndEditRouteTheSameStableNodeToTwoLocalTcpRelays

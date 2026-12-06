@@ -6,6 +6,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShareNodeNamesTest {
+    @Test fun grantExitNeverMislabelsAPinnedExitAsAutomatic() {
+        val pin = NodeRef("source", "pin")
+        val groups = mapOf("g" to "Direct group")
+        assertEquals("自动选择", grantExitLabel(null, null, emptyMap(), groups) { it })
+        assertEquals("pin", grantExitLabel(null, pin, null, groups) { it })
+        assertEquals(INVALID_EXIT_LABEL, grantExitLabel(null, pin, emptyMap(), groups) { it })
+        assertEquals("Tokyo", grantExitLabel(null, pin, mapOf(pin to "🇯🇵 Tokyo"), groups) { it })
+        assertEquals("Direct group", grantExitLabel("g", null, null, groups) { it })
+    }
+
     @Test fun noFixedGrantDoesNotTouchTheNodeCatalog() {
         val nodes = object : AbstractList<ProxyNode>() {
             override val size = 4096

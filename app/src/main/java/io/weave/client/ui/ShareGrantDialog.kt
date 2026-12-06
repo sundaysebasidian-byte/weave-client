@@ -106,8 +106,13 @@ internal fun ShareGrantDialog(
     val exitPools = remember(groups) { groups.filter { it.strategy == CustomGroupStrategy.FAILOVER } }
     val groupNames = remember(groups) { groups.associate { it.id to it.name } }
     var query by remember { mutableStateOf("") }
-    val names = if (!edits) remember(nodes, grants) {
-        routeNodeNames(nodes, grants.mapNotNull { it.node })
+    val pinned = remember(grants) { grants.mapNotNull { it.node }.distinct() }
+    val names = if (!edits && pinned.isNotEmpty()) {
+        val nameScope = remember(nodes, pinned) { Any() }
+        val buildNames = remember(nameScope) {
+            { check: () -> Unit -> routeNodeNames(nodes, pinned, check) }
+        }
+        rememberNodeProjection(nodes.size, nameScope, buildNames)
     } else emptyMap()
     val term = query.trim()
     var advanced by remember { mutableStateOf(!hotspotOnly) }
@@ -306,12 +311,14 @@ internal fun ShareGrantDialog(
                                 val shortId = "#" + grant.user.substringAfter('-').take(8)
                                 Text(listOf(grant.label, shortId).filter(String::isNotEmpty).joinToString(" · "),
                                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, translate = false)
-                                val rawName = grant.node?.let(names::get)
-                                val displayName = remember(rawName) { rawName?.let(NodeDisplayName::core) }
-                                Text(grant.groupId?.let { groupNames[it] ?: copy("策略组引用的节点已不存在") }
-                                    ?: displayName ?: copy("自动选择"), translate = false, color = MaterialTheme.colorScheme.primary)
-                                GrantTimerChip(grant.expiresAtMs - now,
-                                    Formatter.formatShortFileSize(formatContext, grant.maxBytesPerSec.toLong()) + "/s")
+                                val exitLabel = remember(grant.groupId, grant.node, names, groupNames, copy) {
+                                    grantExitLabel(grant.groupId, grant.node, names, groupNames, copy)
+                                }
+                                Text(exitLabel, translate = false, color = MaterialTheme.colorScheme.primary)
+                                val rateLabel = remember(formatContext, grant.maxBytesPerSec) {
+                                    Formatter.formatShortFileSize(formatContext, grant.maxBytesPerSec.toLong()) + "/s"
+                                }
+                                GrantTimerChip(grant.expiresAtMs - now, rateLabel)
                                 FlowRow {
                                     TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
                                         enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }

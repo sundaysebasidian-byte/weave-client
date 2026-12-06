@@ -56,16 +56,6 @@ internal fun shareFlowStage(enabled: Boolean, active: Boolean, addressReady: Boo
     else -> ShareFlowStage.READY
 }
 
-/** Remaining grant time as m:ss (or h:mm:ss); never negative. */
-internal fun formatGrantRemaining(remainingMs: Long): String {
-    val seconds = ((remainingMs.coerceAtLeast(0L) + 999L) / 1_000L)
-    val hours = seconds / 3_600L
-    val minutes = (seconds % 3_600L) / 60L
-    val rest = seconds % 60L
-    return if (hours > 0) "%d:%02d:%02d".format(java.util.Locale.ROOT, hours, minutes, rest)
-    else "%d:%02d".format(java.util.Locale.ROOT, minutes, rest)
-}
-
 /**
  * Guest device → Weave → exit. The strip is decorative for TalkBack; the status pill above it
  * states the same thing in words.

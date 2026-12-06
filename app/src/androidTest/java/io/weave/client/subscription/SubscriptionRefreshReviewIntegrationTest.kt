@@ -217,6 +217,45 @@ class SubscriptionRefreshReviewIntegrationTest {
         assertTrue(f.store.readPayload(f.old.id).contains("1082"))
         assertEquals(SubscriptionUsage.parse(f.userInfo), f.store.get(f.old.id)!!.usage)
     } }
+    @Test fun staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp() = isolated { f -> runBlocking {
+        val fresh = f.store.get(f.old.id)!!.updatedAtMillis!!
+        assertNull(f.repo.refreshIfStillScheduled(f.old.id, { 6 }, { fresh }) { emptySet() })
+        f.store.delete(f.old.id)
+        assertNull(f.repo.refreshIfStillScheduled(f.old.id, { 6 }, { Long.MAX_VALUE }) { emptySet() })
+        assertEquals(0, f.requests)
+    } }
+
+    @Test fun disabledOrMeteredDuringRefreshNeverAppliesPendingData() = isolated { f -> runBlocking {
+        var allowed = 6
+        val initial = f.store.checkpointState(f.old.id)
+        f.body = payload().replace("1080", "1082")
+        val result = f.pausedRequest({
+            f.repo.refreshIfStillScheduled(f.old.id, { allowed }, { Long.MAX_VALUE }) { emptySet() }
+        }) { allowed = 0 }
+        assertNull(result.getOrThrow())
+        assertEquals(initial, f.store.checkpointState(f.old.id))
+        assertEquals(payload(), f.store.readPayload(f.old.id))
+        assertEquals(1, f.requests)
+    } }
+
+    @Test fun unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins() = isolated { f -> runBlocking {
+        val first = f.repo.autoRefreshRemote(f.old.id, emptySet()) as AutoRefreshOutcome.Updated
+        val generation = f.store.checkpointState(f.old.id)
+        val prior = f.store.get(f.old.id)!!
+        f.userInfo = "upload=11; download=12; total=1000"
+        val same = f.repo.autoRefreshRemote(f.old.id, emptySet()) as AutoRefreshOutcome.Updated
+        assertFalse(same.runtimeChanged)
+        assertEquals(generation, f.store.checkpointState(f.old.id))
+        assertEquals(SubscriptionUsage.parse(f.userInfo), f.store.get(f.old.id)!!.usage)
+        assertTrue(f.store.get(f.old.id)!!.updatedAtMillis!! >= prior.updatedAtMillis!!)
+        // An endpoint/port edit can retain every node name and ID, but must reload the tunnel.
+        f.body = payload().replace("1080", "1082")
+        val changed = f.repo.autoRefreshRemote(f.old.id, emptySet()) as AutoRefreshOutcome.Updated
+        assertTrue(changed.runtimeChanged)
+        assertNotEquals(generation.generation, f.store.checkpointState(f.old.id).generation)
+        assertEquals(first.diff.added, changed.diff.added)
+    } }
+
     @Test fun grantCreatedDuringDownloadKeepsItsExitUntilReview() = isolated { f -> runBlocking {
         val oldPayload = f.store.readPayload(f.old.id)
         val exit = f.old.nodes.single { it.name == "fixture-72" }

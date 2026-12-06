@@ -32,30 +32,36 @@ internal class UnderlyingNetworkMonitor(
     @Volatile
     private var lastPublished: List<Network> = emptyList()
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (!registered) return
-            synchronized(capabilityLock) { losingUntil -= network }
+    // Synchronous activeNetwork is only a startup fallback until the first usable link has
+    // been observed. A VPN, a blocked network or incomplete callbacks cannot close that window.
+    @Volatile private var sawUsableLink = false
+    private val lostDuringStartup = mutableSetOf<Network>()
+    private var listener: ConnectivityManager.NetworkCallback? = null
+
+    private fun createCallback() = object : ConnectivityManager.NetworkCallback() {
+        private inline fun event(action: () -> Unit) = synchronized(this@UnderlyingNetworkMonitor) {
+            if (listener === this) action()
+        }
+
+        override fun onAvailable(network: Network) = event {
+            synchronized(capabilityLock) { losingUntil -= network; lostDuringStartup -= network }
             // API 26+ follows this callback with an ordered capability snapshot.
         }
 
         override fun onCapabilitiesChanged(
             network: Network,
             networkCapabilities: NetworkCapabilities,
-        ) {
-            if (!registered) return
+        ) = event {
             rememberCapabilities(network, networkCapabilities)
             update(network, networkCapabilities.isEligible() && !isBlocked(network))
         }
 
-        override fun onLost(network: Network) {
-            if (!registered) return
+        override fun onLost(network: Network) = event {
             forgetNetwork(network)
             update(network, false)
         }
 
-        override fun onLosing(network: Network, maxMsToLive: Int) {
-            if (!registered) return
+        override fun onLosing(network: Network, maxMsToLive: Int) = event {
             // A handover can keep the old Network in the callback set until onLost(). Keep it as a
             // last-resort fallback, but prefer a newly available Wi-Fi/cellular network so new
             // protected sockets do not continue opening on a route that is about to disappear.
@@ -68,8 +74,7 @@ internal class UnderlyingNetworkMonitor(
         override fun onLinkPropertiesChanged(
             network: Network,
             linkProperties: android.net.LinkProperties,
-        ) {
-            if (!registered) return
+        ) = event {
             // DHCP, IPv6 prefix and carrier DNS changes do not necessarily change capabilities.
             // They still invalidate a long-lived protected socket path, so feed the same debounced
             // recovery path used for a Wi-Fi/cellular handover.
@@ -87,15 +92,16 @@ internal class UnderlyingNetworkMonitor(
             if (changed && networks.firstOrNull() == network) onPathChanged(network)
         }
 
-        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
-            if (!registered) return
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = event {
             setBlocked(network, blocked)
             update(network, !blocked && capabilitiesFor(network).isEligible())
         }
     }
 
-    fun start() {
+    @Synchronized fun start() {
         if (registered) return
+        val callback = createCallback()
+        listener = callback
         registered = true
         try {
             connectivityManager.registerNetworkCallback(
@@ -108,6 +114,7 @@ internal class UnderlyingNetworkMonitor(
             )
         } catch (error: Throwable) {
             registered = false
+            listener = null
             throw error
         }
         // Callbacks deliver their initial state asynchronously. Seed it synchronously so the
@@ -120,15 +127,19 @@ internal class UnderlyingNetworkMonitor(
         }
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         if (!registered) return
         // Flip the guard before unregistering. Android may deliver a callback already queued on
         // another thread after unregisterNetworkCallback() returns.
         registered = false
-        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+        val retired = listener
+        listener = null
+        retired?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
         tracker.clear()
         paths.clear()
         synchronized(capabilityLock) {
+            sawUsableLink = false
+            lostDuringStartup.clear()
             capabilities.clear()
             blockedNetworks.clear()
             losingUntil.clear()
@@ -138,17 +149,21 @@ internal class UnderlyingNetworkMonitor(
 
     fun currentNetworks(): List<Network> {
         if (!registered) return emptyList()
+        // Read the latch before the list: if it was set, the insertion that set it is
+        // already visible. If it flips during the OS lookup, use a fresh tracked result.
+        val startupWindow = !sawUsableLink
         val tracked = orderedNetworks()
-        if (tracked.isNotEmpty()) return tracked
+        if (tracked.isNotEmpty() || !startupWindow) return tracked
         // A callback can be registered in the small window between ConnectivityManager
         // publishing activeNetwork and delivering its capability callback. Seed the first TUN
         // synchronously from activeNetwork so the core does not fail just because of that race.
-        val active = connectivityManager.activeNetwork ?: return emptyList()
-        return if (!isBlocked(active) && connectivityManager.getNetworkCapabilities(active).isEligible()) {
-            listOf(active)
-        } else {
-            emptyList()
+        val active = connectivityManager.activeNetwork
+        val fromSystem = active?.let(connectivityManager::getNetworkCapabilities)
+        val fallback = synchronized(capabilityLock) {
+            if (registered && active != null && active !in blockedNetworks && active !in lostDuringStartup &&
+                (capabilities[active] ?: fromSystem).isEligible()) listOf(active) else emptyList()
         }
+        return if (sawUsableLink) orderedNetworks() else fallback
     }
 
     private fun initialNetworks(): List<Network> {
@@ -160,6 +175,10 @@ internal class UnderlyingNetworkMonitor(
 
     private fun update(network: Network, eligible: Boolean) {
         tracker.update(network, eligible)
+        if (eligible && !sawUsableLink) synchronized(capabilityLock) {
+            sawUsableLink = true
+            lostDuringStartup.clear()
+        }
         publishCurrent()
     }
 
@@ -235,6 +254,7 @@ internal class UnderlyingNetworkMonitor(
     private fun forgetNetwork(network: Network) {
         paths.remove(network)
         synchronized(capabilityLock) {
+            if (!sawUsableLink) lostDuringStartup += network
             capabilities -= network
             blockedNetworks -= network
             losingUntil -= network

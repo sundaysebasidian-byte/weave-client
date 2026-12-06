@@ -345,6 +345,27 @@ class SubscriptionSecretStore(
         save(name, source, payload, parsed, id, counts, remoteMetadata, coroutine)
     }
 
+    /** An unchanged provider response advances the schedule, not the live tunnel or its rollback history. */
+    internal fun saveAutomaticRefresh(previous: StoredSubscriptionSnapshot, payload: String, parsed: ParsedSubscription,
+        counts: SubscriptionImportCounts, metadata: SubscriptionRemoteMetadata, coroutine: CoroutineContext): Boolean = locked {
+        val p = preferences
+        val id = previous.record.id
+        val record = requireNotNull(readIndexedRecord(id, p)) { "订阅不存在" }
+        val source = readUrl(id, p)
+        val currentBody = readPayload(id, p)
+        check(subscriptionRevision(record, currentBody, source) == previous.revision) { "订阅已变化，请重新预览" }
+        coroutine.ensureActive()
+        if (currentBody != payload) {
+            save(record.name, source, payload, parsed, id, counts, metadata, coroutine)
+            return@locked true
+        }
+        val edit = p.edit().putLong(key(id, "updated_at"), System.currentTimeMillis())
+            .putString(key(id, "import_counts"), "${counts.root},${counts.providers},${counts.collections},${counts.imported}")
+        writeRemoteMetadata(edit, id, metadata)
+        check(edit.commit()) { "Unable to persist subscription metadata" }
+        false
+    }
+
     internal fun applyCheckpoint(id: String, expectedRevision: String, expectedCheckpoint: String,
         name: String, source: String, prepared: PreparedSubscription, coroutine: CoroutineContext): StoredSubscription = locked {
         val snapshot = preferences
@@ -643,6 +664,11 @@ class SubscriptionSecretStore(
         val snapshot = preferences
         SourceCadence.schedulerHours(global, snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
             .asSequence().map { id -> SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null)) })
+    }
+
+    internal fun dueForScheduledRefresh(id: String, now: Long, globalHours: Int): Boolean = locked {
+        val record = readIndexedRecord(id, preferences, includeNodes = false) ?: return@locked false
+        SourceCadence.stored(record.localCadenceName).due(now, record.updatedAtMillis, globalHours)
     }
 
     fun get(id: String): StoredSubscription? = locked { readIndexedRecord(id, preferences) }

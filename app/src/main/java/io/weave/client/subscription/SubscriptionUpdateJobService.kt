@@ -10,6 +10,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import io.weave.client.MainActivity
@@ -31,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -149,12 +149,12 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
 
         // A background-only UI process has no mirrored VPN state until it binds to :vpn.
         // Obtain that state before choosing the subscription DNS route.
-        withContext(Dispatchers.Main.immediate) { CoreClient.attach(context) }
         try {
-            if (!CoreClient.awaitConnected()) throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
-            refreshDue(due)
+            withRefreshBinding(Dispatchers.Main.immediate, Dispatchers.IO, { CoreClient.attach(context) }, CoreClient::detach) {
+                if (!CoreClient.awaitConnected()) throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
+                refreshDue(due)
+            }
         } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) { CoreClient.detach() }
             currentCoroutineContext().ensureActive()
             deliverSourceAlerts()
         }
@@ -167,12 +167,17 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         try {
             due.forEach { subscription ->
                 currentCoroutineContext().ensureActive()
-                val outcome = runCatching {
-                    repository.autoRefreshRemote(subscription.id) { pinnedNodeIds()[subscription.id].orEmpty() }
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                val outcome = try {
+                    repository.refreshIfStillScheduled(subscription.id, ::hoursAllowedNow) { pinnedNodeIds()[subscription.id].orEmpty() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed++
+                    null
+                }
                 when (outcome) {
                     is AutoRefreshOutcome.Updated -> {
-                        applied = true
+                        if (outcome.runtimeChanged) applied = true
                         if (outcome.diff.added > 0 || outcome.diff.removed > 0) {
                             notify(
                                 subscription.id.hashCode(),
@@ -191,7 +196,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                         context.getString(R.string.update_review_title, outcome.name),
                         context.getString(R.string.update_review_body),
                     )
-                    null -> failed++
+                    null -> Unit
                 }
             }
             if (failed > 0) {
@@ -204,6 +209,13 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         } finally {
             if (applied) WeaveVpnService.reloadIfRunning(context)
         }
+    }
+
+    private fun hoursAllowedNow(): Int {
+        val (hours, unmeteredOnly) = settings.subscriptionAutoUpdateSchedule()
+        if (hours <= 0 || !unmeteredOnly) return hours
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return 0
+        return if (manager.isActiveNetworkMetered) 0 else hours
     }
 
     private fun pinnedNodeIds(): Map<String, Set<String>> = ProfileStorage.access(context) {

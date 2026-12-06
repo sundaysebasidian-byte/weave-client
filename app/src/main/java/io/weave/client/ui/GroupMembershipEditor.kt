@@ -2,6 +2,9 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +32,9 @@ internal fun GroupMembershipEditor(
                 onClick = { choose(item) }, modifier = Modifier.testTag("group-mode-${item.name}"), label = { Text(stringResource(item.label),translate = false) }) }
         }
         if (mode == GroupMode.FILTER) {
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                subscriptions.filter(Subscription::hasRuntimePayload).forEach { sub ->
+            val available = remember(subscriptions) { subscriptions.filter(Subscription::hasRuntimePayload) }
+            LazyRow(Modifier.fillMaxWidth().testTag("group-filter-sources"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(available, key = { it.id }) { sub ->
                     FilterChip(selected = filter.subscriptionId == sub.id, enabled = enabled, onClick = { update(filter.copy(subscriptionId=sub.id)) },
                         label = { Text(sub.name,translate = false) })
                 }
