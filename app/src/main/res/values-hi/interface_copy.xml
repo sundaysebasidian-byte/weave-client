@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">सिर्फapp-apps वेब दृश्य में जाँच की जाती है, न कि क्रोमोस या अन्य ऐप्ट्स.</string>
     <string name="privacy_external_browser">वेब- व्यू क्रोमोस या फायरिंग विस्तार का प्रतिनिधित्व नहीं करता, सुरक्षित DNS, या WebRTC पॉलिसी. निम्न पृष्ठ तंत्र ब्राउज़र में खुला.</string>
-    <string name="privacy_local_probe">सिर्फ़ स्थानीय WebRTC कैंडिडेट इकट्ठे किए जाते हैं। बाहरी STUN सर्वर का उपयोग नहीं होता। नतीजे केवल मेमोरी में रहते हैं।</string>
+    <string name="privacy_local_probe">Cloudflare के STUN सर्वर से सार्वजनिक WebRTC पता पूछकर उसे निकास से मिलाया जाता है। नतीजे केवल मेमोरी में रहते हैं।</string>
     <string name="privacy_no_candidates">कोई WebRTC कैंडिडेट नहीं मिला। लीक की स्थिति अज्ञात है।</string>
     <string name="privacy_route_retest">अंतिम परिणाम विश्राम के दौरान रहते हैं और एक नई सफलता नहीं दिखाते ।</string>
     <string name="privacy_site_prompt">वर्तमान से बाहर आने तक की पूरी जाँच करने के लिए पूरी जांच चलाएँ एक्स, टीएटी, यूट्यूब, गूगल, जीटीएटीएक्स, फेसबुक तथा विजुली+.</string>
@@ -20,7 +20,6 @@
     <string name="settings_vpn_lock">Android की VPN सेटिंग में हमेशा चालू VPN और VPN के बिना कनेक्शन ब्लॉक करने का विकल्प चालू करें।</string>
     <string name="privacy_asn_estimate">इस निकास के क्षेत्र, ASN और प्रॉक्सी की पहचान बाहरी सेवाओं के अनुमान हैं।</string>
     <string name="rules_empty_help">डोमेन या IP रेंज जोड़ें, फिर सीधा कनेक्शन, प्रॉक्सी या ब्लॉक चुनें।</string>
-    <string name="privacy_local_clear">जाँची गई स्थानीय सेटिंग में कोई चेतावनी नहीं है।</string>
     <string name="settings_release_update_help">Android ARM64 संस्करण GitHub पर अपडेट जाँचता है। ऐप अपडेट में अपने आप जाँचने का विकल्प बंद कर सकते हैं। पैकेज खुद डाउनलोड करें और Android में इंस्टॉल करने की पुष्टि करें।</string>
     <string name="karing_manual_hint">Karing से सीधे इंपोर्ट नहीं कर सकते। नीचे कोई दूसरा तरीका चुनें।</string>
 </resources>

@@ -1124,6 +1124,7 @@ fun WeaveApp(
             diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
+            stunBlocked = networkPreferences.blockUdpStun,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
             onCancel = { viewModel.clearIpQualityState(); browserProbeRequest = null },
             downloadState = downloadState,
@@ -1138,7 +1139,10 @@ fun WeaveApp(
             onRunFullCheck = {
                 browserPrivacyResult = null
                 browserPrivacyError = null
-                browserProbeRequest = BrowserProbeRequest()
+                // Without the tunnel the WebView would report the bare network as if it were the VPN path.
+                browserProbeRequest = BrowserProbeRequest().takeIf {
+                    diagnosticDashboard.connectionState == io.weave.client.domain.ConnectionState.CONNECTED
+                }
                 viewModel.runIpQualityProbe()
             },
             onRunBrowserCheck = {

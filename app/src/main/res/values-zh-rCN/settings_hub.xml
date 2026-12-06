@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">规则顺序、路由方案、规则集、策略组与策略包</string>
     <string name="settings_cat_diagnostics">实时连接、内核日志、恢复与自动化</string>
     <string name="settings_cat_about">指南、更新、许可与源码</string>
-    <string name="settings_guide_tip">第一次使用？指南会带你完成连接、分流、检测和共享。</string>
     <string name="settings_run_check">隐私检测</string>
     <string name="share_flow_guest">接收设备</string>
     <string name="share_flow_exit">出口</string>
@@ -21,4 +20,12 @@
     <string name="guide_step_connect">点击连接，并允许 Android 建立 VPN。</string>
     <string name="guide_dns_setup">选择 DNS 方案和协议。测试解析器，保留应答最快的一个。</string>
     <string name="guide_backup">换手机前导出加密备份，在新设备上恢复。</string>
+    <string name="privacy_webrtc_host_exposed">WebRTC 暴露了本机的公网地址，它不是代理出口。</string>
+    <string name="privacy_webrtc_stun_blocked_detail">STUN 拦截生效：WebRTC 没有返回公网地址。</string>
+    <string name="privacy_webrtc_leak">可能泄露</string>
+    <string name="privacy_webrtc_ok">与出口一致</string>
+    <string name="privacy_webrtc_stun_blocked">STUN 已拦截</string>
+    <string name="privacy_local_ok">无警告</string>
+    <string name="privacy_local_attention">%1$d 项待处理</string>
+    <string name="privacy_about_check">检测会联系哪些服务</string>
 </resources>

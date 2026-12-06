@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">ルール順序、プリセット、ルールセット、グループ、ポリシーパック</string>
     <string name="settings_cat_diagnostics">ライブ接続、コアログ、復旧、自動化</string>
     <string name="settings_cat_about">ガイド、アップデート、ライセンス、ソースコード</string>
-    <string name="settings_guide_tip">初めてですか？ガイドで接続、振り分け、チェック、共有を確認できます。</string>
     <string name="settings_run_check">プライバシー確認</string>
     <string name="share_flow_guest">受信デバイス</string>
     <string name="share_flow_exit">出口</string>
@@ -21,4 +20,12 @@
     <string name="guide_step_connect">接続をタップし、Android の VPN 確認を許可します。</string>
     <string name="guide_dns_setup">DNS プロファイルとプロトコルを選び、リゾルバをテストして最も速く応答したものを使います。</string>
     <string name="guide_backup">機種変更の前に暗号化バックアップを書き出し、新しい端末で復元します。</string>
+    <string name="privacy_webrtc_host_exposed">WebRTC がプロキシの出口ではない、この端末の公開アドレスを公開しています。</string>
+    <string name="privacy_webrtc_stun_blocked_detail">STUN ブロックが機能しています。WebRTC は公開アドレスを返しませんでした。</string>
+    <string name="privacy_webrtc_leak">漏えいの可能性</string>
+    <string name="privacy_webrtc_ok">出口と一致</string>
+    <string name="privacy_webrtc_stun_blocked">STUN をブロック</string>
+    <string name="privacy_local_ok">警告なし</string>
+    <string name="privacy_local_attention">%1$d 件を確認</string>
+    <string name="privacy_about_check">検査の接続先</string>
 </resources>

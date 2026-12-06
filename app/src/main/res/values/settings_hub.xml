@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">Rule order, presets, rule sets, groups and policy packs</string>
     <string name="settings_cat_diagnostics">Live connections, core logs, recovery and automation</string>
     <string name="settings_cat_about">Guides, updates, licences and source code</string>
-    <string name="settings_guide_tip">New to Weave? The guide covers connecting, routing, checks and sharing.</string>
     <string name="settings_run_check">Privacy check</string>
     <string name="share_flow_guest">Guest device</string>
     <string name="share_flow_exit">Exit</string>
@@ -21,4 +20,12 @@
     <string name="guide_step_connect">Tap connect and allow the Android VPN prompt.</string>
     <string name="guide_dns_setup">Pick a DNS profile and protocol. Test the resolvers and keep the fastest one that answers.</string>
     <string name="guide_backup">Export an encrypted backup before changing phones, and restore it on the new device.</string>
+    <string name="privacy_webrtc_host_exposed">WebRTC exposes a public address of this device that is not the proxy exit.</string>
+    <string name="privacy_webrtc_stun_blocked_detail">The STUN block is working: WebRTC returned no public address.</string>
+    <string name="privacy_webrtc_leak">Possible leak</string>
+    <string name="privacy_webrtc_ok">Matches the exit</string>
+    <string name="privacy_webrtc_stun_blocked">STUN blocked</string>
+    <string name="privacy_local_ok">No warnings</string>
+    <string name="privacy_local_attention">%1$d to review</string>
+    <string name="privacy_about_check">What the check contacts</string>
 </resources>

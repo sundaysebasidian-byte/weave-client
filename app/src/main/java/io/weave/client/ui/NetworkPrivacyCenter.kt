@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,6 +132,7 @@ internal fun NetworkPrivacyCenterDialog(
     onCancel: () -> Unit = {},
     onDismiss: () -> Unit,
     systemAlwaysOn: Boolean? = null,
+    stunBlocked: Boolean = false,
 ) {
     val context = LocalContext.current
     val language = LocalWeaveLanguage.current
@@ -144,6 +147,14 @@ internal fun NetworkPrivacyCenterDialog(
     val browserRunning = browserProbeRequest != null && browserResult == null && browserError == null
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
     val running = dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
+    val webRtc = webRtcCrossCheck(
+        result = browserResult?.takeIf { browserError == null },
+        browserRunning = browserRunning,
+        exitAddresses = listOf(ipQualityState.report?.ipv4, ipQualityState.report?.ipv6, ipQualityState.report?.metadata?.ip),
+        exitRunning = ipQualityState.running,
+        stunBlocked = stunBlocked,
+    ).let { if (browserError != null && !browserRunning) WebRtcCrossCheck(WebRtcVerdict.UNAVAILABLE) else it }
+    var showScope by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     fun l(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
     DisposableEffect(webView) {
@@ -219,8 +230,6 @@ internal fun NetworkPrivacyCenterDialog(
                 ) {
                     if (section == DiagnosticSection.HISTORY) item { LinkHistoryPanel() }
                     if (section == DiagnosticSection.OVERVIEW) item {
-                        Text(stringResource(R.string.net_active_disclosure),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(
                             onClick = onRunFullCheck,
                             enabled = !running,
@@ -248,6 +257,7 @@ internal fun NetworkPrivacyCenterDialog(
                             browserRunning = browserRunning,
                             browserError = browserError != null,
                             dns = dns,
+                            webRtc = webRtc.verdict,
                             onSection = { section = it },
                         )
                     }
@@ -256,7 +266,8 @@ internal fun NetworkPrivacyCenterDialog(
                             summaryPreview = DiagnosticSafeSummary.build(BuildConfig.VERSION_NAME, report,
                                 ipQualityState.report, endpointState.report, ipQualityState.stale || endpointState.stale,
                                 browserResult != null, browserResult?.candidates?.size ?: 0,
-                                dns.path?.answered, dns.path?.elapsedMs)
+                                dns.path?.answered, dns.path?.elapsedMs,
+                                webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null })
                         }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
                             Text(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"))
                         }
@@ -273,10 +284,9 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                         }
                     }
-                    if (running) {
-                        item { TextButton(onClick = onCancel) { Text(l("取消检测")) } }
-                    }
-                    if (ipQualityState.stale || endpointState.stale) {
+                    if ((ipQualityState.stale || endpointState.stale) &&
+                        section in setOf(DiagnosticSection.OVERVIEW, DiagnosticSection.EXIT, DiagnosticSection.SITES)
+                    ) {
                         item { Text(l("历史结果：节点、网络或配置已变化，请重新检测。"),
                             color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                     }
@@ -471,18 +481,14 @@ internal fun NetworkPrivacyCenterDialog(
                         browserResult?.let { browser ->
                             item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
                             item {
-                                val ice = browserEvidence(false, browser.error != null, browser.webrtcSupported, browser.candidates.size)
+                                val (status, tone) = webRtcMetric(webRtc.verdict, l("未知"), l("检测中…"), l("未检测"))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    DiagnosticStatusStrip(
-                                        stringResource(R.string.privacy_view_scope),
-                                        if (ice == BrowserEvidence.OBSERVED) "${browser.candidates.size} ICE" else l("未知"),
-                                        if (ice == BrowserEvidence.OBSERVED) EvidenceTone.QUIET else EvidenceTone.UNKNOWN,
-                                    )
+                                    DiagnosticStatusStrip(stringResource(R.string.privacy_view_scope), status, tone)
                                     DiagnosticMeasurementTime(browser.generatedAtEpochMillis)
                                 }
                             }
                             item { BrowserIdentitySummary(browser, language) }
-                            item { WebRtcExitCrossCheck(browser, ipQualityState, language) }
+                            item { WebRtcExitCrossCheck(browser, ipQualityState, language, stunBlocked) }
                             item { BrowserCandidatesSummary(browser, language) }
                         }
 
@@ -509,18 +515,26 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
-                        Text(
-                            stringResource(R.string.privacy_report_storage),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 16.sp,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { showScope = !showScope }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.privacy_about_check), translate = false)
+                            }
+                            if (showScope) {
+                                Text(stringResource(R.string.net_active_disclosure),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.privacy_report_storage),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(l(if (running) "取消检测" else "完成")) }
+            // While a run is active the button stops it and keeps the dialog and earlier results open.
+            TextButton(onClick = if (running) onCancel else onDismiss) { Text(l(if (running) "取消检测" else "完成")) }
         },
     )
 }
@@ -534,6 +548,7 @@ private fun DiagnosticsSummary(
     browserRunning: Boolean,
     browserError: Boolean,
     dns: PrivacyDnsState,
+    webRtc: WebRtcVerdict,
     onSection: (DiagnosticSection) -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
@@ -543,8 +558,7 @@ private fun DiagnosticsSummary(
     val changed = ipState.stale || endpointState.stale
     val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
     val localWarning = report.attentionCount > 0
-    val iceCount = browserResult?.candidates?.size ?: 0
-    val ice = browserEvidence(browserRunning, browserError || browserResult?.error != null, browserResult?.webrtcSupported, iceCount)
+    val webRtcUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN, WebRtcVerdict.NO_PUBLIC_CANDIDATE)
     val untested = copy("未检测")
     val unknown = copy("未知")
     val testing = copy("检测中…")
@@ -553,10 +567,10 @@ private fun DiagnosticsSummary(
     val overall = when {
         checking -> testing to EvidenceTone.RUNNING
         changed -> retest to EvidenceTone.ATTENTION
-        localWarning -> copy("注意") to EvidenceTone.ATTENTION
-        explicitFailure || ice == BrowserEvidence.UNKNOWN || dns.path?.answered == false ->
+        localWarning || webRtc.leak -> copy("注意") to EvidenceTone.ATTENTION
+        explicitFailure || webRtcUnknown || dns.path?.answered == false ->
             unknown to EvidenceTone.UNKNOWN
-        ipState.report != null || endpointState.report != null || dns.path != null || ice == BrowserEvidence.OBSERVED ->
+        ipState.report != null || endpointState.report != null || dns.path != null || webRtc.clear ->
             null to EvidenceTone.QUIET
         else -> untested to EvidenceTone.QUIET
     }
@@ -573,12 +587,7 @@ private fun DiagnosticsSummary(
             else -> unknown to EvidenceTone.UNKNOWN
         }
     }
-    val browserMetric = when (ice) {
-        BrowserEvidence.RUNNING -> testing to EvidenceTone.RUNNING
-        BrowserEvidence.UNKNOWN -> unknown to EvidenceTone.UNKNOWN
-        BrowserEvidence.NOT_TESTED -> untested to EvidenceTone.QUIET
-        BrowserEvidence.OBSERVED -> "$iceCount ICE" to EvidenceTone.QUIET
-    }
+    val browserMetric = webRtcMetric(webRtc, unknown, testing, untested)
     val endpoints = endpointState.report
     val siteMetric = when {
         endpointState.running ->
@@ -597,11 +606,11 @@ private fun DiagnosticsSummary(
         dns.path.answered -> "${dns.path.elapsedMs} ms" to EvidenceTone.OBSERVED
         else -> copy("DNS 未返回有效地址") to EvidenceTone.ATTENTION
     }
-    val localMetric = if (report.observations.isEmpty()) {
-        untested to EvidenceTone.QUIET
-    } else {
-        "${report.verifiedCount}/${report.observations.size}" to
-            if (localWarning) EvidenceTone.ATTENTION else EvidenceTone.QUIET
+    // Most local rows can only be "configured", so a verified/total ratio read like a failing score.
+    val localMetric = when {
+        report.observations.isEmpty() -> untested to EvidenceTone.QUIET
+        localWarning -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
+        else -> stringResource(R.string.privacy_local_ok) to EvidenceTone.OBSERVED
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -615,15 +624,17 @@ private fun DiagnosticsSummary(
                 local = report.observations.isNotEmpty(),
                 exit = ip != null && !ipState.stale,
                 sites = endpoints != null && !endpointState.stale,
-                browser = ice == BrowserEvidence.OBSERVED,
+                browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
                 dns = dns.path != null,
             )
+            val coverageLabel = stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WeaveRing(
                     fraction = covered / PRIVACY_EVIDENCE_AREAS.toFloat(),
                     size = 56.dp,
                     stroke = 5.dp,
-                    color = if (localWarning || changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    color = if (localWarning || changed || webRtc.leak) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { contentDescription = coverageLabel },
                 ) {
                     Text(
                         "$covered/$PRIVACY_EVIDENCE_AREAS",
@@ -633,14 +644,8 @@ private fun DiagnosticsSummary(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f)) {
                     DiagnosticStatusStrip(copy("证据状态"), overall.first, overall.second)
-                    Text(
-                        stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        translate = false,
-                    )
                 }
             }
             val tiles = listOf(
@@ -664,18 +669,21 @@ private fun DiagnosticsSummary(
                     }
                 }
             }
-            if (report.observations.isNotEmpty()) Text(
-                if (localWarning) {
-                    copy("有 ${report.attentionCount} 项本地配置需要注意；未知项必须外部复核")
-                } else {
-                    stringResource(R.string.privacy_local_clear)
-                },
-                color = if (localWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }
+
+/** Short tile/strip reading of the WebRTC verdict; long explanations stay on the browser tab. */
+@Composable
+private fun webRtcMetric(verdict: WebRtcVerdict, unknown: String, testing: String, untested: String): Pair<String, EvidenceTone> =
+    when (verdict) {
+        WebRtcVerdict.NOT_TESTED -> untested to EvidenceTone.QUIET
+        WebRtcVerdict.RUNNING -> testing to EvidenceTone.RUNNING
+        WebRtcVerdict.HOST_EXPOSED, WebRtcVerdict.MISMATCH -> stringResource(R.string.privacy_webrtc_leak) to EvidenceTone.ATTENTION
+        WebRtcVerdict.MATCHES_EXIT -> stringResource(R.string.privacy_webrtc_ok) to EvidenceTone.OBSERVED
+        WebRtcVerdict.STUN_BLOCKED -> stringResource(R.string.privacy_webrtc_stun_blocked) to EvidenceTone.OBSERVED
+        WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN, WebRtcVerdict.NO_PUBLIC_CANDIDATE -> unknown to EvidenceTone.UNKNOWN
+    }
 
 /** The five evidence areas of the overview tiles: local policy, exit, sites, browser and DNS. */
 internal const val PRIVACY_EVIDENCE_AREAS = 5

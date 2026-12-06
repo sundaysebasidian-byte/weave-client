@@ -1,7 +1,7 @@
 <resources>
     <string name="privacy_view_scope">Getestet wird nur die integrierte WebView, nicht Chrome oder andere Apps.</string>
     <string name="privacy_external_browser">Die WebView bildet Erweiterungen, Secure DNS oder WebRTC-Richtlinien von Chrome und Firefox nicht ab. Die folgenden Seiten werden im Systembrowser geöffnet.</string>
-    <string name="privacy_local_probe">Erfasst lokale WebRTC-Kandidaten ohne externen STUN-Server. Ergebnisse bleiben im Arbeitsspeicher.</string>
+    <string name="privacy_local_probe">Fragt den STUN-Server von Cloudflare nach der öffentlichen WebRTC-Adresse und vergleicht sie mit dem Ausgang. Ergebnisse bleiben im Arbeitsspeicher.</string>
     <string name="privacy_no_candidates">Keine WebRTC-Kandidaten gefunden. Ob ein Leck vorliegt, ist unklar.</string>
     <string name="privacy_route_retest">Ergebnisse gelten für den Ausgang zum Messzeitpunkt. Nach Knoten- oder Netzwechsel erneut testen. Während der Aktualisierung sichtbare alte Ergebnisse bestätigen keinen neuen Erfolg.</string>
     <string name="privacy_site_prompt">Starten Sie die vollständige Prüfung, um die Erreichbarkeit von X, TikTok, YouTube, Google, GPT, Claude, Netflix, Facebook und Disney+ über den aktuellen Ausgang zu testen.</string>
@@ -20,7 +20,6 @@
     <string name="settings_vpn_lock">Aktiviere in den VPN-Einstellungen von Android dauerhaftes VPN und das Blockieren von Verbindungen ohne VPN.</string>
     <string name="privacy_asn_estimate">Region, ASN und Proxy-Einstufung für diesen Ausgang sind Schätzungen von Drittanbietern.</string>
     <string name="rules_empty_help">Füge eine Domain oder einen IP-Bereich hinzu und wähle Direkt, Proxy oder Blockieren.</string>
-    <string name="privacy_local_clear">Keine Warnungen in den geprüften lokalen Einstellungen.</string>
     <string name="settings_release_update_help">Die Android-ARM64-Version sucht auf GitHub nach Updates. Automatische Prüfungen lassen sich unter App-Updates abschalten. Lade das Paket manuell herunter und bestätige die Installation in Android.</string>
     <string name="karing_manual_hint">Direkter Import aus Karing ist nicht verfügbar. Wähle unten eine andere Importmethode.</string>
 </resources>

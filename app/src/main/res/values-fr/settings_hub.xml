@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">Ordre des règles, préréglages, jeux de règles, groupes et packs</string>
     <string name="settings_cat_diagnostics">Connexions en direct, journaux, récupération et automatisation</string>
     <string name="settings_cat_about">Guides, mises à jour, licences et code source</string>
-    <string name="settings_guide_tip">Nouveau sur Weave ? Le guide couvre la connexion, le routage, les tests et le partage.</string>
     <string name="settings_run_check">Vérifier la confidentialité</string>
     <string name="share_flow_guest">Appareil invité</string>
     <string name="share_flow_exit">Sortie</string>
@@ -21,4 +20,12 @@
     <string name="guide_step_connect">Touchez Connecter et autorisez la demande VPN d\'Android.</string>
     <string name="guide_dns_setup">Choisissez un profil DNS et un protocole. Testez les résolveurs et gardez le plus rapide qui répond.</string>
     <string name="guide_backup">Exportez une sauvegarde chiffrée avant de changer de téléphone, puis restaurez-la sur le nouvel appareil.</string>
+    <string name="privacy_webrtc_host_exposed">WebRTC expose une adresse publique de cet appareil qui n\'est pas la sortie du proxy.</string>
+    <string name="privacy_webrtc_stun_blocked_detail">Le blocage STUN fonctionne : WebRTC n\'a renvoyé aucune adresse publique.</string>
+    <string name="privacy_webrtc_leak">Fuite possible</string>
+    <string name="privacy_webrtc_ok">Correspond à la sortie</string>
+    <string name="privacy_webrtc_stun_blocked">STUN bloqué</string>
+    <string name="privacy_local_ok">Aucun avertissement</string>
+    <string name="privacy_local_attention">%1$d à vérifier</string>
+    <string name="privacy_about_check">Ce que le test contacte</string>
 </resources>
