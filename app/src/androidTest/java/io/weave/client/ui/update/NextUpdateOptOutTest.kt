@@ -240,6 +240,66 @@ class NextUpdateOptOutTest {
         }
     }
 
+    @Test fun evictedUpdateCanBeDownloadedAgainWithoutClosingSettings() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "next_update_test_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val releases = List(4) { File.createTempFile("fixture-update-", ".apk", context.cacheDir) }
+        val release = fixtureNextRelease()
+        var downloads = 0
+        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+            downloadApk = { _, _ -> releases[downloads++] },
+            installApk = { _, _, apk -> if (!apk.isFile) throw IOException("cache eviction") else 77 },
+            saveApk = { _, _, apk, _ -> if (!apk.isFile) throw IOException("cache eviction") },
+        ) { _, _ -> true to release }
+        try {
+            phase("recover from eviction before a repeated tap and during both handoffs") {
+                withContext(Dispatchers.Main) {
+                    controller.foreground()
+                    while (controller.busy) delay(10)
+                    controller.prepare(NextApkAction.INSTALL)
+                    while (controller.busy) delay(10)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    assertTrue(releases[0].delete())
+
+                    controller.prepare(NextApkAction.INSTALL)
+                    while (controller.busy) delay(10)
+                    assertEquals(2, downloads)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    assertTrue(releases[1].delete())
+                    controller.install()
+                    while (controller.busy) delay(10)
+                    assertEquals("RETRY_DOWNLOAD", controller.status)
+                    assertFalse(controller.staged)
+
+                    controller.prepare(NextApkAction.SAVE)
+                    while (controller.busy) delay(10)
+                    assertEquals(3, downloads)
+                    assertEquals(NextApkAction.SAVE, controller.takeVerifiedAction())
+                    assertTrue(releases[2].delete())
+                    controller.save(Uri.parse("content://fixture.invalid/document/unused"))
+                    while (controller.busy) delay(10)
+                    assertEquals("RETRY_DOWNLOAD", controller.status)
+                    assertFalse(controller.staged)
+
+                    controller.prepare(NextApkAction.INSTALL)
+                    while (controller.busy) delay(10)
+                    assertEquals(4, downloads)
+                    assertEquals(NextApkAction.INSTALL, controller.takeVerifiedAction())
+                    controller.install()
+                    while (controller.busy) delay(10)
+                    assertEquals(77, controller.installSessionId)
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { controller.close() }
+            scope.cancel()
+            releases.forEach { it.delete() }
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
     @Test fun manualRefreshRemovesAnOutdatedAutomaticNotice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefsName = "next_update_test_${UUID.randomUUID()}"

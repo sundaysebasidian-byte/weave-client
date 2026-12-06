@@ -36,6 +36,17 @@ class HotspotBindingTest {
         assertEquals(HotspotState.READY, ready.state)
         assertEquals("192.168.78.1", ready.binding!!.addresses.single())
     }
+    @Test fun addressEnumerationOrderCannotCauseAFalseHotspotChange() {
+        val source = (1..10).map { InetAddress.getByName("192.168.55.$it") } + InetAddress.getByName("fd00::2")
+        val interfaces = setOf("fixture-ap")
+        val canonical = hotspotBinding(interfaces) { source }
+        for (offset in source.indices) {
+            val rotated = source.drop(offset) + source.take(offset)
+            assertEquals(canonical, hotspotBinding(interfaces) { rotated })
+            assertEquals(canonical, hotspotBinding(interfaces) { rotated.reversed() })
+        }
+        assertEquals(8, canonical!!.addresses.size)
+    }
     @Test fun onlyAdvertisesPrivateAddressesOnTheExactTetherInterface() {
         val binding = hotspotBinding(setOf("fixture-ap")) {
             assertEquals("fixture-ap", it)

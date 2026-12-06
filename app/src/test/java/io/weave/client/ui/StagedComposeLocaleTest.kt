@@ -69,6 +69,17 @@ class StagedComposeLocaleTest {
         )
     }
 
+    @Test fun repeatedRenderingNeverCachesArgumentsOrMixesCatalogInstances() {
+        val first = StagedComposeLocale("es", mapOf("dynamic:x" to "{who}:{who}"))
+        val second = StagedComposeLocale("es", mapOf("dynamic:x" to "[{who}]"))
+        repeat(50) { n ->
+            val raw = "x{$n}{who}"
+            assertEquals("$raw:$raw", first.format("x", "who" to "ignored", "who" to raw))
+            assertEquals("[$raw]", second.format("x", "who" to raw))
+        }
+        assertTrue(runCatching { first.format("x") }.exceptionOrNull() is NoSuchElementException)
+    }
+
     @Test fun knownMissingKeyNeverReturnsChineseOrEnglishFallback() {
         val missing = StagedComposeLocale("es", emptyMap())
         for (copy in listOf("连接", "共 2 个节点")) {

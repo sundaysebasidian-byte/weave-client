@@ -99,5 +99,18 @@ fun main() {
         monitor.start(); link(wifi, "new")
         check(updates == listOf(wifi) && pathChanges.isEmpty())
     }
+    test("OS activeNetwork lag cannot resurrect an already lost link") {
+        cm.activeNetwork = wifi; capabilities(wifi)
+        // Android can still return the previous default and its capabilities to synchronous callers.
+        cm.callbacks.onLost(wifi); latest()
+        capabilities(cell); latest(cell); check(updates == listOf(wifi, null, cell))
+    }
+    test("a queued callback from a stopped monitor cannot replace its successor") {
+        capabilities(wifi)
+        val retired = cm.callbacks
+        monitor.stop(); monitor.start()
+        retired.onLost(wifi); latest(wifi)
+        retired.onCapabilitiesChanged(cell, caps(cell)); latest(wifi)
+    }
     check(failures.isEmpty()) { "Failing cases: $failures" }
 }

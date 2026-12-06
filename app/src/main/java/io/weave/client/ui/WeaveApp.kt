@@ -717,7 +717,7 @@ fun WeaveApp(
                 importStartWith = null
             }
             if (ExternalImportPreviewOwner.owns(externalImport?.id, owner)) externalImport = null
-            quickStart = quickStart.imported { usableGuideNodes().isNotEmpty() }
+            quickStart = quickStart.imported { QuickStartPolicy.hasUsableNode(viewModel.subscriptions.value, viewModel.nodes.value) }
         },
     )
 
@@ -977,7 +977,10 @@ fun WeaveApp(
         }
         val guideGroups by viewModel.customGroups.collectAsStateWithLifecycle()
         val renderedGuideStep = quickStart.step
-        val hasProxyTarget = QuickStartPolicy.hasProxyTarget(guideDashboard.defaultRouteTarget, usableNodes, guideGroups)
+        val guideTarget = guideDashboard.defaultRouteTarget
+        val hasProxyTarget = remember(guideTarget, usableNodes, guideGroups) {
+            QuickStartPolicy.hasProxyTarget(guideTarget, usableNodes, guideGroups)
+        }
         LaunchedEffect(guideRuntime, resumeRevision) {
             quickStart = quickStart.afterConnectionProgress(
                 runtimeChanged = guideRuntime.revision != quickStartConnectRevision,

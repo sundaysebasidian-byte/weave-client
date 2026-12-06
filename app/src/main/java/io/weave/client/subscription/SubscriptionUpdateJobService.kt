@@ -10,6 +10,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import io.weave.client.MainActivity
@@ -167,12 +168,17 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         try {
             due.forEach { subscription ->
                 currentCoroutineContext().ensureActive()
-                val outcome = runCatching {
-                    repository.autoRefreshRemote(subscription.id) { pinnedNodeIds()[subscription.id].orEmpty() }
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                val outcome = try {
+                    repository.refreshIfStillScheduled(subscription.id, ::hoursAllowedNow) { pinnedNodeIds()[subscription.id].orEmpty() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed++
+                    null
+                }
                 when (outcome) {
                     is AutoRefreshOutcome.Updated -> {
-                        applied = true
+                        if (outcome.runtimeChanged) applied = true
                         if (outcome.diff.added > 0 || outcome.diff.removed > 0) {
                             notify(
                                 subscription.id.hashCode(),
@@ -191,7 +197,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                         context.getString(R.string.update_review_title, outcome.name),
                         context.getString(R.string.update_review_body),
                     )
-                    null -> failed++
+                    null -> Unit
                 }
             }
             if (failed > 0) {
@@ -204,6 +210,13 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         } finally {
             if (applied) WeaveVpnService.reloadIfRunning(context)
         }
+    }
+
+    private fun hoursAllowedNow(): Int {
+        val (hours, unmeteredOnly) = settings.subscriptionAutoUpdateSchedule()
+        if (hours <= 0 || !unmeteredOnly) return hours
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return 0
+        return if (manager.isActiveNetworkMetered) 0 else hours
     }
 
     private fun pinnedNodeIds(): Map<String, Set<String>> = ProfileStorage.access(context) {

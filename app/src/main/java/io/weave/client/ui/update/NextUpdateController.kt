@@ -140,8 +140,12 @@ internal class NextUpdateController(
         val candidate = release ?: return
         if (busy || !eligible || installSessionId != null || verifiedAction != null) return
         if (staged) {
-            verifiedAction = action
-            return
+            if (temp?.isFile == true) {
+                verifiedAction = action
+                return
+            }
+            // Android can remove cached files while Settings or the document picker is open.
+            clearTemp()
         }
         runOperation {
             status = "DOWNLOADING"
@@ -177,9 +181,9 @@ internal class NextUpdateController(
             status = "INSTALLING"
             try {
                 installSessionId = installApk(context, candidate, apk)
-            } catch (_: IOException) { status = "INSTALL_FAILED" }
-              catch (_: SecurityException) { status = "INSTALL_FAILED" }
-              catch (_: IllegalStateException) { status = "INSTALL_FAILED" }
+            } catch (_: IOException) { failedTransfer(apk, "INSTALL_FAILED") }
+              catch (_: SecurityException) { failedTransfer(apk, "INSTALL_FAILED") }
+              catch (_: IllegalStateException) { failedTransfer(apk, "INSTALL_FAILED") }
         }
     }
 
@@ -237,8 +241,8 @@ internal class NextUpdateController(
                 saveApk(context, candidate, apk, destination)
                 clearTemp()
                 status = "SAVED"
-            } catch (_: IOException) { status = "SAVE_FAILED" }
-              catch (_: SecurityException) { status = "SAVE_FAILED" }
+            } catch (_: IOException) { failedTransfer(apk, "SAVE_FAILED") }
+              catch (_: SecurityException) { failedTransfer(apk, "SAVE_FAILED") }
         }
     }
 
@@ -253,6 +257,15 @@ internal class NextUpdateController(
         operation?.cancel()
         pendingConfirm = null
         clearTemp()
+    }
+
+    private fun failedTransfer(apk: File, failure: String) {
+        if (apk.isFile) {
+            status = failure
+        } else {
+            clearTemp()
+            status = "RETRY_DOWNLOAD"
+        }
     }
 
     private fun clearTemp() {

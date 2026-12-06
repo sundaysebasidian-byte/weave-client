@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -802,7 +804,8 @@ private fun CustomGroupEditor(
                 item(key = "unlisted-members") { TargetSectionLabel(stringResource(R.string.group_editor_unlisted_members)) }
                 items(unlistedMembers, key = { "unlisted/${it.subscriptionId}/${it.nodeId}" }) { ref ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !saving) { members = members - ref }
+                        Modifier.fillMaxWidth().toggleable(value = true, enabled = !saving, role = Role.Checkbox,
+                            onValueChange = { members = members - ref })
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -823,15 +826,21 @@ private fun CustomGroupEditor(
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
                 items(subscriptionNodes, key = { "${it.subscriptionId}/${it.id}" }, contentType = { "node" }) { node ->
                     val ref = NodeRef(node.subscriptionId, node.id)
-                    val reserved = chained && ref in forwarding
+                    val checked = ref in members
+                    val available = !saving && (!chained || ref !in forwarding) &&
+                        (checked || members.size < CustomProxyGroupValidator.MAX_MEMBERS)
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !saving && !reserved) { members = if (ref in members) members - ref else members + ref }
+                            .toggleable(value = checked, enabled = available, role = Role.Checkbox) { select ->
+                                // Recheck the live draft: two taps may land before the next composition.
+                                if (!select) members = members - ref
+                                else if (members.size < CustomProxyGroupValidator.MAX_MEMBERS) members = members + ref
+                            }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = ref in members, onCheckedChange = null, enabled = !saving && !reserved)
+                        Checkbox(checked = checked, onCheckedChange = null, enabled = available)
                         Spacer(Modifier.width(8.dp))
                         Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))

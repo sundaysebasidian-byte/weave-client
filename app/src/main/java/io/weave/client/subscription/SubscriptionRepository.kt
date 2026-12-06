@@ -457,8 +457,26 @@ class SubscriptionRepository(
         subscriptionId: String,
         pinnedNodeIds: () -> Set<String>,
     ): AutoRefreshOutcome = withContext(Dispatchers.IO) {
-        val snapshot = store.readForUpdate(subscriptionId)
+        checkNotNull(applyAutomaticRefresh(store.readForUpdate(subscriptionId), pinnedNodeIds) { true })
+    }
+
+    /** The JobScheduler queue is a snapshot. Recheck user choices at dispatch and at commit. */
+    internal suspend fun refreshIfStillScheduled(subscriptionId: String, hoursAllowedNow: () -> Int,
+        now: () -> Long = System::currentTimeMillis, pinnedNodeIds: () -> Set<String>): AutoRefreshOutcome? =
+        withContext(Dispatchers.IO) {
+            fun due(): Boolean = hoursAllowedNow().let { it > 0 && store.dueForScheduledRefresh(subscriptionId, now(), it) }
+            val snapshot = ProfileStorage.access(appContext) {
+                if (due()) store.readForUpdate(subscriptionId) else null
+            } ?: return@withContext null
+            // A queued remote source can be replaced by a local import before its turn.
+            if (!snapshot.source.startsWith("https://", ignoreCase = true)) return@withContext null
+            applyAutomaticRefresh(snapshot, pinnedNodeIds, ::due)
+        }
+
+    private suspend fun applyAutomaticRefresh(snapshot: StoredSubscriptionSnapshot, pinnedNodeIds: () -> Set<String>,
+        stillScheduled: () -> Boolean): AutoRefreshOutcome? {
         val record = snapshot.record
+        val subscriptionId = record.id
         val source = snapshot.source
         require(source.startsWith("https://", ignoreCase = true)) { "不是远程 HTTPS 订阅" }
         val fetched = safeFetcher.fetch(source)
@@ -468,8 +486,9 @@ class SubscriptionRepository(
         val diff = SubscriptionDiffer.compare(record.nodes, parsed.nodes)
         val audit = SubscriptionGuard.audit(record, parsed, source, source, diff, fetched.finalUri.toString())
         val coroutine = currentCoroutineContext()
-        ProfileStorage.access(appContext) {
+        return ProfileStorage.access(appContext) {
             coroutine.ensureActive()
+            if (!stillScheduled()) return@access null
             // A device can receive a new sharing grant while the provider is being fetched.
             val pins = if (audit.blocked) emptySet() else pinnedNodeIds()
             if (audit.blocked || pins.isNotEmpty() && unmatchedOccurrences(
@@ -480,9 +499,8 @@ class SubscriptionRepository(
                     snapshot.revision, coroutine)
                 AutoRefreshOutcome.NeedsReview(record.name)
             } else {
-                store.saveReviewed(subscriptionId, snapshot.revision, record.name, source, runtimePayload, parsed,
-                    prepared.counts, fetched.remoteMetadata, coroutine)
-                AutoRefreshOutcome.Updated(record.name, diff)
+                val changed = store.saveAutomaticRefresh(snapshot, runtimePayload, parsed, prepared.counts, fetched.remoteMetadata, coroutine)
+                AutoRefreshOutcome.Updated(record.name, diff, changed)
             }
         }
     }
@@ -679,7 +697,7 @@ class SubscriptionRepository(
 
 sealed interface AutoRefreshOutcome {
     val name: String
-    data class Updated(override val name: String, val diff: SubscriptionDiff) : AutoRefreshOutcome
+    data class Updated(override val name: String, val diff: SubscriptionDiff, val runtimeChanged: Boolean) : AutoRefreshOutcome
     data class NeedsReview(override val name: String) : AutoRefreshOutcome
 }
 

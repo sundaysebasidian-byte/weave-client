@@ -32,9 +32,15 @@ internal class UnderlyingNetworkMonitor(
     @Volatile
     private var lastPublished: List<Network> = emptyList()
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (!registered) return
+    @Volatile private var receivedSnapshot = false
+    private var listener: ConnectivityManager.NetworkCallback? = null
+
+    private fun createCallback() = object : ConnectivityManager.NetworkCallback() {
+        private inline fun event(action: () -> Unit) = synchronized(this@UnderlyingNetworkMonitor) {
+            if (listener === this) action()
+        }
+
+        override fun onAvailable(network: Network) = event {
             synchronized(capabilityLock) { losingUntil -= network }
             // API 26+ follows this callback with an ordered capability snapshot.
         }
@@ -42,20 +48,18 @@ internal class UnderlyingNetworkMonitor(
         override fun onCapabilitiesChanged(
             network: Network,
             networkCapabilities: NetworkCapabilities,
-        ) {
-            if (!registered) return
+        ) = event {
             rememberCapabilities(network, networkCapabilities)
             update(network, networkCapabilities.isEligible() && !isBlocked(network))
         }
 
-        override fun onLost(network: Network) {
-            if (!registered) return
+        override fun onLost(network: Network) = event {
+            receivedSnapshot = true
             forgetNetwork(network)
             update(network, false)
         }
 
-        override fun onLosing(network: Network, maxMsToLive: Int) {
-            if (!registered) return
+        override fun onLosing(network: Network, maxMsToLive: Int) = event {
             // A handover can keep the old Network in the callback set until onLost(). Keep it as a
             // last-resort fallback, but prefer a newly available Wi-Fi/cellular network so new
             // protected sockets do not continue opening on a route that is about to disappear.
@@ -68,8 +72,7 @@ internal class UnderlyingNetworkMonitor(
         override fun onLinkPropertiesChanged(
             network: Network,
             linkProperties: android.net.LinkProperties,
-        ) {
-            if (!registered) return
+        ) = event {
             // DHCP, IPv6 prefix and carrier DNS changes do not necessarily change capabilities.
             // They still invalidate a long-lived protected socket path, so feed the same debounced
             // recovery path used for a Wi-Fi/cellular handover.
@@ -87,15 +90,16 @@ internal class UnderlyingNetworkMonitor(
             if (changed && networks.firstOrNull() == network) onPathChanged(network)
         }
 
-        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
-            if (!registered) return
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = event {
             setBlocked(network, blocked)
             update(network, !blocked && capabilitiesFor(network).isEligible())
         }
     }
 
-    fun start() {
+    @Synchronized fun start() {
         if (registered) return
+        val callback = createCallback()
+        listener = callback
         registered = true
         try {
             connectivityManager.registerNetworkCallback(
@@ -108,6 +112,7 @@ internal class UnderlyingNetworkMonitor(
             )
         } catch (error: Throwable) {
             registered = false
+            listener = null
             throw error
         }
         // Callbacks deliver their initial state asynchronously. Seed it synchronously so the
@@ -120,12 +125,15 @@ internal class UnderlyingNetworkMonitor(
         }
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         if (!registered) return
         // Flip the guard before unregistering. Android may deliver a callback already queued on
         // another thread after unregisterNetworkCallback() returns.
         registered = false
-        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+        val retired = listener
+        listener = null
+        retired?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
+        receivedSnapshot = false
         tracker.clear()
         paths.clear()
         synchronized(capabilityLock) {
@@ -139,7 +147,7 @@ internal class UnderlyingNetworkMonitor(
     fun currentNetworks(): List<Network> {
         if (!registered) return emptyList()
         val tracked = orderedNetworks()
-        if (tracked.isNotEmpty()) return tracked
+        if (tracked.isNotEmpty() || receivedSnapshot) return tracked
         // A callback can be registered in the small window between ConnectivityManager
         // publishing activeNetwork and delivering its capability callback. Seed the first TUN
         // synchronously from activeNetwork so the core does not fail just because of that race.
@@ -159,6 +167,7 @@ internal class UnderlyingNetworkMonitor(
     }
 
     private fun update(network: Network, eligible: Boolean) {
+        receivedSnapshot = true
         tracker.update(network, eligible)
         publishCurrent()
     }

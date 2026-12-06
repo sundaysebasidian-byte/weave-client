@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -88,4 +90,26 @@ class CustomGroupRestoreOwnershipUiTest {
         compose.runOnIdle { assertEquals(group.copy(members = listOf(current)), saved) }
     }
 
+    @Test fun fullDraftRemainsSaveableAndAllowsAnAccessibleOneForOneReplacement() {
+        val size = io.weave.client.routing.CustomProxyGroupValidator.MAX_MEMBERS
+        val selected = (1..size).map { NodeRef("sub", "n$it") }
+        val nodes = (0..size).map { ProxyNode("n$it", "Fixture node $it", "", "sub", "test", null) }
+        val group = CustomProxyGroup(name = "At capacity", members = selected)
+        var saved: CustomProxyGroup? = null
+        compose.setContent { WeaveTheme {
+            CustomGroupsScreen(listOf(group), listOf(Subscription("sub", "Fixture", nodes.size)), nodes, "fixture",
+                onSave = { _, draft, _ -> saved = draft; Result.success(Unit) },
+                onDelete = { _, _ -> error("No deletion") }, onDismiss = {})
+        } }
+        compose.onNodeWithText(group.name).performClick()
+        val list = compose.onNodeWithTag("custom-group-draft-list")
+        list.performScrollToNode(hasText("Fixture node 0"))
+        compose.onNodeWithText("Fixture node 0").assertIsOff().assertIsNotEnabled()
+        list.performScrollToNode(hasText("Fixture node 1"))
+        compose.onNodeWithText("Fixture node 1").assertIsOn().assertIsEnabled().performClick()
+        list.performScrollToNode(hasText("Fixture node 0"))
+        compose.onNodeWithText("Fixture node 0").assertIsEnabled().performClick()
+        compose.onNodeWithTag("save-custom-group").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(selected.drop(1) + NodeRef("sub", "n0"), saved?.members) }
+    }
 }

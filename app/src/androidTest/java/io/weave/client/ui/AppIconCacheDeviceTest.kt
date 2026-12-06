@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -15,6 +16,19 @@ import java.util.concurrent.atomic.AtomicReference
 
 class AppIconCacheDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun fullSizeAndMissingRouteBadgesCannotAccumulateUnboundedPixelsOrKeys() {
+        val cache = RouteIconCache()
+        val large = ImageBitmap(160, 160)
+        repeat(96) { n -> cache.put("large-$n", large) }
+        assertTrue(cache.size() <= 2 * 1024 * 1024)
+        assertTrue(cache.snapshot().size == 20)
+        assertSame(large, cache.get("large-95"))
+        val marker = Any()
+        repeat(300) { n -> cache.put("missing-$n", marker) }
+        assertTrue(cache.snapshot().size <= 96)
+        assertNull(cache.get("large-95"))
+    }
 
     @Test fun warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap() {
         val valid = InstrumentationRegistry.getInstrumentation().targetContext.packageName
