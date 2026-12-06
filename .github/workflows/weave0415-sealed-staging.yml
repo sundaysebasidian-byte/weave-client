@@ -1,0 +1,111 @@
+name: Weave Android build 137 sealed unsigned staging
+on: [create]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.ref == 'refs/heads/qa/weave-next-0415-sealed-35d867d' && github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 35d867dd3bcc58671e758d67cdeee10d595aba77
+          test "$(git rev-parse HEAD^^{tree})" = 3f334ff780e0ece360c1ddad761cc50a77825572
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/weave0415-sealed-staging.yml
+          git checkout --detach 35d867dd3bcc58671e758d67cdeee10d595aba77
+          test "$(git rev-parse HEAD^{tree})" = 3f334ff780e0ece360c1ddad761cc50a77825572
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install the locked Android toolchain
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - name: Build exact unsigned ARM64 package without signing inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if compgen -e | grep -Ei '^(WEAVE_RELEASE_|ORG_GRADLE_PROJECT_(weaveRelease|weaveDeviceTest))'; then
+            echo 'Unexpected signing or test-build input.'
+            exit 1
+          fi
+          bash tools/verify-android-core-hashes.sh
+          ./gradlew --no-daemon --no-configuration-cache --console=plain -PweaveArm64Only=true :app:assembleRelease
+      - name: Prove package shape and encrypt the unsigned package for the signer handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/weave0415"
+          out="$RUNNER_TEMP/weave0415-sealed"
+          mkdir -p "$work" "$out"
+          filename=app-arm64-v8a-release-unsigned.apk
+          original="app/build/outputs/apk/release/$filename"
+          test -s "$original"
+          test "$(find app/build/outputs/apk/release -name '*.apk' -print)" = "$original"
+          bin="$ANDROID_HOME/build-tools/36.0.0"
+          "$bin/zipalign" -c -P 16 4 "$original"
+          "$bin/aapt2" dump badging "$original" > "$work/badging.txt"
+          grep -F "package: name='io.weave.client.next' versionCode='137' versionName='0.4.15'" "$work/badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$work/badging.txt"
+          if "$bin/apksigner" verify "$original" > "$work/unsigned-check.txt" 2>&1; then
+            echo 'Refusing an already signed package.'
+            exit 1
+          fi
+          grep -F 'Missing META-INF/MANIFEST.MF' "$work/unsigned-check.txt"
+          APK="$original" python3 -I - <<'VERIFY'
+          import os, zipfile
+          with zipfile.ZipFile(os.environ['APK']) as z:
+              assert not any(n.upper().startswith('META-INF/') and n.upper().endswith(('.RSA','.DSA','.EC','.SF')) for n in z.namelist())
+              z.fp.seek(z.start_dir-16)
+              assert z.fp.read(16) != b'APK Sig Block 42'
+          VERIFY
+          cp "$original" "$work/"
+          (cd "$work"; sha256sum "$filename" > SHA256SUMS)
+          printf 'candidate=35d867dd3bcc58671e758d67cdeee10d595aba77\ntree=3f334ff780e0ece360c1ddad761cc50a77825572\nrun=%s\nattempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/source.txt"
+          cat > "$RUNNER_TEMP/weave0415-transport-public.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEQzCCAqugAwIBAgIUbSNE2piFYItKwvv2uMZc218feKowDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmV2VhdmUgQW5kcm9pZCBCdWlsZCAxMzcgVHJhbnNwb3J0
+          IE9ubHkwHhcNMjYxMjA2MTgwOTUzWhcNMjYxMjA4MTgwOTUzWjAxMS8wLQYDVQQD
+          DCZXZWF2ZSBBbmRyb2lkIEJ1aWxkIDEzNyBUcmFuc3BvcnQgT25seTCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBALYAmEimPjQA08RPWCGybzl8GRK2ji1i
+          kMHq3s75bp9urGr5NF8Hlwy9uRjTN27tUkoAmL9fe8dm0Dccs1+iGig/rXs09KnI
+          7c+LBRQAGiz421Usk/OZc6Y1khSTm0gwGPdOxOIr4mFgAzcxeo3I0wmMTNXYKPoT
+          cRZjfxqcySEqPdmvm1ykuHynovJ7c2AS+THi+3o7A8YkLScehpy6YfVkjkHj4Sfy
+          6S7FKh7XEpa4yZPYZzAGhFdl4BrBzsmfG+20pVYiZR0aTY7/YLqrGV42fYYDjd4t
+          jlu46TxFhB5Q30PwgZUBtEeJ9oziJhetCSte2hqeHsO0HF09fb3Ot3NRivmMUajy
+          Snd0xzxCP1P9SgAKwHHIsdYhC6erRbh/0FyNKw0M5dbeTXktdQ2AxEHD3Bui+vXU
+          wFJFSme1FcGsAseJIY+ZCkyfaoM/Vp8+joDYlt+LB7e9bhVgzzzw25t/ENZfJaXY
+          dZ8bCjgekoDSSo2EuIcUoxpPFU2eS7lkfQIDAQABo1MwUTAdBgNVHQ4EFgQURXq8
+          ibo5TzFMamvd9lU/ZwrgnY0wHwYDVR0jBBgwFoAURXq8ibo5TzFMamvd9lU/Zwrg
+          nY0wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAY+Z73Rg2etpx
+          BaYSsRzFqV1vmyLbc919llnaXE9vUsUBpb+1XFUp0srE1Ap5KzonodrfbIgzizPr
+          zbwQi2N6uPmX9wW2H4smqwuVq/OGjbk3sUmoEghkL1q9qWdCVHX8D2+n2MyMIT7Z
+          hmyUC8rW/LeQdOGF+SWFkCCzmzUveTvu2imdQ7KZcByhf+6fKUwa/Y4m7OLGu4aW
+          Yhe1mWZwEnT2fskuq0BoKGBpvKF0NnznnoycVsrFguhuysOa12L1MXvzPjc8oVit
+          5d1dK1NpEEfb0tg6943wx+A4euidvDXNXQMQnkZqp2MLQMKipCd2xc6wG/R+hvkG
+          VCf7tk4qFMvEw2ynyTHis+UCKFIzL88Rb00447M8mngeYVBqi1jyLUePh8uDJDlw
+          672cG8yML6tM9B2wDiF1h+6lYSl8/OLwU+npU7/OHqvEOUQaOntxK+8PO4QzxIhr
+          L39aTST93K6pdcuLJ5Gam6zdh4kPjvSFPe6/V1iywGygBjv8lFJ8
+          -----END CERTIFICATE-----
+          CERT
+          tar -C "$work" -cf "$RUNNER_TEMP/weave0415-plain.tar" "$filename" badging.txt unsigned-check.txt SHA256SUMS source.txt
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/weave0415-plain.tar" -out "$out/unsigned-0415.cms" -recip "$RUNNER_TEMP/weave0415-transport-public.pem" -keyopt rsa_padding_mode:oaep
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-137-sealed-unsigned
+          path: ${{ runner.temp }}/weave0415-sealed/unsigned-0415.cms
+          if-no-files-found: error
+          retention-days: 1
