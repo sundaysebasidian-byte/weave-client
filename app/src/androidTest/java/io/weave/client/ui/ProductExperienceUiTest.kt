@@ -191,8 +191,19 @@ class ProductExperienceUiTest {
                 compose.onNodeWithText(label("检测全部 DNS")).performScrollTo().performClick()
                 compose.onNodeWithText(label("检测中…")).assertIsDisplayed()
             }
+            val before = androidWindowProbe()
             pressAndroidBack()
-            compose.onNodeWithText(label("取消")).assertIsDisplayed()
+            try {
+                compose.onNodeWithText(label("取消")).assertIsDisplayed()
+            } catch (failure: AssertionError) {
+                val after = androidWindowProbe()
+                throw AssertionError(
+                    "DNS child $entry: before=$before; after=$after; " +
+                        "returnExists=${compose.onAllNodesWithText(label("返回")).fetchSemanticsNodes().isNotEmpty()}; " +
+                        "cancelExists=${compose.onAllNodesWithText(label("取消")).fetchSemanticsNodes().isNotEmpty()}",
+                    failure,
+                )
+            }
             compose.runOnIdle { assertEquals(0, cancelled) }
         }
 

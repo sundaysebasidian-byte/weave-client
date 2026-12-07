@@ -98,7 +98,11 @@ class ProductFlowVisualTest {
             }
             return visible
         }
-        compose.waitUntil(12_000) { keyboardVisible() }
+        try {
+            compose.waitUntil(12_000) { keyboardVisible() }
+        } catch (failure: ComposeTimeoutException) {
+            throw AssertionError("IME after native Settings tap: ${androidWindowProbe()}", failure)
+        }
         search.performTextInput("weave-qa-no-hit-948")
         assertTrue(keyboardVisible())
         assertTrue(list.fetchSemanticsNode().boundsInRoot.height < fullHeight)
