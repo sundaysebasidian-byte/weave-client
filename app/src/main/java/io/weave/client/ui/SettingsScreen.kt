@@ -997,7 +997,9 @@ private class SettingsSearchIndex(
             section: SettingsSection,
             terms: (String) -> List<String>,
         ): SettingsSearchIndex {
-            val groupTerms = if (section.searchOnly) emptyList() else terms(section.title) + section.summary?.let(terms).orEmpty()
+            // Only the actual category name belongs to every row. A summary lists
+            // unrelated subjects and must not turn a specific query into the whole category.
+            val groupTerms = if (section.searchOnly) emptyList() else terms(section.title)
             val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(terms) + entry.keywords }
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }

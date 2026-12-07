@@ -120,6 +120,13 @@ class SettingsScreenUiTest {
         compose.onNodeWithContentDescription("清除搜索")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        search.performClick().performTextInput("DNS 引导")
+        compose.onNodeWithText("引导 DNS").assertIsDisplayed()
+        compose.onNodeWithText("系统 HTTP 代理").assertDoesNotExist()
+        search.performTextClearance().performTextInput("连接进阶 DNS")
+        compose.onNodeWithText("引导 DNS").assertIsDisplayed()
+        compose.onNodeWithText("系统 HTTP 代理").assertDoesNotExist()
+        search.performTextClearance()
         // Use a prefix so the editable search node cannot also match the exact result title.
         compose.onNodeWithTag("settings-search").performTextInput("应用更")
         compose.onNodeWithText("自动更新订阅").assertDoesNotExist()
