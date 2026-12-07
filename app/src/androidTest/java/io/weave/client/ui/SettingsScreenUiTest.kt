@@ -23,6 +23,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
@@ -111,12 +112,19 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("应用更新").assertExists()
             .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
         compose.runOnIdle { assertEquals(1, openedAppUpdates) }
+        // With a single match, the keyboard's search key opens it.
+        compose.onNodeWithTag("settings-search").performImeAction()
+        compose.runOnIdle { assertEquals(2, openedAppUpdates) }
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("GitH")
         compose.onNodeWithText("GitHub").performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
         compose.runOnIdle { assertEquals(listOf("https://github.com/sundaysebasidian-byte/weave-client"), openedLinks) }
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("外观与语")
+        compose.onNodeWithText("语言").assertExists()
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        // The guide's motion switch now sits on the About page, beside the guide itself.
+        compose.onNodeWithTag("settings-search").performTextInput("关于")
         compose.onNodeWithText("减弱引导动画").assertExists()
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("zzz")
