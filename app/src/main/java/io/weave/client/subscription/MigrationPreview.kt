@@ -14,7 +14,7 @@ internal class PendingMigration(
     val preview: MigrationPreview,
     val source: String,
     val prepared: PreparedSubscription,
-    val fetched: SubscriptionFetchResult?,
+    val remoteMetadata: SubscriptionRemoteMetadata?,
     val expiresAtNanos: Long,
 )
 
@@ -24,7 +24,7 @@ internal class MigrationPreviewSession(private val clock: () -> Long = System::n
 
     @Synchronized fun prepare(
         name: String, source: String, prepared: PreparedSubscription,
-        fetched: SubscriptionFetchResult? = null,
+        remoteMetadata: SubscriptionRemoteMetadata? = null,
     ): MigrationPreview {
         pending = null
         require(prepared.second.nodeCount > 0) { "订阅中没有可用节点" }
@@ -32,7 +32,7 @@ internal class MigrationPreviewSession(private val clock: () -> Long = System::n
             java.util.UUID.randomUUID().toString(), name, prepared.inputFormat,
             prepared.second.protocols, prepared.counts, source.startsWith("https://", true),
         )
-        pending = PendingMigration(preview, source, prepared, fetched, clock() + 300_000_000_000L)
+        pending = PendingMigration(preview, source, prepared, remoteMetadata, clock() + 300_000_000_000L)
         return preview
     }
 

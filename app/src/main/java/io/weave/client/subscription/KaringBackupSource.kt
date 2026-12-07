@@ -8,7 +8,7 @@ import java.util.zip.ZipInputStream
 
 /** Reads only the owner's official backup. No archive extraction or source-app private paths. */
 internal class KaringBackupSource {
-    fun catalogue(input: InputStream): List<ClientSourceRecord> {
+    fun catalogue(input: InputStream, checkActive: () -> Unit = {}): List<ClientSourceRecord> {
         var compressed = 0L
         val bounded = object : FilterInputStream(input) {
             override fun read(): Int = super.read().also { if (it >= 0) checkSize(1) }
@@ -21,29 +21,33 @@ internal class KaringBackupSource {
         val buffer = ByteArray(8192)
         ZipInputStream(bounded).use { zip ->
             while (true) {
+                checkActive()
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
                 require(names.size < 128 && names.add(name) && safeEntryName(name)) { "订阅文件格式无效" }
                 val output = if (name == INDEX && !entry.isDirectory) LocalSubscriptionBuffer(8192) else null
                 var size = 0L
                 while (true) {
+                    checkActive()
                     val count = zip.read(buffer); if (count < 0) break
                     total += count; size += count
                     require(total <= MAX_BYTES && (name != INDEX || size <= 5L * 1024 * 1024)) { "订阅内容超过大小限制" }
                     output?.write(buffer, 0, count)
                 }
                 if (output != null) {
-                    index = try { output.decodeUtf8().removePrefix("\uFEFF") }
+                    index = try { output.decodeLocalUtf8() }
                     catch (_: CharacterCodingException) { throw SubscriptionImportException("订阅内容不是有效 UTF-8") }
                 }
                 zip.closeEntry()
             }
         }
+        checkActive()
         val root = ClashYamlCodec.read(requireNotNull(index) { "请选择 Karing 官方备份文件" })
         val items = root["items"] as? List<*> ?: throw SubscriptionImportException("订阅文件格式无效")
         require(items.size <= 256) { "订阅文件格式无效" }
         val groupIds = mutableSetOf<String>()
         return items.map { value ->
+            checkActive()
             val group = value as? Map<*, *> ?: throw SubscriptionImportException("订阅文件格式无效")
             val groupId = group["groupid"] as? String ?: throw SubscriptionImportException("订阅文件格式无效")
             require(groupId.isNotBlank() && groupIds.add(groupId)) { "订阅文件格式无效" }

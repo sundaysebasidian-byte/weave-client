@@ -124,16 +124,24 @@ internal fun SubscriptionsScreen(
     var sourceName by rememberSaveable { mutableStateOf(SubscriptionSourceFilter.ALL.name) }
     val source = SubscriptionSourceFilter.entries.firstOrNull { it.name == sourceName }
         ?: SubscriptionSourceFilter.ALL
-    val visible = remember(subscriptions, query, source) { filterSubscriptions(subscriptions, query, source) }
-    val filtering = query.isNotBlank() || source != SubscriptionSourceFilter.ALL
+    val term = query.trim()
+    val scope = remember(subscriptions, term, source) { Any() }
+    val project = remember(scope) { { check: () -> Unit -> projectSubscriptions(subscriptions, term, source, check) } }
+    val filtering = term.isNotEmpty() || source != SubscriptionSourceFilter.ALL
+    // A refresh or insertion in the unfiltered library must keep the existing LazyColumn keys
+    // all the way through the update so the current card remains under the user's finger.
+    val projection = if (filtering) {
+        rememberNodeProjection(subscriptions.size, scope, project, debounceMillis = if (term.isEmpty()) 0 else 90)
+    } else remember(project) { project {} }
+    val visible = projection?.rows.orEmpty()
     val hasRemote = remember(subscriptions) { subscriptions.any { it.remote } }
-    val hasTimeLabels = remember(visible) { visible.any(Subscription::hasTimeLabel) }
-    val now = rememberListClock(nowMillis, hasTimeLabels)
-    val visibleNodes = remember(visible) { visible.sumOf { it.nodeCount.toLong() } }
+    val hasManual = remember(subscriptions) { subscriptions.any { it.manualNode } }
+    val now = rememberListClock(nowMillis, projection?.hasTimeLabels == true)
+    val visibleNodes = projection?.nodeCount ?: 0L
     val refreshResultsById = remember(refreshState.results) {
         indexSubscriptionRefreshResults(refreshState.results)
     }
-    val hasOutcomes = refreshResultsById.values.any { !it.succeeded }
+    val hasOutcomes = remember(refreshResultsById) { refreshResultsById.values.any { !it.succeeded } }
     // The migration hint names a count only; detected package names stay on the device. Without
     // a detection the row title is self-explanatory, so there is no subtitle.
     val migrationSubtitle = if (migrationClients.isNotEmpty()) {
@@ -191,7 +199,7 @@ internal fun SubscriptionsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = listOf(
+                        text = if (projection == null) "—" else listOf(
                             if (filtering) "显示 ${visible.size} / ${subscriptions.size} 个订阅" else "${subscriptions.size} 个订阅",
                             "共 $visibleNodes 个节点",
                         ).joinToString(" · ") { localizeWeaveText(it, language) },
@@ -204,7 +212,7 @@ internal fun SubscriptionsScreen(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         translate = false,
                     )
-                    if (onManageManual != null && subscriptions.any { it.manualNode }) {
+                    if (onManageManual != null && hasManual) {
                         TextButton(onClick = onManageManual) { Text("整理手动节点") }
                     }
                     if (subscriptions.size > 1) {
@@ -220,7 +228,11 @@ internal fun SubscriptionsScreen(
                     onSourceChange = { sourceName = it.name },
                 )
             }
-            if (visible.isEmpty()) {
+            if (projection == null) {
+                item(key = "subscription:loading") {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal))
+                }
+            } else if (visible.isEmpty()) {
                 entranceItem("subscriptions", "no-match", 5, contentType = "subscription-no-match") {
                     NoMatchingSubscriptions(onClear = {
                         query = ""
@@ -949,9 +961,6 @@ private fun rememberListClock(fixedMillis: Long?, hasTimeLabels: Boolean): LongS
     }
     return if (fixedMillis == null) current else remember(fixedMillis) { mutableLongStateOf(fixedMillis) }
 }
-
-private fun Subscription.hasTimeLabel(): Boolean =
-    updatedAtMillis != null || (quota?.expireAtMillis ?: 0) > 0
 
 /** Provider names only, capped so a bulk failure cannot flood the notice. */
 private fun failedNameList(names: List<String>, language: WeaveLanguage): String {

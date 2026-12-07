@@ -4,7 +4,6 @@ import io.weave.client.domain.AppRoute
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,9 +22,18 @@ class RouteScreenGroupsTest {
         assertEquals(500, reads)
         assertEquals(routes.filter { it.target.kind == RouteKind.DIRECT }, groups.direct)
         assertEquals(routes.filter { it.target.kind == RouteKind.BLOCK }, groups.blocked)
-        assertSame(groups, groups.find(" "))
-        assertEquals(groupRoutes(routes.filter { it.appName.contains("Fixture 42") }), groups.find("  FIXTURE 42 "))
-        assertEquals(groups.find("fixture.42"), groups.find("fixture 42"))
-        assertTrue(groups.find("missing").isEmpty)
+        assertEquals(groups, groupRoutes(routes, " "))
+        assertEquals(groupRoutes(routes.filter { it.appName.contains("Fixture 42") }), groupRoutes(routes, "  FIXTURE 42 "))
+        assertEquals(groupRoutes(routes, "fixture.42"), groupRoutes(routes, "fixture 42"))
+        assertTrue(groupRoutes(routes, "missing").isEmpty)
     }
+    @Test fun supersededQueryStopsBeforeWalkingTheCatalog() {
+        val routes = List(4096) { AppRoute("pkg.$it", "App $it", "A", RouteTarget(RouteKind.DIRECT, ""), 0) }
+        var checks = 0
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            groupRoutes(routes, "absent") { if (++checks == 2) throw java.util.concurrent.CancellationException() }
+        }
+        assertEquals(2, checks)
+    }
+
 }

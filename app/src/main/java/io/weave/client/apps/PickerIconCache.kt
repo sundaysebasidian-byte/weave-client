@@ -14,12 +14,16 @@ internal class PickerIconCache<K, V : Any>(
             size > maxEntries
     }
 
+    /** First paint of a recycled row can use a warm icon without scheduling a coroutine. */
+    fun cachedImage(key: K): V? = decoded(synchronized(entries) { entries[key] })
+
+    @Suppress("UNCHECKED_CAST")
+    private fun decoded(value: Any?): V? = if (value === Missing) null else value as V?
+
     suspend fun get(key: K): V? {
         val cached = synchronized(entries) { entries[key] }
         if (cached != null) {
-            // Only decoded icons and the missing sentinel are ever stored.
-            @Suppress("UNCHECKED_CAST")
-            return if (cached === Missing) null else cached as V
+            return decoded(cached)
         }
         return withContext(dispatcher) {
             read(key).also { value -> synchronized(entries) { entries[key] = value ?: Missing } }

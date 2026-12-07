@@ -39,6 +39,21 @@ internal fun <T, U, K> unmatchedOccurrences(
     }
 }
 
+/** Exact identities, including duplicate occurrences: only actual removals need a live pin read. */
+internal fun removedByRefresh(before: List<StoredNode>, after: List<ParsedNode>): List<StoredNode> {
+    if (before.isEmpty()) return emptyList()
+    // The common unchanged/append/insert case requires neither a count map nor a list of pairs.
+    if (after.size >= before.size) {
+        var i = 0
+        for (candidate in after) {
+            val old = before[i]
+            if (old.name == candidate.name && old.protocol == candidate.protocol && ++i == before.size)
+                return emptyList()
+        }
+    }
+    return unmatchedOccurrences(before, after, { it.name to it.protocol }, { it.name to it.protocol })
+}
+
 internal fun subscriptionRevision(record: StoredSubscription, payload: String, source: String): String {
     val digest = MessageDigest.getInstance("SHA-256")
     val metadata = record.toString()

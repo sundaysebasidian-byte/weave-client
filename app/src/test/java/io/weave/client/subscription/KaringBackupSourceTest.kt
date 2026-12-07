@@ -16,6 +16,22 @@ class KaringBackupSourceTest {
     private fun group(id: String = "one", options: String = "") = """{"groupid":"$id","remark":"Synthetic","servers":[{"type":"socks","tag":"Fixture","server":"127.0.0.1","server_port":1080$options}]}"""
     private fun backup(items: String): ByteArray = zip("karing_subscribe.json" to "{\"items\":[$items]}".toByteArray())
 
+    @Test fun cancellingWhileScanningAnUnusedEntryClosesTheArchiveWithoutParsingTheIndex() {
+        val bytes = zip("unused.bin" to ByteArray(128 * 1024), "karing_subscribe.json" to byteArrayOf())
+        var closed = false
+        val stream = object : java.io.ByteArrayInputStream(bytes) {
+            override fun close() { closed = true; super.close() }
+        }
+        var checkpoints = 0
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            KaringBackupSource().catalogue(stream) {
+                if (++checkpoints == 4) throw java.util.concurrent.CancellationException()
+            }
+        }
+        assertEquals(4, checkpoints)
+        assertTrue(closed)
+    }
+
     @Test fun archiveIndexAcceptsUtf8BomAndRejectsInvalidBytesWithoutReadingCopies() {
         val text = "\uFEFF{\"items\":[${group()}]}"
         val valid = zip("other.dat" to ByteArray(32000), "karing_subscribe.json" to text.toByteArray())

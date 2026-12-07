@@ -28,6 +28,19 @@ class PickerIconCacheTest {
         assertEquals(listOf("a", "gone", "b", "gone"), reads)
     }
 
+    @Test fun firstPaintLookupNeverLoadsAndTracksEviction() = runBlocking {
+        var loads = 0
+        val cache = PickerIconCache(1, Dispatchers.Unconfined) { key: Int -> loads++; "icon$key" }
+        assertNull(cache.cachedImage(7))
+        assertEquals(0, loads)
+        cache.get(7)
+        repeat(20) { assertEquals("icon7", cache.cachedImage(7)) }
+        assertEquals(1, loads)
+        cache.get(8)
+        assertNull(cache.cachedImage(7))
+        assertEquals(2, loads)
+    }
+
     @Test fun warmVisibleAndMissingIconsNeedOneLookupEach() = runBlocking {
         class Key(val id: Int) {
             var hashes = 0

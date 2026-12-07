@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.AppRoute
@@ -190,6 +192,57 @@ class RoutesScreenUiTest {
         list.performScrollToKey(routeItemKey("com.tencent.mm"))
         compose.onNodeWithText("微信").assertIsDisplayed()
         compose.onNodeWithText("支付宝").assertDoesNotExist()
+    }
+
+    @Test fun supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable() {
+        fun route(id: String, label: String, kind: RouteKind) =
+            AppRoute("search.$id", label, "R", RouteTarget(kind, "Fixture exit"), 0xFF2F4858)
+        val old = route("old", "Previously visible", RouteKind.AUTO)
+        val superseded = route("middle", "Abandoned result", RouteKind.AUTO)
+        val picked = route("new-1", "Latest direct one", RouteKind.DIRECT)
+        val latest = listOf(picked, route("new-2", "Latest direct two", RouteKind.DIRECT),
+            route("new-3", "Latest blocked", RouteKind.BLOCK))
+        val catalog = rows(RouteKind.DIRECT) + listOf(old, superseded) + latest
+        val clicked = mutableListOf<String>()
+        showViewport(routeRows = { catalog }, onClick = { clicked += it })
+        val list = compose.onNodeWithTag("routes-list")
+        val search = compose.onNodeWithTag("routes-search")
+        fun index(route: AppRoute) =
+            list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey](routeItemKey(route.packageName))
+
+        // Use the same editable-text action as input, without opening an IME in the fixture.
+        fun type(value: String) {
+            search.performSemanticsAction(SemanticsActions.SetText) { assertTrue(it(AnnotatedString(value))) }
+        }
+
+        list.performScrollToKey("route-search")
+        type("Previously")
+        compose.waitUntil(timeoutMillis = 5_000) { index(old) >= 0 }
+        list.performScrollToKey("route-search")
+
+        // Two separate committed input states, but no virtual-clock time for the 90 ms debounce.
+        compose.mainClock.autoAdvance = false
+        try {
+            type("Abandoned")
+            compose.mainClock.advanceTimeBy(32)
+            search.assertIsDisplayed()
+            assertEquals(-1, index(old))
+            type("Latest")
+            compose.mainClock.advanceTimeBy(32)
+            search.assertIsDisplayed()
+            assertEquals(-1, index(superseded))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        compose.waitUntil(timeoutMillis = 5_000) { latest.all { index(it) >= 0 } }
+        assertEquals(-1, index(old))
+        assertEquals(-1, index(superseded))
+        list.performScrollToKey("counts")
+        listOf("0", "2", "1").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        list.performScrollToKey(routeItemKey(picked.packageName))
+        compose.onNodeWithText(picked.appName).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(picked.packageName), clicked) }
     }
 
     private fun rows(kind: RouteKind): List<AppRoute> = List(512) { index ->

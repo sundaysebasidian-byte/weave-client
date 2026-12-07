@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SubscriptionUpdatePreviewTest {
+    @Test fun orderedAndReorderedRefreshesMatchExactOccurrenceRemovalOracle() {
+        val random = java.util.Random(3041)
+        fun parsed() = ParsedNode(listOf("North", "north", "north ", "南")[random.nextInt(4)],
+            listOf("HTTP", "http", "socks5")[random.nextInt(3)])
+        repeat(1000) {
+            val before = List(random.nextInt(24)) { index -> parsed().let { StoredNode(index.toString(), it.name, it.protocol) } }
+            val after = before.map { ParsedNode(it.name, it.protocol) }.toMutableList()
+            repeat(random.nextInt(6)) { if (after.isNotEmpty()) after.removeAt(random.nextInt(after.size)) }
+            repeat(random.nextInt(6)) { after.add(random.nextInt(after.size + 1), parsed()) }
+            if (random.nextBoolean()) java.util.Collections.shuffle(after, random)
+            val expected = after.toMutableList().let { remaining ->
+                before.filterNot { remaining.remove(ParsedNode(it.name, it.protocol)) }
+            }
+            assertEquals(expected, removedByRefresh(before, after))
+        }
+    }
+
     @Test fun duplicateRemovalRetainsTheAffectedNodeId() {
         val old = listOf(StoredNode("one", "Tokyo", "http"), StoredNode("two", "Tokyo", "http"))
         assertEquals(listOf("two"), unmatchedOccurrences(old, listOf("Tokyo" to "http"), { it.name to it.protocol }, { it }).map { it.id })
