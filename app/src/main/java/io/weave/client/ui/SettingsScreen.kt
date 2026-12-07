@@ -503,7 +503,7 @@ internal fun SettingsScreen(
     val categoryListState = key(category?.key) { rememberSmoothLazyListState() }
     val searchListState = rememberSmoothLazyListState()
     val focusRequester = remember { FocusRequester() }
-    val clearSearch = remember(focusRequester, keyboard) {
+    val clearSearch: () -> Unit = remember(focusRequester, keyboard) {
         {
             query = ""
             focusRequester.requestFocus()
@@ -990,7 +990,7 @@ private class SettingsSearchIndex(
         val entries = if (missingFromGroup.isEmpty()) section.entries else section.entries.filterIndexed { index, _ ->
             matchesSettingsSearchWords(entryTerms[index], missingFromGroup)
         }
-        return if (entries.isEmpty()) null else section.copy(entries = entries, icon = null)
+        return if (entries.isEmpty()) null else section.copy(entries = entries)
     }
 
     companion object {
