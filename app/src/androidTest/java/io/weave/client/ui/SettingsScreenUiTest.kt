@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -45,7 +47,9 @@ class SettingsScreenUiTest {
 
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
         val palettes = mutableListOf<WeavePalette>()
-        var openedAppUpdates = 0
+        val openedAppUpdates = mutableListOf<String>()
+        var updateAction by mutableStateOf<() -> Unit>({ openedAppUpdates += "original" })
+        var motionChanges = 0
         var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
         val openedLinks = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
@@ -70,7 +74,7 @@ class SettingsScreenUiTest {
                             onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
                             onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
                             onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
-                            onOpenAppUpdates = { openedAppUpdates++ })
+                            onOpenAppUpdates = updateAction, onQuickStartMotionChanged = { motionChanges++ })
                     }
                 }
             }
@@ -108,17 +112,33 @@ class SettingsScreenUiTest {
         // Use a prefix so the editable search node cannot also match the exact result title.
         compose.onNodeWithTag("settings-search").performTextInput("应用更")
         compose.onNodeWithText("自动更新订阅").assertDoesNotExist()
-        // Verify the row action independently of touch injection while the keyboard is open.
-        compose.onNodeWithText("应用更新").assertExists()
-            .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
-        compose.runOnIdle { assertEquals(1, openedAppUpdates) }
-        // With a single match, the keyboard's search key opens it.
-        compose.onNodeWithTag("settings-search").performImeAction()
-        compose.runOnIdle { assertEquals(2, openedAppUpdates) }
-        compose.onNodeWithTag("settings-search").performTextClearance()
-        compose.onNodeWithTag("settings-search").performTextInput("GitH")
+        val search = compose.onNodeWithTag("settings-search")
+        compose.runOnIdle { updateAction = { openedAppUpdates += "latest" } }
+        // Keyboard search must use the latest callback even though no preference changed.
+        search.assertIsFocused().performImeAction()
+        search.assertIsNotFocused()
+        compose.runOnIdle { assertEquals(listOf("latest"), openedAppUpdates) }
+        search.performClick()
+        compose.onNodeWithText("应用更新").assertIsDisplayed().performClick()
+        search.assertIsNotFocused()
+        compose.runOnIdle { assertEquals(listOf("latest", "latest"), openedAppUpdates) }
+
+        search.performClick()
+        search.performTextClearance()
+        search.performTextInput("GitH")
+        search.assertIsFocused().performImeAction()
+        search.assertIsFocused()
+        compose.runOnIdle { assertEquals(emptyList<String>(), openedLinks) }
         compose.onNodeWithText("GitHub").performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
+        search.assertIsNotFocused()
         compose.runOnIdle { assertEquals(listOf("https://github.com/sundaysebasidian-byte/weave-client"), openedLinks) }
+
+        search.performClick()
+        search.performTextClearance()
+        search.performTextInput("减弱引导")
+        search.assertIsFocused().performImeAction()
+        search.assertIsFocused()
+        compose.runOnIdle { assertEquals(0, motionChanges) }
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("外观与语")
         compose.onNodeWithText("语言").assertExists()
@@ -129,5 +149,7 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("zzz")
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
+        search.assertIsFocused().performImeAction()
+        search.assertIsFocused()
     }
 }
