@@ -9,8 +9,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -223,6 +224,10 @@ internal fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val linkContext = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val dismissSearchKeyboard = remember(focusManager, keyboard) {
+        { keyboard?.hide(); focusManager.clearFocus() }
+    }
     val lookExchangeLabel = stringResource(R.string.look_exchange)
     val catConnectionSummary = stringResource(R.string.settings_cat_connection)
     val catRoutingSummary = stringResource(R.string.settings_cat_routing)
@@ -235,7 +240,7 @@ internal fun SettingsScreen(
     val packagedActive = packagedLanguages?.active
     // Each group is remembered on just the values it shows, so flipping one switch rebuilds and
     // recomposes that group alone instead of every row and tile on the page.
-    val appearanceSection = remember(preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel) {
+    val appearanceSection = remember(preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, onPaletteSelected) {
         SettingsSection(
             key = "appearance",
             title = "外观与语言",
@@ -301,7 +306,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val protectionSection = remember(preferences.reconnectAfterBoot, preferences.blockUdpStun) {
+    val protectionSection = remember(preferences.reconnectAfterBoot, preferences.blockUdpStun, onOpenPrivacyObservatory, onBlockUdpStunChanged) {
         SettingsSection(
             key = "protection",
             title = "安全保护",
@@ -337,7 +342,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val dataSection = remember(Unit) {
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer) {
         SettingsSection(
             key = "data",
             title = "数据管理",
@@ -349,7 +354,7 @@ internal fun SettingsScreen(
     }
     // Less common settings live on their own category pages. Each tile states what is inside
     // and which of its switches are on, so nothing important is hidden behind the tile.
-    val connectionSection = remember(preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps, preferences.systemHttpProxy, catConnectionSummary) {
+    val connectionSection = remember(preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps, preferences.systemHttpProxy, catConnectionSummary, onBypassDirectAppsChanged, onSystemHttpProxyChanged) {
         SettingsSection(
             key = "connection-advanced",
             title = "连接进阶",
@@ -379,7 +384,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val routingSection = remember(preferences.domesticDirect, routingPresetLabel, catRoutingSummary) {
+    val routingSection = remember(preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged, onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks) {
         SettingsSection(
             key = "routing",
             title = "路由与规则",
@@ -401,7 +406,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val diagnosticsSection = remember(catDiagnosticsSummary, taskerStatusLabel) {
+    val diagnosticsSection = remember(catDiagnosticsSummary, taskerStatusLabel, onOpenConnections, onOpenLogs, onOpenRecoveryCenter) {
         SettingsSection(
             key = "diagnostics",
             title = "诊断",
@@ -415,7 +420,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val aboutSection = remember(quickStartReducedMotion, catAboutSummary, usageGuideLabel, githubDescription, cannotOpenLink) {
+    val aboutSection = remember(quickStartReducedMotion, catAboutSummary, usageGuideLabel, githubDescription, cannotOpenLink, uriHandler, linkContext, onOpenQuickStart, onQuickStartMotionChanged, onOpenAppUpdates, onShowVpnDisclosure) {
         SettingsSection(
             key = "about",
             title = "关于",
@@ -432,7 +437,7 @@ internal fun SettingsScreen(
                     showOpenSourceDetails = true
                 },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
-                LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false, keywords = listOf("GitHub", "source", "repo")) {
+                LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false, keywords = listOf("GitHub", "source", "repo"), openFromIme = false) {
                     try {
                         uriHandler.openUri("https://github.com/sundaysebasidian-byte/weave-client")
                     } catch (_: IllegalArgumentException) {
@@ -455,42 +460,41 @@ internal fun SettingsScreen(
     val stagedCopy = LocalStagedWeaveLocale.current
     val searchTerm = query.trim()
     val searching = searchTerm.isNotEmpty()
-    // Every searchable word of every row, localized once per language and only once a search
-    // starts. Each keystroke then only scans prepared strings instead of re-running localization
-    // (and its pattern fallbacks) for every title and subtitle.
-    val searchIndex = remember(sections, language, releasedCopy, stagedCopy) {
-        lazy(LazyThreadSafetyMode.NONE) { sections.map { SettingsSearchIndex.of(it, language, releasedCopy, stagedCopy) } }
+    // Keep translated labels independent of live rows and their actions. A preference or a
+    // callback can change the rows without paying to localize the same labels again.
+    val searchTerms = remember(language, releasedCopy, stagedCopy) {
+        SettingsSearchTerms { settingsCopyTerms(it, language, releasedCopy, stagedCopy) }
     }
-    // While searching, every group shows only its matching rows, and category pages open flat so
-    // a match is never hidden behind a tile. Skip synthetic group-title matching on `searchOnly`
-    // buckets so searching "DNS" does not surface unrelated tiles like Weave Share or Auto-update.
+    val searchIndex = remember(sections, searchTerms) {
+        lazy(LazyThreadSafetyMode.NONE) { sections.map { SettingsSearchIndex.of(it, searchTerms::forSource) } }
+    }
+    // Search results show rows inside category pages without requiring the user to open a tile.
     val shown = remember(sections, searchTerm, searchIndex) {
-        if (searchTerm.isNotEmpty()) {
-            searchIndex.value.mapNotNull { it.filter(searchTerm) }
-        } else {
-            sections.filter { it.icon == null && !it.searchOnly }
-        }
+        if (searching) searchIndex.value.mapNotNull { it.filter(searchTerm) }
+        else sections.filter { it.icon == null && !it.searchOnly }
     }
-    // The keyboard's search key opens the row when exactly one row matches.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
-    val submitSearch = {
-        focusManager.clearFocus()
-        when (onlyMatch) {
-            is LinkEntry -> onlyMatch.onClick()
-            is ThemeEntry -> onlyMatch.onOpen()
-            // A switch changes something, so it still needs a deliberate tap.
-            is ToggleEntry, null -> Unit
+    val submitSearch = remember(onlyMatch, dismissSearchKeyboard) {
+        {
+            when (onlyMatch) {
+                is LinkEntry -> if (onlyMatch.openFromIme) {
+                    dismissSearchKeyboard()
+                    onlyMatch.onClick()
+                }
+                is ThemeEntry -> { dismissSearchKeyboard(); onlyMatch.onOpen() }
+                // Keep typing if there is no unique link; never change a switch on Search.
+                is ToggleEntry, null -> Unit
+            }
         }
     }
     val categories = remember(sections) { sections.filter { it.icon != null } }
     val category = remember(categories, openCategory, searching) {
         categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
     }
-    val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
     BackHandler(enabled = category != null || searching) {
         if (searching) {
             query = ""
-            focusManager.clearFocus()
+            dismissSearchKeyboard()
         } else {
             openCategory = null
         }
@@ -500,21 +504,30 @@ internal fun SettingsScreen(
     // a category page under "更多" and returning, while every newly opened category starts at top.
     val mainListState = rememberSmoothLazyListState()
     val categoryListState = key(category?.key) { rememberSmoothLazyListState() }
-    val activeListState = if (category != null) categoryListState else mainListState
+    val searchListState = rememberSmoothLazyListState()
+    val activeListState = when {
+        category != null -> categoryListState
+        searching -> searchListState
+        else -> mainListState
+    }
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
     LaunchedEffect(reselectRevision) {
         if (reselectRevision != handledReselect) {
             handledReselect = reselectRevision
             openCategory = null
             query = ""
-            focusManager.clearFocus()
+            dismissSearchKeyboard()
             mainListState.animateScrollToItem(0)
         }
     }
-    LaunchedEffect(mainListState, searching) {
-        if (!searching) return@LaunchedEffect
-        snapshotFlow { mainListState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) focusManager.clearFocus()
+    LaunchedEffect(searchTerm) {
+        if (searchListState.firstVisibleItemIndex != 0 || searchListState.firstVisibleItemScrollOffset != 0) {
+            searchListState.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(searchListState, searching, dismissSearchKeyboard) {
+        if (searching) searchListState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) dismissSearchKeyboard()
         }
     }
     LazyColumn(
@@ -600,7 +613,7 @@ internal fun SettingsScreen(
                     SettingEntries(
                         section.entries,
                         forceShowToggleSubtitles = searching,
-                        beforeAction = if (searching) clearSearchFocus else null,
+                        beforeNavigation = if (searching) dismissSearchKeyboard else null,
                     )
                 }
             }
@@ -619,7 +632,7 @@ internal fun SettingsScreen(
                 }
             }
         }
-        if (shown.isEmpty()) {
+        if (searching && shown.isEmpty()) {
             item(key = "no-match", contentType = "settings-no-match") {
                 WeaveStateBlock(
                     title = "没有匹配的设置",
@@ -974,13 +987,10 @@ private class SettingsSearchIndex(
     companion object {
         fun of(
             section: SettingsSection,
-            language: WeaveLanguage,
-            released: ReleasedAppCopy?,
-            staged: StagedComposeLocale?,
+            terms: (String) -> List<String>,
         ): SettingsSearchIndex {
-            fun terms(source: String) = settingsCopyTerms(source, language, released, staged)
             val groupTerms = if (section.searchOnly) emptyList() else terms(section.title) + listOfNotNull(section.summary)
-            val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(::terms) + entry.keywords }
+            val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(terms) + entry.keywords }
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }
 
@@ -1010,6 +1020,7 @@ private data class LinkEntry(
     override val subtitle: String?,
     val translateSubtitle: Boolean = true,
     override val keywords: List<String> = emptyList(),
+    val openFromIme: Boolean = true,
     val onClick: () -> Unit,
 ) : SettingEntry
 
@@ -1053,25 +1064,25 @@ private data class SettingsSection(
 private fun ColumnScope.SettingEntries(
     entries: List<SettingEntry>,
     forceShowToggleSubtitles: Boolean = false,
-    /** Runs before any row action, e.g. to close the search keyboard. */
-    beforeAction: (() -> Unit)? = null,
+    /** Dismisses the keyboard for navigation, without disrupting in-place switch changes. */
+    beforeNavigation: (() -> Unit)? = null,
 ) {
     entries.forEachIndexed { index, entry ->
         if (index > 0) WeaveDivider()
         when (entry) {
             is LinkEntry -> LinkSetting(
                 entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle,
-                onClick = if (beforeAction == null) entry.onClick else { { beforeAction(); entry.onClick() } },
+                onClick = if (beforeNavigation == null) entry.onClick else { { beforeNavigation(); entry.onClick() } },
             )
             is ToggleEntry -> ToggleSetting(
                 entry.icon, entry.title, entry.subtitle, entry.checked,
-                if (beforeAction == null) entry.onCheckedChange else { { value: Boolean -> beforeAction(); entry.onCheckedChange(value) } },
+                entry.onCheckedChange,
                 forceShowSubtitle = forceShowToggleSubtitles,
             )
             is ThemeEntry -> ThemeSetting(
-                if (beforeAction == null) entry else entry.copy(
-                    onSelect = { palette: WeavePalette -> beforeAction(); entry.onSelect(palette) },
-                    onOpen = { beforeAction(); entry.onOpen() },
+                if (beforeNavigation == null) entry else entry.copy(
+                    onSelect = { palette: WeavePalette -> beforeNavigation(); entry.onSelect(palette) },
+                    onOpen = { beforeNavigation(); entry.onOpen() },
                 ),
             )
         }
