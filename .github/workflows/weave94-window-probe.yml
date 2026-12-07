@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -37,13 +37,13 @@ jobs:
           echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
       - name: Verify the fixed source anchor and diagnostic-only delta
         run: |
-          test "$(git rev-parse HEAD^^)" = 29d9fbaf3f2338a14d1dbbb721dca2b3202e75bf
+          test "$(git rev-parse HEAD^^^)" = 29d9fbaf3f2338a14d1dbbb721dca2b3202e75bf
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/weave94-window-probe.yml"
-          git diff --name-only HEAD^^ HEAD | grep -Ev '^app/src/androidTest/|^\.github/workflows/weave94-window-probe\.yml$' > /tmp/weave94-unexpected || test "$?" -eq 1
+          git diff --name-only HEAD^^^ HEAD | grep -Ev '^app/src/androidTest/|^\.github/workflows/weave94-window-probe\.yml$' > /tmp/weave94-unexpected || test "$?" -eq 1
           test ! -s /tmp/weave94-unexpected
       - name: Build the debug and test APKs from this checkout
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
-      - name: Run focused cases separately and capture app failures on a disposable Android emulator
+      - name: Run focused cases on a clean disposable Android emulator
         timeout-minutes: 34
         shell: bash
         run: |
@@ -93,6 +93,25 @@ jobs:
           "${target[@]}" shell wm dismiss-keyguard
           "${target[@]}" shell settings put secure show_ime_with_hard_keyboard 1
           "${target[@]}" shell ime list -s | tee "$WEAVE_TEST_RESULTS/input-methods.txt"
+          # This guest is disposable. Bluetooth is unrelated to both Settings tests;
+          # a controller crash dialog intercepted Back in the previous run.
+          "${target[@]}" shell svc bluetooth disable
+          capture_windows() {
+            "${target[@]}" shell dumpsys window windows | tr -d '\r' |
+              awk '/mCurrentFocus|mFocusedApp|Application Error|App Not Responding/ { print }' > "$1"
+          }
+          clean_windows() {
+            local receipt=$1
+            capture_windows "$receipt" || return 1
+            if grep -Ei 'mCurrentFocus.*Application Error: com[.]android[.]bluetooth' "$receipt"; then
+              "${target[@]}" shell input keyevent KEYCODE_BACK || return 1
+              sleep 2
+              capture_windows "$receipt.after-dismiss" || return 1
+              receipt="$receipt.after-dismiss"
+            fi
+            ! grep -Ei 'Application Error|App Not Responding' "$receipt"
+          }
+          clean_windows "$WEAVE_TEST_RESULTS/boot-windows.txt"
           product_apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
           test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           aapt2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
@@ -107,8 +126,10 @@ jobs:
           python3 tools/verify-android-test-code.py "$ANDROID_HOME/platform-tools/adb" 5041 emulator-5580 "$WEAVE_TEST_RESULTS" "$product_id" "$test_id"
           run_case() {
             local label=$1 selection=$2 receipt="$WEAVE_TEST_RESULTS/$1.txt"
+            clean_windows "$WEAVE_TEST_RESULTS/$label.pre-windows.txt" || return 1
             "${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true \
               -e class "$selection" -e qaPhase settings-nav "$component" > "$receipt" 2>&1 || return 1
+            capture_windows "$WEAVE_TEST_RESULTS/$label.post-windows.txt" || return 1
             tr -d '\r' < "$receipt" | grep -Fx 'OK (1 test)' || return 1
             grep -Fx "INSTRUMENTATION_STATUS: test=${selection##*#}" "$receipt" || return 1
           }
