@@ -289,10 +289,9 @@ private fun HomeStage(
         val weaves = weaveParts.map { it.measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, weaveHeight)) }
         layout(constraints.maxWidth, used + weaveHeight) {
             var y = 0
-            (tops + weaves + bottoms).forEach {
-                it.placeRelative(0, y)
-                y += it.height
-            }
+            for (part in tops) { part.placeRelative(0, y); y += part.height }
+            for (part in weaves) { part.placeRelative(0, y); y += part.height }
+            for (part in bottoms) { part.placeRelative(0, y); y += part.height }
         }
     }
 }

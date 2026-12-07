@@ -21,16 +21,34 @@ internal fun filterSubscriptions(
     query: String,
     source: SubscriptionSourceFilter,
 ): List<Subscription> {
-    val needle = query.trim()
-    if (needle.isEmpty() && source == SubscriptionSourceFilter.ALL) return subscriptions
-    return subscriptions.filter { subscription ->
-        val sourceMatches = when (source) {
-            SubscriptionSourceFilter.ALL -> true
-            SubscriptionSourceFilter.REMOTE -> subscription.remote
-            SubscriptionSourceFilter.LOCAL -> !subscription.remote
+    return projectSubscriptions(subscriptions, query.trim(), source) {}.rows
+}
+
+/** All presentation numbers describe the very same filtered snapshot as the rendered cards. */
+internal data class SubscriptionProjection(
+    val rows: List<Subscription>, val nodeCount: Long, val hasTimeLabels: Boolean,
+)
+
+internal fun Subscription.hasTimeLabel(): Boolean =
+    updatedAtMillis != null || (quota?.expireAtMillis ?: 0) > 0
+
+internal fun projectSubscriptions(
+    subscriptions: List<Subscription>, term: String, source: SubscriptionSourceFilter,
+    checkActive: () -> Unit,
+): SubscriptionProjection {
+    val matches = if (term.isEmpty() && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
+    var nodes = 0L
+    var timed = false
+    subscriptions.forEachIndexed { index, row ->
+        if (index % 128 == 0) checkActive()
+        if ((source == SubscriptionSourceFilter.ALL || row.remote == (source == SubscriptionSourceFilter.REMOTE)) &&
+            (term.isEmpty() || row.name.contains(term, ignoreCase = true))) {
+            matches?.add(row)
+            nodes += row.nodeCount.toLong()
+            timed = timed || row.hasTimeLabel()
         }
-        sourceMatches && (needle.isEmpty() || subscription.name.contains(needle, ignoreCase = true))
     }
+    return SubscriptionProjection(matches ?: subscriptions, nodes, timed)
 }
 
 /** Pure: the caller supplies the clock. A missing or nonpositive expiry says nothing about the plan. */

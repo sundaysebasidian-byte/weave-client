@@ -5,6 +5,14 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class MigrationPreviewSessionTest {
+    @Test fun remotePreviewRetainsHeaderMetadataWithoutRetainingTheRawResponse() = runBlocking<Unit> {
+        val session = MigrationPreviewSession()
+        val metadata = SubscriptionRemoteMetadata(SubscriptionUsage(10, 20, 1000, 42), 24)
+        val preview = session.prepare("fixture", "https://example.test", prepared(), metadata)
+        assertEquals(metadata, session.consume(preview.token).remoteMetadata)
+        assertFalse(PendingMigration::class.java.declaredFields.any { it.type == SubscriptionFetchResult::class.java })
+    }
+
     @Test fun delayedImportCannotReplaceNewerPreviewOrResurrectDismissedCatalogue() {
         val gate = MigrationRequestGate()
         val session = ClientSourceSession()

@@ -40,7 +40,7 @@ class SubscriptionRepository(
     private val contentResolver = appContext.contentResolver
     private data class PendingUpdate(val preview: SubscriptionUpdatePreview, val revision: String,
         val name: String, val source: String, val prepared: PreparedSubscription, val diff: SubscriptionDiff,
-        val expiresAtNanos: Long, val fetched: SubscriptionFetchResult? = null, val localCheckpoint: String? = null)
+        val expiresAtNanos: Long, val remoteMetadata: SubscriptionRemoteMetadata? = null, val localCheckpoint: String? = null)
     @Volatile private var pendingUpdate: PendingUpdate? = null
     private val reviewGate = Any()
     private var reviewGeneration = 0L
@@ -62,7 +62,8 @@ class SubscriptionRepository(
     suspend fun listKaringSubscriptions(uri: Uri): ClientSourceCatalogue = withContext(Dispatchers.IO) {
         val ticket = beginMigration()
         try {
-            val records = contentResolver.openInputStream(uri)?.use { KaringBackupSource().catalogue(it) }
+            val owner = currentCoroutineContext()
+            val records = contentResolver.openInputStream(uri)?.use { KaringBackupSource().catalogue(it) { owner.ensureActive() } }
                 ?: throw SubscriptionImportException("无法读取所选订阅文件")
             migrationGate.publish(ticket) { clientSources.prepare("Karing", records) }
         } catch (error: SecurityException) { throw SubscriptionImportException("无法读取所选订阅文件") }
@@ -126,7 +127,7 @@ class SubscriptionRepository(
             val source = SubscriptionRequestCompatibility.adapt(java.net.URI(link.url)).toString()
             val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
             migrationGate.publish(ticket) {
-                migrationPreview.prepare(importedSubscriptionName(name, null), source, prepared, fetched)
+                migrationPreview.prepare(importedSubscriptionName(name, null), source, prepared, fetched.remoteMetadata)
             }
         } else {
             val prepared = prepareRuntimePayload(value, INLINE_IMPORT_SOURCE)
@@ -141,7 +142,7 @@ class SubscriptionRepository(
     ): Subscription = withContext(Dispatchers.IO) {
         val pending = migrationGate.begin { migrationPreview.consume(token) }.second
         val saved = store.save(pending.preview.name, pending.source, pending.prepared.first,
-            pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.fetched?.remoteMetadata,
+            pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.remoteMetadata,
             coroutine = currentCoroutineContext())
         toDomain(saved).also(onCommitted)
     }
@@ -155,7 +156,7 @@ class SubscriptionRepository(
         generation: Long): SubscriptionUpdatePreview {
         val fetched = safeFetcher.fetch(rawUrl)
         return prepareReview(snapshot, name, SubscriptionRequestCompatibility.adapt(java.net.URI(rawUrl.trim())).toString(),
-            fetched.body, fetched.finalUri.toString(), generation, fetched)
+            fetched.body, fetched.finalUri.toString(), generation, fetched.remoteMetadata)
     }
 
     suspend fun previewFile(id: String, name: String, uri: Uri): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
@@ -174,7 +175,7 @@ class SubscriptionRepository(
     }
 
     private suspend fun prepareReview(snapshot: StoredSubscriptionSnapshot, name: String, source: String,
-        payload: String, resolutionSource: String, generation: Long, fetched: SubscriptionFetchResult? = null,
+        payload: String, resolutionSource: String, generation: Long, remoteMetadata: SubscriptionRemoteMetadata? = null,
         localCheckpoint: SubscriptionSecretStore.CheckpointPreview? = null): SubscriptionUpdatePreview {
         val previous = snapshot.record
         val id = previous.id
@@ -202,7 +203,7 @@ class SubscriptionRepository(
             previous.nodeCount, prepared.second.nodeCount,
             added, removed.map { it.name }, removed.mapTo(linkedSetOf()) { it.id }, audit)
         val pending = PendingUpdate(preview, snapshot.revision, name, source, prepared,
-            diff, System.nanoTime() + REVIEW_LIFETIME_NANOS, fetched, localCheckpoint?.generation)
+            diff, System.nanoTime() + REVIEW_LIFETIME_NANOS, remoteMetadata, localCheckpoint?.generation)
         synchronized(reviewGate) {
             if (generation != reviewGeneration) throw CancellationException("订阅预览已取消或替换")
             pendingUpdate = pending
@@ -236,7 +237,7 @@ class SubscriptionRepository(
                 pending.name, pending.source, pending.prepared, currentCoroutineContext())
         } else store.saveReviewed(pending.preview.subscriptionId, pending.revision, pending.name,
             pending.source, pending.prepared.first, pending.prepared.second, pending.prepared.counts,
-            pending.fetched?.remoteMetadata ?: SubscriptionRemoteMetadata(null, null), currentCoroutineContext())
+            pending.remoteMetadata ?: SubscriptionRemoteMetadata(null, null), currentCoroutineContext())
         synchronized(reviewGate) { if (pendingUpdate === pending) pendingUpdate = null }
         SubscriptionUpdate(toDomain(saved), pending.diff, pending.preview.audit)
     }
@@ -486,15 +487,13 @@ class SubscriptionRepository(
         val diff = SubscriptionDiffer.compare(record.nodes, parsed.nodes)
         val audit = SubscriptionGuard.audit(record, parsed, source, source, diff, fetched.finalUri.toString())
         val coroutine = currentCoroutineContext()
+        val removed = if (audit.blocked) emptyList() else removedByRefresh(record.nodes, parsed.nodes)
         return ProfileStorage.access(appContext) {
             coroutine.ensureActive()
             if (!stillScheduled()) return@access null
-            // A device can receive a new sharing grant while the provider is being fetched.
-            val pins = if (audit.blocked) emptySet() else pinnedNodeIds()
-            if (audit.blocked || pins.isNotEmpty() && unmatchedOccurrences(
-                    record.nodes, parsed.nodes, { it.name to it.protocol }, { it.name to it.protocol },
-                ).any { it.id in pins }
-            ) {
+            // When an actual removal is possible, observe pins under the commit lock, never at download time.
+            val pins = if (removed.isEmpty()) emptySet() else pinnedNodeIds()
+            if (audit.blocked || removed.any { it.id in pins }) {
                 store.recordRemoteMetadata(subscriptionId, fetched.usage, fetched.updateIntervalHours,
                     snapshot.revision, coroutine)
                 AutoRefreshOutcome.NeedsReview(record.name)

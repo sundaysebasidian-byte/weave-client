@@ -110,16 +110,17 @@ internal fun RoutesScreen(
 ) {
     var routeQuery by rememberSaveable { mutableStateOf("") }
     val searching = routeQuery.isNotBlank()
-    val groups = remember(routes) { groupRoutes(routes) }
-    val visible = remember(groups, routeQuery) { groups.find(routeQuery) }
-    val (proxied, direct, blocked) = visible
+    val term = routeQuery.trim()
+    val scope = remember(routes, term) { Any() }
+    val project = remember(scope) { { check: () -> Unit -> groupRoutes(routes, term, check) } }
+    val visible = rememberNodeProjection(routes.size, scope, project, debounceMillis = if (searching) 90 else 0)
     var directOpen by rememberSaveable { mutableStateOf(false) }
     var blockedOpen by rememberSaveable { mutableStateOf(false) }
     val showDirect = directOpen || searching
     val showBlocked = blockedOpen || searching
     // App rules only apply in rule mode; elsewhere they stay visible but recede.
     val rulesApply = routingMode == RoutingMode.RULE
-    val listAlpha by androidx.compose.animation.core.animateFloatAsState(
+    val listAlpha = androidx.compose.animation.core.animateFloatAsState(
         if (rulesApply) 1f else 0.45f, WeaveMotion.standard(), label = "routes-dim",
     )
     val listState = rememberSmoothLazyListState()
@@ -171,7 +172,7 @@ internal fun RoutesScreen(
             }
         }
         entranceItem("routes", "counts", 2) {
-            RouteCounts(visible.proxied.size, visible.direct.size, visible.blocked.size)
+            RouteCounts(visible?.proxied?.size, visible?.direct?.size, visible?.blocked?.size)
         }
         if (routes.isNotEmpty() || searching) {
             entranceItem("routes", "route-search", 3) {
@@ -195,6 +196,15 @@ internal fun RoutesScreen(
                 ModeNotice(routingMode = routingMode, onBackToRules = { onModeSelected(RoutingMode.RULE) })
             }
         }
+        if (visible == null) {
+            item(key = "routes:loading") {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
+                )
+            }
+            return@LazyColumn
+        }
+        val (proxied, direct, blocked) = visible
         if (searching && visible.isEmpty) {
             entranceItem("routes", "routes-no-match", 5) {
                 WeaveStateBlock(title = "没有匹配的规则", actionLabel = "清除搜索", onAction = { routeQuery = "" })
@@ -257,7 +267,7 @@ internal fun RoutesScreen(
             item(key = "routes:block") {
                 RoutePanelPiece(
                     first = searching && direct.isEmpty(),
-                    last = !showBlocked,
+                    last = !showBlocked || blocked.isEmpty(),
                     panelAlpha = listAlpha,
                     topSpacing = if (searching && direct.isEmpty()) 12.dp else 0.dp,
                 ) {
@@ -452,7 +462,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
 
 /** How many app rules go each way, in three columns. */
 @Composable
-private fun RouteCounts(proxied: Int, direct: Int, blocked: Int) {
+private fun RouteCounts(proxied: Int?, direct: Int?, blocked: Int?) {
     val divider = MaterialTheme.colorScheme.outlineVariant
     Row(
         modifier = Modifier
@@ -469,14 +479,14 @@ private fun RouteCounts(proxied: Int, direct: Int, blocked: Int) {
 }
 
 @Composable
-private fun RouteCount(value: Int, label: String, dot: RouteDot, modifier: Modifier) {
+private fun RouteCount(value: Int?, label: String, dot: RouteDot, modifier: Modifier) {
     Column(modifier = modifier.semantics(mergeDescendants = true) {}) {
         androidx.compose.animation.AnimatedContent(
             targetState = value,
             transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
             label = "route-count",
         ) { count ->
-            Text("$count", style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers), translate = false)
+            Text(count?.toString() ?: "—", style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers), translate = false)
         }
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -537,7 +547,7 @@ private fun RouteGroupPanel(modifier: Modifier = Modifier, content: @Composable 
 private fun RoutePanelPiece(
     first: Boolean,
     last: Boolean,
-    panelAlpha: Float,
+    panelAlpha: androidx.compose.runtime.State<Float>,
     topSpacing: Dp = 0.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -550,7 +560,7 @@ private fun RoutePanelPiece(
         modifier
             .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = topSpacing)
             .fillMaxWidth()
-            .graphicsLayer { alpha = panelAlpha }
+            .graphicsLayer { alpha = panelAlpha.value }
             .clip(shape)
             .background(scheme.surface)
             .drawWithCache {

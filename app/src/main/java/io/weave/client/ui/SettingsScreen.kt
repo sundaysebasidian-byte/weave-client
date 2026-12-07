@@ -235,7 +235,9 @@ internal fun SettingsScreen(
     val packagedActive = packagedLanguages?.active
     // Each group is remembered on just the values it shows, so flipping one switch rebuilds and
     // recomposes that group alone instead of every row and tile on the page.
-    val appearanceSection = remember(preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel) {
+    val appearanceSection = remember(
+        preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, onPaletteSelected,
+    ) {
         SettingsSection(
             key = "appearance",
             title = "外观与语言",
@@ -301,7 +303,9 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val protectionSection = remember(preferences.reconnectAfterBoot, preferences.blockUdpStun) {
+    val protectionSection = remember(
+        preferences.reconnectAfterBoot, preferences.blockUdpStun, onOpenPrivacyObservatory, onBlockUdpStunChanged,
+    ) {
         SettingsSection(
             key = "protection",
             title = "安全保护",
@@ -337,7 +341,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val dataSection = remember(Unit) {
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer) {
         SettingsSection(
             key = "data",
             title = "数据管理",
@@ -349,7 +353,10 @@ internal fun SettingsScreen(
     }
     // Less common settings live on their own category pages. Each tile states what is inside
     // and which of its switches are on, so nothing important is hidden behind the tile.
-    val connectionSection = remember(preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps, preferences.systemHttpProxy, catConnectionSummary) {
+    val connectionSection = remember(
+        preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps,
+        preferences.systemHttpProxy, catConnectionSummary, onBypassDirectAppsChanged, onSystemHttpProxyChanged,
+    ) {
         SettingsSection(
             key = "connection-advanced",
             title = "连接进阶",
@@ -379,7 +386,10 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val routingSection = remember(preferences.domesticDirect, routingPresetLabel, catRoutingSummary) {
+    val routingSection = remember(
+        preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
+        onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
+    ) {
         SettingsSection(
             key = "routing",
             title = "路由与规则",
@@ -401,7 +411,9 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val diagnosticsSection = remember(catDiagnosticsSummary, taskerStatusLabel) {
+    val diagnosticsSection = remember(
+        catDiagnosticsSummary, taskerStatusLabel, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
+    ) {
         SettingsSection(
             key = "diagnostics",
             title = "诊断",
@@ -415,7 +427,10 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val aboutSection = remember(quickStartReducedMotion, catAboutSummary, usageGuideLabel, githubDescription, cannotOpenLink) {
+    val aboutSection = remember(
+        quickStartReducedMotion, catAboutSummary, usageGuideLabel, githubDescription, cannotOpenLink,
+        onOpenQuickStart, onQuickStartMotionChanged, onOpenAppUpdates, onShowVpnDisclosure, uriHandler, linkContext,
+    ) {
         SettingsSection(
             key = "about",
             title = "关于",
@@ -432,7 +447,10 @@ internal fun SettingsScreen(
                     showOpenSourceDetails = true
                 },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
-                LinkEntry(Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false, keywords = listOf("GitHub", "source", "repo")) {
+                LinkEntry(
+                    Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false,
+                    keywords = listOf("GitHub", "source", "repo"), allowImeOpen = false,
+                ) {
                     try {
                         uriHandler.openUri("https://github.com/sundaysebasidian-byte/weave-client")
                     } catch (_: IllegalArgumentException) {
@@ -471,12 +489,12 @@ internal fun SettingsScreen(
             sections.filter { it.icon == null && !it.searchOnly }
         }
     }
-    // The keyboard's search key opens the row when exactly one row matches.
+    // Only a single in-app destination may open from the keyboard search action.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
     val submitSearch = {
         focusManager.clearFocus()
         when (onlyMatch) {
-            is LinkEntry -> onlyMatch.onClick()
+            is LinkEntry -> if (onlyMatch.allowImeOpen) onlyMatch.onClick() else Unit
             is ThemeEntry -> onlyMatch.onOpen()
             // A switch changes something, so it still needs a deliberate tap.
             is ToggleEntry, null -> Unit
@@ -1010,6 +1028,7 @@ private data class LinkEntry(
     override val subtitle: String?,
     val translateSubtitle: Boolean = true,
     override val keywords: List<String> = emptyList(),
+    val allowImeOpen: Boolean = true,
     val onClick: () -> Unit,
 ) : SettingEntry
 

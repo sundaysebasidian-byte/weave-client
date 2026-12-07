@@ -45,7 +45,8 @@ class SettingsScreenUiTest {
 
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
         val palettes = mutableListOf<WeavePalette>()
-        var openedAppUpdates = 0
+        val openedAppUpdates = mutableListOf<Int>()
+        var appUpdateRevision by mutableStateOf(0)
         var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
         val openedLinks = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
@@ -63,6 +64,7 @@ class SettingsScreenUiTest {
                     darkTheme = palette.forceDark,
                 ) {
                     Surface(Modifier.fillMaxSize().testTag("qa-viewport")) {
+                        val revision = appUpdateRevision
                         SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(0.dp),
                             onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                             onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
@@ -70,7 +72,7 @@ class SettingsScreenUiTest {
                             onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
                             onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
                             onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
-                            onOpenAppUpdates = { openedAppUpdates++ })
+                            onOpenAppUpdates = { openedAppUpdates += revision })
                     }
                 }
             }
@@ -111,12 +113,17 @@ class SettingsScreenUiTest {
         // Verify the row action independently of touch injection while the keyboard is open.
         compose.onNodeWithText("应用更新").assertExists()
             .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
-        compose.runOnIdle { assertEquals(1, openedAppUpdates) }
+        compose.runOnIdle {
+            assertEquals(listOf(0), openedAppUpdates)
+            appUpdateRevision = 1
+        }
         // With a single match, the keyboard's search key opens it.
         compose.onNodeWithTag("settings-search").performImeAction()
-        compose.runOnIdle { assertEquals(2, openedAppUpdates) }
+        compose.runOnIdle { assertEquals(listOf(0, 1), openedAppUpdates) }
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("GitH")
+        compose.onNodeWithTag("settings-search").performImeAction()
+        compose.runOnIdle { assertEquals(emptyList<String>(), openedLinks) }
         compose.onNodeWithText("GitHub").performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
         compose.runOnIdle { assertEquals(listOf("https://github.com/sundaysebasidian-byte/weave-client"), openedLinks) }
         compose.onNodeWithTag("settings-search").performTextClearance()

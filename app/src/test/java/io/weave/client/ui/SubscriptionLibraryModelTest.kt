@@ -151,4 +151,25 @@ class SubscriptionLibraryModelTest {
         }
         assertEquals(snapshot.size, reads)
     }
+    @Test fun summaryUsesOnlyVisibleRowsAndNeverOverflowsInt() {
+        val fixture = listOf(work.copy(nodeCount = Int.MAX_VALUE), home.copy(updatedAtMillis = 1L),
+            backup.copy(nodeCount = Int.MAX_VALUE, quota = SubscriptionQuota(1, 2, 3)))
+        val result = projectSubscriptions(fixture, "work", SubscriptionSourceFilter.ALL) {}
+        assertEquals(listOf(fixture[0], fixture[2]), result.rows)
+        assertEquals(Int.MAX_VALUE * 2L, result.nodeCount)
+        assertEquals(true, result.hasTimeLabels)
+        assertEquals(false, projectSubscriptions(fixture, "proxy", SubscriptionSourceFilter.REMOTE) {}.hasTimeLabels)
+        assertSame(fixture, projectSubscriptions(fixture, "", SubscriptionSourceFilter.ALL) {}.rows)
+    }
+
+    @Test fun cancelledFilterStopsAtTheNextChunk() {
+        var checks = 0
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            projectSubscriptions(List(2048) { work }, "absent", SubscriptionSourceFilter.ALL) {
+                if (++checks == 2) throw java.util.concurrent.CancellationException()
+            }
+        }
+        assertEquals(2, checks)
+    }
+
 }

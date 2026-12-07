@@ -7,21 +7,17 @@ internal data class RouteScreenGroups(
     val proxied: List<AppRoute>, val direct: List<AppRoute>, val blocked: List<AppRoute>,
 ) {
     val isEmpty get() = proxied.isEmpty() && direct.isEmpty() && blocked.isEmpty()
-
-    fun find(query: String): RouteScreenGroups {
-        val term = query.trim()
-        if (term.isEmpty()) return this
-        fun matches(route: AppRoute) =
-            route.appName.contains(term, ignoreCase = true) || route.packageName.contains(term, ignoreCase = true)
-        return RouteScreenGroups(proxied.filter(::matches), direct.filter(::matches), blocked.filter(::matches))
-    }
 }
 
-internal fun groupRoutes(routes: List<AppRoute>): RouteScreenGroups {
+internal fun groupRoutes(routes: List<AppRoute>, query: String = "", checkActive: () -> Unit = {}): RouteScreenGroups {
     val proxied = ArrayList<AppRoute>()
     val direct = ArrayList<AppRoute>()
     val blocked = ArrayList<AppRoute>()
-    for (route in routes) {
+    val term = query.trim()
+    for ((index, route) in routes.withIndex()) {
+        if (index % 128 == 0) checkActive()
+        if (term.isNotEmpty() && !route.appName.contains(term, ignoreCase = true) &&
+            !route.packageName.contains(term, ignoreCase = true)) continue
         when (route.target.kind) {
             RouteKind.AUTO, RouteKind.FIXED, RouteKind.GROUP -> proxied.add(route)
             RouteKind.DIRECT -> direct.add(route)

@@ -23,6 +23,14 @@ final class LocalSubscriptionBuffer extends ByteArrayOutputStream {
     }
 
     private String decodeUtf8(int start) throws CharacterCodingException {
+        // ASCII exports and Base64 envelopes need no decoder or payload-sized char buffer.
+        for (int i = start; i < count; i++) {
+            if (buf[i] < 0) return decodeMultibyte(start);
+        }
+        return new String(buf, start, count - start, StandardCharsets.US_ASCII);
+    }
+
+    private String decodeMultibyte(int start) throws CharacterCodingException {
         return StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)

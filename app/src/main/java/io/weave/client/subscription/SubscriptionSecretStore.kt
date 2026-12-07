@@ -233,8 +233,10 @@ class SubscriptionSecretStore(
         coroutine.ensureActive()
         val snapshot = preferences
         val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
-        val existingMeta = readRecords(snapshot, includeNodes = false).associateBy { it.id }
-        check(existingMeta.keys == ids) { "订阅索引无法完整读取，已停止同步" }
+        // Transaction validation is keyed by ID; display-name sorting and case folding do no work here.
+        val existingMeta = ids.associateWith { id ->
+            checkNotNull(readRecord(id, snapshot, includeNodes = false)) { "订阅索引无法完整读取，已停止同步" }
+        }
         // Persist an empty index before staging the very first payload file so a crash or Error
         // before commit does not trip the missing-index guard on the next launch.
         val index = File(appContext.applicationInfo.dataDir, "shared_prefs/$PREFERENCES_NAME.xml")
@@ -298,16 +300,18 @@ class SubscriptionSecretStore(
         val previousPayload = payloadFile(entry.id, snapshot).takeIf(File::isFile)
         val savedFiles = checkpointFiles(entry.id, snapshot)
         // Local history is opt-in. A different source cannot inherit its contents.
-        val keepSaved = savedFiles.isNotEmpty() && old != null && entry.source == readUrl(entry.id, snapshot)
+        // One locked generation backs checkpoints, alert receipts and tags; decrypt its URL at most once.
+        val sameSource by lazy(LazyThreadSafetyMode.NONE) { old != null && entry.source == readUrl(entry.id, snapshot) }
+        val keepSaved = savedFiles.isNotEmpty() && sameSource
         if (!keepSaved) CHECKPOINT_SLOTS.forEach { writeCheckpoint(editor, entry.id, it, null) }
-        if (old != null && snapshot.contains(key(entry.id, "last_alert")) && entry.source != readUrl(entry.id, snapshot)) {
+        if (old != null && snapshot.contains(key(entry.id, "last_alert")) && !sameSource) {
             editor.remove(key(entry.id, "last_alert"))
         }
         val obsolete = (listOfNotNull(previousPayload) + savedFiles).distinct()
             .filterNot { keepSaved && it in savedFiles }
         val tagsField = key(entry.id, "local_node_tags")
         if (old != null && snapshot.contains(tagsField)) {
-            if (entry.source != readUrl(entry.id, snapshot)) editor.remove(tagsField)
+            if (!sameSource) editor.remove(tagsField)
             else {
                 val tags = readNodeTags(entry.id, snapshot)
                 val live = nodes.mapTo(mutableSetOf()) { it.id }
@@ -445,19 +449,25 @@ class SubscriptionSecretStore(
 
     internal fun manualNodeSnapshot(id: String): Pair<String, StoredSubscriptionSnapshot> = locked {
         val snapshot = preferences
-        val current = readForUpdate(id, snapshot)
-        require(current.record.manualNode && current.source == MANUAL_SOCKS_SOURCE)
-        readPayload(id, snapshot) to current
+        withUpdatePayload(id, snapshot) { body, current ->
+            require(current.record.manualNode && current.source == MANUAL_SOCKS_SOURCE)
+            body to current
+        }
     }
 
     internal fun readForUpdate(id: String): StoredSubscriptionSnapshot = locked {
         readForUpdate(id, preferences)
     }
 
-    private fun readForUpdate(id: String, snapshot: SharedPreferences): StoredSubscriptionSnapshot {
+    private fun readForUpdate(id: String, snapshot: SharedPreferences): StoredSubscriptionSnapshot =
+        withUpdatePayload(id, snapshot) { _, current -> current }
+
+    private inline fun <T> withUpdatePayload(id: String, snapshot: SharedPreferences,
+        consume: (String, StoredSubscriptionSnapshot) -> T): T {
         val current = requireNotNull(readIndexedRecord(id, snapshot)) { "订阅不存在" }
         val source = readUrl(id, snapshot)
-        return StoredSubscriptionSnapshot(current, source, subscriptionRevision(current, readPayload(id, snapshot), source))
+        val body = readPayload(id, snapshot)
+        return consume(body, StoredSubscriptionSnapshot(current, source, subscriptionRevision(current, body, source)))
     }
 
     private fun requireRevision(id: String, expected: String) {

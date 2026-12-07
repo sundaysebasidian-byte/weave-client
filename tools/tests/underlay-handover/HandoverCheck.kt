@@ -45,6 +45,15 @@ fun main() {
         catch (e: Exception) { failures += name; println("FAIL $name: ${e.message}") }
     }
 
+    test("cold start announces only the final preferred path for either OS enumeration order") {
+        for (discovery in listOf(listOf(cell, wifi), listOf(wifi, cell))) {
+            monitor.stop(); cm.snapshots.clear(); updates.clear()
+            discovery.forEach { cm.snapshots[it] = caps(it) }
+            monitor.start()
+            check(updates == listOf(wifi)) { "intermediate paths published: $updates" }
+            latest(wifi, cell)
+        }
+    }
     test("new transport outranks a retiring validated transport only during handover") {
         capabilities(wifi); capabilities(cell, caps(cell, validated = false))
         latest(wifi, cell)

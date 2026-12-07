@@ -122,9 +122,12 @@ internal class UnderlyingNetworkMonitor(
         initialNetworks().forEach { network ->
             connectivityManager.getNetworkCapabilities(network)?.let { snapshot ->
                 rememberCapabilities(network, snapshot)
-                update(network, snapshot.isEligible() && !isBlocked(network))
+                recordEligibility(network, snapshot.isEligible() && !isBlocked(network))
             }
         }
+        // allNetworks has no preference order. Do not announce a temporary mobile path while
+        // the same snapshot still contains the preferred Wi-Fi/Ethernet path.
+        publishCurrent()
     }
 
     @Synchronized fun stop() {
@@ -174,12 +177,16 @@ internal class UnderlyingNetworkMonitor(
     }
 
     private fun update(network: Network, eligible: Boolean) {
+        recordEligibility(network, eligible)
+        publishCurrent()
+    }
+
+    private fun recordEligibility(network: Network, eligible: Boolean) {
         tracker.update(network, eligible)
         if (eligible && !sawUsableLink) synchronized(capabilityLock) {
             sawUsableLink = true
             lostDuringStartup.clear()
         }
-        publishCurrent()
     }
 
     @Synchronized
