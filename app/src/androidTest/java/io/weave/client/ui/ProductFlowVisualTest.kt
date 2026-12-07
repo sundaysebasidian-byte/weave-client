@@ -89,9 +89,6 @@ class ProductFlowVisualTest {
         compose.onNodeWithTag("settings-open-search").performTouchInput { click() }
         val search = compose.onNodeWithTag("settings-search")
         search.assertIsFocused()
-        // Use the same physical touch path as a person; semantics-only input can run
-        // before Android has associated the editor with its input method.
-        search.performTouchInput { click() }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun keyboardVisible(): Boolean {
             var visible = false
