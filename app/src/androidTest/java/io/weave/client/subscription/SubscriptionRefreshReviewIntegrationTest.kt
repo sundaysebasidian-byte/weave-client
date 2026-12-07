@@ -211,6 +211,12 @@ class SubscriptionRefreshReviewIntegrationTest {
         assertEquals(f.old.id, updated.subscription.id)
         assertTrue(f.store.readPayload(f.old.id).contains("fixture-72-renamed"))
     } }
+    @Test fun refreshWithoutAnyRemovedIdentityNeverLoadsPinStores() = isolated { f -> runBlocking {
+        f.body = payload().replace("1080", "1082")
+        val update = f.repo.autoRefreshRemote(f.old.id) { error("No identities removed; no pin reads needed") }
+        assertTrue(update is AutoRefreshOutcome.Updated)
+        assertTrue(f.store.readPayload(f.old.id).contains("1082"))
+    } }
     @Test fun successfulRefreshPublishesPayloadAndProviderMetadataTogether() = isolated { f -> runBlocking {
         f.body = payload().replace("1080", "1082")
         assertTrue(f.repo.autoRefreshRemote(f.old.id, emptySet()) is AutoRefreshOutcome.Updated)

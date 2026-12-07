@@ -127,9 +127,13 @@ internal fun SubscriptionsScreen(
     val term = query.trim()
     val scope = remember(subscriptions, term, source) { Any() }
     val project = remember(scope) { { check: () -> Unit -> projectSubscriptions(subscriptions, term, source, check) } }
-    val projection = rememberNodeProjection(subscriptions.size, scope, project, debounceMillis = if (term.isEmpty()) 0 else 90)
+    val filtering = term.isNotEmpty() || source != SubscriptionSourceFilter.ALL
+    // A refresh or insertion in the unfiltered library must keep the existing LazyColumn keys
+    // all the way through the update so the current card remains under the user's finger.
+    val projection = if (filtering) {
+        rememberNodeProjection(subscriptions.size, scope, project, debounceMillis = if (term.isEmpty()) 0 else 90)
+    } else remember(project) { project {} }
     val visible = projection?.rows.orEmpty()
-    val filtering = query.isNotBlank() || source != SubscriptionSourceFilter.ALL
     val hasRemote = remember(subscriptions) { subscriptions.any { it.remote } }
     val hasManual = remember(subscriptions) { subscriptions.any { it.manualNode } }
     val now = rememberListClock(nowMillis, projection?.hasTimeLabels == true)

@@ -76,7 +76,8 @@ for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefre
   concurrentFirstReadCannotReplaceAPublishedCommit \
   staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp \
   disabledOrMeteredDuringRefreshNeverAppliesPendingData \
-  unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins; do
+  unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins \
+  refreshWithoutAnyRemovedIdentityNeverLoadsPinStores; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
 done
 
@@ -145,6 +146,9 @@ quality_cases=(
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
+  io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepPackageAnchorAndOpenGroup
+  io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable
+  io.weave.client.ui.SubscriptionsScreenUiTest#largeLibraryRetainsItsUnfilteredAnchorAndRemovesSupersededChoices
   io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation
   io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls
   io.weave.client.ui.LinkHistoryUiTest#prunedPageDoesNotReturnWhenHistoryGrowsAgain

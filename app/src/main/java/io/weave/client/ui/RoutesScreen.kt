@@ -113,7 +113,11 @@ internal fun RoutesScreen(
     val term = routeQuery.trim()
     val scope = remember(routes, term) { Any() }
     val project = remember(scope) { { check: () -> Unit -> groupRoutes(routes, term, check) } }
-    val visible = rememberNodeProjection(routes.size, scope, project, debounceMillis = if (searching) 90 else 0)
+    // Non-search changes must publish the keyed rows atomically so an app edit or insertion
+    // does not briefly collapse the list and lose the scroll anchor (even above the threshold).
+    val visible = if (searching) {
+        rememberNodeProjection(routes.size, scope, project, debounceMillis = 90)
+    } else remember(project) { project {} }
     var directOpen by rememberSaveable { mutableStateOf(false) }
     var blockedOpen by rememberSaveable { mutableStateOf(false) }
     val showDirect = directOpen || searching
