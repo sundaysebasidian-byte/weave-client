@@ -988,10 +988,11 @@ private class SettingsSearchIndex(
 ) {
     /** The group with only its matching rows, or null when nothing in it matches. */
     fun filter(words: List<String>): SettingsSection? {
+        val scopedDns = section.key == "dns-connection" && words.any { it.equals("DNS", ignoreCase = true) } &&
+            groupTerms.none { terms -> settingsSearchWords(terms).joinToString(" ").equals(words.joinToString(" "), ignoreCase = true) }
         val missingFromGroup = words.filterNot { word ->
-            // DNS is a specific control inside the mixed DNS-and-connection category.
-            // Keep category discovery for other words without treating DNS as every row.
-            !(section.key == "dns-connection" && word.equals("DNS", ignoreCase = true)) &&
+            // A specific DNS query should not inherit unrelated connection actions.
+            !(scopedDns && word.equals("DNS", ignoreCase = true)) &&
                 groupTerms.any { it.contains(word, ignoreCase = true) }
         }
         val entries = if (missingFromGroup.isEmpty()) section.entries else section.entries.filterIndexed { index, _ ->
