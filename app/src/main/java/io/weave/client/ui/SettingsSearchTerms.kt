@@ -10,3 +10,12 @@ internal class SettingsSearchTerms(private val translate: (String) -> List<Strin
         terms[source] = it
     }
 }
+
+private val settingsSearchWhitespace = Regex("""[\p{javaWhitespace}\p{Zs}]+""")
+
+/** Accept pasted queries, including ideographic and non-breaking whitespace from translated copy. */
+internal fun settingsSearchWords(query: String): List<String> =
+    settingsSearchWhitespace.splitToSequence(query).filter(String::isNotEmpty).toList()
+
+internal fun matchesSettingsSearchWords(terms: List<String>, words: List<String>): Boolean =
+    words.all { word -> terms.any { it.contains(word, ignoreCase = true) } }

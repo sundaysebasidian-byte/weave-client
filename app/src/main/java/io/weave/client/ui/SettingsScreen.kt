@@ -221,6 +221,7 @@ internal fun SettingsScreen(
     var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     var query by rememberSaveable { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val linkContext = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -459,7 +460,8 @@ internal fun SettingsScreen(
     val releasedCopy = LocalReleasedAppCopy.current
     val stagedCopy = LocalStagedWeaveLocale.current
     val searchTerm = query.trim()
-    val searching = searchTerm.isNotEmpty()
+    val searchWords = remember(searchTerm) { settingsSearchWords(searchTerm) }
+    val searching = searchWords.isNotEmpty()
     // Keep translated labels independent of live rows and their actions. A preference or a
     // callback can change the rows without paying to localize the same labels again.
     val searchTerms = remember(language, releasedCopy, stagedCopy) {
@@ -469,12 +471,12 @@ internal fun SettingsScreen(
         lazy(LazyThreadSafetyMode.NONE) { sections.map { SettingsSearchIndex.of(it, searchTerms::forSource) } }
     }
     // Search results show rows inside category pages without requiring the user to open a tile.
-    val shown = remember(sections, searchTerm, searchIndex) {
-        if (searching) searchIndex.value.mapNotNull { it.filter(searchTerm) }
+    val shown = remember(sections, searchWords, searchIndex) {
+        if (searching) searchIndex.value.mapNotNull { it.filter(searchWords) }
         else sections.filter { it.icon == null && !it.searchOnly }
     }
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
-    val submitSearch = remember(onlyMatch, dismissSearchKeyboard) {
+    val submitSearch = remember(onlyMatch, shown, searching, dismissSearchKeyboard) {
         {
             when (onlyMatch) {
                 is LinkEntry -> if (onlyMatch.openFromIme) {
@@ -482,8 +484,10 @@ internal fun SettingsScreen(
                     onlyMatch.onClick()
                 }
                 is ThemeEntry -> { dismissSearchKeyboard(); onlyMatch.onOpen() }
-                // Keep typing if there is no unique link; never change a switch on Search.
-                is ToggleEntry, null -> Unit
+                // Show more of the result list when there are several choices. With no
+                // matches or a single switch, keep editing and never change a setting.
+                null -> if (shown.isNotEmpty() && searching) dismissSearchKeyboard()
+                is ToggleEntry -> Unit
             }
         }
     }
@@ -491,8 +495,8 @@ internal fun SettingsScreen(
     val category = remember(categories, openCategory, searching) {
         categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
     }
-    BackHandler(enabled = category != null || searching) {
-        if (searching) {
+    BackHandler(enabled = category != null || query.isNotEmpty() || searchFocused) {
+        if (query.isNotEmpty() || searchFocused) {
             query = ""
             dismissSearchKeyboard()
         } else {
@@ -520,7 +524,7 @@ internal fun SettingsScreen(
             mainListState.animateScrollToItem(0)
         }
     }
-    LaunchedEffect(searchTerm) {
+    LaunchedEffect(searchWords) {
         if (searchListState.firstVisibleItemIndex != 0 || searchListState.firstVisibleItemScrollOffset != 0) {
             searchListState.scrollToItem(0)
         }
@@ -564,7 +568,12 @@ internal fun SettingsScreen(
                         .semantics { heading() },
                 )
                 Spacer(Modifier.height(16.dp))
-                SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
+                SettingsSearchField(
+                    query = query,
+                    onQueryChange = { query = it.take(60) },
+                    onFocusChange = { searchFocused = it },
+                    onSearch = submitSearch,
+                )
             }
         }
         if (!searching) {
@@ -975,11 +984,10 @@ private class SettingsSearchIndex(
     private val entryTerms: List<List<String>>,
 ) {
     /** The group with only its matching rows, or null when nothing in it matches. */
-    fun filter(query: String): SettingsSection? {
-        val entries = if (groupTerms.anyContains(query)) {
-            section.entries
-        } else {
-            section.entries.filterIndexed { index, _ -> entryTerms[index].anyContains(query) }
+    fun filter(words: List<String>): SettingsSection? {
+        val missingFromGroup = words.filterNot { word -> groupTerms.any { it.contains(word, ignoreCase = true) } }
+        val entries = if (missingFromGroup.isEmpty()) section.entries else section.entries.filterIndexed { index, _ ->
+            matchesSettingsSearchWords(entryTerms[index], missingFromGroup)
         }
         return if (entries.isEmpty()) null else section.copy(entries = entries, icon = null)
     }
@@ -989,12 +997,11 @@ private class SettingsSearchIndex(
             section: SettingsSection,
             terms: (String) -> List<String>,
         ): SettingsSearchIndex {
-            val groupTerms = if (section.searchOnly) emptyList() else terms(section.title) + listOfNotNull(section.summary)
+            val groupTerms = if (section.searchOnly) emptyList() else terms(section.title) + section.summary?.let(terms).orEmpty()
             val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(terms) + entry.keywords }
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }
 
-        private fun List<String>.anyContains(query: String) = any { it.contains(query, ignoreCase = true) }
     }
 }
 
@@ -1091,7 +1098,12 @@ private fun ColumnScope.SettingEntries(
 
 /** A filled search field; matches narrow every group as you type. */
 @Composable
-private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
+private fun SettingsSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+    onSearch: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val language = LocalWeaveLanguage.current
     val placeholder = resolveAppOwnedCopy(
@@ -1122,7 +1134,10 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChange(it.isFocused)
+            }
             .semantics { contentDescription = placeholder }
             .testTag("settings-search"),
         decorationBox = { inner ->

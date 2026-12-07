@@ -1,9 +1,19 @@
 package io.weave.client.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSearchTermsTest {
+    @Test fun pastedMixedLanguageKeywordsMatchAcrossDifferentLabelsInAnyOrder() {
+        val words = settingsSearchWords("  VPN　直连\u00a0绕过 ")
+        assertEquals(listOf("VPN", "直连", "绕过"), words)
+        assertTrue(matchesSettingsSearchWords(listOf("直连应用绕过", "vpn"), words.reversed()))
+        assertFalse(matchesSettingsSearchWords(listOf("vpn", "直连应用"), words))
+        assertEquals(emptyList<String>(), settingsSearchWords("　\t "))
+    }
+
     @Test fun unchangedLabelsDoNotTranslateAgainAfterSubtitleChanges() {
         val translated = mutableListOf<String>()
         val terms = SettingsSearchTerms {

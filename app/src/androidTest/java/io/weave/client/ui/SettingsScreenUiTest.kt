@@ -1,6 +1,8 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -46,6 +48,7 @@ class SettingsScreenUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
+        lateinit var back: OnBackPressedDispatcher
         val palettes = mutableListOf<WeavePalette>()
         val openedAppUpdates = mutableListOf<String>()
         var updateAction by mutableStateOf<() -> Unit>({ openedAppUpdates += "original" })
@@ -55,6 +58,7 @@ class SettingsScreenUiTest {
         val root = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(root.getExternalFilesDir(null), "qa/settings").apply { mkdirs() }
         compose.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             val links = object : UriHandler {
                 override fun openUri(uri: String) { openedLinks += uri }
             }
@@ -105,6 +109,13 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
         compose.onNodeWithText("语言").assertDoesNotExist()
         capture("settings-search")
+        val search = compose.onNodeWithTag("settings-search")
+        search.performImeAction()
+        search.assertIsNotFocused()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        search.performClick().performTextInput("VPN　直连")
+        compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("清除搜索")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
@@ -112,7 +123,6 @@ class SettingsScreenUiTest {
         // Use a prefix so the editable search node cannot also match the exact result title.
         compose.onNodeWithTag("settings-search").performTextInput("应用更")
         compose.onNodeWithText("自动更新订阅").assertDoesNotExist()
-        val search = compose.onNodeWithTag("settings-search")
         compose.runOnIdle { updateAction = { openedAppUpdates += "latest" } }
         // Keyboard search must use the latest callback even though no preference changed.
         search.assertIsFocused().performImeAction()
@@ -151,5 +161,9 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
         search.assertIsFocused().performImeAction()
         search.assertIsFocused()
+        compose.runOnIdle { back.onBackPressed() }
+        search.assertIsNotFocused()
+        compose.onNodeWithTag("settings-no-match").assertDoesNotExist()
+        compose.onNodeWithText("外观与语言").assertIsDisplayed()
     }
 }
