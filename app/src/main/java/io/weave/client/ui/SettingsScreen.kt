@@ -5,10 +5,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.key
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.platform.LocalFocusManager
@@ -219,7 +222,7 @@ internal fun SettingsScreen(
     // The category page that is open, if any; it survives rotation and tab switches.
     var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
-    var query by rememberSaveable { mutableStateOf("") }
+    val searchInput = rememberTextFieldState()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val linkContext = LocalContext.current
@@ -455,7 +458,7 @@ internal fun SettingsScreen(
     }
     val releasedCopy = LocalReleasedAppCopy.current
     val stagedCopy = LocalStagedWeaveLocale.current
-    val searchTerm = query.trim()
+    val searchTerm = searchInput.text.toString().trim()
     val searchWords = remember(searchTerm) { settingsSearchWords(searchTerm) }
     val searching = searchOpen && searchWords.isNotEmpty()
     // Keep translated labels independent of live rows and their actions. A preference or a
@@ -487,11 +490,11 @@ internal fun SettingsScreen(
         }
     }
     val category = remember(sections, openCategory) { sections.firstOrNull { it.key == openCategory } }
-    val closeSearch = remember(dismissSearchKeyboard) {
+    val closeSearch = remember(dismissSearchKeyboard, searchInput) {
         {
             dismissSearchKeyboard()
             searchOpen = false
-            query = ""
+            searchInput.edit { replace(0, length, "") }
         }
     }
     BackHandler(enabled = searchOpen || category != null) {
@@ -504,9 +507,9 @@ internal fun SettingsScreen(
     val categoryListState = key(category?.key) { rememberSmoothLazyListState() }
     val searchListState = rememberSmoothLazyListState()
     val focusRequester = remember { FocusRequester() }
-    val clearSearch: () -> Unit = remember(focusRequester, keyboard) {
+    val clearSearch: () -> Unit = remember(focusRequester, keyboard, searchInput) {
         {
-            query = ""
+            searchInput.edit { replace(0, length, "") }
             focusRequester.requestFocus()
             keyboard?.show()
         }
@@ -549,8 +552,7 @@ internal fun SettingsScreen(
                 onOpenSearch = null,
                 search = {
                     SettingsSearchField(
-                        query = query,
-                        onQueryChange = { query = it.take(60) },
+                        state = searchInput,
                         onSearch = submitSearch,
                         onClear = clearSearch,
                         focusRequester = focusRequester,
@@ -559,9 +561,6 @@ internal fun SettingsScreen(
             )
             LaunchedEffect(focusRequester) {
                 focusRequester.requestFocus()
-                // Let the newly focused text field attach its input session before asking Android to show the IME.
-                withFrameNanos { }
-                keyboard?.show()
             }
         } else {
             SettingsToolbar(
@@ -989,7 +988,12 @@ private class SettingsSearchIndex(
 ) {
     /** The group with only its matching rows, or null when nothing in it matches. */
     fun filter(words: List<String>): SettingsSection? {
-        val missingFromGroup = words.filterNot { word -> groupTerms.any { it.contains(word, ignoreCase = true) } }
+        val missingFromGroup = words.filterNot { word ->
+            // DNS is a specific control inside the mixed DNS-and-connection category.
+            // Keep category discovery for other words without treating DNS as every row.
+            !(section.key == "dns-connection" && word.equals("DNS", ignoreCase = true)) &&
+                groupTerms.any { it.contains(word, ignoreCase = true) }
+        }
         val entries = if (missingFromGroup.isEmpty()) section.entries else section.entries.filterIndexed { index, _ ->
             matchesSettingsSearchWords(entryTerms[index], missingFromGroup)
         }
@@ -1095,8 +1099,7 @@ private fun ColumnScope.SettingEntries(
 /** A filled search field; matches narrow every group as you type. */
 @Composable
 private fun SettingsSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
+    state: TextFieldState,
     onSearch: () -> Unit,
     onClear: () -> Unit,
     focusRequester: FocusRequester,
@@ -1121,11 +1124,11 @@ private fun SettingsSearchField(
         label = "settings-search-edge",
     )
     androidx.compose.foundation.text.BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        state = state,
+        inputTransformation = InputTransformation.maxLength(60),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = true),
+        onKeyboardAction = { onSearch() },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
         modifier = Modifier
@@ -1134,7 +1137,7 @@ private fun SettingsSearchField(
             .onFocusChanged { focused = it.isFocused }
             .semantics { contentDescription = placeholder }
             .testTag("settings-search"),
-        decorationBox = { inner ->
+        decorator = { inner ->
             Row(
                 modifier = Modifier
                     .height(WeaveUiTokens.minTouchTarget)
@@ -1147,12 +1150,12 @@ private fun SettingsSearchField(
                 Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
+                    if (state.text.isEmpty()) {
                         Text(placeholder, color = scheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1, translate = false)
                     }
                     inner()
                 }
-                if (query.isNotEmpty()) {
+                if (state.text.isNotEmpty()) {
                     IconButton(onClick = onClear, modifier = Modifier.size(WeaveUiTokens.minTouchTarget)) {
                         Icon(
                             Icons.Rounded.Close,
