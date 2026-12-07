@@ -82,14 +82,29 @@ class ProductFlowVisualTest {
     }
 
     @Test fun settingsSearchLeavesRoomForTheRealAndroidKeyboard() {
-        compose.waitUntil(20_000) { compose.onAllNodesWithTag("navigation-tab-SETTINGS").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("navigation-tab-SETTINGS").performClick().assertIsSelected()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun activityOwnsKeys(): Boolean {
+            var focused = false
+            instrumentation.runOnMainSync { focused = compose.activity.window.decorView.hasWindowFocus() }
+            return focused
+        }
+        fun hasNode(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(20_000) {
+            hasNode("quick-start-skip") || (hasNode("navigation-tab-SETTINGS") && activityOwnsKeys())
+        }
+        if (hasNode("quick-start-skip")) {
+            compose.onNodeWithTag("quick-start-skip").assertIsDisplayed().performTouchInput { click() }
+        }
+        // Semantics can click a tab in the underlying composition even if another window owns input.
+        // Use a real tab tap only after the visible app, not a welcome dialog, owns the keys.
+        compose.waitUntil(12_000) { hasNode("navigation-tab-SETTINGS") && activityOwnsKeys() }
+        compose.onNodeWithTag("navigation-tab-SETTINGS").performTouchInput { click() }.assertIsSelected()
+        compose.waitUntil(12_000) { hasNode("settings-open-search") && activityOwnsKeys() }
         val list = compose.onNodeWithTag("settings-list")
         val fullHeight = list.fetchSemanticsNode().boundsInRoot.height
         compose.onNodeWithTag("settings-open-search").performTouchInput { click() }
         val search = compose.onNodeWithTag("settings-search")
         search.assertIsFocused()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun keyboardVisible(): Boolean {
             var visible = false
             instrumentation.runOnMainSync {
