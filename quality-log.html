@@ -2,138 +2,261 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>更新记录 | Weave Next</title>
 <link rel="icon" type="image/png" sizes="32x32" href="./weave-favicon-v1.png">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0e13" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Weave 各平台的已发布版本、更新说明与安装包。">
 <style>*{box-sizing:border-box}
-:root{color-scheme:light;--page:#fff;--ink:#202124;--sub:#5f6368;--edge:#dadce0;--line:#e6e8ed;--card:#f8f9fc;--tile:#eef1f6;--hover:#e4e8f0;--bar:#f8f9fa;--active:#e5e9f0;--accent:#1559a8;--solid:#202124;--on-solid:#fff;--ring:#397bc6;--top:110px;font-family:Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-:root[data-theme=dark]{color-scheme:dark;--page:#121317;--ink:#ececf0;--sub:#b4b5be;--edge:#3b3d46;--line:#292b33;--card:#ffffff06;--tile:#1e2026;--hover:#292b32;--bar:#18191e;--active:#2b2c33;--accent:#d4d5df;--solid:#e9e9ef;--on-solid:#191a1f;--ring:#c6c7d9}
-html{scroll-padding-top:calc(var(--top) + 18px)}
-body{margin:0;background:var(--page);color:var(--ink);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
-h1,h2,h3,p{margin:0}
-a{color:var(--accent);text-underline-offset:3px}button,input{font:inherit}button{color:inherit;cursor:pointer}button,a,summary,input{touch-action:manipulation}
-button{background:none;border:0;padding:0}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+:root{color-scheme:light;
+--canvas:#f4f6f8;--paper:#fbfcfd;--ink:#1d252d;--sub:#5d6873;--faint:#7d8894;--line:#1d252d14;--edge:#1d252d21;--lav:#e8edf1;
+--accent:#3f596f;--coral:#9b6254;--good:#3d6f63;--ring:#3f596f;--solid:#1d252d;--on-solid:#fbfcfd;
+--glass:rgba(248,250,251,.7);--glass-strong:rgba(250,251,252,.86);--glass-edge:rgba(255,255,255,.78);
+--card:rgba(255,255,255,.64);--card-hover:rgba(255,255,255,.86);
+--shadow:0 1px 2px #1d273312,0 10px 28px -14px #1d273330;--lift:0 2px 6px #1d273314,0 22px 44px -18px #1d273348;
+--glow-a:#d7e3ee;--glow-b:#f2e7db;--glow-c:#dcebe5;
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","Noto Serif SC",Georgia,serif;
+--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",Roboto,sans-serif;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+--ease:cubic-bezier(.2,.7,.2,1);--top:61px;--thread:154px;--col:176px;font-family:var(--sans)}
+:root[data-theme=dark]{color-scheme:dark;
+--canvas:#0b0e13;--paper:#171c23;--ink:#f1f3f6;--sub:#adb6c2;--faint:#838e9b;--line:#ffffff12;--edge:#ffffff1f;--lav:#ffffff0d;
+--accent:#c5dceb;--coral:#dfafa6;--good:#8cccb3;--ring:#c5dceb;--solid:#f1f3f6;--on-solid:#0b0e13;
+--glass:rgba(15,19,25,.66);--glass-strong:rgba(22,27,34,.88);--glass-edge:rgba(255,255,255,.08);
+--card:rgba(255,255,255,.035);--card-hover:rgba(255,255,255,.06);
+--shadow:inset 0 1px 0 #ffffff0a,0 10px 30px -16px #000c;--lift:inset 0 1px 0 #ffffff12,0 24px 48px -20px #000;
+--glow-a:#16283a;--glow-b:#2a2026;--glow-c:#10302a}
+html{scroll-padding-top:calc(var(--top) + 18px);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(55% 45% at 8% -6%,var(--glow-a),transparent 72%),radial-gradient(42% 38% at 96% -4%,var(--glow-b),transparent 70%),radial-gradient(48% 40% at 64% 58%,var(--glow-c),transparent 72%)}
+body::after{content:"";position:absolute;left:0;right:0;top:0;height:640px;z-index:-1;pointer-events:none;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:28px 28px;background-position:-1px -1px;-webkit-mask-image:radial-gradient(70% 90% at 50% 0,#000,transparent 78%);mask-image:radial-gradient(70% 90% at 50% 0,#000,transparent 78%);opacity:.7}
+h1,h2,h3,h4,p{margin:0}
+a{color:var(--accent);text-underline-offset:3px}button,input{font:inherit}button{color:inherit;cursor:pointer;background:none;border:0;padding:0}button,a,summary,input{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:6px}
 [hidden]{display:none!important}
 html:lang(zh) .en,html:lang(en) .zh{display:none}
 svg{display:block;width:18px;height:18px;pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-.skip{position:fixed;left:12px;top:-100px;z-index:20;background:var(--page);padding:8px 12px}.skip:focus{top:8px}
-.chrome{position:sticky;top:0;z-index:5;background:var(--page)}
-.topbar{height:68px;display:grid;grid-template-columns:1fr minmax(200px,410px) 1fr;align-items:center;gap:24px;padding:0 26px;border-bottom:1px solid var(--line)}
-.brand{display:inline-flex;align-items:center;gap:9px;color:var(--ink);font-size:24px;line-height:1;text-decoration:none;letter-spacing:-1.2px;width:max-content}
-.brand svg{width:28px;height:28px;stroke-width:2.15}.brand b{font-weight:600}.brand small{font-size:15px;color:var(--sub);letter-spacing:0;align-self:end;margin-bottom:1px}
-.search-open{border:1px solid var(--edge);height:40px;border-radius:100px;background:var(--page);display:flex;align-items:center;gap:10px;text-align:left;color:var(--sub);padding:0 15px;font-size:14px}
-.search-open kbd{margin-left:auto;color:var(--sub);font:12px ui-monospace,monospace;border:1px solid var(--edge);border-radius:4px;padding:0 5px}
-.actions,.navlinks,.tools,.crumb,.note,.tabbar,.meta,.copyrow{display:flex;align-items:center}.actions{justify-self:end;gap:8px}
-.pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:100px;padding:8px 15px;line-height:20px;white-space:nowrap;font-size:14px;text-decoration:none;color:var(--ink);font-weight:500}
-.ghost{border:1px solid var(--edge)}.primary{background:var(--solid);color:var(--on-solid)}.primary:hover{opacity:.88}
-.icon{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--sub)}
-.icon:hover,.ghost:hover,.search-open:hover,.navlinks a:hover,.tabbar button:hover,.flat:hover{background:var(--tile)}
-.navlinks{min-height:42px;padding:0 26px;gap:4px;background:var(--bar);border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto;scrollbar-width:none}.navlinks a{padding:4px 14px;color:var(--sub);text-decoration:none;border-radius:100px;font-size:14px;line-height:22px}.navlinks a:first-child{margin-left:-12px}.navlinks a[aria-current]{margin-left:auto;background:var(--active);color:var(--ink)}
-.notice{min-height:40px;position:relative;display:flex;justify-content:center;align-items:center;background:var(--card);border-bottom:1px solid var(--line);color:var(--sub);font-size:13px;padding:7px 52px;text-align:center}.notice a{color:var(--ink)}.notice .icon{position:absolute;right:20px;top:50%;transform:translateY(-50%);width:28px;height:28px}
-.layout{width:calc(100% - 64px);max-width:1149px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 218px;gap:62px;align-items:start;padding:24px 0 64px}
-main{min-width:0}.crumb{justify-content:space-between;gap:12px;min-height:32px}.trail{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}.trail a{color:inherit;text-decoration:none}.trail svg{width:12px;height:12px}
-.md{font-size:12px;line-height:18px;padding:5px 12px}.md svg{width:15px;height:15px}
-h1{font-size:36px;line-height:45px;letter-spacing:-1.35px;font-weight:500;margin-top:20px}
-.intro{font-size:16px;line-height:26px;color:var(--sub);margin-top:21px}
-.tabbar{margin-top:46px;gap:24px;border-bottom:1px solid var(--line)}.tabbar button{height:40px;position:relative;font-size:14px;color:var(--sub);padding:0 2px;white-space:nowrap}.tabbar button[aria-selected=true]{color:var(--ink);font-weight:600}.tabbar button[aria-selected=true]::after{content:"";height:2px;background:var(--ink);position:absolute;bottom:-1px;left:0;right:0}
-.note{min-height:64px;justify-content:space-between;gap:16px;font-size:13px;color:var(--sub);line-height:20px}.flat{padding:5px 9px;border-radius:6px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}.flat svg{width:15px;height:15px}
-.entry{display:grid;grid-template-columns:110px minmax(0,1fr);gap:20px;margin:0 0 26px;scroll-margin-top:4px}
-.stamp{padding:12px 0}.stamp h2{font-size:17px;font-weight:500;line-height:24px}.stamp time{display:block;margin-top:4px;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
-.card{background:var(--card);border-radius:12px;padding:16px 20px 20px}.card h3{font-size:16px;line-height:24px;font-weight:600}.card>p{color:var(--sub);font-size:14px;line-height:22px;margin:5px 0 17px}
-.group{background:var(--tile);border-radius:8px;margin-top:12px;overflow:clip}
-.group summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:66px;padding:10px 16px;cursor:pointer;font-size:14px;font-weight:500}.group summary::-webkit-details-marker{display:none}.group summary:hover{background:var(--hover)}.group summary:focus-visible{outline-offset:-3px}.count{margin-left:-6px;color:var(--sub);font-weight:400;font-size:13px;white-space:nowrap}.chev{margin-left:auto;width:16px;height:16px;transition:transform .16s ease}.group[open] .chev{transform:rotate(180deg)}.items{padding:0 16px 12px}.item{border-top:1px solid var(--edge);padding:12px 0;font-size:14px;line-height:22px}.item a{font-weight:500}.item p{color:var(--sub);margin-top:4px}
-.rail{position:sticky;top:calc(var(--top) + 23px);max-height:calc(100vh - var(--top) - 50px);overflow:auto;border-left:1px solid var(--line);padding:0 0 8px 18px;margin-top:4px;font-size:13px}.rail h2{font-size:14px;font-weight:600;margin:0 0 11px}.rail a{display:block;color:var(--sub);text-decoration:none;line-height:20px;padding:5px 0 5px 12px;border-left:2px solid transparent}.rail a[aria-current]{color:var(--accent);border-color:var(--accent)}.rail a:hover{text-decoration:underline}
-.end{font-size:13px;color:var(--sub);border-top:1px solid var(--line);margin-top:30px;padding-top:16px}
-dialog{color:var(--ink);background:var(--page);border:1px solid var(--edge);border-radius:16px;width:min(548px,calc(100% - 28px));padding:0;max-height:78vh;box-shadow:0 12px 60px #12162725}
-dialog::backdrop{background:#151a244d}
-.dialoghead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.dialoghead input{flex:1;min-width:0;border:none;background:transparent;color:var(--ink);outline:none!important;font-size:16px}.dialoghead strong{flex:1}.results{padding:8px;max-height:49vh;overflow:auto}.result{display:block;width:100%;color:var(--ink);text-align:left;padding:10px;border-radius:8px;text-decoration:none;font-size:14px}.result small{display:block;color:var(--sub)}.result:hover,.result:focus{background:var(--tile)}
-.empty{padding:16px;color:var(--sub)}.export{padding:16px}.export pre{white-space:pre-wrap;max-height:42vh;overflow:auto;background:var(--card);padding:14px;border-radius:8px;font:13px/1.6 ui-monospace,monospace}.copyrow{justify-content:flex-end;gap:8px}
-@media(min-width:1550px){.layout{max-width:1280px;grid-template-columns:minmax(0,1fr) 245px;gap:68px}}
-@media(max-width:1050px){.layout{gap:32px;grid-template-columns:minmax(0,1fr) 157px}.topbar{grid-template-columns:1fr minmax(160px,32%) auto;gap:16px}.brand small{display:none}}
-@media(max-width:780px){:root{--top:99px}.topbar{height:57px;display:flex;gap:10px;padding:0 16px}.brand{margin-right:auto}.actions{gap:2px}.actions .ghost{display:none}.search-open{width:36px;height:36px;display:grid;place-items:center;padding:0;border:0}.search-open span,.search-open kbd{display:none}.navlinks{padding:0 16px}.notice{padding:8px 36px;font-size:12px}.notice .icon{right:5px}.layout{display:block;width:auto;margin:0 20px;padding-top:18px}.rail{display:none}.entry{grid-template-columns:92px minmax(0,1fr);gap:12px}.tabbar{margin-top:24px}}
-@media(max-width:560px){.brand{font-size:20px;gap:5px}.brand svg{width:24px;height:24px}.topbar{gap:3px;padding:0 12px}.actions .pill{padding:5px 11px}.icon{width:32px;height:32px}.navlinks a{font-size:13px;padding:3px 10px}.layout{margin:0 16px}.entry{display:block}.stamp{display:flex;align-items:baseline;gap:10px;padding:0 0 8px}.stamp h2{font-size:15px}.stamp time{margin:0}.card{padding:14px 14px 16px}h1{font-size:30px;line-height:1.3;margin-top:16px}.intro{margin-top:10px;font-size:15px}.tabbar{margin-top:18px;gap:20px}.note{min-height:60px;gap:6px}.note>span{max-width:70%}.group summary{padding:10px 12px;min-height:54px}.notice{line-height:18px}.item{overflow-wrap:anywhere}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
-
-.stamp h2{display:flex;align-items:center;gap:6px}.stamp h2>a{color:inherit;text-decoration:none}.stamp h2>a:hover{text-decoration:underline}.latest{font-size:10px;font-weight:500;line-height:17px;padding:0 6px;background:var(--tile);color:var(--sub);border-radius:10px}
-@media(min-width:1051px){.search-open{transform:translateX(-20px)}}
-
-/* Pointer and keyboard feedback retained without changing the reference hierarchy. */
-.tabbar button,.rail a,.flat,.search-open,.actions a,.icon,.md,.group summary{transition:color 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}
-.tabbar button:hover{background:transparent}
-.rail a:hover{text-decoration:none}
-@media(hover:hover){.tabbar button:not([aria-selected=true]):hover{color:var(--ink)}.rail a:not([aria-current]):hover{color:var(--ink);background:var(--bar)}}
-/* Restrained refinements to the reference: typographic flow and useful state cues. */
-:root{--motion-ui:150ms cubic-bezier(.2,.65,.3,1)}
-h1,.card h3{text-wrap:balance}
-.intro,.card>p,.item p{text-wrap:pretty}
-.card h3{letter-spacing:-.012em}
-:lang(zh) .card>p,:lang(zh) .item p{line-height:1.66}
-.stamp h2>a{font-variant-numeric:tabular-nums}
-.notice a,.card>p>a{white-space:nowrap}
-.group summary,.result,.toc-mobile summary{transition:background-color var(--motion-ui),color var(--motion-ui)}
-.group summary:active,.result:active{background:var(--hover)}
-.group summary .chev,.toc-mobile summary svg{transition:transform var(--motion-ui)}
-.rail a[aria-current]{background:var(--bar);font-weight:600}
-.rail a:focus-visible,.result:focus-visible{outline-offset:-2px}
-.entry:focus-visible,h1:focus-visible{outline:1px solid var(--ring);outline-offset:4px;border-radius:2px}
-.note-actions{display:flex;align-items:center;gap:8px}
-.toc-mobile{display:none}
+.skip{position:fixed;left:12px;top:-100px;z-index:30;background:var(--paper);padding:8px 12px;border-radius:8px}.skip:focus{top:8px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media(hover:none){.group summary:hover{background:transparent}.group summary:active{background:var(--hover)}}
-@media(max-width:780px){
- .toc-mobile{display:block;position:relative}
- .toc-mobile summary{display:flex;align-items:center;gap:5px;padding:5px 9px;min-height:44px;border-radius:6px;list-style:none;color:var(--ink);cursor:pointer;white-space:nowrap}
- .toc-mobile summary::-webkit-details-marker{display:none}
- .toc-mobile summary svg{width:14px;height:14px}
- .toc-mobile[open] summary{background:var(--tile)}
- .toc-mobile[open] summary svg{transform:rotate(180deg)}
- #toc-mobile-links{position:absolute;z-index:4;inset-inline-start:0;top:calc(100% + 3px);min-width:136px;padding:4px;background:var(--page);border:1px solid var(--line);border-radius:8px;box-shadow:0 5px 14px #0002}
- #toc-mobile-links a{display:flex;align-items:center;min-height:44px;padding:4px 10px;border-radius:4px;color:var(--sub);text-decoration:none;font-size:14px}
- #toc-mobile-links a[aria-current]{background:var(--tile);color:var(--ink);font-weight:600}
- .note .flat{min-height:44px}
-}
-@media(max-width:560px){
- .note{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;align-items:start;padding-top:8px}
- .note>span{max-width:none}
- .note-actions{justify-content:space-between;margin:0 -9px}
- .card>p{font-size:15px}
-}
-/* The approved light palette and release-card grid remain intact. */
-:root[data-theme=dark] .card{box-shadow:inset 0 0 0 1px #ffffff12}
-.noscript-platform{display:none}.release-empty{padding:40px 0;color:var(--sub);font-size:15px}
-.tabbar{overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none}.tabbar::-webkit-scrollbar{display:none}.tabbar button{flex:none}
-.tabbar button[aria-selected=true]::after{bottom:0}.tabbar button:focus-visible{outline-offset:-3px}
-/* Inline release notes follow the existing neutral palette. */
-.group summary{min-height:52px}
-.group .items{padding:0 16px 14px}
-.change-group{min-width:0;padding-top:12px;margin-top:10px;border-top:1px solid var(--edge)}
-.change-group:first-child{margin-top:0}
-.change-group h4{margin:0 0 5px;font-size:13px;line-height:1.45;font-weight:600}
+
+/* Header: one sheet of frosted glass */
+.chrome{position:sticky;top:0;z-index:10;background:var(--glass);-webkit-backdrop-filter:saturate(1.7) blur(20px);backdrop-filter:saturate(1.7) blur(20px);border-bottom:1px solid var(--line)}
+.topbar{min-height:60px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 24px}
+.brand{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-size:20px;line-height:1;text-decoration:none;letter-spacing:-.6px;margin-right:18px;border-radius:8px}
+.brand svg{width:26px;height:26px;stroke-width:2.1}.brand b{font-weight:650}
+.brand small{font:500 10.5px/1 var(--mono);letter-spacing:.04em;color:var(--sub);border:1px solid var(--edge);border-radius:6px;padding:3px 5px;align-self:center}
+.navlinks{display:flex;align-items:center;gap:2px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{padding:6px 12px;color:var(--sub);text-decoration:none;border-radius:9px;font-size:14px;line-height:20px;transition:color .15s,background-color .15s}
+.navlinks a:hover{color:var(--ink);background:var(--lav)}.navlinks a[aria-current]{color:var(--ink);background:var(--lav);font-weight:600}
+.actions{margin-left:auto;display:flex;align-items:center;gap:6px}
+.search-open{height:36px;min-width:228px;border:1px solid var(--edge);border-radius:10px;background:color-mix(in srgb,var(--paper) 55%,transparent);display:flex;align-items:center;gap:9px;color:var(--sub);padding:0 8px 0 12px;font-size:13.5px;margin-right:4px;transition:border-color .15s,background-color .15s}
+.search-open svg{width:16px;height:16px}.search-open:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--edge));background:var(--paper)}
+.search-open kbd{margin-left:auto;color:var(--faint);font:11px/1 var(--mono);border:1px solid var(--edge);border-radius:5px;padding:3px 5px;background:var(--paper)}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;border-radius:10px;padding:0 14px;white-space:nowrap;font-size:13.5px;text-decoration:none;color:var(--ink);font-weight:550;transition:background-color .15s,border-color .15s,opacity .15s,transform .15s}
+.ghost{border:1px solid var(--edge)}.ghost:hover{background:var(--lav)}
+.primary{background:var(--solid);color:var(--on-solid)}.primary:hover{opacity:.86}.pill:active{transform:scale(.97)}
+.icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--sub);transition:background-color .15s,color .15s}
+.icon:hover{background:var(--lav);color:var(--ink)}
+.progress{position:absolute;left:0;right:0;bottom:-1px;height:2px;overflow:hidden;pointer-events:none}
+.progress i{display:block;height:100%;transform-origin:0 50%;transform:scaleX(var(--p,0));background:linear-gradient(90deg,var(--accent),var(--good) 60%,var(--coral))}
+
+/* Hero */
+.hero{width:calc(100% - 64px);max-width:1180px;margin:0 auto;padding:52px 0 6px;position:relative}
+.notice{display:inline-flex;align-items:center;gap:10px;min-height:34px;padding:3px 4px 3px 14px;border-radius:100px;background:var(--glass-strong);border:1px solid var(--glass-edge);box-shadow:var(--shadow);font-size:13px;color:var(--sub);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);animation:rise .7s var(--ease) both}
+.notice::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--coral);box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 55%,transparent);animation:beat 2.6s ease-out infinite}
+.notice a{color:var(--ink);font-weight:600;text-decoration:none;white-space:nowrap;margin-left:4px}
+.notice a::after{content:"→";display:inline-block;margin-left:5px;transition:transform .2s var(--ease)}.notice a:hover::after{transform:translateX(3px)}
+.notice .icon{width:26px;height:26px;border-radius:50%}.notice .icon svg{width:14px;height:14px}
+.headline{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-top:22px}
+h1{font-family:var(--serif);font-weight:500;font-size:clamp(46px,7.2vw,88px);line-height:1;letter-spacing:-.025em;padding-bottom:.08em;background:linear-gradient(180deg,var(--ink) 35%,color-mix(in srgb,var(--accent) 75%,var(--ink)));-webkit-background-clip:text;background-clip:text;color:transparent;animation:rise .8s .05s var(--ease) both}
+h1 .en{letter-spacing:-.03em}
+.stats{display:flex;gap:34px;margin:0 0 10px;animation:rise .8s .12s var(--ease) both}
+.stats div{display:grid;gap:4px;justify-items:end}
+.stats b{font:500 32px/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.02em}
+.stats span{font-size:12px;color:var(--faint);letter-spacing:.02em}
+.loom{position:relative;height:150px;margin-top:30px;animation:rise .9s .18s var(--ease) both}
+.loom svg{width:100%;height:100%;overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.loom .base{stroke:var(--edge);stroke-width:1}
+.loom .weft{fill:none;stroke-width:2.2;stroke-linecap:round}.loom .wa{stroke:var(--accent);opacity:.42}.loom .wb{stroke:var(--good);opacity:.4}
+.loom .drift{animation:drift var(--loop,18s) linear infinite}
+.loom .warp line{stroke:var(--accent);stroke-width:2;stroke-linecap:round;opacity:.5;transition:opacity .2s,stroke-width .2s}
+.loom .warp circle{fill:var(--paper);stroke:var(--accent);stroke-width:1.6;transition:fill .2s,r .2s}
+.loom .warp.win line,.loom .warp.win circle{stroke:var(--good)}
+.loom .warp.latest circle{fill:var(--coral);stroke:var(--coral)}
+.loom .warp.on line{opacity:1;stroke-width:2.6}.loom .warp.on circle{fill:var(--accent)}.loom .warp.win.on circle{fill:var(--good)}
+.loom .halo{fill:var(--coral);opacity:0;transform-box:fill-box;transform-origin:center;animation:halo 2.6s ease-out infinite}
+.loom text{font:11px var(--sans);fill:var(--faint)}
+.loom .hit{position:absolute;top:0;bottom:22px;display:block;border-radius:6px}
+.loom-tip{position:absolute;bottom:calc(100% - 26px);z-index:3;transform:translate(-50%,-6px);background:var(--glass-strong);border:1px solid var(--glass-edge);box-shadow:var(--lift);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:12px;padding:8px 12px;font-size:12.5px;line-height:1.45;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .2s var(--ease);max-width:min(340px,80vw)}
+.loom-tip.on{opacity:1;transform:translate(-50%,-12px)}
+.loom-tip b{font:600 13px var(--serif);margin-right:6px}.loom-tip small{color:var(--faint);font:11px var(--mono)}.loom-tip span{display:block;color:var(--sub);overflow:hidden;text-overflow:ellipsis}
+
+/* Layout */
+.layout{width:calc(100% - 64px);max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 212px;gap:56px;align-items:start;padding:30px 0 96px}
+main{min-width:0}
+.tabbar{display:inline-flex;max-width:100%;position:relative;padding:4px;gap:2px;border-radius:13px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none}
+.tabbar::-webkit-scrollbar{display:none}
+.tabbar button{flex:none;position:relative;z-index:1;height:34px;padding:0 14px;border-radius:9px;font-size:14px;color:var(--sub);white-space:nowrap;display:inline-flex;align-items:center;gap:7px;transition:color .2s}
+.tabbar button:hover{color:var(--ink)}
+.tabbar button[aria-selected=true]{color:var(--ink);font-weight:600}
+.tabbar button[data-empty]{opacity:.55}.tabbar button[data-empty][aria-selected=true]{opacity:1}
+.tabbar button:focus-visible{outline-offset:-2px}
+.tab-count{font:500 11px/1 var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
+.tab-ink{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;border-radius:9px;background:var(--paper);box-shadow:0 1px 2px #1d273318,0 4px 12px -6px #1d273340;transition:transform .4s var(--ease),width .4s var(--ease)}
+:root[data-theme=dark] .tab-ink{background:#ffffff14;box-shadow:inset 0 1px 0 #ffffff12}
+.note{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;margin:18px 0 14px;font-size:13px;color:var(--sub)}
+#scope-note{font-variant-numeric:tabular-nums}
+.note-actions{display:flex;align-items:center;gap:2px}
+.flat{height:32px;padding:0 10px;border-radius:9px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap;font-size:13px;transition:background-color .15s}
+.flat:hover{background:var(--lav)}.flat svg{width:15px;height:15px}
+.toc-mobile{display:none}
+
+/* Timeline: the warp thread with a knot per release */
+[role=tabpanel]{outline:none}.noscript-platform{display:none}
+.entry{display:grid;grid-template-columns:132px minmax(0,1fr);column-gap:44px;position:relative;padding-bottom:22px;scroll-margin-top:4px}
+.entry::before{content:"";position:absolute;left:var(--thread);top:0;bottom:0;width:3px;margin-left:-1.5px;border-radius:3px;background:repeating-linear-gradient(-58deg,color-mix(in srgb,var(--accent) 50%,transparent) 0 2.6px,color-mix(in srgb,var(--good) 42%,transparent) 2.6px 5.2px);opacity:.75}
+.entry:first-of-type::before{top:28px}
+.entry::after{content:"";position:absolute;left:var(--thread);top:22px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--paper);border:2px solid var(--accent);transition:background-color .3s,transform .3s var(--ease),border-color .3s}
+.entry[data-tab=windows]::after{border-color:var(--good)}
+.entry.is-current::after{background:var(--accent);transform:scale(1.15)}
+.entry[data-tab=windows].is-current::after{background:var(--good)}
+.entry.is-latest::after{background:var(--coral);border-color:var(--coral);box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 50%,transparent);animation:beat 2.6s ease-out infinite}
+.stamp{padding-top:14px;text-align:right}
+.stamp h2{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;font:500 22px/1.15 var(--serif);letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
+.stamp h2>a{color:inherit;text-decoration:none;border-radius:4px}.stamp h2>a:hover{color:var(--accent)}
+.stamp time{display:block;margin-top:6px;color:var(--faint);font:12px var(--mono);font-variant-numeric:tabular-nums}
+.latest{order:-1;font:600 10.5px/18px var(--sans);letter-spacing:.03em;padding:0 8px;border-radius:100px;color:var(--coral);background:color-mix(in srgb,var(--coral) 14%,transparent)}
+.card{position:relative;background:var(--card);border:1px solid var(--glass-edge);border-radius:18px;padding:20px 24px 14px;box-shadow:var(--shadow);transition:transform .45s var(--ease),box-shadow .45s var(--ease),background-color .3s}
+.entry.is-latest .card{background-image:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--coral) 9%,transparent),transparent 62%)}
+@media(hover:hover){.card:hover{transform:translateY(-2px);box-shadow:var(--lift);background-color:var(--card-hover)}}
+.card h3{font-size:19px;line-height:1.4;font-weight:620;letter-spacing:-.012em;text-wrap:balance}
+.card>p{color:var(--sub);font-size:14.5px;line-height:1.7;margin-top:6px;text-wrap:pretty}
+.group{margin-top:14px;border-top:1px solid var(--line)}
+.group summary{display:flex;align-items:center;gap:12px;min-height:46px;padding-top:2px;list-style:none;cursor:pointer;font-size:13px;color:var(--sub);border-radius:8px}
+.group summary::-webkit-details-marker{display:none}
+.group summary:focus-visible{outline-offset:2px}
+.weft{display:flex;align-items:center;gap:10px;min-width:0}
+.weft-bar{display:flex;gap:2px;width:84px;height:6px;flex:none}
+.weft-bar i{height:100%;border-radius:3px;background:var(--k);opacity:.85;transition:opacity .2s}
+.weft-label{color:var(--ink);font-weight:550;white-space:nowrap}
+.count{margin-left:auto;color:var(--faint);font:12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.count[data-build]::after{content:" · " attr(data-build)}
+.chev{flex:none;width:16px;height:16px;color:var(--faint);transition:transform .3s var(--ease)}
+.group[open] .chev{transform:rotate(180deg)}
+@media(hover:hover){.group summary:hover,.group summary:hover .chev{color:var(--ink)}}
+.items{padding:2px 0 10px}
+.change-group{--k:var(--accent);min-width:0;margin-top:12px}
+.change-group[data-kind=fix],.weft-bar .fix{--k:var(--coral)}
+.change-group[data-kind=improve],.weft-bar .improve{--k:var(--good)}
+.weft-bar .perf{--k:var(--accent)}
+.change-group h4{display:inline-flex;align-items:center;gap:7px;margin:0 0 6px;font-size:12px;line-height:1.4;font-weight:650;letter-spacing:.03em;color:var(--k)}
+.change-group h4::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--k);transform:rotate(45deg)}
 .change-group ul{list-style:none;margin:0;padding:0}
-.change-item.item{display:grid;grid-template-columns:8px minmax(0,1fr);gap:6px;border:0;padding:2px 0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
-.items .dot{font-weight:600;color:var(--sub);user-select:none}
-@media(max-width:560px){.group .items{padding:0 12px 12px}.group summary{min-height:48px}.change-item.item{line-height:1.6}}
-#toc-mobile-links{max-height:min(45dvh,360px);overflow:auto}
-@media(max-width:780px){.tabbar{gap:20px}.tabbar button{min-height:44px}}
-@media(max-width:560px){.tabbar{gap:16px}}
-@media print{.tabbar,.rail,.chrome,.notice,.note,.md{display:none!important}}
-/* Overview is the page-level destination; releases form a separate subordinate list. */
-#toc .toc-overview,#toc-mobile-links .toc-overview{font-weight:600}
-.toc-versions{list-style:none;margin:6px 0 0;padding:5px 0 0 12px;border-top:1px solid var(--line)}
-.toc-versions li{margin:0;padding:0}
-</style><noscript><style>[role=tabpanel][hidden]{display:block!important}.noscript-platform{display:block;font-size:20px;margin:32px 0 12px}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language,.toc-mobile{display:none}</style></noscript></head>
+.change-item.item{display:grid;grid-template-columns:14px minmax(0,1fr);gap:4px;padding:3px 0;font-size:14px;line-height:1.68;color:color-mix(in srgb,var(--ink) 88%,var(--sub));overflow-wrap:anywhere;border-radius:6px}
+.items .dot{font-size:0;width:7px;height:2px;margin-top:11px;border-radius:2px;background:var(--k);opacity:.75;user-select:none}
+.group[open] .change-item{animation:rise .5s var(--ease) both;animation-delay:calc(min(var(--i,0),16) * 18ms)}
+.change-item:target,.change-item:focus{background:color-mix(in srgb,var(--accent) 10%,transparent);outline:none}
+.release-empty{margin-top:6px;padding:56px 24px 60px;text-align:center;border-radius:20px;border:1px dashed var(--edge);background:var(--card);color:var(--sub);font-size:15px}
+.release-empty::before{content:"";display:block;width:132px;height:44px;margin:0 auto 18px;background:linear-gradient(90deg,var(--accent),var(--good));opacity:.6;-webkit-mask:var(--loose) center/contain no-repeat;mask:var(--loose) center/contain no-repeat}
+:root{--loose:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 132 44' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 30c14 0 18-20 32-20s18 24 32 24c10 0 14-8 20-14'/%3E%3Cpath d='M4 14c14 0 18 20 32 20s18-24 32-24c10 0 14 8 20 14' stroke-dasharray='1 6'/%3E%3Cpath d='M98 18c6-6 14-6 20 0s14 6 10-2' stroke-dasharray='1 6'/%3E%3C/svg%3E");--knot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 34' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 0v10c0 6-8 7-8 14s9 9 14 4-2-11-6-6 0 10 4 12'/%3E%3C/svg%3E")}
+.end{position:relative;margin:0;padding:18px 0 0 var(--col);font-size:13px}
+.end::before{content:"";position:absolute;left:calc(var(--thread) - 12px);top:0;width:24px;height:34px;background:linear-gradient(var(--accent),var(--good));opacity:.7;-webkit-mask:var(--knot) center/contain no-repeat;mask:var(--knot) center/contain no-repeat}
+.end a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--edge);color:var(--ink);text-decoration:none;font-weight:550;transition:background-color .15s}
+#content:has([role=tabpanel]:not([hidden]) .release-empty) .end{padding-left:0;text-align:center}#content:has([role=tabpanel]:not([hidden]) .release-empty) .end::before{display:none}.end a::after{content:"↗";color:var(--faint)}.end a:hover{background:var(--lav)}
+
+/* Rail */
+.rail{position:sticky;top:calc(var(--top) + 26px);max-height:calc(100vh - var(--top) - 52px);overflow:auto;overscroll-behavior:contain;padding:14px 8px 10px;border-radius:16px;background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font-size:13px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.rail h2{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 6px 10px}
+.rail a,#toc-mobile-links a{display:flex;align-items:center;gap:9px;color:var(--sub);text-decoration:none;line-height:20px;padding:4px 10px;border-radius:8px;font-variant-numeric:tabular-nums;transition:color .15s,background-color .15s}
+.rail a:hover,#toc-mobile-links a:hover{color:var(--ink);background:var(--lav)}
+.rail a[aria-current],#toc-mobile-links a[aria-current]{color:var(--ink);background:var(--lav);font-weight:600}
+.toc-overview{font-weight:600;color:var(--ink)!important}
+.toc-versions{list-style:none;margin:4px 0 0;padding:0;position:relative}
+.toc-versions::before{content:"";position:absolute;left:12.5px;top:6px;bottom:6px;width:1px;background:var(--edge)}
+.toc-versions li{margin:0;padding:0;position:relative}
+.toc-versions a::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--canvas);border:1.5px solid var(--faint);transition:all .2s;position:relative}
+.toc-versions a[aria-current]::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.toc-series{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:10px 10px 3px 26px}
+.toc-series:first-child{padding-top:4px}
+
+/* Command palette */
+dialog{color:var(--ink);background:var(--glass-strong);border:1px solid var(--glass-edge);border-radius:18px;width:min(620px,calc(100% - 28px));padding:0;margin-top:12vh;max-height:76vh;box-shadow:0 30px 80px -20px #0b0e1366,0 0 0 1px #1d273310;-webkit-backdrop-filter:saturate(1.8) blur(28px);backdrop-filter:saturate(1.8) blur(28px)}
+dialog[open]{animation:pop .24s var(--ease)}
+dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.dialoghead{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-bottom:1px solid var(--line);min-height:60px}
+.dialoghead>svg{color:var(--faint)}
+.dialoghead label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dialoghead input{flex:1;min-width:0;border:none;background:transparent;color:var(--ink);outline:none!important;font-size:17px}
+.dialoghead input::-webkit-search-cancel-button{display:none}
+.dialoghead strong{flex:1;font-weight:600}
+.results{padding:8px;max-height:52vh;overflow:auto}
+.result{display:block;width:100%;color:var(--ink);text-align:left;padding:10px 12px;border-radius:10px;text-decoration:none;font-size:14px;line-height:1.45;outline:none}
+.result small{display:block;color:var(--faint);font-size:12px;margin-top:2px}
+.result:hover,.result:focus{background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.result:focus-visible{box-shadow:inset 0 0 0 1.5px var(--ring)}
+.empty{padding:22px 18px;color:var(--sub);font-size:14px}
+.export{padding:16px}.export pre{white-space:pre-wrap;max-height:44vh;overflow:auto;background:var(--lav);padding:14px 16px;border-radius:12px;font:12.5px/1.65 var(--mono);margin:0 0 14px}
+.copyrow{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:13px;color:var(--sub)}.copyrow [role=status]{margin-right:auto}
+
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.985)}}
+@keyframes beat{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 50%,transparent)}70%,100%{box-shadow:0 0 0 9px transparent}}
+@keyframes halo{0%{opacity:.45;transform:scale(1)}80%,100%{opacity:0;transform:scale(3.2)}}
+@keyframes drift{to{transform:translateX(calc(var(--period,300px) * -1))}}
+
+@media(max-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 176px;gap:36px}.search-open{min-width:170px}}
+@media(max-width:920px){
+ :root{--top:101px}
+ .navlinks{order:3;flex-basis:100%;margin:0 -10px;padding-bottom:6px}
+ .layout{display:block;padding-top:24px}.rail{display:none}
+ .toc-mobile{display:block;position:relative}
+ .toc-mobile summary{display:flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:9px;list-style:none;color:var(--ink);cursor:pointer;white-space:nowrap;font-size:13px}
+ .toc-mobile summary::-webkit-details-marker{display:none}
+ .toc-mobile summary svg{width:14px;height:14px;transition:transform .2s}
+ .toc-mobile[open] summary{background:var(--lav)}.toc-mobile[open] summary svg{transform:rotate(180deg)}
+ #toc-mobile-links{position:absolute;z-index:6;right:0;top:calc(100% + 6px);min-width:200px;max-height:min(55dvh,420px);overflow:auto;padding:6px;background:var(--glass-strong);border:1px solid var(--glass-edge);border-radius:14px;box-shadow:var(--lift);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+ #toc-mobile-links a{min-height:40px}
+}
+@media(max-width:700px){
+ :root{--top:97px;--thread:7px;--col:26px}
+ .topbar{padding:0 12px;gap:2px;min-height:54px}.brand{margin-right:auto;font-size:19px}.actions{gap:2px}.actions .ghost{display:none}
+ .search-open{min-width:0;width:34px;height:34px;padding:0;border:0;background:none;display:grid;place-items:center;margin:0}.search-open span,.search-open kbd{display:none}
+ .navlinks{margin:0 -4px}
+ .hero,.layout{width:calc(100% - 32px)}
+ .hero{padding-top:28px}
+ .headline{display:block;margin-top:18px}
+ h1{font-size:50px}
+ .stats{gap:26px;margin:18px 0 0}.stats div{justify-items:start}.stats b{font-size:26px}
+ .loom{height:124px;margin-top:22px}
+ .note{margin-top:14px}
+ .entry{display:block;padding:0 0 18px var(--col)}
+ .entry::after{top:5px}.entry:first-of-type::before{top:12px}
+ .stamp{display:flex;align-items:baseline;gap:10px;padding:0 0 9px;text-align:left}
+ .stamp h2{font-size:20px;justify-content:flex-start}.latest{order:2}
+ .stamp time{margin:0}
+ .card{padding:16px 16px 10px;border-radius:16px}.card h3{font-size:17px}.card>p{font-size:14.5px}
+ .weft-bar{width:56px}
+ .count{max-width:42%}
+ .note-actions{margin-right:-8px}
+ .flat{padding:0 8px}
+ .release-empty{padding:44px 18px}
+}
+@media(max-width:400px){.flat .md-label,#expand-text{display:none}.stats{gap:20px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{.tabbar,.rail,.chrome,.notice,.note,.loom,.end::before,body::before,body::after{display:none!important}.card{box-shadow:none;border-color:#ccc}.entry::before,.entry::after{display:none}}
+</style><noscript><style>[role=tabpanel][hidden]{display:block!important}.noscript-platform{display:block;font-size:20px;margin:32px 0 12px}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language,.toc-mobile,.loom,.stats,.tab-ink{display:none}</style></noscript></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="index.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
-<button class="search-open" id="find" aria-label="搜索更新" data-label-zh="搜索更新" data-label-en="Search updates"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><span class="zh">搜索更新</span><span class="en" lang="en">Search changes</span><kbd>⌘ K</kbd></button>
-<div class="actions"><a class="pill ghost" href="https://github.com/sundaysebasidian-byte/weave-client">GitHub</a><a class="pill primary" href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">下载</span><span class="en" lang="en">Download</span></a>
+<nav class="navlinks" aria-label="Weave"><a href="android-next-rc5.html" ><span class="zh">迁移指南</span><span class="en" lang="en">Migration guide</span></a><a href="android-next-rc5-history-index.html" ><span class="zh">历史验证</span><span class="en" lang="en">Verification index</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav>
+<div class="actions"><button class="search-open" id="find" aria-label="搜索更新" data-label-zh="搜索更新" data-label-en="Search updates"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><span class="zh">搜索更新</span><span class="en" lang="en">Search changes</span><kbd>⌘ K</kbd></button><a class="pill ghost" href="https://github.com/sundaysebasidian-byte/weave-client">GitHub</a><a class="pill primary" href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">下载</span><span class="en" lang="en">Download</span></a>
 <button type="button" class="icon" id="theme" aria-label="切换明暗主题" data-label-en="Toggle light or dark theme" data-label-zh="切换明暗主题" title="切换明暗主题"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-theme"/></svg></button><button type="button" class="icon" id="language" aria-label="Switch to English" data-label-en="切换到中文" data-label-zh="Switch to English" title="Switch to English"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lang"/></svg></button></div></div>
-<nav class="navlinks" aria-label="Weave"><a href="android-next-rc5.html" ><span class="zh">迁移指南</span><span class="en" lang="en">Migration guide</span></a><a href="android-next-rc5-history-index.html" ><span class="zh">历史验证</span><span class="en" lang="en">Verification index</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav></header>
+<div class="progress" aria-hidden="true"><i id="progress"></i></div></header>
+<section class="hero" aria-labelledby="overview">
 <div class="notice" id="notice"><span><span class="zh">Android v0.4.15 已发布。</span><span class="en" lang="en">Android v0.4.15 is available.</span> <a href="#v0-4-15-notes"><span class="zh">查看更新</span><span class="en" lang="en">See what changed</span></a></span><button type="button" class="icon" id="dismiss" aria-label="关闭公告" data-label-en="Dismiss announcement" data-label-zh="关闭公告" title="关闭公告"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
-<div class="layout"><main id="content"><div class="crumb"><div class="trail"><a href="index.html"><span class="zh">文档</span><span class="en" lang="en">Docs</span></a><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></div>
-<button type="button" class="pill primary md" id="markdown"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-md"/></svg>Markdown</button></div>
-<h1 id="overview" tabindex="-1"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></h1>
-<p class="intro"><span class="zh">按平台查看 Weave 的更新与下载。</span><span class="en" lang="en">Explore Weave releases and downloads by platform.</span></p>
-<div class="tabbar" role="tablist" aria-label="平台"><button id="tab-android" role="tab" aria-controls="panel-android" aria-selected="true" tabindex="0">Android</button><button id="tab-windows" role="tab" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button><button id="tab-macos" role="tab" aria-controls="panel-macos" aria-selected="false" tabindex="-1">macOS</button><button id="tab-harmonyos" role="tab" aria-controls="panel-harmonyos" aria-selected="false" tabindex="-1"><span class="zh">鸿蒙</span><span class="en" lang="en">HarmonyOS</span></button><button id="tab-ios" role="tab" aria-controls="panel-ios" aria-selected="false" tabindex="-1">iOS</button><button id="tab-linux" role="tab" aria-controls="panel-linux" aria-selected="false" tabindex="-1">Linux</button></div>
+<div class="headline"><h1 id="overview" tabindex="-1"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></h1><div class="stats" id="stats"></div></div>
+<div class="loom" id="loom" aria-hidden="true"></div>
+</section>
+<div class="layout"><main id="content">
+<div class="tabbar" role="tablist" aria-label="平台"><button id="tab-android" role="tab" aria-controls="panel-android" aria-selected="true" tabindex="0">Android</button><button id="tab-windows" role="tab" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button><button id="tab-macos" role="tab" aria-controls="panel-macos" aria-selected="false" tabindex="-1">macOS</button><button id="tab-harmonyos" role="tab" aria-controls="panel-harmonyos" aria-selected="false" tabindex="-1"><span class="zh">鸿蒙</span><span class="en" lang="en">HarmonyOS</span></button><button id="tab-ios" role="tab" aria-controls="panel-ios" aria-selected="false" tabindex="-1">iOS</button><button id="tab-linux" role="tab" aria-controls="panel-linux" aria-selected="false" tabindex="-1">Linux</button><span class="tab-ink ui-x" aria-hidden="true"></span></div>
 <div class="note"><span id="scope-note"></span>
-<div class="note-actions"><details class="toc-mobile" id="toc-mobile"><summary><span class="zh">本页目录</span><span class="en" lang="en">Contents</span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><nav id="toc-mobile-links" aria-label="本页目录"></nav></details><button class="flat" id="expand" type="button"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg><span id="expand-text"><span class="zh">全部展开</span><span class="en" lang="en">Expand all</span></span></button></div></div>
+<div class="note-actions"><details class="toc-mobile" id="toc-mobile"><summary><span class="zh">本页目录</span><span class="en" lang="en">Contents</span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><nav id="toc-mobile-links" aria-label="本页目录"></nav></details><button class="flat" id="expand" type="button"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg><span id="expand-text"><span class="zh">全部展开</span><span class="en" lang="en">Expand all</span></span></button><button type="button" class="flat md" id="markdown"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-md"/></svg><span class="md-label">Markdown</span></button></div></div>
 <section role="tabpanel" aria-labelledby="tab-android" id="panel-android" tabindex="0" ><h2 class="noscript-platform">Android</h2><article id="v0-4-15" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-15-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.15">v0.4.15</a><span class="latest"><span class="zh">最新</span><span class="en" lang="en">Latest</span></span></h2><time datetime="2026-12-07">2026-12-07</time></div><div class="card"><h3><span class="zh">连接切换更稳，日常操作更轻</span><span class="en" lang="en">More reliable handovers and less work in everyday screens</span></h3><p><span class="zh">减少换网时的误重连，修复更新重试，改善大订阅、路由组和共享面板的操作。</span><span class="en" lang="en">Reduce false reconnects, recover update retries, and make big catalogs, routing groups, and Share easier to use.</span></p><details class="group" id="v0-4-15-notes"><summary><span class="count" data-build="Build 137">v0.4.15</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-15-details"><section class="change-group" aria-labelledby="v0-4-15-f"><h4 id="v0-4-15-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-15-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">启动连接时等待真正可用的底层网络，不会被 VPN 或不完整的网络回调提前打断。</span><span class="en" lang="en">Connection startup waits for a usable underlying network rather than being cut short by VPN or incomplete network callbacks.</span></span></li><li class="item change-item" id="v0-4-15-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">停止或重启连接后，忽略旧监听器迟到的回调。</span><span class="en" lang="en">Ignore late callbacks from a retired network listener after stopping or restarting.</span></span></li><li class="item change-item" id="v0-4-15-f-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">热点地址被新网络复用时重新绑定；仅地址顺序变化时不无故重连。</span><span class="en" lang="en">Rebind when a new network reuses the hotspot address; do not reconnect merely because addresses were reordered.</span></span></li><li class="item change-item" id="v0-4-15-f-4" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">定时刷新跳过已删除、已换成本地文件、或刚手动刷新的订阅。</span><span class="en" lang="en">Skip queued subscriptions that were deleted, replaced by a local import, or just refreshed manually.</span></span></li><li class="item change-item" id="v0-4-15-f-5" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">刷新过程中关闭计划、或切换到不允许的计费网络时，不保存尚未应用的响应。</span><span class="en" lang="en">Discard a pending response if the schedule is disabled or the network becomes metered under an unmetered-only policy.</span></span></li><li class="item change-item" id="v0-4-15-f-6" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">后台刷新取消时释放连接，避免残留的后台绑定。</span><span class="en" lang="en">Release the background connection binding when a scheduled refresh is cancelled.</span></span></li><li class="item change-item" id="v0-4-15-f-7" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">系统清掉更新安装包后，可以原地重新下载，安装和另存都能恢复。</span><span class="en" lang="en">Recover installation and save-as by retrying the download in place if Android evicts the installer.</span></span></li><li class="item change-item" id="v0-4-15-f-8" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">路由组达到成员上限仍可保存或一进一出替换节点；整行支持无障碍勾选。</span><span class="en" lang="en">Full routing groups remain saveable and support one-for-one replacement with accessible row selection.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-15-i"><h4 id="v0-4-15-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-15-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">订阅内容没变时只更新配额和刷新时间，不重启隧道或清掉固定节点。</span><span class="en" lang="en">For unchanged subscriptions, update quota and refresh time without restarting the tunnel or clearing pins.</span></span></li><li class="item change-item" id="v0-4-15-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">热点关闭或接口不明确时不再定时查地址，等系统通知。</span><span class="en" lang="en">Stop periodic address polling while hotspot sharing is off or no single tether interface is known.</span></span></li><li class="item change-item" id="v0-4-15-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">快速上手找到首个可用节点即停止扫描；合成基准从 32,768 个节点降到 1 个。</span><span class="en" lang="en">Quick Start stops at the first usable node; the synthetic benchmark scanned 1 row instead of 32,768.</span></span></li><li class="item change-item" id="v0-4-15-i-4" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">快速上手复用默认代理路线的判断，减少页面重绘时的重复扫描。</span><span class="en" lang="en">Reuse the Quick Start route eligibility result instead of rescanning on UI redraws.</span></span></li><li class="item change-item" id="v0-4-15-i-5" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">多语言模板只解析一次。同一 JVM、9 组配对中位数，43,800 次渲染由 17.863 降至 5.284 ms（−70.4%）。</span><span class="en" lang="en">Parse localized templates once. On the same JVM, the median of 9 paired runs for 43,800 renders fell from 17.863 to 5.284 ms (−70.4%).</span></span></li><li class="item change-item" id="v0-4-15-i-6" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">共享授权倒计时减少格式化开销并复用限速标签。同一 JVM、9 组配对中位数，10,803 次格式化由 19.736 降至 1.416 ms（−92.8%）。</span><span class="en" lang="en">Reduce Share countdown formatting work and reuse rate labels. On the same JVM, the median of 9 paired runs for 10,803 formats fell from 19.736 to 1.416 ms (−92.8%).</span></span></li><li class="item change-item" id="v0-4-15-i-7" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">快速选择应用时，线路徽标缓存采用 2 MiB 计费上限，不让缺失图标挤满缓存。</span><span class="en" lang="en">Cap route badge cache accounting at 2 MiB so missing icons cannot fill the cache with keys.</span></span></li><li class="item change-item" id="v0-4-15-i-8" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">路由组订阅来源筛选只绘制当前能看到的选项。</span><span class="en" lang="en">Render only visible subscription filters in the routing group picker.</span></span></li><li class="item change-item" id="v0-4-15-i-9" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">共享管理只查找用到的固定出口；固定出口等待加载时不会误显示为自动选择。</span><span class="en" lang="en">Look up only the pinned exits needed by Share manager, and keep a loading fixed exit distinct from automatic selection.</span></span></li></ul></section></div></details></div></article>
 <article id="v0-4-14" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-14-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.14">v0.4.14</a></h2><time datetime="2026-12-06">2026-12-06</time></div><div class="card"><h3><span class="zh">更顺畅的设置与更清楚的网络检测</span><span class="en" lang="en">Smoother settings and clearer network tests</span></h3><p><span class="zh">设置搜索和返回更顺手，DNS、出口和站点可以分别测试。</span><span class="en" lang="en">Find settings faster and test DNS, exit, or common sites separately.</span></p><details class="group" id="v0-4-14-notes"><summary><span class="count" data-build="Build 136">v0.4.14</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-14-details"><section class="change-group" aria-labelledby="v0-4-14-f"><h4 id="v0-4-14-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-14-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">并发读取设置不会覆盖刚保存的值；旧换行格式的规则仍可导入。</span><span class="en" lang="en">Concurrent reads no longer replace newly saved settings, and legacy rule line endings still import.</span></span></li><li class="item change-item" id="v0-4-14-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">观察到线路切换时，旧检测结果不再显示为当前；订阅刷新保留新固定的节点。</span><span class="en" lang="en">Retire results after observed route changes and keep newly pinned nodes during subscription refresh.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-14-i"><h4 id="v0-4-14-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-14-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">减少页面滚动、文字处理和规则集加载中的重复工作。</span><span class="en" lang="en">Reduce repeated work when scrolling, displaying labels, and loading rules.</span></span></li><li class="item change-item" id="v0-4-14-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">出口检测逐步显示结果，并明确区分应用内取样与外部浏览器测试。</span><span class="en" lang="en">Show exit results as they arrive and distinguish in-app measurements from external browser tests.</span></span></li></ul></section></div></details></div></article><article id="v0-4-13" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-13-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.13">v0.4.13</a></h2><time datetime="2026-12-06">2026-12-06</time></div><div class="card"><h3><span class="zh">设置快捷入口与更准确的隐私检测</span><span class="en" lang="en">Settings shortcuts and clearer privacy checks</span></h3><p><span class="zh">常用设置更好找，隐私检测不会把不确定的结果显示为安全。</span><span class="en" lang="en">Find common settings faster and distinguish unverified privacy results from a pass.</span></p><details class="group" id="v0-4-13-notes"><summary><span class="count" data-build="Build 135">v0.4.13</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-13-details"><section class="change-group" aria-labelledby="v0-4-13-f"><h4 id="v0-4-13-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-13-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">取消检测不再关闭面板，过期结果也不会重新显示。</span><span class="en" lang="en">Canceling a check keeps the panel open and discards late results.</span></span></li><li class="item change-item" id="v0-4-13-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">没有有效证据时不显示检测通过。</span><span class="en" lang="en">Do not report a pass when evidence is missing or incomplete.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-13-i"><h4 id="v0-4-13-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-13-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">设置页增加 DNS、自动节点策略、Weave Share 和订阅自动更新快捷入口。</span><span class="en" lang="en">Settings adds shortcuts for DNS, automatic node selection, Weave Share, and automatic subscription updates.</span></span></li><li class="item change-item" id="v0-4-13-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">内置浏览器隐私检查只在本机取样，不调用外部 STUN 服务。</span><span class="en" lang="en">The built-in browser privacy check samples locally without an external STUN service.</span></span></li></ul></section></div></details></div></article><article id="v0-4-12" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-12-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.12">v0.4.12</a></h2><time datetime="2026-12-06">2026-12-06</time></div><div class="card"><h3><span class="zh">设置和连接更清楚</span><span class="en" lang="en">Clearer Settings and connection details</span></h3><p><span class="zh">重新整理设置，加入网络检测、连接记录和分享的可视化。</span><span class="en" lang="en">Settings is reorganized, with visual summaries for privacy checks, connection history and local sharing.</span></p><details class="group" id="v0-4-12-notes"><summary><span class="count" data-build="Build 134">v0.4.12</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-12-details"><section class="change-group" aria-labelledby="v0-4-12-f"><h4 id="v0-4-12-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-12-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">订阅导入更稳，连接历史清理保留正确记录。</span><span class="en" lang="en">Make subscription imports more robust and prune connection history correctly.</span></span></li><li class="item change-item" id="v0-4-12-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">区分未核实和不可达；列表未读取前不显示零台设备。</span><span class="en" lang="en">Distinguish unverified checks from unreachable results and avoid false zero-device counts.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-12-i"><h4 id="v0-4-12-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-12-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">设置页重新分组。</span><span class="en" lang="en">Reorganize Settings sections.</span></span></li><li class="item change-item" id="v0-4-12-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">用图表呈现网络与隐私检测、连接记录和局域网分享。</span><span class="en" lang="en">Visualize privacy checks, connection history and local sharing.</span></span></li><li class="item change-item" id="v0-4-12-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">减少连接列表与历史记录刷新时的重复计算。</span><span class="en" lang="en">Reduce redundant work when connection lists and history refresh.</span></span></li></ul></section></div></details></div></article><article id="v0-4-11" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-11-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.11">v0.4.11</a></h2><time datetime="2026-12-05">2026-12-05</time></div><div class="card"><h3><span class="zh">五个工具页更易读</span><span class="en" lang="en">Five tool screens are easier to read</span></h3><p><span class="zh">连接、日志、规则集、自定义策略组和备份用图表呈现。</span><span class="en" lang="en">Connections, logs, rule sets, custom groups and backup gain visual summaries.</span></p><details class="group" id="v0-4-11-notes"><summary><span class="count" data-build="Build 133">v0.4.11</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-11-details"><section class="change-group" aria-labelledby="v0-4-11-f"><h4 id="v0-4-11-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-11-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">暂停、读数失败或计数重置时清除旧速率，不跨断档连线。</span><span class="en" lang="en">Clear stale throughput on polling gaps or counter resets without connecting separated samples.</span></span></li><li class="item change-item" id="v0-4-11-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">未证实的路线标为未知，不把缺失数据计入应用流量排行。</span><span class="en" lang="en">Keep unverified routes unknown and exclude missing measurements from app traffic rankings.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-11-i"><h4 id="v0-4-11-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-11-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">增加连接速率曲线、路线分布和应用流量排行。</span><span class="en" lang="en">Add throughput history, route breakdown and app traffic rankings.</span></span></li><li class="item change-item" id="v0-4-11-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">日志、规则集及自定义策略组显示级别分布、条目分布及中继路径。</span><span class="en" lang="en">Show level distribution, rule-set entries and relay paths in their respective tools.</span></span></li><li class="item change-item" id="v0-4-11-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">备份密码输入和还原预览增加直观反馈。</span><span class="en" lang="en">Add visual feedback to backup passphrase input and the restore preview.</span></span></li></ul></section></div></details></div></article><article id="v0-4-10" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-10-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.10">v0.4.10</a></h2><time datetime="2026-12-05">2026-12-05</time></div><div class="card"><h3><span class="zh">安装更直接，备份更稳</span><span class="en" lang="en">Simpler updates and more reliable backup previews</span></h3><p><span class="zh">下载校验后直接打开安装窗口，取消或重选备份更可靠。</span><span class="en" lang="en">Open the installer after verification, and reliably cancel or reselect a backup.</span></p><details class="group" id="v0-4-10-notes"><summary><span class="count" data-build="Build 132">v0.4.10</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-10-details"><section class="change-group" aria-labelledby="v0-4-10-f"><h4 id="v0-4-10-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-10-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">取消备份预览后，不再读入或写入迟到的结果；遇到截断的文件后可以重新选择。</span><span class="en" lang="en">Cancelling a backup preview prevents late reads and writes. A truncated file no longer prevents selecting another backup.</span></span></li><li class="item change-item" id="v0-4-10-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">取消订阅预览后，不再显示过期的推荐。</span><span class="en" lang="en">Cancelling a subscription preview no longer shows a stale recommendation.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-10-i"><h4 id="v0-4-10-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-10-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">点击「下载安装」后，下载并验证通过即打开 Android 安装窗口，仍由系统确认安装。</span><span class="en" lang="en">Download and install verifies the package and opens the Android installer without an extra tap. Android still asks for confirmation.</span></span></li><li class="item change-item" id="v0-4-10-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">减少首页连接动画的重复工作，并遵循系统的减少动态效果设置。</span><span class="en" lang="en">Reduce repeated work in the Home animation and respect the system’s reduced-motion setting.</span></span></li><li class="item change-item" id="v0-4-10-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">更新 Android 中英文使用指南。</span><span class="en" lang="en">Update the Android user guide in Chinese and English.</span></span></li></ul></section></div></details></div></article><article id="v0-4-9" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-9-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.9">v0.4.9</a></h2><time datetime="2026-12-04">2026-12-04</time></div><div class="card"><h3><span class="zh">诊断证据与连接恢复</span><span class="en" lang="en">Clear diagnostic evidence and connection recovery</span></h3><p><span class="zh">用实测图读懂网络检测，改善 Android 系统常开连接。</span><span class="en" lang="en">Make network checks easier to read and improve Android-managed VPN recovery.</span></p><details class="group" id="v0-4-9-notes"><summary><span class="count" data-build="Build 131">v0.4.9</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-9-details"><section class="change-group" aria-labelledby="v0-4-9-f"><h4 id="v0-4-9-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-9-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">系统「始终开启 VPN」可在网络恢复后接续。由系统管理的连接，断开入口转到 Android VPN 设置。</span><span class="en" lang="en">An Android-managed VPN resumes when the network returns. Disconnect controls for a system-owned session lead to Android VPN settings.</span></span></li><li class="item change-item" id="v0-4-9-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">修复停止后立即重连时误清除新连接的问题。</span><span class="en" lang="en">Preserve the new connection when start immediately follows stop.</span></span></li><li class="item change-item" id="v0-4-9-f-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">取消和超时后不再出现过期结果；204 网络检查不会把登录页当成联网成功。</span><span class="en" lang="en">Discard stale results on cancellation and timeout. The HTTP 204 check no longer counts a sign-in page as successful.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-9-i"><h4 id="v0-4-9-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-9-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">检测页用状态卡和实测图展示结果，单列 Android 报告的登录页和私人 DNS。未观察到不等于安全。</span><span class="en" lang="en">Show evidence in diagnostic cards and charts built from measured data. Report Android link signals separately; unknown does not imply safe.</span></span></li><li class="item change-item" id="v0-4-9-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">精简连接、共享、订阅等界面的说明，保留授权与范围提示。</span><span class="en" lang="en">Shorten copy in connection, sharing and subscriptions while preserving consent and scope.</span></span></li><li class="item change-item" id="v0-4-9-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">新增可交互网页体验，使用示例数据，不会开启 VPN 或发送探测。</span><span class="en" lang="en">Add an interactive web demo using sample data, without opening a VPN or running probes.</span></span></li></ul></section></div></details></div></article><article id="v0-4-8" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-8-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.8">v0.4.8</a></h2><time datetime="2026-12-04">2026-12-04</time></div><div class="card"><h3><span class="zh">连接切换、热点配对与本地记录</span><span class="en" lang="en">Network handover, hotspot pairing and local history</span></h3><p><span class="zh">改善网络切换，新增 Android 16+ 热点配对与本机网络记录。</span><span class="en" lang="en">Improves network handover and adds personal hotspot pairing on Android 16 and later.</span></p><details class="group" id="v0-4-8-notes"><summary><span class="count" data-build="Build 130">v0.4.8</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-8-details"><section class="change-group" aria-labelledby="v0-4-8-f"><h4 id="v0-4-8-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-8-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">Wi‑Fi 与移动网络切换时，保留仍可用的连接，避免过时的网络回调打断切换。</span><span class="en" lang="en">Keep a usable connection during Wi-Fi and mobile handover instead of letting stale callbacks interrupt it.</span></span></li><li class="item change-item" id="v0-4-8-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">撤销后不恢复旧授权；授权过期后的断线恢复按当前设置重新建立。</span><span class="en" lang="en">Do not restore revoked grants. After a grant expires, recovery rebuilds the current sharing configuration.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-8-i"><h4 id="v0-4-8-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-8-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">减少启动时重复读取加密节点目录和订阅准备中的重复解析。</span><span class="en" lang="en">Reduce repeated reads of the encrypted startup catalog and redundant subscription parsing.</span></span></li><li class="item change-item" id="v0-4-8-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">Android 16 及以上支持个人热点的限时配对和设备管理。本机确认授权后才显示配对码；双真机转发尚未验证。</span><span class="en" lang="en">On Android 16 and later, manage temporary hotspot pairings. The code appears after local confirmation; forwarding between two physical devices remains unverified.</span></span></li><li class="item change-item" id="v0-4-8-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">新增默认关闭的本机网络状态历史，统一设置、连接操作和共享界面的样式。</span><span class="en" lang="en">Add opt-in local link history and align Settings, connection actions, and Share.</span></span></li></ul></section></div></details></div></article><article id="v0-4-7" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-7-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.7">v0.4.7</a></h2><time datetime="2026-12-04">2026-12-04</time></div><div class="card"><h3><span class="zh">剪贴板反馈与备份优化</span><span class="en" lang="en">Clipboard feedback and backup efficiency</span></h3><p><span class="zh">修正复制失败提示，改善部分列表滚动和备份读写。</span><span class="en" lang="en">Improves copy feedback, scrolling in selected lists, and backup I/O.</span></p><details class="group" id="v0-4-7-notes"><summary><span class="count" data-build="Build 129">v0.4.7</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-7-details"><section class="change-group" aria-labelledby="v0-4-7-f"><h4 id="v0-4-7-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-7-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">系统不允许复制时，不再崩溃或误报已复制。</span><span class="en" lang="en">Clipboard restrictions no longer crash the app or show a false success.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-7-i"><h4 id="v0-4-7-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-7-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">实时连接与流量历史在滚动时申请较高刷新率，停止滚动后撤销。</span><span class="en" lang="en">Connections and Traffic History request a higher refresh rate while scrolling and release the request when idle.</span></span></li><li class="item change-item" id="v0-4-7-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">读取大型纯 ASCII 备份时，减少临时内存分配。</span><span class="en" lang="en">Large ASCII-only backup entries decode with fewer temporary allocations.</span></span></li><li class="item change-item" id="v0-4-7-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">导出备份时合并小块写入，保留原有加密格式。</span><span class="en" lang="en">Backup export batches small writes without changing the encrypted format.</span></span></li></ul></section></div></details></div></article><article id="v0-4-6" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-6-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.6">v0.4.6</a></h2><time datetime="2026-12-03">2026-12-03</time></div><div class="card"><h3><span class="zh">滑动交互与本地流量历史</span><span class="en" lang="en">Scroll interactions and local traffic history</span></h3><p><span class="zh">修复快速滑动与列表动画问题，减少本地流量历史处理的内存开销。</span><span class="en" lang="en">Fixes scroll and row animation issues and reduces memory allocations for local traffic history.</span></p><details class="group" id="v0-4-6-notes"><summary><span class="count" data-build="Build 128">v0.4.6</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-6-details"><section class="change-group" aria-labelledby="v0-4-6-f"><h4 id="v0-4-6-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-6-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">交叠的导航手势全部结束后，首页才恢复刷新。</span><span class="en" lang="en">Home resumes polling only after all overlapping navigation gestures end.</span></span></li><li class="item change-item" id="v0-4-6-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">切换筛选不再重播列表入场动画；预加载页面首次打开仍正常播放。</span><span class="en" lang="en">Changing filters no longer replays row entrances; preloaded pages still animate when first opened.</span></span></li><li class="item change-item" id="v0-4-6-f-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">订阅名称达到长度上限时，不再截断表情或生僻字。</span><span class="en" lang="en">Subscription names no longer split emoji or supplementary characters at the length limit.</span></span></li><li class="item change-item" id="v0-4-6-f-4" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">本地流量历史不再接受损坏的授权记录；重新开启也不会恢复失去授权的旧记录。</span><span class="en" lang="en">Local traffic history rejects malformed consent records and does not restore old records after opting in again.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-6-i"><h4 id="v0-4-6-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-6-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">批量写入本地流量记录及汇总每日用量时，减少临时内存分配。</span><span class="en" lang="en">Batch writes and daily summaries for local traffic history allocate less temporary memory.</span></span></li></ul></section></div></details></div></article>
 <article id="v0-4-5" class="entry" data-tab="android" tabindex="-1"><div class="stamp"><h2><a href="#v0-4-5-notes" data-release="https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.5">v0.4.5</a></h2><time datetime="2026-12-02">2026-12-02</time></div><div class="card"><h3><span class="zh">滑动高刷新适配与备份改进</span><span class="en" lang="en">Adaptive scroll refresh and backup improvements</span></h3><p><span class="zh">滑动时向 Android 请求高刷新，同时改善大订阅处理和备份恢复。</span><span class="en" lang="en">Requests higher refresh during scrolling while improving large subscription comparisons and backup recovery.</span></p><details class="group" id="v0-4-5-notes"><summary><span class="count" data-build="Build 127">v0.4.5</span><svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary><div class="items" id="v0-4-5-details"><section class="change-group" aria-labelledby="v0-4-5-f"><h4 id="v0-4-5-f"><span class="zh">修复</span><span class="en" lang="en">Fix</span></h4><ul role="list"><li class="item change-item" id="v0-4-5-f-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">手动 SOCKS 节点的名称和凭据支持生僻字和 emoji。</span><span class="en" lang="en">Manual SOCKS node names and credentials now accept supplementary Unicode, including emoji.</span></span></li><li class="item change-item" id="v0-4-5-f-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">修复部分合法连接规则被流量诊断归为「未知」的问题。</span><span class="en" lang="en">Traffic diagnostics correctly classify more valid connection rules.</span></span></li><li class="item change-item" id="v0-4-5-f-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">备份在最后拼装阶段仍能响应取消。</span><span class="en" lang="en">Backup reads remain cancellable during final assembly.</span></span></li></ul></section><section class="change-group" aria-labelledby="v0-4-5-i"><h4 id="v0-4-5-i"><span class="zh">改进</span><span class="en" lang="en">Improvement</span></h4><ul role="list"><li class="item change-item" id="v0-4-5-i-1" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">首页、分流、订阅和设置滚动，以及左右切页时向系统请求高刷新率，松手滚动结束后恢复系统默认策略。</span><span class="en" lang="en">Home, Routes, Subscriptions, Settings and the page pager request high refresh during scrolling and leave idle refresh to Android.</span></span></li><li class="item change-item" id="v0-4-5-i-2" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">首页光晕复用绘制对象，透明度变化时不重复创建。</span><span class="en" lang="en">Home reuses glow shaders while animating opacity.</span></span></li><li class="item change-item" id="v0-4-5-i-3" tabindex="-1"><span class="dot" aria-hidden="true">·</span><span class="change-text"><span class="zh">大订阅缩减对比、小备份读取及恢复减少临时内存分配。</span><span class="en" lang="en">Shrinking subscription comparisons, small backup reads and recovery allocate less temporary memory.</span></span></li></ul></section></div></details></div></article>
@@ -161,7 +284,7 @@ h1,.card h3{text-wrap:balance}
   function theme(){root.dataset.theme=store.get('theme')||(sys.matches?'dark':'light');q('#theme').setAttribute('aria-pressed',String(root.dataset.theme==='dark'))}
   theme(); sys.addEventListener('change',theme);
   q('#theme').onclick=()=>{store.set('theme',root.dataset.theme==='dark'?'light':'dark');theme()};
-  function txt(el){const clone=el.cloneNode(true);all(english?'.zh':'.en',clone).forEach(s=>s.remove());return clone.textContent.trim()}
+  function txt(el){const clone=el.cloneNode(true);all(english?'.zh,.ui-x':'.en,.ui-x',clone).forEach(s=>s.remove());return clone.textContent.trim()}
   const panel=()=>q('#panel-'+active);
   function syncExpand(){const ds=all('details',panel()),open=ds.every(d=>d.open);
     q('#expand').style.display=ds.length?'':'none';q('#expand-text').textContent=open?t('全部收起','Collapse all'):t('全部展开','Expand all')}
@@ -176,6 +299,7 @@ h1,.card h3{text-wrap:balance}
       if(selected&&!a.hasAttribute('aria-current'))a.setAttribute('aria-current','location');
       else if(!selected&&a.hasAttribute('aria-current'))a.removeAttribute('aria-current');
     }
+    syncCurrent(current);
   }
   addEventListener('scroll',()=>{if(!tick)tick=requestAnimationFrame(()=>{tick=0;markTOC()})},{passive:true});
   function choose(id){
@@ -197,7 +321,7 @@ h1,.card h3{text-wrap:balance}
       }
       toc.replaceChildren(top,versions);
     }
-    markTOC();syncExpand();
+    markTOC();syncExpand();enhance();
   }
   function stopJump(){cancelAnimationFrame(motionFrame);motionFrame=0;if(landing){landing=null;markTOC()}}
   function smoothTo(node,entry){
@@ -249,14 +373,14 @@ h1,.card h3{text-wrap:balance}
     if(target!==id)history.replaceState(null,'','#'+target);
     if(tabs.some(tab=>tab.id===target)){stopJump();choose(target.slice(4))}else if(!visit(target))choose('android')}
   addEventListener('hashchange',readHash);addEventListener('popstate',readHash);
-  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.id==='overview'||node?.closest('.entry')){e.preventDefault();const fromMobile=Boolean(a.closest('#toc-mobile-links'));if(fromMobile)mobileTOC.open=false;go(node.id,fromMobile||e.detail===0,fromMobile||Boolean(a.closest('#toc')))}});
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const node=document.getElementById(a.hash.slice(1));if(node?.id==='overview'||node?.closest('.entry')){e.preventDefault();const fromMobile=Boolean(a.closest('#toc-mobile-links'));if(fromMobile)mobileTOC.open=false;go(node.id,fromMobile||e.detail===0,fromMobile||Boolean(a.closest('#toc,.loom')))}});
   function setLang(en){english=en;root.lang=en?'en':'zh-CN';document.title=t('更新记录','Changelog')+' | Weave Next';
     for(const b of all('[data-label-en]')){const label=en?b.dataset.labelEn:b.dataset.labelZh;b.setAttribute('aria-label',label);b.title=label}
     q('#query').placeholder=t('版本、平台或关键词','Version, platform or keyword');if(search.open)drawResults();if(md.open)q('#md-body').textContent=markdown();q('.tabbar').setAttribute('aria-label',t('平台','Platforms'));q('.rail').setAttribute('aria-label',t('本页目录','Page contents'));q('#toc-mobile-links').setAttribute('aria-label',t('本页目录','Page contents'));choose(active);
   }
   q('#language').onclick=()=>{store.set('lang',english?'zh':'en');setLang(!english)};
   const isMac=/Mac|iPhone|iPad/.test(navigator.platform);q('kbd').textContent=isMac?'⌘ K':'Ctrl K';
-  q('#dismiss').onclick=()=>{q('#notice').hidden=true;store.set('notice-release-v0-4-1','closed')};q('#notice').hidden=store.get('notice-release-v0-4-1')==='closed';
+  const noticeKey='notice-'+(q('#notice a')?.hash.slice(1)||'release');q('#dismiss').onclick=()=>{q('#notice').hidden=true;store.set(noticeKey,'closed')};q('#notice').hidden=store.get(noticeKey)==='closed';
   function show(dialog,field,opener=document.activeElement){if(dialog.open)return;openers.set(dialog,opener);dialog.showModal();field.focus()}
   function close(dialog){dialog.close()}
   [md,search].forEach(d=>{d.addEventListener('close',()=>{const opener=openers.get(d);openers.delete(d);if(!md.open&&!search.open&&opener?.isConnected)opener.focus({preventScroll:true})});
@@ -300,6 +424,98 @@ h1,.card h3{text-wrap:balance}
   q('#close-md').onclick=()=>close(md);
   q('#copy-md').onclick=async()=>{try{await navigator.clipboard.writeText(q('#md-body').textContent);q('#copy-status').textContent=t('已复制','Copied')}catch{const range=document.createRange();range.selectNodeContents(q('#md-body'));getSelection().removeAllRanges();getSelection().addRange(range);q('#copy-status').textContent=t('已选中，可手动复制','Selected; copy with your keyboard')}};
   q('#save-md').onclick=()=>{const url=URL.createObjectURL(new Blob([q('#md-body').textContent],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='weave-'+active+'-changelog.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+  /* Weave visual layer: the loom, release summaries, tab counts and the current knot. */
+  const svgNS='http://www.w3.org/2000/svg', loom=q('#loom'), tabInk=q('.tab-ink');
+  const kindOf=h=>{const s=h?h.textContent:'';return /修复|Fix/.test(s)?'fix':/性能|Performance/.test(s)?'perf':'improve'};
+  const entriesAll=all('.entry');
+  for(const entry of entriesAll){
+    if(q('.latest',entry))entry.classList.add('is-latest');
+    let i=0;
+    for(const g of all('.change-group',entry)){g.dataset.kind=kindOf(q('h4',g));for(const li of all('.change-item',g))li.style.setProperty('--i',i++)}
+  }
+  const releases=entriesAll.map((e,dom)=>({e,dom,date:q('time',e)?.dateTime||'',n:all('.change-item',e).length}))
+    .sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:b.dom-a.dom);
+  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+  function decorate(){
+    for(const d of all('details.group')){
+      q('.weft',d)?.remove();
+      const counts={fix:0,improve:0,perf:0};
+      for(const g of all('.change-group',d))counts[g.dataset.kind]+=all('.change-item',g).length;
+      const total=counts.fix+counts.improve+counts.perf;if(!total)continue;
+      const weft=el('span','weft ui-x'),bar=el('span','weft-bar');bar.setAttribute('aria-hidden','true');
+      for(const k of ['improve','fix','perf'])if(counts[k]){const seg=el('i',k);seg.style.flexGrow=counts[k];bar.append(seg)}
+      weft.append(bar,el('span','weft-label',total+' '+t('项改动',total===1?'change':'changes')));
+      q('summary',d).prepend(weft);
+    }
+    for(const tab of tabs){
+      q('.tab-count',tab)?.remove();
+      const n=all('.entry',q('#'+tab.getAttribute('aria-controls'))).length;
+      tab.toggleAttribute('data-empty',!n);
+      if(n){const c=el('span','tab-count ui-x',String(n));c.setAttribute('aria-hidden','true');tab.append(c)}
+    }
+    const first=releases[0]?.date,last=releases.at(-1)?.date;
+    const days=first&&last?Math.round((Date.parse(last)-Date.parse(first))/864e5)+1:0;
+    const stats=[[releases.length,t('个版本','releases')],[releases.reduce((s,r)=>s+r.n,0),t('项改动','changes')],[days,t('天','days')]];
+    q('#stats').replaceChildren(...stats.map(([v,label])=>{const d=el('div');d.append(el('b',null,v.toLocaleString(english?'en':'zh-CN')),el('span',null,label));return d}));
+  }
+  function series(label){return /^v\d/i.test(label)?'stable':/^RC/i.test(label)?'rc':'preview'}
+  function groupTOC(){
+    const names={stable:t('正式版','Releases'),rc:t('候选版','Candidates'),preview:t('预览版','Previews')};
+    for(const list of all('.toc-versions')){
+      const items=[...list.children],kinds=new Set(items.map(li=>series(li.textContent.trim())));
+      if(kinds.size<2)continue;let prev='';
+      for(const li of items){const k=series(li.textContent.trim());if(k!==prev){const h=el('li','toc-series',names[k]);h.setAttribute('role','presentation');li.before(h);prev=k}}
+    }
+  }
+  function placeInk(){
+    const tab=tabs.find(x=>x.getAttribute('aria-selected')==='true');if(!tab||!tabInk)return;
+    tabInk.style.width=tab.offsetWidth+'px';tabInk.style.transform=`translateX(${tab.offsetLeft-4}px)`;
+  }
+  let tip=null,currentId='';
+  function drawLoom(){
+    if(!loom)return;const W=loom.clientWidth,H=loom.clientHeight;if(!W||!releases.length)return;
+    const pad=Math.min(28,W*.03),base=H-28,mid=Math.round(base*.48),amp=Math.max(10,base*.14),period=Math.max(220,W/3.4);
+    const n=releases.length,step=n>1?(W-pad*2)/(n-1):0,max=Math.max(...releases.map(r=>r.n),1);
+    const svg=document.createElementNS(svgNS,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('preserveAspectRatio','none');
+    const node=(tag,attrs,parent=svg)=>{const x=document.createElementNS(svgNS,tag);for(const k in attrs)x.setAttribute(k,attrs[k]);parent.append(x);return x};
+    node('line',{class:'base',x1:0,x2:W,y1:base+.5,y2:base+.5});
+    const wave=phase=>{let d='';for(let x=-6;x<=W+period+6;x+=6){const y=mid+amp*Math.sin((x/period)*Math.PI*2+phase);d+=(d?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)}return d};
+    const weft=(cls,phase)=>{const g=node('g',{class:'drift'});node('path',{class:'weft '+cls,d:wave(phase)},g)};
+    svg.style.setProperty('--period',period+'px');svg.style.setProperty('--loop',Math.round(period/14)+'s');
+    const warps=[];
+    const warp=(r,i)=>{
+      const x=n>1?pad+i*step:W/2,h=16+(base-24)*.82*Math.sqrt(r.n/max),top=base-h;
+      const g=node('g',{class:'warp'+(r.e.dataset.tab==='windows'?' win':'')+(r.e.classList.contains('is-latest')?' latest':'')});
+      if(r.e.classList.contains('is-latest')&&r.e.dataset.tab===active)node('circle',{class:'halo',cx:x,cy:top,r:4.5},g);
+      node('line',{x1:x,x2:x,y1:base,y2:top},g);node('circle',{cx:x,cy:top,r:r.e.classList.contains('is-latest')?4.5:3.2},g);
+      g.dataset.id=r.e.id;warps[i]={g,x,r};
+    };
+    weft('wa',0);releases.forEach((r,i)=>{if(i%2===0)warp(r,i)});weft('wb',Math.PI);releases.forEach((r,i)=>{if(i%2)warp(r,i)});
+    let lastX=-99,lastMonth='';
+    releases.forEach((r,i)=>{const m=r.date.slice(0,7);if(m===lastMonth)return;lastMonth=m;const x=warps[i].x;if(x-lastX<34)return;lastX=x;
+      const month=+m.slice(5);node('text',{x,y:base+18,'text-anchor':i===0?'start':'middle'}).textContent=english?new Date(r.date+'T12:00:00Z').toLocaleString('en',{month:'short',timeZone:'UTC'}):month+'月'});
+    const hits=warps.map(({x,r})=>{const a=el('a','hit');a.href='#'+r.e.id;a.tabIndex=-1;const w=Math.max(10,Math.min(26,step||26));a.style.left=(x-w/2)+'px';a.style.width=w+'px';
+      a.onpointerenter=()=>showTip(r,x);a.onpointerleave=hideTip;return a});
+    tip=el('div','loom-tip ui-x');
+    loom.replaceChildren(svg,...hits,tip);loom.warps=warps;markWarp();
+  }
+  function showTip(r,x){
+    const label=q('h2 a',r.e).textContent;tip.replaceChildren(el('b',null,label),el('small',null,r.date),el('span',null,txt(q('h3',r.e))));
+    const half=Math.min(170,tip.offsetWidth/2||120);tip.style.left=Math.min(loom.clientWidth-half,Math.max(half,x))+'px';tip.classList.add('on');
+    for(const w of loom.warps||[])w.g.classList.toggle('on',w.r===r);
+  }
+  function hideTip(){tip?.classList.remove('on');markWarp()}
+  function markWarp(){for(const w of loom.warps||[])w.g.classList.toggle('on',w.g.dataset.id===currentId)}
+  function syncCurrent(node){
+    const id=node?.classList?.contains('entry')?node.id:'';if(id===currentId)return;currentId=id;
+    for(const e of entriesAll)e.classList.toggle('is-current',e.id===id);markWarp();
+  }
+  const bar=q('#progress');let ptick=0;
+  function progress(){ptick=0;const max=document.documentElement.scrollHeight-innerHeight;bar.style.setProperty('--p',max>0?Math.min(1,scrollY/max).toFixed(4):0)}
+  addEventListener('scroll',()=>{if(!ptick)ptick=requestAnimationFrame(progress)},{passive:true});
+  function enhance(){decorate();groupTOC();placeInk();drawLoom();progress()}
+  let rtick=0,lastW=0;const ro=new ResizeObserver(()=>{cancelAnimationFrame(rtick);rtick=requestAnimationFrame(()=>{if(loom.clientWidth!==lastW){lastW=loom.clientWidth;drawLoom()}placeInk()})});ro.observe(loom);ro.observe(q(".tabbar"));
+  document.fonts?.ready.then(placeInk);
   setLang(store.get('lang')==='en');readHash();
 })();
 </script></body></html>
