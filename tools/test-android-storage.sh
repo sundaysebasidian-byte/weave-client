@@ -21,6 +21,21 @@ cleanup() {
   if [[ $result != 0 ]]; then
     python3 "$root/tools/collect-android-failure.py" "$adb" "$port" "$serial" "$results" ||
       echo 'Failure diagnostics were incomplete; original test failure is retained.' >&2
+    # The artifact service can fail independently. Keep bounded evidence from
+    # these synthetic UI fixtures in the job log without dumping app logcat.
+    if [[ -f "$results/quality-regressions.txt" ]]; then
+      echo 'Android quality regression summary:' >&2
+      awk '
+        /^INSTRUMENTATION_STATUS: class=/ { cls = $0 }
+        /^INSTRUMENTATION_STATUS: test=/ { name = $0 }
+        /^INSTRUMENTATION_STATUS: stack=/ && failures < 12 {
+          failures++; lines = 14; print cls; print name
+        }
+        lines > 0 { print; lines-- }
+        /^FAILURES|^Tests run:|^INSTRUMENTATION_FAILED|^INSTRUMENTATION_RESULT: shortMsg=/ { print }
+      ' "$results/quality-regressions.txt" >&2 || true
+      tail -n 18 "$results/quality-regressions.txt" >&2 || true
+    fi
   fi
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
