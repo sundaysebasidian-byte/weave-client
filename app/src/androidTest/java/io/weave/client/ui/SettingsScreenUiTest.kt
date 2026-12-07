@@ -3,6 +3,7 @@ package io.weave.client.ui
 import android.graphics.Bitmap
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -59,7 +60,7 @@ class SettingsScreenUiTest {
         var updateAction by mutableStateOf<() -> Unit>({ openedAppUpdates += "original" })
         var motionChanges = 0
         var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
-        var testBottomInset by mutableStateOf(0.dp)
+        var constrainViewport by mutableStateOf(false)
         val openedLinks = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(root.getExternalFilesDir(null), "qa/settings").apply { mkdirs() }
@@ -77,14 +78,17 @@ class SettingsScreenUiTest {
                     darkTheme = palette.forceDark,
                 ) {
                     Surface(Modifier.fillMaxSize().testTag("qa-viewport")) {
-                        SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(bottom = testBottomInset),
-                            onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
-                            onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
-                            onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = {}, onIpv6ModeSelected = {},
-                            onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
-                            onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
-                            onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
-                            onOpenAppUpdates = updateAction, onQuickStartMotionChanged = { motionChanges++ })
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val bottomInset = if (constrainViewport) (maxHeight - 320.dp).coerceAtLeast(0.dp) else 0.dp
+                            SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(bottom = bottomInset),
+                                onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
+                                onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
+                                onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = {}, onIpv6ModeSelected = {},
+                                onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
+                                onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
+                                onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
+                                onOpenAppUpdates = updateAction, onQuickStartMotionChanged = { motionChanges++ })
+                        }
                     }
                 }
             }
@@ -124,7 +128,7 @@ class SettingsScreenUiTest {
         returnToDirectory()
 
         // The directory retains its scroll anchor when a category, then search, is opened.
-        compose.runOnIdle { testBottomInset = 200.dp }
+        compose.runOnIdle { constrainViewport = true }
         val directoryRow = compose.onNodeWithText("连接进阶")
         list.performScrollToNode(hasText("连接进阶"))
         val beforeCategory = directoryRow.fetchSemanticsNode().boundsInRoot
@@ -144,7 +148,7 @@ class SettingsScreenUiTest {
         directoryRow.assertIsDisplayed()
         assertEquals(beforeCategory, directoryRow.fetchSemanticsNode().boundsInRoot)
 
-        compose.runOnIdle { testBottomInset = 0.dp }
+        compose.runOnIdle { constrainViewport = false }
         list.performScrollToIndex(0)
         capture("settings-dark")
         openSearch.performClick()
@@ -167,7 +171,8 @@ class SettingsScreenUiTest {
         search.performTextInput("DNS 引导")
         compose.onNodeWithText("引导 DNS").assertIsDisplayed()
         compose.onNodeWithText("系统 HTTP 代理").assertDoesNotExist()
-        search.performTextClearance().performTextInput("连接进阶 DNS")
+        search.performTextClearance()
+        search.performTextInput("连接进阶 DNS")
         compose.onNodeWithText("引导 DNS").assertIsDisplayed()
         compose.onNodeWithText("系统 HTTP 代理").assertDoesNotExist()
         search.performTextClearance()
