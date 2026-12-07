@@ -8,6 +8,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 public class LocalSubscriptionBufferTest {
+    @Test public void asciiFastPathPreservesAllByteValuesAndOnlyTheWrittenPrefix() throws Exception {
+        byte[] bytes = new byte[65537];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (i % 128);
+        var output = new LocalSubscriptionBuffer(bytes.length * 2);
+        output.write(bytes);
+        assertEquals(new String(bytes, StandardCharsets.US_ASCII), output.decodeUtf8());
+        output.write(255);
+        org.junit.Assert.assertThrows(CharacterCodingException.class, output::decodeUtf8);
+    }
+
     @Test
     public void emptyBufferHasNoTrailingCapacityInTheResult() throws Exception {
         assertEquals("", new LocalSubscriptionBuffer(32 * 1024).decodeUtf8());

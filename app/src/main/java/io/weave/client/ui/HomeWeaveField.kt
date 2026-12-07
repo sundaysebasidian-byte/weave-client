@@ -172,7 +172,7 @@ internal fun WeaveStrands(
                         target = trafficLevel(rate)
                     }
                     boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
-                    clock.floatValue += dt * (speed.value + boost.floatValue * 1.4f)
+                    clock.floatValue = advanceWeaveClock(clock.floatValue, dt * (speed.value + boost.floatValue * 1.4f))
                 }
             }
         }

@@ -58,4 +58,23 @@ class WeaveStrandGeometryTest {
             }
         }
     }
+    @Test fun wrappingPreservesAllDrawnWavesAndLongSessionsKeepMoving() {
+        for (speed in listOf(0.05f, 0.09f, 0.15f, 0.42f)) {
+            val from = 99.999f
+            val delta = 1f / 120f
+            val to = advanceWeaveClock(from, delta)
+            check(to > 0f && to < delta)
+            val tau = (2 * PI).toFloat()
+            for (phase in listOf(0f, 0.7f, 2.1f, 4f)) {
+                assertEquals(sin(phase - tau * speed * (from + delta)), sin(phase - tau * speed * to), 0.00005f)
+            }
+        }
+        var elapsed = 0f
+        repeat(1_000_000) {
+            val next = advanceWeaveClock(elapsed, 0.35f / 120f)
+            check(next != elapsed && next >= 0f && next < 100f)
+            elapsed = next
+        }
+    }
+
 }

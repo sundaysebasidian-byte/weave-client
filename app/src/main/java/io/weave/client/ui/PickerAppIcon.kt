@@ -78,8 +78,8 @@ internal fun loadPickerIcon(manager: PackageManager, app: InstalledApp, size: In
 
 @Composable
 internal fun PickerAppIcon(app: InstalledApp, icons: PickerIconCache<InstalledApp, ImageBitmap>) {
-    var image by remember(app, icons) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(app, icons) { image = icons.get(app) }
+    var image by remember(app, icons) { mutableStateOf(icons.cachedImage(app)) }
+    if (image == null) LaunchedEffect(app, icons) { image = icons.get(app) }
     val frame = Modifier.size(42.dp)
     val thumbnail = image
     if (thumbnail != null) {

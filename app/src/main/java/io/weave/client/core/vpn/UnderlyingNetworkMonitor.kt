@@ -120,11 +120,14 @@ internal class UnderlyingNetworkMonitor(
         // Callbacks deliver their initial state asynchronously. Seed it synchronously so the
         // first proxy socket cannot race ahead of validated-network discovery.
         initialNetworks().forEach { network ->
-            connectivityManager.getNetworkCapabilities(network)?.let { snapshot ->
+            snapshotIfVisible(network)?.let { snapshot ->
                 rememberCapabilities(network, snapshot)
-                update(network, snapshot.isEligible() && !isBlocked(network))
+                recordEligibility(network, snapshot.isEligible() && !isBlocked(network))
             }
         }
+        // allNetworks has no preference order. Do not announce a temporary mobile path while
+        // the same snapshot still contains the preferred Wi-Fi/Ethernet path.
+        publishCurrent()
     }
 
     @Synchronized fun stop() {
@@ -157,8 +160,8 @@ internal class UnderlyingNetworkMonitor(
         // A callback can be registered in the small window between ConnectivityManager
         // publishing activeNetwork and delivering its capability callback. Seed the first TUN
         // synchronously from activeNetwork so the core does not fail just because of that race.
-        val active = connectivityManager.activeNetwork
-        val fromSystem = active?.let(connectivityManager::getNetworkCapabilities)
+        val active = try { connectivityManager.activeNetwork } catch (_: SecurityException) { null }
+        val fromSystem = active?.let(::snapshotIfVisible)
         val fallback = synchronized(capabilityLock) {
             if (registered && active != null && active !in blockedNetworks && active !in lostDuringStartup &&
                 (capabilities[active] ?: fromSystem).isEligible()) listOf(active) else emptyList()
@@ -170,16 +173,25 @@ internal class UnderlyingNetworkMonitor(
         // Deprecated in favour of callbacks, which are already the source of truth after startup.
         // A one-time snapshot is still needed here to avoid racing the first protected socket.
         @Suppress("DEPRECATION")
-        return connectivityManager.allNetworks.toList()
+        return try { connectivityManager.allNetworks.toList() } catch (_: SecurityException) { emptyList() }
     }
 
+    // Registration still has to succeed. An unavailable optional startup snapshot is not a
+    // failed tunnel: only use actual eligible callbacks until the system exposes a snapshot.
+    private fun snapshotIfVisible(network: Network): NetworkCapabilities? =
+        try { connectivityManager.getNetworkCapabilities(network) } catch (_: SecurityException) { null }
+
     private fun update(network: Network, eligible: Boolean) {
+        recordEligibility(network, eligible)
+        publishCurrent()
+    }
+
+    private fun recordEligibility(network: Network, eligible: Boolean) {
         tracker.update(network, eligible)
         if (eligible && !sawUsableLink) synchronized(capabilityLock) {
             sawUsableLink = true
             lostDuringStartup.clear()
         }
-        publishCurrent()
     }
 
     @Synchronized

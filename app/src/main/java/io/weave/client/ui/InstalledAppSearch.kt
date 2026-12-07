@@ -19,10 +19,22 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
     @Volatile private var folded: Array<String?>? = null
     @Volatile private var hasSearched = false
 
+    // Publish a completed selective prefix only. Never retain another near-full catalog.
+    @Volatile private var prefix: Pair<String, List<InstalledApp>>? = null
+
     fun matching(term: String, checkActive: () -> Unit): List<InstalledApp> {
         if (apps.size <= 512 || term.isEmpty()) return matchingInstalledApps(apps, term, checkActive)
+        val prior = prefix
+        val result = if (prior != null && term.startsWith(prior.first)) {
+            if (prior.first == term) prior.second else matchingInstalledApps(prior.second, term, checkActive)
+        } else fullSearch(term, checkActive)
+        checkActive()
+        if (result.size <= apps.size / 4 && !term.last().isHighSurrogate()) prefix = term to result
+        return result
+    }
+
+    private fun fullSearch(term: String, checkActive: () -> Unit): List<InstalledApp> {
         val needle = term.foldAsciiOrNull() ?: return matchingInstalledApps(apps, term, checkActive)
-        // A one-off search should not allocate or retain an index.
         if (!hasSearched) {
             hasSearched = true
             return matchingInstalledApps(apps, term, checkActive)

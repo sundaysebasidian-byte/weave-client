@@ -44,3 +44,13 @@ internal inline fun writePairedWeaveStrands(
         x = min(x + step, end)
     }
 }
+
+
+/** 100 seconds contains whole cycles of all four frequencies (.05, .09, .15 and .42 Hz).
+ * Keep the Float phase small so a 120 Hz delta doesn't round to zero on long-lived dashboards.
+ * Frame steps here are capped to <1s, so only a single wrap is possible.
+ */
+internal fun advanceWeaveClock(current: Float, delta: Float): Float {
+    val next = current + delta
+    return if (next >= 100f) next - 100f else next
+}

@@ -52,4 +52,20 @@ class InstalledAppSearchTest {
         }
         assertEquals(listOf(apps.last()), index.matching("EDITOR 2047") {})
     }
+    @Test fun extendingSelectivePrefixDoesNotRescanEntireCatalogButBackspaceCanExpandAgain() {
+        val apps = List(4096) { InstalledApp("pkg.$it", "Editor $it", "E", 0) }
+        var reads = 0
+        val counted = object : AbstractList<InstalledApp>() {
+            override val size = apps.size
+            override fun get(index: Int) = apps[index].also { reads++ }
+        }
+        val search = InstalledAppSearch(counted)
+        search.matching("pkg.317") {}
+        reads = 0
+        assertEquals(listOf(apps[3171]), search.matching("pkg.3171") {})
+        assertEquals(0, reads)
+        assertEquals(matchingInstalledApps(apps, "pkg.31") {}, search.matching("pkg.31") {})
+        assertEquals(matchingInstalledApps(apps, "editor 41") {}, search.matching("editor 41") {})
+    }
+
 }

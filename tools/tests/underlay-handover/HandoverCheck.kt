@@ -45,6 +45,27 @@ fun main() {
         catch (e: Exception) { failures += name; println("FAIL $name: ${e.message}") }
     }
 
+    test("cold start announces only the final preferred path for either OS enumeration order") {
+        for (discovery in listOf(listOf(cell, wifi), listOf(wifi, cell))) {
+            monitor.stop(); cm.snapshots.clear(); updates.clear()
+            discovery.forEach { cm.snapshots[it] = caps(it) }
+            monitor.start()
+            check(updates == listOf(wifi)) { "intermediate paths published: $updates" }
+            latest(wifi, cell)
+        }
+    }
+    test("unavailable startup capability snapshot waits for callback; other paths still seed") {
+        monitor.stop(); cm.snapshots[cell] = caps(cell); cm.snapshots[wifi] = caps(wifi)
+        cm.duringCapabilitiesRead = { throw SecurityException("snapshot unavailable") }
+        monitor.start(); latest(wifi)
+        capabilities(cell); latest(wifi, cell)
+    }
+    test("unreadable active fallback never guesses a usable path, then recovers on callback") {
+        cm.activeNetwork = wifi; cm.snapshots[wifi] = caps(wifi)
+        cm.duringCapabilitiesRead = { throw SecurityException("snapshot unavailable") }
+        latest()
+        capabilities(wifi); latest(wifi)
+    }
     test("new transport outranks a retiring validated transport only during handover") {
         capabilities(wifi); capabilities(cell, caps(cell, validated = false))
         latest(wifi, cell)
