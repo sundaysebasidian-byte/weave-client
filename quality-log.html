@@ -159,7 +159,7 @@ main{min-width:0}
 .end{position:relative;margin:0;padding:18px 0 0 var(--col);font-size:13px}
 .end::before{content:"";position:absolute;left:calc(var(--thread) - 12px);top:0;width:24px;height:34px;background:linear-gradient(var(--accent),var(--good));opacity:.7;-webkit-mask:var(--knot) center/contain no-repeat;mask:var(--knot) center/contain no-repeat}
 .end a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--edge);color:var(--ink);text-decoration:none;font-weight:550;transition:background-color .15s}
-.end a::after{content:"↗";color:var(--faint)}.end a:hover{background:var(--lav)}
+#content:has([role=tabpanel]:not([hidden]) .release-empty) .end{padding-left:0;text-align:center}#content:has([role=tabpanel]:not([hidden]) .release-empty) .end::before{display:none}.end a::after{content:"↗";color:var(--faint)}.end a:hover{background:var(--lav)}
 
 /* Rail */
 .rail{position:sticky;top:calc(var(--top) + 26px);max-height:calc(100vh - var(--top) - 52px);overflow:auto;overscroll-behavior:contain;padding:14px 8px 10px;border-radius:16px;background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font-size:13px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
@@ -182,7 +182,7 @@ dialog[open]{animation:pop .24s var(--ease)}
 dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .dialoghead{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-bottom:1px solid var(--line);min-height:60px}
 .dialoghead>svg{color:var(--faint)}
-.dialoghead label{font-size:13px;color:var(--faint);white-space:nowrap}
+.dialoghead label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .dialoghead input{flex:1;min-width:0;border:none;background:transparent;color:var(--ink);outline:none!important;font-size:17px}
 .dialoghead input::-webkit-search-cancel-button{display:none}
 .dialoghead strong{flex:1;font-weight:600}
