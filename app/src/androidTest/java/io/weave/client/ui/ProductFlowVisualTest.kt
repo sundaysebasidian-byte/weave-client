@@ -89,8 +89,18 @@ class ProductFlowVisualTest {
             return focused
         }
         fun hasNode(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-        compose.waitUntil(20_000) {
-            hasNode("quick-start-skip") || (hasNode("navigation-tab-SETTINGS") && activityOwnsKeys())
+        var lastSkip = false
+        var lastTab = false
+        var lastFocus = false
+        withUiInputFailureEvidence({
+            "settings-entry-skip-$lastSkip-tab-$lastTab-activity-focus-$lastFocus"
+        }) {
+            compose.waitUntil(20_000) {
+                lastSkip = hasNode("quick-start-skip")
+                lastTab = hasNode("navigation-tab-SETTINGS")
+                lastFocus = activityOwnsKeys()
+                lastSkip || (lastTab && lastFocus)
+            }
         }
         if (hasNode("quick-start-skip")) {
             compose.onNodeWithTag("quick-start-skip").assertIsDisplayed().performTouchInput { click() }

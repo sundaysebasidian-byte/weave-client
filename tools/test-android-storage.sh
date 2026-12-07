@@ -24,6 +24,10 @@ cleanup() {
     # The artifact service can fail independently. Keep bounded evidence from
     # these synthetic UI fixtures in the job log without dumping app logcat.
     if [[ -f "$results/quality-regressions.txt" ]]; then
+      if [[ -n ${product_id:-} ]]; then
+        "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/input-failure" "$results/" ||
+          echo 'No point-of-failure UI evidence was captured.' >&2
+      fi
       echo 'Android quality regression summary:' >&2
       awk '
         /^INSTRUMENTATION_STATUS: class=/ { cls = $0 }
@@ -237,7 +241,7 @@ quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
 # declares the runner's keyboard as a connected hardware keyboard.
 "${target[@]}" shell settings put secure show_ime_with_hard_keyboard 1
 "${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true -e class "$quality_filter" \
-  -e qaPhase settings-nav "$component" > "$results/quality-regressions.txt" 2>&1
+  -e qaPhase settings-nav -e weaveIsolatedEmulator 1 "$component" > "$results/quality-regressions.txt" 2>&1
 grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt"
 awk -v expected="$quality_filter" '
   BEGIN { count = split(expected, cases, ","); for (i = 1; i <= count; i++) named[cases[i]] = 1 }

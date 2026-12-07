@@ -185,14 +185,16 @@ class ProductExperienceUiTest {
         }
 
         scrollSettings("DNS").performClick()
-        for (entry in listOf(DnsProfile.CUSTOM.label, "解析协议", "解析策略", "测速与可用性")) {
+        for ((childIndex, entry) in listOf(DnsProfile.CUSTOM.label, "解析协议", "解析策略", "测速与可用性").withIndex()) {
             openChild(entry)
             if (entry == "测速与可用性") {
                 compose.onNodeWithText(label("检测全部 DNS")).performScrollTo().performClick()
                 compose.onNodeWithText(label("检测中…")).assertIsDisplayed()
             }
-            pressAndroidBack()
-            compose.onNodeWithText(label("取消")).assertIsDisplayed()
+            withUiInputFailureEvidence({ "dns-child-$childIndex" }) {
+                pressAndroidBack()
+                compose.onNodeWithText(label("取消")).assertIsDisplayed()
+            }
             compose.runOnIdle { assertEquals(0, cancelled) }
         }
 
