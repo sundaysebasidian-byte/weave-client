@@ -1,11 +1,15 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
 import io.weave.client.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +79,35 @@ class ProductFlowVisualTest {
         compose.onNodeWithTag("navigation-tab-HOME").performClick()
         compose.onNodeWithTag("home-primary-action").assertIsDisplayed()
         compose.onNodeWithTag("home-exit-choice").assertIsDisplayed()
+    }
+
+    @Test fun settingsSearchLeavesRoomForTheRealAndroidKeyboard() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("navigation-tab-SETTINGS").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("navigation-tab-SETTINGS").performClick().assertIsSelected()
+        val list = compose.onNodeWithTag("settings-list")
+        val fullHeight = list.fetchSemanticsNode().boundsInRoot.height
+        compose.onNodeWithTag("settings-open-search").performClick()
+        val search = compose.onNodeWithTag("settings-search")
+        search.assertIsFocused().performTextInput("weave-qa-no-hit-948")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun keyboardVisible(): Boolean {
+            var visible = false
+            instrumentation.runOnMainSync {
+                visible = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }
+            return visible
+        }
+        compose.waitUntil(12_000) { keyboardVisible() }
+        assertTrue(list.fetchSemanticsNode().boundsInRoot.height < fullHeight)
+        compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
+        capture("settings-keyboard")
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(12_000) { !keyboardVisible() }
+        search.assertIsDisplayed()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        search.assertDoesNotExist()
+        compose.onNodeWithTag("settings-overview").assertIsDisplayed()
     }
 
     private fun capture(name: String) {

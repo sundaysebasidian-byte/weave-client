@@ -16,7 +16,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -39,6 +43,7 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -54,6 +59,7 @@ class SettingsScreenUiTest {
         var updateAction by mutableStateOf<() -> Unit>({ openedAppUpdates += "original" })
         var motionChanges = 0
         var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
+        var testBottomInset by mutableStateOf(0.dp)
         val openedLinks = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(root.getExternalFilesDir(null), "qa/settings").apply { mkdirs() }
@@ -71,7 +77,7 @@ class SettingsScreenUiTest {
                     darkTheme = palette.forceDark,
                 ) {
                     Surface(Modifier.fillMaxSize().testTag("qa-viewport")) {
-                        SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(0.dp),
+                        SettingsScreen(NetworkPreferences(weavePalette = palette), WeaveLanguage.SIMPLIFIED_CHINESE, DnsProbeState(), PaddingValues(bottom = testBottomInset),
                             onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                             onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                             onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = {}, onIpv6ModeSelected = {},
@@ -88,8 +94,21 @@ class SettingsScreenUiTest {
                 .compress(Bitmap.CompressFormat.PNG, 100, it)
         }
 
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        val list = compose.onNodeWithTag("settings-list")
+        val openSearch = compose.onNodeWithTag("settings-open-search")
+        val search = compose.onNodeWithTag("settings-search")
+        fun openSection(name: String) {
+            list.performScrollToNode(hasText(name))
+            compose.onNodeWithText(name).performClick()
+        }
+        fun returnToDirectory() {
+            compose.onNodeWithTag("settings-category-back").performClick()
+        }
+
+        compose.onNodeWithTag("settings-overview").assertIsDisplayed()
+        openSearch.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         capture("settings")
+        openSection("外观与语言")
         compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("外观").performScrollTo().performClick()
@@ -101,26 +120,51 @@ class SettingsScreenUiTest {
         compose.runOnIdle {
             assertEquals(listOf(WeavePalette.WATER_LILIES, WeavePalette.MINIMAL_DARK), palettes)
         }
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
-        capture("settings-dark")
+        capture("settings-category")
+        returnToDirectory()
 
-        // A match inside a folded advanced group shows without expanding it.
-        compose.onNodeWithTag("settings-search").performTextInput("vpn")
-        compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
+        // The directory retains its scroll anchor when a category, then search, is opened.
+        compose.runOnIdle { testBottomInset = 200.dp }
+        val directoryRow = compose.onNodeWithText("连接进阶")
+        list.performScrollToNode(hasText("连接进阶"))
+        val beforeCategory = directoryRow.fetchSemanticsNode().boundsInRoot
+        directoryRow.performClick()
+        val direct = compose.onNodeWithText("直连应用绕过 VPN")
+        val proxy = compose.onNodeWithText("系统 HTTP 代理")
+        proxy.performScrollTo()
+        assertTrue(list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
+        val beforeSearch = proxy.fetchSemanticsNode().boundsInRoot
+        openSearch.performClick()
+        search.performTextInput("VPN　直连")
+        direct.assertIsDisplayed()
+        compose.onNodeWithTag("settings-search-back").performClick()
+        proxy.assertIsDisplayed()
+        assertEquals(beforeSearch, proxy.fetchSemanticsNode().boundsInRoot)
+        returnToDirectory()
+        directoryRow.assertIsDisplayed()
+        assertEquals(beforeCategory, directoryRow.fetchSemanticsNode().boundsInRoot)
+
+        compose.runOnIdle { testBottomInset = 0.dp }
+        list.performScrollToIndex(0)
+        capture("settings-dark")
+        openSearch.performClick()
+        search.performTextInput("vpn")
+        direct.assertIsDisplayed()
         compose.onNodeWithText("语言").assertDoesNotExist()
         capture("settings-search")
-        val search = compose.onNodeWithTag("settings-search")
         search.performImeAction()
         search.assertIsNotFocused()
         compose.runOnIdle { back.onBackPressed() }
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
-        search.performClick().performTextInput("VPN　直连")
-        compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
-
+        search.assertDoesNotExist()
+        compose.onNodeWithTag("settings-overview").assertIsDisplayed()
+        openSearch.performClick()
+        search.performTextInput("VPN　直连")
+        direct.assertIsDisplayed()
         compose.onNodeWithContentDescription("清除搜索")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
-        search.performClick().performTextInput("DNS 引导")
+        search.assertIsFocused()
+        direct.assertDoesNotExist()
+        search.performTextInput("DNS 引导")
         compose.onNodeWithText("引导 DNS").assertIsDisplayed()
         compose.onNodeWithText("系统 HTTP 代理").assertDoesNotExist()
         search.performTextClearance().performTextInput("连接进阶 DNS")
@@ -169,8 +213,8 @@ class SettingsScreenUiTest {
         search.assertIsFocused().performImeAction()
         search.assertIsFocused()
         compose.runOnIdle { back.onBackPressed() }
-        search.assertIsNotFocused()
+        search.assertDoesNotExist()
         compose.onNodeWithTag("settings-no-match").assertDoesNotExist()
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        compose.onNodeWithTag("settings-overview").assertIsDisplayed()
     }
 }

@@ -45,7 +45,7 @@ class ScreenPlatesCaptureTest {
                     onCancelDnsProbe = {})
             }
         }
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        compose.onNodeWithTag("settings-overview").assertIsDisplayed()
         capture("settings")
     }
 
