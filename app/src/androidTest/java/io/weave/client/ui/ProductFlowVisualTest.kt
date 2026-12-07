@@ -86,9 +86,12 @@ class ProductFlowVisualTest {
         compose.onNodeWithTag("navigation-tab-SETTINGS").performClick().assertIsSelected()
         val list = compose.onNodeWithTag("settings-list")
         val fullHeight = list.fetchSemanticsNode().boundsInRoot.height
-        compose.onNodeWithTag("settings-open-search").performClick()
+        compose.onNodeWithTag("settings-open-search").performTouchInput { click() }
         val search = compose.onNodeWithTag("settings-search")
-        search.assertIsFocused().performTextInput("weave-qa-no-hit-948")
+        search.assertIsFocused()
+        // Use the same physical touch path as a person; semantics-only input can run
+        // before Android has associated the editor with its input method.
+        search.performTouchInput { click() }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun keyboardVisible(): Boolean {
             var visible = false
@@ -99,9 +102,20 @@ class ProductFlowVisualTest {
             return visible
         }
         compose.waitUntil(12_000) { keyboardVisible() }
+        search.performTextInput("weave-qa-no-hit-948")
+        assertTrue(keyboardVisible())
         assertTrue(list.fetchSemanticsNode().boundsInRoot.height < fullHeight)
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
-        capture("settings-keyboard")
+        val phase = InstrumentationRegistry.getArguments().getString("qaPhase", "baseline")
+        val folder = File(compose.activity.getExternalFilesDir(null), "qa/$phase").apply { mkdirs() }
+        val visibleScreen = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            File(folder, "settings-keyboard.png").outputStream().use {
+                check(visibleScreen.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            visibleScreen.recycle()
+        }
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(12_000) { !keyboardVisible() }
         search.assertIsDisplayed()

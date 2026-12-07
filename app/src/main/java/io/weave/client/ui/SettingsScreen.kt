@@ -8,6 +8,7 @@ import io.weave.client.R
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.platform.LocalFocusManager
@@ -558,6 +559,8 @@ internal fun SettingsScreen(
             )
             LaunchedEffect(focusRequester) {
                 focusRequester.requestFocus()
+                // Let the newly focused text field attach its input session before asking Android to show the IME.
+                withFrameNanos { }
                 keyboard?.show()
             }
         } else {

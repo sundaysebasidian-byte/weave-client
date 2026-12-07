@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,10 +92,14 @@ internal fun DnsSettingsDialog(
     }
 
     WeaveDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = {
+            if (!saving) {
+                if (showingChildPanel) returnToOverview() else onDismiss()
+            }
+        },
         properties = DialogProperties(
             securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-            dismissOnBackPress = !showingChildPanel,
+            dismissOnBackPress = !saving,
             dismissOnClickOutside = !saving && !showingChildPanel,
         ),
         title = {
@@ -112,9 +115,6 @@ internal fun DnsSettingsDialog(
             )
         },
         text = {
-            // Register inside the dialog window. Android can handle the IME before this
-            // callback, and outside taps still use the dialog's own onDismissRequest.
-            BackHandler(enabled = showingChildPanel) { if (!saving) returnToOverview() }
             when {
                 showingProbe -> DnsProbePanel(
                     state = probeState,
