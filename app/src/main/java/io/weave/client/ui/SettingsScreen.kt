@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -227,9 +228,9 @@ internal fun SettingsScreen(
     val catConnectionSummary = stringResource(R.string.settings_cat_connection)
     val catRoutingSummary = stringResource(R.string.settings_cat_routing)
     val catDiagnosticsSummary = stringResource(R.string.settings_cat_diagnostics)
-    val catAboutSummary = stringResource(R.string.settings_cat_about)
     val taskerStatusLabel = stringResource(R.string.tasker_status_title)
     val usageGuideLabel = stringResource(R.string.usage_guide)
+    val helpLabel = stringResource(R.string.settings_help_category)
     val githubDescription = stringResource(R.string.about_github_description)
     val cannotOpenLink = stringResource(R.string.about_github_unavailable)
     val packagedActive = packagedLanguages?.active
@@ -241,6 +242,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "appearance",
             title = "外观与语言",
+            icon = Icons.Rounded.Language,
             entries = listOf(
                 ThemeEntry(
                     title = "外观",
@@ -309,6 +311,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "protection",
             title = "安全保护",
+            icon = Icons.Rounded.Security,
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Visibility,
@@ -345,6 +348,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "data",
             title = "数据管理",
+            icon = Icons.Rounded.Lock,
             entries = listOf(
                 LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
@@ -427,25 +431,34 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val aboutSection = remember(
-        quickStartReducedMotion, catAboutSummary, usageGuideLabel, githubDescription, cannotOpenLink,
-        onOpenQuickStart, onQuickStartMotionChanged, onOpenAppUpdates, onShowVpnDisclosure, uriHandler, linkContext,
-    ) {
+    val helpSection = remember(quickStartReducedMotion, usageGuideLabel, helpLabel, onOpenQuickStart, onQuickStartMotionChanged) {
         SettingsSection(
-            key = "about",
-            title = "关于",
+            key = "help",
+            title = helpLabel,
             icon = Icons.Rounded.Info,
-            summary = catAboutSummary,
             activeTitles = listOfNotNull("减弱引导动画".takeIf { quickStartReducedMotion }),
             entries = listOf(
                 LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
                 // Sits beside the guide it changes rather than on the main page.
                 ToggleEntry(Icons.Rounded.AutoAwesome, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
                 LinkEntry(Icons.Rounded.Info, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
+            ),
+        )
+    }
+    val aboutSection = remember(githubDescription, cannotOpenLink, onOpenAppUpdates, onShowVpnDisclosure, uriHandler, linkContext) {
+        SettingsSection(
+            key = "about",
+            title = "关于",
+            icon = Icons.Rounded.Info,
+            entries = listOf(
                 LinkEntry(Icons.Rounded.CloudDownload, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
-                LinkEntry(Icons.Rounded.Policy, "Weave ${BuildConfig.VERSION_NAME}", null, keywords = listOf("Mihomo", "GPL", "license", "version", "open-source")) {
-                    showOpenSourceDetails = true
-                },
+                LinkEntry(
+                    Icons.Rounded.Policy,
+                    "开源许可与第三方组件",
+                    "Weave ${BuildConfig.VERSION_NAME}",
+                    translateSubtitle = false,
+                    keywords = listOf("版本", "许可证", "版本號", "許可證", "Mihomo", "GPL", "license", "version", "open-source"),
+                ) { showOpenSourceDetails = true },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
                 LinkEntry(
                     Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false,
@@ -462,11 +475,11 @@ internal fun SettingsScreen(
     }
     val sections = remember(
         appearanceSection, dnsSection, protectionSection, dataSection,
-        connectionSection, routingSection, diagnosticsSection, aboutSection,
+        connectionSection, routingSection, diagnosticsSection, helpSection, aboutSection,
     ) {
         listOf(
             appearanceSection, dnsSection, protectionSection, dataSection,
-            connectionSection, routingSection, diagnosticsSection, aboutSection,
+            connectionSection, routingSection, diagnosticsSection, helpSection, aboutSection,
         )
     }
     val releasedCopy = LocalReleasedAppCopy.current
@@ -481,12 +494,8 @@ internal fun SettingsScreen(
     }
     // While searching, every group shows only its matching rows, and category pages open flat so
     // a match is never hidden behind a row that opens a page.
-    val shown = remember(sections, searchTerm, searchIndex) {
-        if (searchTerm.isNotEmpty()) {
-            searchIndex.value.mapNotNull { it.filter(searchTerm) }
-        } else {
-            sections.filter { it.icon == null }
-        }
+    val shown = remember(searchTerm, searchIndex) {
+        if (searchTerm.isEmpty()) emptyList() else searchIndex.value.mapNotNull { it.filter(searchTerm) }
     }
     // Only a single in-app destination may open from the keyboard search action.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
@@ -499,9 +508,16 @@ internal fun SettingsScreen(
             is ToggleEntry, null -> Unit
         }
     }
-    val categories = remember(sections) { sections.filter { it.icon != null } }
-    val category = remember(categories, openCategory, searching) {
-        categories.firstOrNull { it.key == openCategory }?.takeUnless { searching }
+    // Shortcut entries are rendered from the same objects as search and the connection page.
+    val categories = remember(connectionSection, dnsSection, routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection) {
+        listOf(
+            connectionSection.copy(entries = dnsSection.entries + connectionSection.entries),
+            routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection,
+        )
+    }
+    val pages = remember(categories, aboutSection) { categories + aboutSection }
+    val category = remember(pages, openCategory, searching) {
+        pages.firstOrNull { it.key == openCategory }?.takeUnless { searching }
     }
     val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
     BackHandler(enabled = category != null || searching) {
@@ -526,9 +542,11 @@ internal fun SettingsScreen(
             mainListState.animateScrollToItem(0)
         }
     }
-    LaunchedEffect(mainListState, searching) {
+    val searchListState = if (searching) rememberSmoothLazyListState() else null
+    val hubListState = searchListState ?: mainListState
+    LaunchedEffect(hubListState, searching) {
         if (!searching) return@LaunchedEffect
-        snapshotFlow { mainListState.isScrollInProgress }.collect { scrolling ->
+        snapshotFlow { hubListState.isScrollInProgress }.collect { scrolling ->
             if (scrolling) focusManager.clearFocus()
         }
     }
@@ -557,34 +575,59 @@ internal fun SettingsScreen(
         contentKey = { it },
         label = "settings-page",
     ) { pageKey ->
-        val page = categories.firstOrNull { it.key == pageKey }
+        val page = pages.firstOrNull { it.key == pageKey }
         if (page != null) {
             val pageState = rememberSmoothLazyListState()
-            LazyColumn(
-                state = pageState,
-                modifier = Modifier
-                    .weaveScrollRefreshRate(pageState)
-                    .weaveCompactTitle(page.title, pageState)
-                    .testTag("settings-list")
-                    .fillMaxSize()
-                    .padding(bottom = bottomPadding),
-                contentPadding = listPadding,
-                verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
-            ) {
-                item(key = "category-${page.key}", contentType = "settings-category-header") {
-                    SettingsCategoryHeader(page) { openCategory = null }
+            Box(Modifier.fillMaxSize().padding(bottom = bottomPadding)) {
+                LazyColumn(
+                    state = pageState,
+                    modifier = Modifier
+                        .weaveScrollRefreshRate(pageState)
+                        .weaveCompactTitle(page.title, pageState)
+                        .testTag("settings-list")
+                        .fillMaxSize(),
+                    contentPadding = listPadding,
+                    verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
+                ) {
+                    item(key = "category-${page.key}", contentType = "settings-category-header") {
+                        SettingsCategoryHeader(page)
+                    }
+                    item(key = "category-${page.key}-rows", contentType = "settings-group") {
+                        SettingsGroup { SettingEntries(page.entries) }
+                    }
                 }
-                item(key = "category-${page.key}-rows", contentType = "settings-group") {
-                    SettingsGroup { SettingEntries(page.entries) }
+                IconButton(
+                    onClick = { openCategory = null },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(
+                            top = listPadding.calculateTopPadding() + 4.dp,
+                            start = WeaveUiTokens.screenHorizontal - 4.dp,
+                        )
+                        .size(WeaveUiTokens.minTouchTarget)
+                        .testTag("settings-category-back"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = localizedContentDescription("返回"),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
             return@AnimatedContent
         }
         LazyColumn(
-            state = mainListState,
+            state = hubListState,
             modifier = Modifier
-                .weaveScrollRefreshRate(mainListState)
-                .weaveCompactTitle("设置", mainListState)
+                .weaveScrollRefreshRate(hubListState)
+                .weaveCompactTitle("设置", hubListState)
                 .testTag("settings-list")
                 .fillMaxSize()
                 .padding(bottom = bottomPadding),
@@ -592,21 +635,51 @@ internal fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
         ) {
             entranceItem("settings", "header", 0, contentType = "settings-header") {
-                Column(modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 12.dp)) {
-                    Text(
-                        "设置",
-                        style = MaterialTheme.typography.displaySmall,
-                        maxLines = 1,
+                Column(modifier = Modifier.padding(top = 20.dp)) {
+                    Row(
                         modifier = Modifier
-                            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
-                            .semantics { heading() },
-                    )
-                    Spacer(Modifier.height(16.dp))
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "设置",
+                            style = MaterialTheme.typography.displaySmall,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        if (!searching) {
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    openCategory = aboutSection.key
+                                },
+                                modifier = Modifier
+                                    .size(WeaveUiTokens.minTouchTarget)
+                                    .testTag("settings-about"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Info, contentDescription = localizedContentDescription("关于"))
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
                     SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
                 }
             }
-            shown.forEachIndexed { index, section ->
-                entranceItem("settings", section.key, index + 1, contentType = "settings-group") {
+            if (!searching) {
+                item(key = "shortcuts", contentType = "settings-shortcuts") {
+                    SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>())
+                }
+            }
+            // Results respond to each keystroke without waiting for the page entrance animation.
+            shown.forEach { section ->
+                item(key = section.key, contentType = "settings-group") {
                     SettingsGroup(title = section.title) {
                         // A tapped result closes the keyboard first, so the dialog it opens is not
                         // squeezed above the keyboard and the keyboard does not pop back afterwards.
@@ -620,7 +693,10 @@ internal fun SettingsScreen(
             }
             if (!searching) {
                 entranceItem("settings", "categories", shown.size + 1, contentType = "settings-categories") {
-                    SettingsCategoryList(categories) { openCategory = it }
+                    SettingsCategoryList(categories) {
+                        focusManager.clearFocus()
+                        openCategory = it
+                    }
                 }
                 // Only while there is something to do: with notifications on, the card was a line of
                 // status text with no action at the end of the page.
@@ -632,7 +708,7 @@ internal fun SettingsScreen(
                     }
                 }
             }
-            if (shown.isEmpty()) {
+            if (searching && shown.isEmpty()) {
                 item(key = "no-match", contentType = "settings-no-match") {
                     WeaveStateBlock(
                         title = "没有匹配的设置",
@@ -1280,45 +1356,67 @@ private fun SettingsGroup(
     }
 }
 
-/** The top of a category page: a back action over the page name, nothing else. */
+/** Leave room for the navigation action, which stays available after the title scrolls away. */
 @Composable
-private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit) {
-    Column(
-        modifier = Modifier.padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .padding(start = WeaveUiTokens.screenHorizontal - 4.dp)
-                .size(WeaveUiTokens.minTouchTarget)
-                .testTag("settings-category-back"),
-        ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = localizedContentDescription("返回"),
-                tint = MaterialTheme.colorScheme.onSurface,
+private fun SettingsCategoryHeader(section: SettingsSection) {
+    Text(
+        section.title,
+        style = MaterialTheme.typography.displaySmall,
+        maxLines = 2,
+        modifier = Modifier
+            .padding(
+                start = 24.dp,
+                top = WeaveUiTokens.minTouchTarget + 8.dp,
+                end = WeaveUiTokens.screenHorizontal,
             )
+            .semantics { heading() },
+    )
+}
+
+/** Compact direct links on the hub; search and the connection page still expose every entry. */
+@Composable
+private fun SettingsShortcuts(entries: List<LinkEntry>) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+        val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.25f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            entries.chunked(columns).forEach { group ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    group.forEach { entry ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 58.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable(role = Role.Button, onClick = entry.onClick)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(entry.icon, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(entry.title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                            entry.subtitle?.let {
+                                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Text(
-            section.title,
-            style = MaterialTheme.typography.displaySmall,
-            maxLines = 2,
-            modifier = Modifier
-                .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
-                .semantics { heading() },
-        )
     }
 }
 
 /**
- * "更多" as one list: each row opens its category page. A dot marks a page with a switch turned
+ * Each directory row opens its category page. A dot marks a page with a switch turned
  * on, and the switches it means are read out to TalkBack.
  */
 @Composable
 private fun SettingsCategoryList(categories: List<SettingsSection>, onOpen: (String) -> Unit) {
     if (categories.isEmpty()) return
-    SettingsGroup(title = "更多") {
+    SettingsGroup {
         categories.forEachIndexed { index, section ->
             if (index > 0) SettingsRowDivider()
             SettingsCategoryRow(section) { onOpen(section.key) }
@@ -1354,7 +1452,7 @@ private fun SettingsCategoryRow(section: SettingsSection, onClick: () -> Unit) {
     ) {
         SettingRowIcon(icon)
         Spacer(Modifier.width(SettingsRowIconGap))
-        Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, modifier = Modifier.weight(1f))
+        Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         if (active) {
             Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
             Spacer(Modifier.width(8.dp))

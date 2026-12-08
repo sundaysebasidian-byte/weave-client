@@ -16,4 +16,5 @@
     <string name="guide_privacy">Verbinden, vollständige Prüfung starten und Ergebnisse nach Kategorie öffnen. Nach Netz- oder Ausgangswechsel erneut prüfen.</string>
     <string name="guide_share">Beide Geräte mit demselben WLAN verbinden und Weave auf dem Anbietergerät starten. Gästen zeitlich begrenzten Zugang erteilen. Im Proxyclient den QR-Code scannen oder Host, Port, Benutzername und Passwort eingeben.</string>
     <string name="guide_dns">Der Kern fragt example.com über die aktiven Resolver ab. Eine Antwort bestätigt nur diese Abfrage. Andere Apps können andere DNS-Wege nutzen.</string>
+    <string name="settings_help_category">Hilfe</string>
 </resources>

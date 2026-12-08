@@ -16,4 +16,5 @@
     <string name="guide_privacy">Connect, run a full check and tap a category. Retest after switching networks or nodes.</string>
     <string name="guide_share">Join the same Wi-Fi and connect Weave on the host. For a guest, create a temporary grant. In a compatible proxy client, scan its QR code or enter the host, port, username and password.</string>
     <string name="guide_dns">The core queries example.com with its active resolvers. The result applies to that query only.</string>
+    <string name="settings_help_category">Help</string>
 </resources>
