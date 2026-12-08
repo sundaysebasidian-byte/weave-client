@@ -65,15 +65,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Check for an accessible hardware accelerator
+      - name: Enable KVM for this disposable runner account
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
-          if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo 'The runner does not already have access to KVM; refusing to change permissions or run unaccelerated.' >&2
+          if [[ "${RUNNER_ENVIRONMENT:-}" != github-hosted || ! -c /dev/kvm || -L /dev/kvm ]]; then
+            echo 'Expected a GitHub-hosted Linux runner with a KVM device.' >&2
             exit 1
           fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            # Only grant access to this job account, not every user on the VM.
+            set_acl=$(command -v setfacl)
+            acl=$(getfacl -cp /dev/kvm)
+            # The new ACL mask must match the existing group mode even if the
+            # filesystem cannot store a named ACL and setfacl falls back to mode bits.
+            if grep -Eq '^(user|group):[^:]|^mask:' <<< "$acl" ||
+               ! grep -Fxq 'group::rw-' <<< "$acl"; then
+              echo 'Unexpected KVM access mode; refusing to adjust it.' >&2
+              exit 1
+            fi
+            mode=$(stat -c '%a' /dev/kvm)
+            uid=$(id -u)
+            test "$uid" -gt 0
+            sudo -n "$set_acl" -m "u:$uid:rw" -- /dev/kvm
+            test "$(stat -c '%a' /dev/kvm)" = "$mode"
+            getfacl -cpn /dev/kvm | grep -Fx "user:$uid:rw-"
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: "platform-tools emulator"
@@ -126,7 +145,7 @@ jobs:
           trap cleanup EXIT
           # Device acceptance requires an already authorized hardware accelerator.
           if ! "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$WEAVE_TEST_RESULTS/acceleration.txt"; then
-            echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
+            echo 'Android device acceptance needs a runner with an available host hypervisor.' >&2
             exit 1
           fi
           # Leave CPU scheduling headroom for the runner.
