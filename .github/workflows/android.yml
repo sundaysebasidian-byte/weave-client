@@ -106,6 +106,9 @@ jobs:
           avdmanager_path=$(command -v avdmanager)
           test -x "$avdmanager_path"
           printf 'WEAVE_AVDMANAGER=%s\n' "$avdmanager_path" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
       - name: Build the debug and test APKs from this checkout
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
       - name: Storage transactions on a disposable Android emulator
@@ -149,9 +152,10 @@ jobs:
             exit 1
           fi
           # Leave CPU scheduling headroom for the runner.
+          # Keep GLES rendering for the UI tests without the optional guest Vulkan path.
           "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on -cores 3 \
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-            -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \
+            -gpu swiftshader -feature -Vulkan -memory 2048 -show-kernel -camera-back none -camera-front none \
             > "$WEAVE_TEST_RESULTS/emulator.log" 2>&1 &
           emulator_pid=$!
           export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
