@@ -115,7 +115,10 @@ jobs:
             echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
             exit 1
           fi
-          "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on \
+          # A stock AVD on this 4-vCPU runner booted with only one guest CPU,
+          # with high CPU pressure and a SystemUI ANR dialog holding window focus.
+          # Use three guest CPUs to leave some scheduling headroom for the host.
+          "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on -cores 3 \
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
             -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \
             > "$WEAVE_TEST_RESULTS/emulator.log" 2>&1 &
