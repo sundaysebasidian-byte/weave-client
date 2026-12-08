@@ -67,11 +67,33 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
     val required = if (usable == null) providers else providers intersect usable
     if (required.isEmpty()) return GroupMemberGraph(groups) { emptyMap() }
     val table = HashMap<String, MutableMap<String, GroupNode>>(required.size)
-    for ((index, node) in nodes.withIndex()) {
-        if (index % 128 == 0) checkActive()
-        if (node.subscriptionId !in required) continue
-        table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
-            GroupNode(node.id, node.name, node.protocol)
+    if (groups.any { it.memberFilter?.subscriptionId in required }) {
+        // Dynamic filters require final metadata for all rows from a provider. Keep the
+        // full index here, including first insertion order and last value for duplicate IDs.
+        for ((index, node) in nodes.withIndex()) {
+            if (index % 128 == 0) checkActive()
+            if (node.subscriptionId !in required) continue
+            table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
+                GroupNode(node.id, node.name, node.protocol)
+        }
+    } else {
+        val remaining = HashMap<String, MutableSet<String>>(required.size)
+        for (group in groups) for ((provider, id) in group.nodeRefs) {
+            if (provider in required) remaining.getOrPut(provider) { HashSet() }.add(id)
+        }
+        if (remaining.isNotEmpty()) for ((index, node) in nodes.withIndex()) {
+            if (index % 128 == 0) checkActive()
+            val provider = node.subscriptionId
+            val pending = remaining[provider] ?: continue
+            if (!pending.remove(node.id)) continue
+            // Fixed members and forwarding hops query only whether the scoped ID exists.
+            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol)
+            if (pending.isEmpty()) {
+                remaining.remove(provider)
+                if (remaining.isEmpty()) break
+            }
+        }
     }
+    checkActive()
     return GroupMemberGraph(groups) { table[it].orEmpty() }
 }
