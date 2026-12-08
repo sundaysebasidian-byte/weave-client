@@ -53,7 +53,9 @@ jobs:
         run: bash tools/verify-android-core-hashes.sh
 
   storage-on-disposable-emulator:
-    runs-on: macos-15-intel
+    # The stock emulator forces single-core on hosted Intel Macs with fewer than
+    # six logical CPUs. The existing x86_64 test image works on Linux with KVM.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,21 +65,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install the locked emulator tools and x86_64 Android 36 image
+      - name: Check for an accessible hardware accelerator
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk"
-          # Use the stock Mac SDK tools; the pinned Linux installer has no matching Mac archive.
-          tools="$sdk/cmdline-tools/latest/bin"
-          test -x "$tools/sdkmanager"
-          test -x "$tools/avdmanager"
-          test -x "$sdk/emulator/emulator"
-          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
+          if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'The runner does not already have access to KVM; refusing to change permissions or run unaccelerated.' >&2
+            exit 1
+          fi
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: "platform-tools emulator"
+          cmdline-tools-version: '15859902'
+      - name: Install the locked emulator tools and x86_64 Android 36 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          avdmanager_path=$(command -v avdmanager)
+          test -x "$avdmanager_path"
+          printf 'WEAVE_AVDMANAGER=%s\n' "$avdmanager_path" >> "$GITHUB_ENV"
       - name: Build the debug and test APKs from this checkout
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
       - name: Storage transactions on a disposable Android emulator
@@ -96,11 +105,16 @@ jobs:
           export WEAVE_TEST_BOOT_TIMEOUT=840
           export WEAVE_TEST_RESULTS="$RUNNER_TEMP/weave-storage-results"
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
+          printf 'Host online processors: %s\n' "$(nproc)" | tee "$WEAVE_TEST_RESULTS/host-cpus.txt"
           printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k 'system-images;android-36;default;x86_64'
           "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
           emulator_pid=''
           cleanup() {
             result=$?
+            timeout 5s "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 \
+              shell cat /sys/devices/system/cpu/online > "$WEAVE_TEST_RESULTS/guest-cpus.txt" 2>&1 || true
+            printf 'Guest online CPU list: '
+            cat "$WEAVE_TEST_RESULTS/guest-cpus.txt" || true
             if [[ $result != 0 ]]; then tail -80 "$WEAVE_TEST_RESULTS/emulator.log" || true; fi
             "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 emu kill >/dev/null 2>&1 || true
             if [[ -n "$emulator_pid" ]]; then
@@ -115,9 +129,7 @@ jobs:
             echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
             exit 1
           fi
-          # A stock AVD on this 4-vCPU runner booted with only one guest CPU,
-          # with high CPU pressure and a SystemUI ANR dialog holding window focus.
-          # Use three guest CPUs to leave some scheduling headroom for the host.
+          # Leave CPU scheduling headroom for the runner.
           "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on -cores 3 \
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
             -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \

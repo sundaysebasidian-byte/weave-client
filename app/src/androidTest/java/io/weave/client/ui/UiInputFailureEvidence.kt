@@ -3,6 +3,7 @@ package io.weave.client.ui
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 
@@ -10,6 +11,9 @@ import java.io.File
 internal fun withUiInputFailureEvidence(checkpoint: () -> String, action: () -> Unit) {
     try {
         action()
+    } catch (failure: ComposeTimeoutException) {
+        preserveUiInputEvidence(checkpoint, failure)
+        throw failure
     } catch (failure: AssertionError) {
         preserveUiInputEvidence(checkpoint, failure)
         throw failure
