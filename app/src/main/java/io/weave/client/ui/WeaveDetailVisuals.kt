@@ -81,7 +81,7 @@ internal fun WeaveShareBar(
                 .height(height)
                 .clip(RoundedCornerShape(height / 2)),
         ) {
-            val gap = if (visible.size > 1) 2.dp.toPx() else 0f
+            val gap = chartGap(size.width, visible.size, 2.dp.toPx())
             val usable = (size.width - gap * (visible.size - 1)).coerceAtLeast(0f)
             var start = 0f
             visible.forEachIndexed { index, share ->
@@ -230,26 +230,17 @@ internal fun WeaveAreaSparkline(
             val fill = Path()
             val width = size.width
             val height = size.height
-            fun mirror(x: Float): Float = if (rtl) width - x else x
             writeSparklineGeometry(
                 samples = samples,
                 width = width,
                 height = height,
-                moveTo = { x, y ->
-                    val mx = mirror(x)
-                    line.moveTo(mx, y)
-                    fill.moveTo(mx, y)
-                },
-                cubicTo = { x1, y1, x2, y2, x3, y3 ->
-                    val mx1 = mirror(x1)
-                    val mx2 = mirror(x2)
-                    val mx3 = mirror(x3)
-                    line.cubicTo(mx1, y1, mx2, y2, mx3, y3)
-                    fill.cubicTo(mx1, y1, mx2, y2, mx3, y3)
-                },
+                rtl = rtl,
+                moveTo = { x, y -> line.moveTo(x, y) },
+                cubicTo = { x1, y1, x2, y2, x3, y3 -> line.cubicTo(x1, y1, x2, y2, x3, y3) },
                 finish = { firstX, lastX ->
-                    fill.lineTo(mirror(lastX), height)
-                    fill.lineTo(mirror(firstX), height)
+                    fill.addPath(line)
+                    fill.lineTo(lastX, height)
+                    fill.lineTo(firstX, height)
                     fill.close()
                 },
             )
@@ -326,7 +317,7 @@ internal fun WeaveSegmentMeter(
     val count = filled.coerceIn(0, max)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Canvas(modifier.fillMaxWidth().height(height)) {
-        val gap = 4.dp.toPx()
+        val gap = chartGap(size.width, max, 4.dp.toPx())
         val segment = (size.width - gap * (max - 1)) / max
         val radius = CornerRadius(size.height / 2f, size.height / 2f)
         for (index in 0 until max) {

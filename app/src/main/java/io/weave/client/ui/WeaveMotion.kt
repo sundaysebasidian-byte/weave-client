@@ -296,12 +296,14 @@ internal fun Sparkline(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Spacer(modifier.drawWithCache {
         if (samples.size < 2) return@drawWithCache onDrawBehind { }
         val line = Path()
         val fill = Path()
         writeSparklineGeometry(
             samples = samples,
+            rtl = rtl,
             width = size.width,
             height = size.height,
             moveTo = { x, y -> line.moveTo(x, y) },

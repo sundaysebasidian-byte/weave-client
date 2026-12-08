@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
@@ -90,10 +91,15 @@ internal object WeaveIndication : IndicationNodeFactory {
 
 private class WeavePressNode(private val source: InteractionSource) :
     Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
-    private val press = Animatable(0f)
-    private val focus = Animatable(0f)
+    private var press = Animatable(0f)
+    private var focus = Animatable(0f)
     private var origin = Offset.Unspecified
     private var pressIn: Job? = null
+    private var fade: Job? = null
+    private var poolCenter = Offset.Unspecified
+    private var poolTint = Color.Unspecified
+    private var poolRadius = 0f
+    private var poolBrush: Brush? = null
 
     override fun onAttach() {
         coroutineScope.launch {
@@ -102,6 +108,7 @@ private class WeavePressNode(private val source: InteractionSource) :
             source.interactions.collect { interaction ->
                 when (interaction) {
                     is PressInteraction.Press -> {
+                        fade?.cancel()
                         presses++
                         origin = interaction.pressPosition
                         pressIn = launch { press.animateTo(1f, tween(90, easing = FastOutSlowInEasing)) }
@@ -110,7 +117,7 @@ private class WeavePressNode(private val source: InteractionSource) :
                         presses = (presses - 1).coerceAtLeast(0)
                         if (presses == 0) {
                             val running = pressIn
-                            launch {
+                            fade = launch {
                                 // A quick tap still shows the full wash before it fades.
                                 running?.join()
                                 press.animateTo(0f, tween(360, easing = LinearOutSlowInEasing))
@@ -130,26 +137,37 @@ private class WeavePressNode(private val source: InteractionSource) :
         }
     }
 
+    override fun onDetach() {
+        // The old collector cannot finish a gesture after detaching, even if the row is reused.
+        if (press.isRunning || press.value != 0f) press = Animatable(0f)
+        if (focus.isRunning || focus.value != 0f) focus = Animatable(0f)
+        origin = Offset.Unspecified
+        poolBrush = null
+        pressIn = null
+        fade = null
+    }
+
     override fun ContentDrawScope.draw() {
         drawContent()
         val p = press.value
         val f = focus.value
-        if (p <= 0f && f <= 0f) return
+        if ((p <= 0f && f <= 0f) || size.width <= 0f || size.height <= 0f) return
         val tint = currentValueOf(LocalContentColor)
         if (f > 0f) drawRect(tint.copy(alpha = 0.07f * f))
         if (p > 0f) {
             drawRect(tint.copy(alpha = 0.055f * p))
             val center = if (origin.isSpecified) origin else Offset(size.width / 2f, size.height / 2f)
-            val radius = size.maxDimension * (0.55f + 0.35f * p)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(tint.copy(alpha = 0.085f * p), Color.Transparent),
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = center,
-            )
+            val radius = size.maxDimension
+            val previous = poolBrush
+            val brush = if (previous != null && poolCenter == center && poolRadius == radius && poolTint == tint) previous else {
+                poolCenter = center
+                poolRadius = radius
+                poolTint = tint
+                Brush.radialGradient(listOf(tint.copy(alpha = 0.085f), Color.Transparent), center, radius).also { poolBrush = it }
+            }
+            scale(0.55f + 0.35f * p, pivot = center) {
+                drawCircle(brush, radius = radius, center = center, alpha = p)
+            }
         }
     }
 }
@@ -176,11 +194,19 @@ internal fun Modifier.weaveEntrance(key: String, index: Int, enabled: Boolean = 
         SideEffect { if (claim.value == null) claim.value = entranceHistory.claim(key) }
     }
     if (played == false || (played == null && !eligible)) return this
+    var finished by remember(key) { mutableStateOf(false) }
+    if (finished) return this
+    if (!homeMotionAllowed()) {
+        // The stagger is a coroutine delay: the platform's zero animator scale cannot skip it for us.
+        SideEffect { finished = true }
+        return this
+    }
     val progress = remember(key) { Animatable(0f) }
     if (played == true) {
         LaunchedEffect(key) {
             delay(index * 28L)
             progress.animateTo(1f, EntranceSpring)
+            finished = true // A settled row no longer needs an offscreen graphics layer.
         }
     }
     return graphicsLayer {
@@ -199,6 +225,7 @@ internal fun Modifier.weaveEntrance(key: String, index: Int, enabled: Boolean = 
 @Composable
 internal fun RollingText(
     text: String,
+    measurement: Long,
     style: TextStyle,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
@@ -210,7 +237,7 @@ internal fun RollingText(
     var wrapped by remember { androidx.compose.runtime.mutableStateOf(false) }
     val plain = wrapped || androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val direction = remember { RollingReadingDirection() }
-    val rising = remember(text, plain) { direction.update(text, rolling = !plain) }
+    val rising = remember(text, plain) { direction.update(measurement) }
     androidx.compose.foundation.layout.Box(modifier) {
         androidx.compose.material3.Text(
             text,

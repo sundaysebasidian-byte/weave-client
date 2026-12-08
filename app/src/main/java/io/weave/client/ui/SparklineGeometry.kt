@@ -5,6 +5,7 @@ internal inline fun writeSparklineGeometry(
     samples: List<Long>,
     width: Float,
     height: Float,
+    rtl: Boolean = false,
     moveTo: (Float, Float) -> Unit,
     cubicTo: (Float, Float, Float, Float, Float, Float) -> Unit,
     finish: (Float, Float) -> Unit,
@@ -16,16 +17,17 @@ internal inline fun writeSparklineGeometry(
     val firstX = 0 * step
     var previousX = firstX
     var previousY = height - (values.next() / max) * height * 0.9f - height * 0.05f
-    moveTo(previousX, previousY)
+    moveTo(if (rtl) width - previousX else previousX, previousY)
     var index = 1
     while (values.hasNext()) {
         val currentX = index * step
         val currentY = height - (values.next() / max) * height * 0.9f - height * 0.05f
         val midX = (previousX + currentX) / 2f
-        cubicTo(midX, previousY, midX, currentY, currentX, currentY)
+        val bend = if (rtl) width - midX else midX
+        cubicTo(bend, previousY, bend, currentY, if (rtl) width - currentX else currentX, currentY)
         previousX = currentX
         previousY = currentY
         index++
     }
-    finish(firstX, previousX)
+    finish(if (rtl) width - firstX else firstX, if (rtl) width - previousX else previousX)
 }

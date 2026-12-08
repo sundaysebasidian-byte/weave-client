@@ -9,24 +9,27 @@ import java.util.UUID
 
 /** The only access is through CMFA's public DocumentsProvider and the user's SAF URI grant. */
 internal class CmfaDocumentsSource(private val resolver: ContentResolver, private val reader: LocalSubscriptionReader = LocalSubscriptionReader()) {
-    fun catalogue(tree: Uri): List<ClientSourceRecord> {
+    fun catalogue(tree: Uri, checkActive: () -> Unit): List<ClientSourceRecord> {
         require(tree.scheme == "content" && DocumentsContract.isTreeUri(tree) && ClientSourceCapabilities.isCmfaAuthority(tree.authority)) {
             "请选择 CMFA 的配置目录"
         }
         val rootId = DocumentsContract.getTreeDocumentId(tree)
-        val root = document(tree, rootId)
+        val root = query(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), checkActive).single()
         require(root.mime == DocumentsContract.Document.MIME_TYPE_DIR) { "请选择 CMFA 的配置目录" }
-        return CmfaProfileCatalogue.records(rootId, root, { children(tree, it) }, { read(tree, it) })
+        return CmfaProfileCatalogue.records(rootId, root, { id ->
+            query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), checkActive)
+        }, { read(tree, it) })
     }
     private fun read(tree: Uri, id: String): String = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
         ?.use(reader::read) ?: throw SubscriptionImportException("无法读取所选订阅文件")
-    private fun document(tree: Uri, id: String): CmfaDocument = query(DocumentsContract.buildDocumentUriUsingTree(tree, id)).single()
-    private fun children(tree: Uri, id: String): List<CmfaDocument> = query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id))
-    private fun query(uri: Uri): List<CmfaDocument> {
+    private fun query(uri: Uri, checkActive: () -> Unit): List<CmfaDocument> {
+        checkActive()
         return resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
             val result = mutableListOf<CmfaDocument>()
-            while (cursor.moveToNext()) {
+            while (true) {
+                checkActive()
+                if (!cursor.moveToNext()) break
                 require(result.size < 256) { "订阅文件格式无效" }
                 result += CmfaDocument(cursor.getString(0), cursor.getString(1), cursor.getString(2))
             }
@@ -48,17 +51,23 @@ internal object CmfaProviderSnapshot {
         val root = parsedRoot.toMutableMap()
         val providers = root["proxy-providers"] as? Map<*, *> ?: throw SubscriptionImportException("订阅节点集合格式无效")
         require(providers.size <= 16) { "订阅引用的节点集合过多" }
+        val snapshots = mutableMapOf<String, Pair<Int, List<Map<String, Any?>>>>()
         root["proxy-providers"] = providers.mapValues { (_, raw) ->
             val provider = (raw as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }?.toMutableMap()
                 ?: throw SubscriptionImportException("订阅节点集合格式无效")
             if (provider["type"]?.toString()?.lowercase() == "file") {
                 val path = safeProviderPath(provider["path"] as? String ?: "")
-                val childRaw = readProvider(path)
-                account(childRaw)
-                val child = ClashYamlCodec.read(ClashSubscriptionDocument.unwrap(childRaw))
-                require(!child.containsKey("proxy-providers")) { "不支持循环或多层节点集合" }
-                val nodes = ClashYamlCodec.nodes(child)
-                require(nodes.isNotEmpty()) { "订阅中没有可用节点" }
+                val (bytes, nodes) = snapshots.getOrPut(path) {
+                    val text = readProvider(path)
+                    val bytes = requireNotNull(utf8SizeUpTo(text, remaining)) { "订阅内容超过大小限制" }
+                    val child = ClashYamlCodec.read(ClashSubscriptionDocument.unwrap(text))
+                    require(!child.containsKey("proxy-providers")) { "不支持循环或多层节点集合" }
+                    val nodes = ClashYamlCodec.nodes(child)
+                    require(nodes.isNotEmpty()) { "订阅中没有可用节点" }
+                    bytes to nodes
+                }
+                require(bytes <= remaining) { "订阅内容超过大小限制" }
+                remaining -= bytes
                 provider["type"] = "inline"; provider["payload"] = nodes; provider.remove("path")
             }
             provider

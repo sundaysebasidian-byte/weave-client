@@ -32,6 +32,17 @@ class SparklineGeometryTest {
         }
     }
 
+    @Test fun rightToLeftMirrorsEveryControlPointAsWellAsTheFillClosure() {
+        val width = 341.75f
+        val history = listOf(0L, 10L, 5L, 20L)
+        val ltr = oldCommands(history, width, 67f)
+        val actual = streamedCommands(history, width, 67f, rtl = true)
+        val mirrored = ltr.mapIndexed { cmd, coords -> coords.mapIndexed { i, bits ->
+            if (cmd == ltr.lastIndex || i % 2 == 0) (width - Float.fromBits(bits)).toRawBits() else bits
+        } }
+        assertEquals(mirrored, actual)
+    }
+
     private fun oldCommands(samples: List<Long>, width: Float, height: Float): List<List<Int>> {
         if (samples.size < 2) return emptyList()
         val max = samples.max().coerceAtLeast(1L).toFloat()
@@ -51,9 +62,9 @@ class SparklineGeometryTest {
         }
     }
 
-    private fun streamedCommands(samples: List<Long>, width: Float, height: Float): List<List<Int>> = buildList {
+    private fun streamedCommands(samples: List<Long>, width: Float, height: Float, rtl: Boolean = false): List<List<Int>> = buildList {
         writeSparklineGeometry(
-            samples, width, height,
+            samples, width, height, rtl,
             moveTo = { x, y -> add(bits(x, y)) },
             cubicTo = { x1, y1, x2, y2, x3, y3 -> add(bits(x1, y1, x2, y2, x3, y3)) },
             finish = { firstX, lastX -> add(bits(firstX, lastX)) },

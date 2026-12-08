@@ -1,0 +1,2 @@
+baseline observed rising: [true, false, true]
+actual byte rates: 1047552 -> 1048576 -> 1047552; desired rising: [true, true, false]

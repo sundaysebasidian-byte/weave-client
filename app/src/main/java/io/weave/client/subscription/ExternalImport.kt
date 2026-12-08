@@ -34,11 +34,14 @@ object ExternalImportParser {
         "clash", "clashmeta", "clash-verge", "clashmi", "flclash", "karing", "sing-box", "hiddify", "weave",
     )
 
+    private val maxWrapperLength = LINK_SCHEMES.maxOf(String::length)
+
     fun fromLink(raw: String): ExternalImport? {
-        val value = raw.trim()
+        val value = importText(raw)
+        if (!linkCandidate(value)) return null
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
-            "https" -> remote(value, null)
+            "https" -> remote(value, null, uri)
             in LINK_SCHEMES -> {
                 if (scheme == "weave" && uri.host.equals("lan", true)) return null
                 // In a literal path wrapper, the query belongs to the provider, even if it
@@ -51,7 +54,7 @@ object ExternalImportParser {
                 } else {
                     val query = queryParameters(uri.rawQuery)
                     val source = if (path.isNotEmpty()) decodeUriComponent(path) else query["url"] ?: return null
-                    remote(source, query["name"] ?: fragmentName(uri))
+                    remote(source, cleanName(query["name"]) ?: fragmentName(uri))
                 }
             }
             else -> null
@@ -60,15 +63,13 @@ object ExternalImportParser {
 
     /** Shared plain text: a link if it is one, otherwise inline subscription content. */
     fun fromSharedText(text: String): ExternalImport? {
-        val value = text.trim()
+        val value = importText(text)
         if (value.isEmpty() || value.length > MAX_TEXT_LENGTH) return null
-        if (!value.contains('\n')) fromLink(value)?.let { return it }
+        if ('\n' !in value && '\r' !in value) return fromLink(value) ?: ExternalImport.Inline(value)
         // Share sheets often prepend a title. Keep a complete provider document together,
         // even when its other URL lines start at column zero.
         for (raw in value.lineSequence()) {
             val line = raw.trim()
-            if (!line.startsWith("https://", ignoreCase = true) &&
-                LINK_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
             val remote = fromLink(line) ?: continue
             if (ClashSubscriptionDocument.hasNodeSectionLine(value)) break
             return remote
@@ -76,8 +77,16 @@ object ExternalImportParser {
         return ExternalImport.Inline(value)
     }
 
-    private fun remote(url: String, name: String?): ExternalImport.Remote? {
-        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+    private fun linkCandidate(value: String): Boolean {
+        if (value.startsWith("https://", ignoreCase = true)) return true
+        // Only inspect the scheme; do not ask URI to parse a large inline export.
+        var colon = 0
+        while (colon < value.length && colon <= maxWrapperLength && value[colon] != ':') colon++
+        return colon in 1..maxWrapperLength && colon < value.length && value.substring(0, colon).lowercase(Locale.ROOT) in LINK_SCHEMES
+    }
+
+    private fun remote(url: String, name: String?, parsed: URI? = null): ExternalImport.Remote? {
+        val uri = parsed ?: runCatching { URI(url.trim()) }.getOrNull() ?: return null
         if (uri.scheme?.lowercase(Locale.ROOT) != "https") return null
         val host = uri.host?.takeIf(String::isNotBlank) ?: return null
         return ExternalImport.Remote(
@@ -101,3 +110,6 @@ object ExternalImportParser {
         ?.let(LocalSubscriptionNameLimit::truncate)
         ?.takeIf(String::isNotEmpty)
 }
+
+/** Text editors and clipboard/QR exporters may retain one UTF-8 byte-order mark. */
+internal fun importText(raw: String): String = raw.trim().removePrefix("\uFEFF").trimStart()

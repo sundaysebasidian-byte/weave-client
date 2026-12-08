@@ -161,6 +161,7 @@ internal fun WeaveNavigationDock(
     val scrubTo by rememberUpdatedState(onScrub)
     val scrubEnd by rememberUpdatedState(onScrubEnd)
     var scrub by remember { mutableStateOf<Float?>(null) }
+    val dockDragging = remember { androidx.compose.runtime.derivedStateOf { scrub != null } }
     LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = DockHorizontalMargin)
@@ -177,6 +178,7 @@ internal fun WeaveNavigationDock(
                 .fillMaxWidth()
                 .heightIn(min = WeaveUiTokens.navigationHeight)
                 .testTag("navigation-dock")
+                .weaveDockRefreshRate(dockDragging)
                 .selectableGroup()
                 // Sliding a finger along the dock moves the pill and the pages with it; lifting the
                 // finger settles on the tab underneath. Vertical movement is left alone.
@@ -224,8 +226,10 @@ internal fun WeaveNavigationDock(
                                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                                 }
                                 last = position
-                                scrub = position
-                                scrubTo(position)
+                                if (scrub != position) {
+                                    scrub = position
+                                    scrubTo(position)
+                                }
                             }
                         } finally {
                             scrub = null

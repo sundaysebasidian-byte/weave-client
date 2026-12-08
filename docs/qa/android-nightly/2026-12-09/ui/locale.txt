@@ -1,0 +1,5 @@
+ar: 1416 static, 146 dynamic entries
+ko: 1416 static, 146 dynamic entries
+es: 1416 static, 146 dynamic entries
+ru: 1416 static, 146 dynamic entries
+hi: 1416 static, 146 dynamic entries

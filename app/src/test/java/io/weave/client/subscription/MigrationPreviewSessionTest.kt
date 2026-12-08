@@ -13,6 +13,16 @@ class MigrationPreviewSessionTest {
         assertFalse(PendingMigration::class.java.declaredFields.any { it.type == SubscriptionFetchResult::class.java })
     }
 
+    @Test fun supersededCatalogueMustStopBeforeReadingTheNextProfile() {
+        val gate = MigrationRequestGate()
+        val old = gate.begin {}.first
+        gate.checkCurrent(old)
+        val current = gate.begin {}.first
+        assertThrows(java.util.concurrent.CancellationException::class.java) { gate.checkCurrent(old) }
+        gate.checkCurrent(current)
+        assertThrows(java.util.concurrent.CancellationException::class.java) { gate.publish(old) { error("stale") } }
+    }
+
     @Test fun delayedImportCannotReplaceNewerPreviewOrResurrectDismissedCatalogue() {
         val gate = MigrationRequestGate()
         val session = ClientSourceSession()

@@ -53,7 +53,12 @@ class SubscriptionRepository(
     suspend fun listCmfaSubscriptions(tree: Uri): ClientSourceCatalogue = withContext(Dispatchers.IO) {
         val ticket = beginMigration()
         try {
-            val records = cmfaSource.catalogue(tree)
+            val owner = currentCoroutineContext()
+            val records = cmfaSource.catalogue(tree) {
+                owner.ensureActive()
+                migrationGate.checkCurrent(ticket)
+            }
+            owner.ensureActive()
             migrationGate.publish(ticket) { clientSources.prepare("CMFA", records) }
         }
         catch (error: SecurityException) { throw SubscriptionImportException("无法读取所选订阅文件") }

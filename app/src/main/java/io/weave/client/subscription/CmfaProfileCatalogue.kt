@@ -11,13 +11,22 @@ internal object CmfaProfileCatalogue {
         read: (String) -> String): List<ClientSourceRecord> {
         val profiles = if (rootId == "/") children(rootId) else listOf(root)
         require(profiles.size <= 256) { "订阅文件格式无效" }
-        return profiles.filter { it.mime == DIRECTORY }.map { profile ->
+        return profiles.filter { it.mime == DIRECTORY }.mapNotNull { profile ->
             val uuid = profile.id.removePrefix("/")
-            require(profile.id == "/$uuid" && runCatching { UUID.fromString(uuid).toString() == uuid.lowercase() }.getOrDefault(false)) {
-                "请选择 CMFA 的配置目录"
+            val valid = profile.id.length == 37 && profile.id.startsWith('/') &&
+                runCatching { UUID.fromString(uuid).toString() == uuid.lowercase() }.getOrDefault(false)
+            if (!valid) {
+                require(rootId == "/") { "请选择 CMFA 的配置目录" }
+                return@mapNotNull null // Ignore unrelated root folders; never enumerate their children.
             }
             val configId = profile.id + "/config.yaml"
-            val available = runCatching { children(profile.id).any { it.id == configId && it.mime != DIRECTORY } }.getOrDefault(false)
+            val available = try {
+                children(profile.id).any { it.id == configId && it.mime != DIRECTORY }
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             ClientSourceRecord(ClientSourceEntry(UUID.randomUUID().toString(), profile.name, available,
                 if (available) null else "无法读取所选订阅文件"), "local://user-selected-file") {
                 require(available) { "无法读取所选订阅文件" }

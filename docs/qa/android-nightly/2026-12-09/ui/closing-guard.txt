@@ -1,0 +1,10 @@
+Independent-review follow-up, A16 and hosted test coverage.
+Kotlin 2.3.21 PSI: 25 Kotlin files, 0 parser errors; not type checking or Android compilation.
+Existing desktop JUnit lane rerun: OK (25 tests); does not cover the new Android gestures.
+Local shell syntax and git diff --check: pass.
+Hosted .github/workflows/android.yml invokes tools/test-android-storage.sh.
+Named quality expectation 73 -> 77, all original names preserved; storage and routing counts unchanged.
+Four added names resolve to @Test methods in androidTest. Existing AWK verifier accepts a synthetic
+single start+pass per name and rejects missing, duplicate and failed results. This checks only the gate.
+Device verification pending: duplicate accessibility submissions, physical tap->drag on arc/LTR and
+large-text compact/RTL, successful swipe on the next opening; first reduced-motion frame.

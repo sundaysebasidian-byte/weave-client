@@ -659,7 +659,7 @@ class SubscriptionSecretStore(
             val alert = SubscriptionAlert.evaluate(usage.usedBytes, usage.totalBytes, usage.expireAtMillis, now)
             val last = key(id, "last_alert")
             val before = snapshot.getString(last, null)
-            val after = alert.deliver(before) { notice -> post(id, notice) }
+            val after = alert.deliver(before, now) { notice -> post(id, notice) }
             if (after != before) check(snapshot.edit().putString(last, after).commit())
         }
     }

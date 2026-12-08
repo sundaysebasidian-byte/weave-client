@@ -495,6 +495,11 @@ internal fun LiveMetrics(
         localReading(latencyMs?.takeIf { connected && it in 1..10_000 }?.let { "$it ms" } ?: "—")
     }
     val values = remember(down, up, latency) { listOf(down, up, latency) }
+    fun measurement(index: Int): Long = if (!connected) -1L else when (index) {
+        0 -> download
+        1 -> upload
+        else -> latencyMs?.takeIf { it in 1..10_000 }?.toLong() ?: -1L
+    }
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal)
     val large = MaterialTheme.typography.headlineLarge.merge(TabularNumbers)
     val compact = large.copy(fontSize = 20.sp, lineHeight = 24.sp)
@@ -516,13 +521,15 @@ internal fun LiveMetrics(
     val compactWidth = remember(measurer, compact, samples, density) {
         lazy(LazyThreadSafetyMode.NONE) { widest(samples, compact) }
     }
-    val narrowWidth = remember(measurer, narrow, samples, density) { widest(samples, narrow) }
+    val narrowWidth = remember(measurer, narrow, samples, density) {
+        lazy(LazyThreadSafetyMode.NONE) { widest(samples, narrow) }
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val gap = 8.dp
         val dividerWidth = 1.dp
         // Weighted cells can differ by a pixel; keep a small inset for actual font shaping.
         val cellWidth = with(density) { ((maxWidth - gap * 4 - dividerWidth * 2) / 3 - 2.dp).toPx().toInt() }
-        val horizontal = cellWidth >= maxOf(labelWidth, narrowWidth)
+        val horizontal = cellWidth >= labelWidth && (cellWidth >= largeWidth || cellWidth >= narrowWidth.value)
         val useLarge = if (horizontal) cellWidth >= largeWidth else
             packaged == null || with(density) { maxWidth.toPx() } >= largeWidth
         val valueStyle = when {
@@ -540,7 +547,7 @@ internal fun LiveMetrics(
                         Spacer(Modifier.height(6.dp))
                         // The entire reading fits this cell. Otherwise all metrics use the
                         // full-width stack, without a live wrap changing the dock geometry.
-                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle) }
+                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], measurement(index), style = valueStyle) }
                         Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(14.dp)) {
                             if (index == 0 && history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
                         }
@@ -553,7 +560,7 @@ internal fun LiveMetrics(
                     if (index > 0) Box(Modifier.fillMaxWidth().height(dividerWidth).background(divider))
                     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
-                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, softWrap = true) }
+                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], measurement(index), style = valueStyle, softWrap = true) }
                         if (index == 0) Box(Modifier.fillMaxWidth().height(14.dp)) {
                             if (history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
                         }

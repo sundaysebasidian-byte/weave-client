@@ -108,7 +108,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.atan2
 
@@ -210,25 +209,29 @@ internal fun ModeChip(
     var pressed by remember { mutableStateOf(false) }
     var hover by remember { mutableIntStateOf(DialModes.indexOf(selected)) }
     var deg by remember { mutableStateOf<Float?>(null) }
-    var closing by remember { mutableStateOf<Job?>(null) }
+    var committedThisOpen by remember { mutableStateOf(false) }
 
-    fun close(after: Long = 0) {
-        closing?.cancel()
-        closing = scope.launch {
-            delay(after)
-            open = false
-            chipDrag = false
-            dragging = false
-            deg = null
-        }
+    fun hide() {
+        open = false
+        chipDrag = false
+        dragging = false
+        deg = null
+        committedThisOpen = false
     }
-    fun show(drag: Boolean) {
-        closing?.cancel()
+    fun dismiss() {
+        if (!committedThisOpen) hide()
+    }
+    fun show(drag: Boolean): Boolean {
+        if (committedThisOpen) return false
         hover = DialModes.indexOf(current)
         deg = null
         chipDrag = drag
         dragging = drag
         open = true
+        return true
+    }
+    fun toggle() {
+        if (open) dismiss() else show(drag = false)
     }
     fun follow(baseDeg: Float, travelDp: Float) {
         val d = (baseDeg + travelDp * DialDegPerDp).coerceIn(-DialMaxDeg, DialMaxDeg)
@@ -240,17 +243,22 @@ internal fun ModeChip(
         }
     }
     fun pick(index: Int) {
+        if (!open || committedThisOpen) return
+        // Consume the selection before any callback; no drag or key may unlock this opening.
+        committedThisOpen = true
         chipDrag = false
         dragging = false
         deg = null
         hover = index
         val mode = DialModes[index]
-        if (mode == current) {
-            close(220)
-        } else {
+        val changed = mode != current
+        scope.launch {
+            delay(if (changed) 380 else 220)
+            hide()
+        }
+        if (changed) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             choose(mode)
-            close(380)
         }
     }
 
@@ -269,13 +277,13 @@ internal fun ModeChip(
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    onClick { if (open) close() else show(drag = false); true }
+                    onClick { toggle(); true }
                 }
                 .onKeyEvent { event ->
                     when (event.key) {
                         Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar -> {
                             if (event.type == KeyEventType.KeyUp) {
-                                if (open) close() else show(drag = false)
+                                toggle()
                             }
                             true
                         }
@@ -287,6 +295,7 @@ internal fun ModeChip(
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (committedThisOpen) return@awaitEachGesture
                         pressed = true
                         try {
                             // Tap, a sideways drag, or a hold: whichever happens first.
@@ -320,14 +329,16 @@ internal fun ModeChip(
                             when (outcome) {
                                 ChipPress.CANCEL -> return@awaitEachGesture
                                 ChipPress.TAP -> {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (open) close() else show(drag = false)
+                                    if (!committedThisOpen) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        toggle()
+                                    }
                                     return@awaitEachGesture
                                 }
-                                ChipPress.HOLD -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                ChipPress.DRAG -> Unit
+                                ChipPress.HOLD, ChipPress.DRAG -> Unit
                             }
-                            show(drag = true)
+                            if (!show(drag = true)) return@awaitEachGesture
+                            if (outcome == ChipPress.HOLD) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             val base = (hover - 1) * DialStepDeg
                             follow(base, if (rtl) -travel else travel)
                             while (true) {
@@ -346,7 +357,7 @@ internal fun ModeChip(
                             pressed = false
                             if (chipDrag) {
                                 chipDrag = false
-                                close()
+                                dismiss()
                             }
                         }
                     }
@@ -393,7 +404,7 @@ internal fun ModeChip(
             val placement = remember(density) { FullWindowAnchor() }
             Popup(
                 popupPositionProvider = placement,
-                onDismissRequest = { close() },
+                onDismissRequest = ::dismiss,
                 properties = PopupProperties(focusable = !chipDrag, clippingEnabled = false),
             ) {
                 val dialFocus = remember { FocusRequester() }
@@ -412,7 +423,9 @@ internal fun ModeChip(
                                 else -> 0
                             }
                             if (step != 0) {
-                                if (event.type == KeyEventType.KeyUp) hover = (hover + step).coerceIn(DialModes.indices)
+                                if (event.type == KeyEventType.KeyUp && open && !committedThisOpen) {
+                                    hover = (hover + step).coerceIn(DialModes.indices)
+                                }
                                 true
                             } else when (event.key) {
                                 Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar -> {
@@ -420,7 +433,7 @@ internal fun ModeChip(
                                     true
                                 }
                                 Key.Escape -> {
-                                    if (event.type == KeyEventType.KeyUp) close()
+                                    if (event.type == KeyEventType.KeyUp) dismiss()
                                     true
                                 }
                                 else -> false
@@ -433,20 +446,18 @@ internal fun ModeChip(
                             .fillMaxSize()
                             .graphicsLayer { alpha = appear.coerceIn(0f, 1f) }
                             .background(Color(0x29121A21))
-                            .pointerInput(Unit) { detectTapGestures { close() } },
+                            .pointerInput(Unit) { detectTapGestures { dismiss() } },
                     )
                     val anchor = placement.anchor
                     with(density) {
-                        val margin = 16.dp.roundToPx()
-                        val width = minOf(DialWidth.roundToPx(), (placement.window.width - 2 * margin).coerceAtLeast(1))
-                        val x = if (rtl) margin else (placement.window.width - margin - width).coerceAtLeast(0)
-                        val height = DialHeight.roundToPx()
-                        val y = (anchor.top - DialLift.roundToPx() - height)
-                            .coerceIn(margin, (placement.window.height - height - margin).coerceAtLeast(margin))
+                        val bounds = placeModeDial(placement.window.width, placement.window.height,
+                            anchor.top, DialWidth.roundToPx(), DialHeight.roundToPx(), 16.dp.roundToPx(),
+                            DialLift.roundToPx(), rtl)
                         Box(
                             Modifier
-                                .absoluteOffset { IntOffset(x, y) }
-                                .width(width.toDp())
+                                .absoluteOffset { IntOffset(bounds.x, bounds.y) }
+                                .width(bounds.width.toDp())
+                                .heightIn(max = bounds.height.toDp())
                                 .graphicsLayer {
                                     val p = appear
                                     alpha = (p * 1.6f).coerceIn(0f, 1f)
@@ -467,11 +478,12 @@ internal fun ModeChip(
                                     hover = hover,
                                     dragDegrees = { deg },
                                     dragging = dragging,
-                                    compact = width < DialWidth.roundToPx(),
+                                    compact = bounds.width < DialWidth.roundToPx() || bounds.height < DialHeight.roundToPx(),
                                     onDrag = { base, travel ->
-                                        if (!dragging) closing?.cancel()
-                                        dragging = true
-                                        follow(base, travel)
+                                        if (open && !committedThisOpen) {
+                                            dragging = true
+                                            follow(base, travel)
+                                        }
                                     },
                                     onCancel = {
                                         if (dragging) {
@@ -538,6 +550,7 @@ private fun ModeDial(
     // At large text sizes the labels would collide along the arc: offer the same three options
     // as rows instead, without shrinking the user's type.
     val density = LocalDensity.current
+    val groupLabel = rememberAppOwnedCopy()("运行模式")
     val baseAngle = (DialModes.indexOf(selected) - 1) * DialStepDeg
     if (compact || density.fontScale >= 1.3f) {
         Surface(
@@ -550,6 +563,7 @@ private fun ModeDial(
                 Modifier.testTag("home-mode-selector")
                     .heightIn(max = DialHeight)
                     .selectableGroup()
+                    .semantics { contentDescription = groupLabel }
                     .weaveSwipe(
                         threshold = (DialStepDeg / (2 * DialDegPerDp)).dp,
                         onMove = { travel ->
@@ -610,7 +624,7 @@ private fun ModeDial(
         Box(
             Modifier
                 .testTag("home-mode-selector")
-                .semantics { contentDescription = "运行模式" }
+                .semantics { contentDescription = groupLabel }
                 .selectableGroup()
                 .pointerInput(rtl) {
                     awaitEachGesture {
@@ -696,7 +710,7 @@ private fun ModeDial(
                     Modifier
                         .absoluteOffset(x = cx - 36.dp, y = 12.dp + top - 8.dp)
                         .size(72.dp, 32.dp)
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
                             role = Role.RadioButton
                             this.selected = mode == selected
                             onClick { onPick(index); true }

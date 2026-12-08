@@ -18,7 +18,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,6 +66,7 @@ internal fun ConnectionAura(state: ConnectionState, modifier: Modifier = Modifie
     val base = if (dark) 0.22f else 0.34f
     Spacer(
         modifier = modifier.drawWithCache {
+            if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
             val center = Offset(size.width * 0.5f, size.height * 0.3f)
             val radius = size.width * 0.98f
             val second = Offset(size.width * 0.86f, size.height * 0.08f)
@@ -166,7 +166,7 @@ internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean
             val l = lit.value
             if (l > 0f) drawCircle(pool, poolRadius, center, alpha = l)
             val h = halo.value
-            if (h > 0f && h < 1f) {
+            if (connected && h > 0f && h < 1f) {
                 // Scale a fixed shader about the disc centre; do not allocate a shader per frame.
                 val expansion = 1f + 1.6f * h
                 scale(expansion, pivot = center) {
@@ -299,31 +299,34 @@ internal fun LightWaves(light: HomeLight, state: ConnectionState, modifier: Modi
     Spacer(
         modifier = modifier
             .onGloballyPositioned { light.overlay = it.positionInRoot() }
-            .drawBehind {
-                val p = light.progress.value
-                val c = light.center
-                if (p >= 1f || !c.isSpecified) return@drawBehind
-                val far = maxOf(
-                    (c - Offset.Zero).getDistance(),
-                    (c - Offset(size.width, 0f)).getDistance(),
-                    (c - Offset(0f, size.height)).getDistance(),
-                    (c - Offset(size.width, size.height)).getDistance(),
-                )
-                val r = (far * p).coerceAtLeast(1f)
-                val band = minOf(150.dp.toPx(), r)
-                val a = light.strength * (1f - p)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to light.color.copy(alpha = 0.07f * a),
-                        ((r - band) / r).coerceIn(0f, 0.999f) to light.color.copy(alpha = 0.05f * a),
-                        ((r - band * 0.28f) / r).coerceIn(0f, 0.999f) to light.color.copy(alpha = 0.34f * a),
-                        1f to Color.Transparent,
-                        center = c,
+            .drawWithCache {
+                var lastCenter = Offset.Unspecified
+                var far = 0f
+                onDrawBehind {
+                    if (!light.progress.isRunning) return@onDrawBehind
+                    val p = light.progress.value
+                    val c = light.center
+                    if (p >= 1f || !c.isSpecified) return@onDrawBehind
+                    if (c != lastCenter) {
+                        lastCenter = c
+                        far = farthestWaveCorner(c.x, c.y, size.width, size.height)
+                    }
+                    val r = (far * p).coerceAtLeast(1f)
+                    val band = minOf(150.dp.toPx(), r)
+                    val a = light.strength * (1f - p)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to light.color.copy(alpha = 0.07f * a),
+                            ((r - band) / r).coerceIn(0f, 0.999f) to light.color.copy(alpha = 0.05f * a),
+                            ((r - band * 0.28f) / r).coerceIn(0f, 0.999f) to light.color.copy(alpha = 0.34f * a),
+                            1f to Color.Transparent,
+                            center = c,
+                            radius = r,
+                        ),
                         radius = r,
-                    ),
-                    radius = r,
-                    center = c,
-                )
+                        center = c,
+                    )
+                }
             },
     )
 }

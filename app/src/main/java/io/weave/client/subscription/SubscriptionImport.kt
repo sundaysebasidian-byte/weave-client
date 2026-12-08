@@ -285,7 +285,7 @@ class SubscriptionPayloadParser {
 
     private fun uriPayload(input: String): String {
         val payload = documentText(input)
-        return if (payload.lineSequence().any(::looksLikeProxyUri)) payload else decodeBase64(payload)
+        return if (':' in payload && payload.lineSequence().any(::looksLikeProxyUri)) payload else decodeBase64(payload)
     }
 
     private data class YamlScalar(val value: String, val quoted: Boolean = true)

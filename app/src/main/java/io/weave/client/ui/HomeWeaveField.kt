@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -135,6 +136,12 @@ internal fun WeaveStrands(
     LaunchedEffect(knotReady) {
         val rising = knotReady && !wasReady[0]
         wasReady[0] = knotReady
+        if (!knotReady) {
+            // Cancellation stops an Animatable exactly where it is. A quick disconnect
+            // must not leave the resting threads squeezed or the next stage half-lit.
+            pull.snapTo(0f)
+            flash.snapTo(1f)
+        }
         if (!rising) return@LaunchedEffect
         tied()
         launch {
@@ -200,6 +207,7 @@ internal fun WeaveStrands(
         modifier = modifier
             .clearAndSetSemantics {}
             .drawWithCache {
+                if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
                 val w = size.width
                 val h = size.height
                 val cy = h / 2f
@@ -255,10 +263,8 @@ internal fun WeaveStrands(
                 val regularWaves = fixedStrandWaves(start, start + span, step, k)
                 val centre = Offset(w / 2f, cy)
                 val bloomRadius = 34.dp.toPx()
-                // Once the knot has settled, all frames use the same gradient and shader.
-                val settledBloom by lazy(LazyThreadSafetyMode.NONE) {
-                    Brush.radialGradient(listOf(live.copy(alpha = 0.24f), Color.Transparent), centre, bloomRadius)
-                }
+                // Animate radius by transforming a fixed shader, not creating one every frame.
+                val bloomBrush = Brush.radialGradient(listOf(live.copy(alpha = 1f), Color.Transparent), centre, bloomRadius)
                 onDrawBehind {
                     val t = clock.floatValue
                     val ten = tension.value
@@ -344,16 +350,10 @@ internal fun WeaveStrands(
 
                     val kn = knot.value
                     if (kn > 0.001f) {
-                        val bloom = bloomRadius * kn * (1f + 1.6f * burst)
-                        drawCircle(
-                            if (kn == 1f && burst == 0f) settledBloom else Brush.radialGradient(
-                                listOf(live.copy(alpha = (0.24f + 0.42f * burst) * kn), Color.Transparent),
-                                centre,
-                                bloom,
-                            ),
-                            radius = bloom,
-                            center = centre,
-                        )
+                        val expansion = kn * (1f + 1.6f * burst)
+                        scale(expansion, pivot = centre) {
+                            drawCircle(bloomBrush, radius = bloomRadius, center = centre, alpha = (0.24f + 0.42f * burst) * kn)
+                        }
                         if (burst > 0f) {
                             val ring = 12.dp.toPx() + 160.dp.toPx() * flash.value
                             drawCircle(live.copy(alpha = 0.6f * burst), ring, centre, style = Stroke(0.6.dp.toPx() + 2.2.dp.toPx() * burst))

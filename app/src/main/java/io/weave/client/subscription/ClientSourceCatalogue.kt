@@ -34,7 +34,8 @@ internal class ClientSourceSession(private val clock: () -> Long = System::nanoT
         }
     }
     @Synchronized fun select(token: String, ids: Set<String>): List<ClientSourceRecord> {
-        require(catalogue?.token == token && clock() < expiresAt) { "预览已失效，请重新获取" }
+        if (catalogue != null && expiresAt - clock() <= 0L) clear()
+        require(catalogue?.token == token) { "预览已失效，请重新获取" }
         require(ids.isNotEmpty() && ids.size <= 20) { "请选择有效的订阅，最多 20 个" }
         val selected = IntArray(ids.size)
         var index = 0
@@ -76,7 +77,8 @@ internal class MigrationBatchSession(private val clock: () -> Long = System::nan
         }
     }
     @Synchronized fun consume(token: String): List<PreparedSourceMigration> {
-        require(preview?.token == token && clock() < expiresAt) { "预览已失效，请重新获取" }
+        if (preview != null && expiresAt - clock() <= 0L) clear()
+        require(preview?.token == token) { "预览已失效，请重新获取" }
         return records.also { clear() }
     }
     @Synchronized fun clear() { preview = null; records = emptyList(); expiresAt = 0 }
@@ -95,6 +97,7 @@ private val utf8ReplacementBytes = Charsets.UTF_8.newEncoder().replacement().siz
 internal fun fitsMigrationUtf8Budget(payloads: Sequence<String>, limit: Long): Boolean {
     var remaining = limit
     for (payload in payloads) {
+        if (payload.length.toLong() > remaining) return false
         var offset = 0
         while (offset < payload.length) {
             val char = payload[offset++]

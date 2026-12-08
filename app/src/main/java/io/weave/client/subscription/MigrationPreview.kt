@@ -37,8 +37,9 @@ internal class MigrationPreviewSession(private val clock: () -> Long = System::n
     }
 
     @Synchronized fun consume(token: String): PendingMigration {
+        if (pending?.let { it.expiresAtNanos - clock() <= 0L } == true) clear()
         val value = pending
-        require(value != null && value.preview.token == token && clock() < value.expiresAtNanos) {
+        require(value != null && value.preview.token == token) {
             "预览已失效，请重新获取"
         }
         pending = null
@@ -57,8 +58,12 @@ internal class MigrationRequestGate {
         return ++revision to value
     }
 
-    @Synchronized fun <T> publish(ticket: Long, publish: () -> T): T {
+    @Synchronized fun checkCurrent(ticket: Long) {
         if (ticket != revision) throw java.util.concurrent.CancellationException("订阅预览已取消或替换")
+    }
+
+    @Synchronized fun <T> publish(ticket: Long, publish: () -> T): T {
+        checkCurrent(ticket)
         return publish()
     }
 

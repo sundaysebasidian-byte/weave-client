@@ -72,7 +72,7 @@ internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: Expi
         else "${if (quota == QuotaPressure.UNKNOWN) QuotaPressure.OK else quota}:$expiry:${if (expiry == ExpiryAlert.NONE) 0 else expiryAt ?: 0}"
 
     /** Advance each threshold separately. A missing header is not evidence of recovery. */
-    fun deliver(previousKey: String?, post: (SubscriptionAlert) -> Boolean): String? {
+    fun deliver(previousKey: String?, now: Long = 0L, post: (SubscriptionAlert) -> Boolean): String? {
         val before = fromKey(previousKey)
         val nextQuota = if (quota == QuotaPressure.UNKNOWN) before.quota else quota
         val nextExpiry = when {
@@ -84,8 +84,9 @@ internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: Expi
         val nextDate = if (nextExpiry == ExpiryAlert.NONE) null else expiryAt ?: before.expiryAt
         val quotaRose = nextQuota > before.quota
         // A later expiry can already be in the warning window (or past it) by the next poll.
-        val renewedAlert = before.expiry == ExpiryAlert.EXPIRED && nextExpiry != ExpiryAlert.NONE &&
-            nextDate != null && before.expiryAt != null && nextDate > before.expiryAt
+        val oldEnd = before.expiryAt
+        val renewedAlert = oldEnd != null && (before.expiry == ExpiryAlert.EXPIRED || oldEnd <= now) &&
+            nextExpiry != ExpiryAlert.NONE && nextDate != null && nextDate > oldEnd
         val expiryRose = nextExpiry > before.expiry || renewedAlert
         val next = SubscriptionAlert(nextQuota, nextExpiry, nextDate)
         if (!quotaRose && !expiryRose) return next.key

@@ -176,13 +176,12 @@ internal fun LiquidGlassPanel(
     content: @Composable () -> Unit,
 ) {
     val palette = LocalWeavePalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
-    val pressModifier = if (onClick != null) Modifier.pressScale(interaction) else Modifier
+    val interaction = if (onClick != null) remember { MutableInteractionSource() } else null
+    val pressModifier = if (interaction != null) Modifier.pressScale(interaction) else Modifier
     val clickModifier = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interaction,
-            indication = indication,
+            indication = LocalIndication.current,
             role = androidx.compose.ui.semantics.Role.Button,
             onClick = onClick,
         )

@@ -1,0 +1,1 @@
+25 Kotlin files, 0 parser errors; not type checking or Android compilation

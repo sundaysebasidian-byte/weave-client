@@ -1,0 +1,2 @@
+230400 frames; 1536 origins; identical sum
+host geometry only, alternating paired medians: baseline_ms=1.635566 candidate_ms=0.410128 speedup=3.9879403503296533

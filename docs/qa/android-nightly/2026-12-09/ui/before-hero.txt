@@ -1,0 +1,40 @@
+JUnit version 4.13.2
+.E.E.E..E
+Time: 0.051
+There were 4 failures:
+1) explicitlyNonbreakingLabelsFitAsAUnit(io.weave.client.ui.HeroWordFitTest)
+java.lang.AssertionError: expected:<[8 MiB, 20 ms]> but was:<[8, MiB, 20 ms]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at io.weave.client.ui.HeroWordFitTest.checkRuns(HeroWordFitTest.kt:10)
+	at io.weave.client.ui.HeroWordFitTest.explicitlyNonbreakingLabelsFitAsAUnit(HeroWordFitTest.kt:36)
+2) mixedScriptDoesNotHideAWordThatNeedsFitting(io.weave.client.ui.HeroWordFitTest)
+java.lang.AssertionError: expected:<[Disconnected]> but was:<[]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at io.weave.client.ui.HeroWordFitTest.checkRuns(HeroWordFitTest.kt:10)
+	at io.weave.client.ui.HeroWordFitTest.mixedScriptDoesNotHideAWordThatNeedsFitting(HeroWordFitTest.kt:31)
+3) explicitBreaksDoNotShrinkTheEntireHeadline(io.weave.client.ui.HeroWordFitTest)
+java.lang.AssertionError: expected:<[one, two, three, four]> but was:<[one	two
+, three​four]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at io.weave.client.ui.HeroWordFitTest.checkRuns(HeroWordFitTest.kt:10)
+	at io.weave.client.ui.HeroWordFitTest.explicitBreaksDoNotShrinkTheEntireHeadline(HeroWordFitTest.kt:42)
+4) seededMixedScriptLabelsKeepTheirKnownNonbreakingRuns(io.weave.client.ui.HeroWordFitTest)
+java.lang.AssertionError: expected:<[OpenSource, VPN, OpenSource]> but was:<[]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at io.weave.client.ui.HeroWordFitTest.checkRuns(HeroWordFitTest.kt:10)
+	at io.weave.client.ui.HeroWordFitTest.seededMixedScriptLabelsKeepTheirKnownNonbreakingRuns(HeroWordFitTest.kt:27)
+
+FAILURES!!!
+Tests run: 5,  Failures: 4

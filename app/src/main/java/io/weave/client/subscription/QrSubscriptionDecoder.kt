@@ -12,14 +12,14 @@ sealed interface QrSubscriptionInput {
  */
 class QrSubscriptionDecoder {
     fun isRemoteLink(value: String): Boolean = runCatching {
-        val uri = URI(value.trim())
+        val uri = URI(importText(value))
         !WeaveShareQr.isInlineHttp(uri) && uri.scheme?.lowercase(java.util.Locale.ROOT).let {
             it == "https" || it == "http" || it in WRAPPER_SCHEMES
         }
     }.getOrDefault(false)
 
     fun decode(rawValue: String): QrSubscriptionInput {
-        val value = rawValue.trim()
+        val value = importText(rawValue)
         require(value.isNotEmpty()) { "二维码内容为空" }
         require(value.length <= MAX_QR_PAYLOAD_LENGTH) { "二维码内容过大" }
 
