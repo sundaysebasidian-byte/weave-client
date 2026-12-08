@@ -71,8 +71,11 @@ internal data class SubscriptionAlert(val quota: QuotaPressure, val expiry: Expi
     val key: String? get() = if (quota < QuotaPressure.LOW && expiry == ExpiryAlert.NONE) null
         else "${if (quota == QuotaPressure.UNKNOWN) QuotaPressure.OK else quota}:$expiry:${if (expiry == ExpiryAlert.NONE) 0 else expiryAt ?: 0}"
 
+    fun deliver(previousKey: String?, post: (SubscriptionAlert) -> Boolean): String? =
+        deliver(previousKey, 0L, post)
+
     /** Advance each threshold separately. A missing header is not evidence of recovery. */
-    fun deliver(previousKey: String?, now: Long = 0L, post: (SubscriptionAlert) -> Boolean): String? {
+    fun deliver(previousKey: String?, now: Long, post: (SubscriptionAlert) -> Boolean): String? {
         val before = fromKey(previousKey)
         val nextQuota = if (quota == QuotaPressure.UNKNOWN) before.quota else quota
         val nextExpiry = when {
