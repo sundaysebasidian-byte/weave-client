@@ -58,20 +58,36 @@ internal class GroupMemberGraph(groups: List<CustomProxyGroup>, private val cata
 /** Metadata-only index: runtime payloads, secrets and user destinations never enter a filter. */
 internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.client.domain.ProxyNode>,
     usable: Set<String>? = null, checkActive: () -> Unit = {}): GroupMemberGraph {
-    val providers = buildSet {
-        for (group in groups) {
-            group.memberFilter?.let { add(it.subscriptionId) }
-            for (ref in group.nodeRefs) add(ref.subscriptionId)
+    val filteredProviders = HashSet<String>()
+    val referencedIds = HashMap<String, MutableSet<String>>()
+    for (group in groups) {
+        group.memberFilter?.let { if (usable == null || it.subscriptionId in usable) filteredProviders.add(it.subscriptionId) }
+        for ((provider, id) in group.nodeRefs) {
+            if (usable == null || provider in usable) referencedIds.getOrPut(provider) { HashSet() }.add(id)
         }
     }
-    val required = if (usable == null) providers else providers intersect usable
-    if (required.isEmpty()) return GroupMemberGraph(groups) { emptyMap() }
-    val table = HashMap<String, MutableMap<String, GroupNode>>(required.size)
+    for (provider in filteredProviders) referencedIds.remove(provider)
+    if (filteredProviders.isEmpty() && referencedIds.isEmpty()) return GroupMemberGraph(groups) { emptyMap() }
+
+    val table = HashMap<String, MutableMap<String, GroupNode>>()
     for ((index, node) in nodes.withIndex()) {
         if (index % 128 == 0) checkActive()
-        if (node.subscriptionId !in required) continue
-        table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
-            GroupNode(node.id, node.name, node.protocol)
+        val provider = node.subscriptionId
+        if (provider in filteredProviders) {
+            // A filter sees the full provider, preserving first insertion order and the last
+            // value for a duplicate ID, even when that changes whether the ID matches.
+            table.getOrPut(provider) { LinkedHashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol)
+        } else {
+            val pending = referencedIds[provider] ?: continue
+            if (!pending.remove(node.id)) continue
+            // Fixed members and forwarding hops use IDs only, never this row's label/protocol.
+            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol)
+            if (pending.isEmpty()) {
+                referencedIds.remove(provider)
+                if (referencedIds.isEmpty() && filteredProviders.isEmpty()) break
+            }
+        }
     }
+    checkActive()
     return GroupMemberGraph(groups) { table[it].orEmpty() }
 }
