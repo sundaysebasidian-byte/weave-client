@@ -1,16 +1,21 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
+import android.content.res.Configuration
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -40,6 +46,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 
 /** Renders the production Settings screen with default preferences; nothing is persisted. */
 class SettingsScreenUiTest {
@@ -49,16 +56,27 @@ class SettingsScreenUiTest {
         val palettes = mutableListOf<WeavePalette>()
         val openedAppUpdates = mutableListOf<Int>()
         var appUpdateRevision by mutableStateOf(0)
+        var disclosures = 0
         var palette by mutableStateOf(WeavePalette.MINIMAL_LIGHT)
         val openedLinks = mutableListOf<String>()
-        val root = InstrumentationRegistry.getInstrumentation().targetContext
-        val output = File(root.getExternalFilesDir(null), "qa/settings").apply { mkdirs() }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val root = instrumentation.targetContext
+        val zhResources = root.createConfigurationContext(
+            Configuration(root.resources.configuration).apply { setLocale(Locale.SIMPLIFIED_CHINESE) },
+        ).resources
+        val runName = InstrumentationRegistry.getArguments().getString("weaveQaRun") ?: "default"
+        require(runName.matches(Regex("[a-z0-9-]+")))
+        val output = File(root.getExternalFilesDir(null), "qa/settings/$runName").apply { mkdirs() }
+        lateinit var backDispatcher: OnBackPressedDispatcher
         compose.setContent {
+            val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            SideEffect { backDispatcher = dispatcher }
             val links = object : UriHandler {
                 override fun openUri(uri: String) { openedLinks += uri }
             }
             CompositionLocalProvider(
                 LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE,
+                LocalResources provides zhResources,
                 LocalUriHandler provides links,
             ) {
                 WeaveTheme(
@@ -72,7 +90,7 @@ class SettingsScreenUiTest {
                             onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                             onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = {}, onIpv6ModeSelected = {},
                             onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = { palettes += it; palette = it },
-                            onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
+                            onLanguageSelected = {}, onShowVpnDisclosure = { disclosures++ }, onOpenPrivacyObservatory = {},
                             onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
                             onOpenAppUpdates = { openedAppUpdates += revision })
                     }
@@ -84,8 +102,28 @@ class SettingsScreenUiTest {
                 .compress(Bitmap.CompressFormat.PNG, 100, it)
         }
 
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        compose.onNodeWithText("DNS").assertIsDisplayed()
+        compose.onNodeWithText("自动节点策略").assertIsDisplayed()
+        compose.onNodeWithText("Weave Share").assertIsDisplayed()
+        compose.onNodeWithText("自动更新订阅").assertIsDisplayed()
+        compose.onNodeWithText("直连应用绕过 VPN").assertDoesNotExist()
+        compose.onNodeWithText("应用更新").assertDoesNotExist()
         capture("settings")
+        compose.onNodeWithTag("settings-about").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("应用更新").assertIsDisplayed()
+        compose.onNodeWithText("开源许可与第三方组件").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Weave").assertExists()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
+            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
+        )
+        compose.onNodeWithText("VPN 数据路径说明").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, disclosures) }
+        compose.onNodeWithText("减弱引导动画").assertDoesNotExist()
+        capture("settings-about")
+        compose.onNodeWithTag("settings-category-back").performClick()
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-category-appearance"))
+        compose.onNodeWithTag("settings-category-appearance").performClick()
         compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("外观").performScrollTo().performClick()
@@ -98,6 +136,10 @@ class SettingsScreenUiTest {
             assertEquals(listOf(WeavePalette.WATER_LILIES, WeavePalette.MINIMAL_DARK), palettes)
         }
         compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        compose.onNodeWithTag("settings-category-back").performClick()
+        // Return restores the hub near the appearance row instead of jumping to the top.
+        compose.onNodeWithTag("settings-category-appearance").assertIsDisplayed()
+        compose.onNodeWithTag("settings-list").performScrollToIndex(0)
         capture("settings-dark")
 
         // A match inside a folded advanced group shows without expanding it.
@@ -108,7 +150,7 @@ class SettingsScreenUiTest {
 
         compose.onNodeWithContentDescription("清除搜索")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
+        compose.onNodeWithText("DNS").assertIsDisplayed()
         // Use a prefix so the editable search node cannot also match the exact result title.
         compose.onNodeWithTag("settings-search").performTextInput("应用更")
         compose.onNodeWithText("自动更新订阅").assertDoesNotExist()
@@ -132,19 +174,40 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextInput("外观与语")
         compose.onNodeWithText("语言").assertExists()
         compose.onNodeWithTag("settings-search").performTextClearance()
-        // The guide's motion switch now sits on the About page, beside the guide itself.
+        // Search still indexes both the information page and the separate help category.
         compose.onNodeWithTag("settings-search").performTextInput("关于")
+        compose.onNodeWithText("VPN 数据路径说明").assertExists()
+        compose.onNodeWithText("减弱引导动画").assertDoesNotExist()
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        compose.onNodeWithTag("settings-search").performTextInput("guide")
+        compose.onNodeWithText(zhResources.getString(io.weave.client.R.string.usage_guide)).assertExists()
+        compose.onNodeWithText("应用更新").assertDoesNotExist()
+        compose.onNodeWithText("VPN 数据路径说明").assertDoesNotExist()
+        listOf("许可证", "許可證", "版本", "版本號", "license", "version").forEach { query ->
+            compose.onNodeWithTag("settings-search").performTextClearance()
+            compose.onNodeWithTag("settings-search").performTextInput(query)
+            compose.onNodeWithText("开源许可与第三方组件").assertIsDisplayed()
+        }
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        compose.onNodeWithTag("settings-search").performTextInput("引导动画")
         compose.onNodeWithText("减弱引导动画").assertExists()
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("zzz")
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
         compose.onNodeWithTag("settings-search").performTextClearance()
-        // "更多" rows push their page in; the back action returns to the main list.
+        // Directory rows push their page in; the back action returns to the main list.
         compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-category-connection-advanced"))
         compose.onNodeWithTag("settings-category-connection-advanced").performClick()
-        compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
+        compose.onNodeWithText("DNS").assertIsDisplayed()
+        compose.onNodeWithText("直连应用绕过 VPN").performScrollTo().assertIsDisplayed()
         capture("settings-category-dark")
-        compose.onNodeWithTag("settings-category-back").performClick()
-        compose.onNodeWithTag("settings-category-connection-advanced").assertExists()
+        // The visible Back action stays reachable while scrolled.
+        compose.onNodeWithTag("settings-category-back").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings-category-connection-advanced").assertIsDisplayed()
+        // The app's Android back dispatcher must use the same navigation state.
+        compose.onNodeWithTag("settings-category-connection-advanced").performClick()
+        compose.onNodeWithText("DNS").assertIsDisplayed()
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        compose.onNodeWithTag("settings-category-connection-advanced").assertIsDisplayed()
     }
 }

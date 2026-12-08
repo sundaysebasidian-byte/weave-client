@@ -16,4 +16,5 @@
     <string name="guide_privacy">Connectez-vous, lancez le contrôle complet et ouvrez une catégorie. Relancez-le après un changement de réseau ou de sortie.</string>
     <string name="guide_share">Reliez les deux appareils au même Wi-Fi et connectez Weave sur l’hôte. Créez un accès temporaire pour un invité. Dans son client proxy, scannez le QR code ou saisissez l’hôte, le port et les identifiants.</string>
     <string name="guide_dns">Le moteur interroge example.com via ses résolveurs actifs. La réponse ne valide que cette requête. Les autres applications peuvent utiliser un autre chemin DNS.</string>
+    <string name="settings_help_category">Aide</string>
 </resources>

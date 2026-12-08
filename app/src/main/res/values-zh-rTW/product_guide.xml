@@ -16,4 +16,5 @@
     <string name="guide_privacy">連線後執行完整檢測，點選分類查看結果。切換網路或出口後請重新檢測。</string>
     <string name="guide_share">兩台裝置加入同一 Wi-Fi，由主機連線 Weave。訪客可使用臨時授權。在接收端的代理用戶端掃碼，或輸入主機、連接埠、使用者名稱與密碼。</string>
     <string name="guide_dns">核心使用目前的解析器查詢 example.com。回應只驗證本次查詢，其他應用程式可能使用不同的 DNS 路徑。</string>
+    <string name="settings_help_category">說明</string>
 </resources>

@@ -16,4 +16,5 @@
     <string name="guide_privacy">接続後に完全チェックを実行し、分類をタップして結果を確認します。ネットワークや出口を変更したら再実行してください。</string>
     <string name="guide_share">両方の端末を同じ Wi-Fi に接続し、ホストで Weave に接続します。ゲストには一時アクセスを作成します。受信側のプロキシアプリで QR を読み取るか、ホスト、ポート、ユーザー名、パスワードを入力します。</string>
     <string name="guide_dns">コアが現在のリゾルバで example.com を照会します。応答が確認できるのはこの照会のみです。他のアプリの DNS 経路は異なる場合があります。</string>
+    <string name="settings_help_category">ヘルプ</string>
 </resources>

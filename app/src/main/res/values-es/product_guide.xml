@@ -16,4 +16,5 @@
     <string name="guide_privacy">Conecta, ejecuta la comprobación completa y abre una categoría. Repite la prueba si cambias de red o salida.</string>
     <string name="guide_share">Conecta ambos dispositivos a la misma Wi-Fi e inicia la conexión de Weave en el anfitrión. Crea un acceso temporal para invitados. En el cliente proxy receptor, escanea el QR o introduce servidor, puerto, usuario y contraseña.</string>
     <string name="guide_dns">El núcleo consulta example.com con los resolvedores activos. Una respuesta solo verifica esa consulta. Otras aplicaciones pueden usar otra ruta DNS.</string>
+    <string name="settings_help_category">Ayuda</string>
 </resources>

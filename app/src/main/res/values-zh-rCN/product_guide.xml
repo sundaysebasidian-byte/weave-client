@@ -16,4 +16,5 @@
     <string name="guide_privacy">连接后运行完整检测，点开分类查看结果。换网络或节点后请重测。</string>
     <string name="guide_share">两台设备加入同一 Wi-Fi，主机连接 Weave。访客可使用临时授权。在接收端的代理客户端扫码，或手动填写主机、端口、用户名和密码。</string>
     <string name="guide_dns">内核用当前解析器查询 example.com。结果仅适用于这次查询。</string>
+    <string name="settings_help_category">帮助</string>
 </resources>
