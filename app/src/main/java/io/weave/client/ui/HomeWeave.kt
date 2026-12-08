@@ -19,9 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
@@ -108,7 +106,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.delay
 import kotlin.math.atan2
 
 /** What the woven line under the headline shows. One value per connection state. */
@@ -198,7 +195,6 @@ internal fun ModeChip(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     val rtl = layoutDirection == LayoutDirection.Rtl
     val current by rememberUpdatedState(selected)
@@ -209,26 +205,24 @@ internal fun ModeChip(
     var pressed by remember { mutableStateOf(false) }
     var hover by remember { mutableIntStateOf(DialModes.indexOf(selected)) }
     var deg by remember { mutableStateOf<Float?>(null) }
-    var committedThisOpen by remember { mutableStateOf(false) }
+    var skipExitAnimation by remember { mutableStateOf(false) }
 
     fun hide() {
         open = false
         chipDrag = false
         dragging = false
         deg = null
-        committedThisOpen = false
     }
     fun dismiss() {
-        if (!committedThisOpen) hide()
+        if (open) hide()
     }
-    fun show(drag: Boolean): Boolean {
-        if (committedThisOpen) return false
+    fun show(drag: Boolean) {
+        skipExitAnimation = false
         hover = DialModes.indexOf(current)
         deg = null
         chipDrag = drag
         dragging = drag
         open = true
-        return true
     }
     fun toggle() {
         if (open) dismiss() else show(drag = false)
@@ -243,20 +237,13 @@ internal fun ModeChip(
         }
     }
     fun pick(index: Int) {
-        if (!open || committedThisOpen) return
-        // Consume the selection before any callback; no drag or key may unlock this opening.
-        committedThisOpen = true
-        chipDrag = false
-        dragging = false
-        deg = null
+        if (!open) return
+        // A committed selection must release the full-window popup before the next chip press.
+        skipExitAnimation = true
+        hide()
         hover = index
         val mode = DialModes[index]
-        val changed = mode != current
-        scope.launch {
-            delay(if (changed) 380 else 220)
-            hide()
-        }
-        if (changed) {
+        if (mode != current) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             choose(mode)
         }
@@ -295,7 +282,6 @@ internal fun ModeChip(
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (committedThisOpen) return@awaitEachGesture
                         pressed = true
                         try {
                             // Tap, a sideways drag, or a hold: whichever happens first.
@@ -329,15 +315,13 @@ internal fun ModeChip(
                             when (outcome) {
                                 ChipPress.CANCEL -> return@awaitEachGesture
                                 ChipPress.TAP -> {
-                                    if (!committedThisOpen) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        toggle()
-                                    }
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    toggle()
                                     return@awaitEachGesture
                                 }
                                 ChipPress.HOLD, ChipPress.DRAG -> Unit
                             }
-                            if (!show(drag = true)) return@awaitEachGesture
+                            show(drag = true)
                             if (outcome == ChipPress.HOLD) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             val base = (hover - 1) * DialStepDeg
                             follow(base, if (rtl) -travel else travel)
@@ -399,7 +383,7 @@ internal fun ModeChip(
             spring(dampingRatio = 0.62f, stiffness = 520f, visibilityThreshold = 0.002f),
             label = "mode-dial-appear",
         )
-        if (open || appear > 0.01f) {
+        if (open || (!skipExitAnimation && appear > 0.01f)) {
             val density = LocalDensity.current
             val placement = remember(density) { FullWindowAnchor() }
             Popup(
@@ -423,7 +407,7 @@ internal fun ModeChip(
                                 else -> 0
                             }
                             if (step != 0) {
-                                if (event.type == KeyEventType.KeyUp && open && !committedThisOpen) {
+                                if (event.type == KeyEventType.KeyUp && open) {
                                     hover = (hover + step).coerceIn(DialModes.indices)
                                 }
                                 true
@@ -480,7 +464,7 @@ internal fun ModeChip(
                                     dragging = dragging,
                                     compact = bounds.width < DialWidth.roundToPx() || bounds.height < DialHeight.roundToPx(),
                                     onDrag = { base, travel ->
-                                        if (open && !committedThisOpen) {
+                                        if (open) {
                                             dragging = true
                                             follow(base, travel)
                                         }

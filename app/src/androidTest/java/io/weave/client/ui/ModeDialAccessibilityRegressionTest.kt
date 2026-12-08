@@ -36,17 +36,29 @@ class ModeDialAccessibilityRegressionTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun dialGroupIsLocalizedAndRapidActionsSubmitOnlyOneChange() {
-        var changes = 0
-        showModeChip { changes++ }
-        compose.onNodeWithTag("home-mode-chip").performClick()
+        val changes = mutableListOf<RoutingMode>()
+        showModeChip { changes.add(it) }
+        val chip = compose.onNodeWithTag("home-mode-chip")
+        chip.performClick()
         compose.onNodeWithContentDescription("Routing mode").assertIsDisplayed()
         val direct = compose.onNode(directAction())
         val select = requireNotNull(direct.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-        compose.runOnIdle {
-            select()
-            select()
-            assertEquals(1, changes)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                select()
+                select()
+                assertEquals(listOf(RoutingMode.DIRECT), changes)
+            }
+            // Reopen on the next frames, without waiting for a timer or an exit animation.
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("home-mode-selector").assertDoesNotExist()
+            chip.performClick()
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
+        compose.onNode(hasText("Global") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(listOf(RoutingMode.DIRECT, RoutingMode.GLOBAL), changes) }
     }
 
     @Test fun touchingAnArcChoiceThenDraggingCannotSubmitAnotherChoice() =
@@ -68,7 +80,7 @@ class ModeDialAccessibilityRegressionTest {
         val sign = if (direction == LayoutDirection.Rtl) -1 else 1
         try {
             dial.performTouchInput {
-                // Tap Direct and drag toward Global in one physical input batch, before the close delay.
+                // Tap Direct and drag toward Global in one physical input batch, without a new opening.
                 click(tap)
                 swipe(center, center + Offset(-sign * width * 0.36f, 0f), durationMillis = 80)
             }
@@ -77,7 +89,7 @@ class ModeDialAccessibilityRegressionTest {
             compose.mainClock.autoAdvance = true
         }
 
-        // The same direction still selects Global on a new opening after the lock expires.
+        // The same direction still selects Global on the next opening.
         compose.waitUntil(4_000) {
             compose.onAllNodes(hasTestTag("home-mode-selector")).fetchSemanticsNodes().isEmpty()
         }
