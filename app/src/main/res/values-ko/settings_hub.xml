@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">규칙 순서, 프리셋, 규칙 세트, 그룹, 정책 팩</string>
     <string name="settings_cat_diagnostics">실시간 연결, 코어 로그, 복구, 자동화</string>
     <string name="settings_cat_about">가이드, 업데이트, 라이선스, 소스 코드</string>
-    <string name="settings_run_check">개인정보 점검</string>
     <string name="share_flow_guest">게스트 기기</string>
     <string name="share_flow_exit">출구</string>
     <string name="share_copied">복사됨</string>

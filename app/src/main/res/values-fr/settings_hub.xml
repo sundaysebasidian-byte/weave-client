@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">Ordre des règles, préréglages, jeux de règles, groupes et packs</string>
     <string name="settings_cat_diagnostics">Connexions en direct, journaux, récupération et automatisation</string>
     <string name="settings_cat_about">Guides, mises à jour, licences et code source</string>
-    <string name="settings_run_check">Vérifier la confidentialité</string>
     <string name="share_flow_guest">Appareil invité</string>
     <string name="share_flow_exit">Sortie</string>
     <string name="share_copied">Copié</string>

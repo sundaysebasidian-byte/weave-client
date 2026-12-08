@@ -22,6 +22,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -136,5 +138,13 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("zzz")
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        // "更多" rows push their page in; the back action returns to the main list.
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-category-connection-advanced"))
+        compose.onNodeWithTag("settings-category-connection-advanced").performClick()
+        compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
+        capture("settings-category-dark")
+        compose.onNodeWithTag("settings-category-back").performClick()
+        compose.onNodeWithTag("settings-category-connection-advanced").assertExists()
     }
 }

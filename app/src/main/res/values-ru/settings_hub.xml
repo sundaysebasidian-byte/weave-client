@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">Порядок правил, шаблоны, наборы правил, группы и пакеты политик</string>
     <string name="settings_cat_diagnostics">Активные соединения, журналы ядра, восстановление и автоматизация</string>
     <string name="settings_cat_about">Руководства, обновления, лицензии и исходный код</string>
-    <string name="settings_run_check">Проверка приватности</string>
     <string name="share_flow_guest">Гостевое устройство</string>
     <string name="share_flow_exit">Выход</string>
     <string name="share_copied">Скопировано</string>
