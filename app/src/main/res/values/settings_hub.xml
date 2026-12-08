@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">Rule order, presets, rule sets, groups and policy packs</string>
     <string name="settings_cat_diagnostics">Live connections, core logs, recovery and automation</string>
     <string name="settings_cat_about">Guides, updates, licences and source code</string>
-    <string name="settings_run_check">Privacy check</string>
     <string name="share_flow_guest">Guest device</string>
     <string name="share_flow_exit">Exit</string>
     <string name="share_copied">Copied</string>

@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">ルール順序、プリセット、ルールセット、グループ、ポリシーパック</string>
     <string name="settings_cat_diagnostics">ライブ接続、コアログ、復旧、自動化</string>
     <string name="settings_cat_about">ガイド、アップデート、ライセンス、ソースコード</string>
-    <string name="settings_run_check">プライバシー確認</string>
     <string name="share_flow_guest">受信デバイス</string>
     <string name="share_flow_exit">出口</string>
     <string name="share_copied">コピーしました</string>

@@ -7,7 +7,6 @@ import io.weave.client.R
 
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalFocusManager
@@ -21,6 +20,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +76,6 @@ import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,11 +129,11 @@ import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -264,12 +264,12 @@ internal fun SettingsScreen(
             ),
         )
     }
-    // The overview tiles open these four directly; the rows appear only in search results.
+    // The four settings people change most, first on the page, each showing its current value.
     val dnsSection = remember(preferences.dnsProfile, preferences.automaticStrategy, preferences.lanSharing, preferences.subscriptionAutoUpdateHours) {
         SettingsSection(
             key = "dns-connection",
             title = "DNS 与连接",
-            searchOnly = true,
+            matchGroupTitle = false,
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Dns,
@@ -480,13 +480,12 @@ internal fun SettingsScreen(
         lazy(LazyThreadSafetyMode.NONE) { sections.map { SettingsSearchIndex.of(it, language, releasedCopy, stagedCopy) } }
     }
     // While searching, every group shows only its matching rows, and category pages open flat so
-    // a match is never hidden behind a tile. Skip synthetic group-title matching on `searchOnly`
-    // buckets so searching "DNS" does not surface unrelated tiles like Weave Share or Auto-update.
+    // a match is never hidden behind a row that opens a page.
     val shown = remember(sections, searchTerm, searchIndex) {
         if (searchTerm.isNotEmpty()) {
             searchIndex.value.mapNotNull { it.filter(searchTerm) }
         } else {
-            sections.filter { it.icon == null && !it.searchOnly }
+            sections.filter { it.icon == null }
         }
     }
     // Only a single in-app destination may open from the keyboard search action.
@@ -514,11 +513,9 @@ internal fun SettingsScreen(
         }
     }
 
-    // Separate scroll states keep the main Settings scroll offset intact when drilling into
-    // a category page under "更多" and returning, while every newly opened category starts at top.
+    // The main page keeps its scroll offset while a category page is open; every newly opened
+    // category page starts at its top.
     val mainListState = rememberSmoothLazyListState()
-    val categoryListState = key(category?.key) { rememberSmoothLazyListState() }
-    val activeListState = if (category != null) categoryListState else mainListState
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
     LaunchedEffect(reselectRevision) {
         if (reselectRevision != handledReselect) {
@@ -535,116 +532,115 @@ internal fun SettingsScreen(
             if (scrolling) focusManager.clearFocus()
         }
     }
-    LazyColumn(
-        state = activeListState,
-        modifier = Modifier
-            .weaveScrollRefreshRate(activeListState)
-            .weaveCompactTitle(category?.title ?: "设置", activeListState)
-            .testTag("settings-list")
-            .fillMaxSize()
-            .padding(bottom = contentPadding.calculateBottomPadding()),
-        contentPadding = PaddingValues(
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.screenTop,
-            bottom = 24.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
-    ) {
-        if (category != null) {
-            entranceItem("settings", "category-${category.key}", 0, contentType = "settings-category-header") {
-                SettingsCategoryHeader(category) { openCategory = null }
-            }
-            entranceItem("settings", "category-${category.key}-rows", 1, contentType = "settings-group") {
-                SettingsGroup { SettingEntries(category.entries) }
-            }
-            return@LazyColumn
-        }
-        entranceItem("settings", "header", 0, contentType = "settings-header") {
-            Column(modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 12.dp)) {
-                Text(
-                    "设置",
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
-                        .semantics { heading() },
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    val listPadding = PaddingValues(
+        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.screenTop,
+        bottom = 24.dp,
+    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // A category page pushes in from the trailing edge and slides back out the way it came, like
+    // a page in a navigation stack, instead of the list swapping its rows in place.
+    androidx.compose.animation.AnimatedContent(
+        targetState = category?.key,
+        transitionSpec = {
+            val forward = targetState != null
+            val sign = (if (forward) 1 else -1) * (if (rtl) -1 else 1)
+            val slide = tween<androidx.compose.ui.unit.IntOffset>(WeaveMotion.EMPHASIZED_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            (
+                androidx.compose.animation.slideInHorizontally(slide) { width -> sign * width / 4 } +
+                    androidx.compose.animation.fadeIn(tween(WeaveMotion.STANDARD_MS, delayMillis = 40))
+                ) togetherWith (
+                androidx.compose.animation.slideOutHorizontally(slide) { width -> -sign * width / 6 } +
+                    androidx.compose.animation.fadeOut(tween(WeaveMotion.QUICK_MS))
                 )
-                Spacer(Modifier.height(16.dp))
-                SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
-            }
-        }
-        if (!searching) {
-            entranceItem("settings", "overview", 1, contentType = "settings-overview") {
-                val quickTiles = remember(
-                    preferences.dnsProfile,
-                    preferences.automaticStrategy,
-                    preferences.lanSharing,
-                    preferences.subscriptionAutoUpdateHours,
-                    copy,
-                ) {
-                    listOf(
-                        SettingsQuickTile(Icons.Rounded.Dns, "DNS", copy(preferences.dnsProfile.label), active = true) {
-                            showDnsSettings = true
-                        },
-                        SettingsQuickTile(Icons.Rounded.Speed, copy("自动节点策略"), copy(preferences.automaticStrategy.label), active = true) {
-                            showAutomaticStrategy = true
-                        },
-                        SettingsQuickTile(
-                            Icons.Rounded.Wifi, "Weave Share", copy(if (preferences.lanSharing) "已开启" else "未开启"),
-                            active = preferences.lanSharing,
-                        ) { showLanProxy = true },
-                        SettingsQuickTile(
-                            Icons.Rounded.Sync,
-                            copy("自动更新订阅"),
-                            copy(
-                                if (preferences.subscriptionAutoUpdateHours == 0) "未开启"
-                                else "每 ${preferences.subscriptionAutoUpdateHours} 小时",
-                            ),
-                            active = preferences.subscriptionAutoUpdateHours != 0,
-                        ) { showAutoUpdate = true },
-                    )
+        },
+        contentKey = { it },
+        label = "settings-page",
+    ) { pageKey ->
+        val page = categories.firstOrNull { it.key == pageKey }
+        if (page != null) {
+            val pageState = rememberSmoothLazyListState()
+            LazyColumn(
+                state = pageState,
+                modifier = Modifier
+                    .weaveScrollRefreshRate(pageState)
+                    .weaveCompactTitle(page.title, pageState)
+                    .testTag("settings-list")
+                    .fillMaxSize()
+                    .padding(bottom = bottomPadding),
+                contentPadding = listPadding,
+                verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
+            ) {
+                item(key = "category-${page.key}", contentType = "settings-category-header") {
+                    SettingsCategoryHeader(page) { openCategory = null }
                 }
-                SettingsOverviewCard(
-                    tiles = quickTiles,
-                    onOpenGuide = { showGuide = true },
-                    onOpenPrivacy = onOpenPrivacyObservatory,
-                )
-            }
-        }
-        shown.forEachIndexed { index, section ->
-            entranceItem("settings", section.key, index + 2, contentType = "settings-group") {
-                SettingsGroup(title = section.title) {
-                    // A tapped result closes the keyboard first, so the dialog it opens is not
-                    // squeezed above the keyboard and the keyboard does not pop back afterwards.
-                    SettingEntries(
-                        section.entries,
-                        forceShowToggleSubtitles = searching,
-                        beforeAction = if (searching) clearSearchFocus else null,
-                    )
+                item(key = "category-${page.key}-rows", contentType = "settings-group") {
+                    SettingsGroup { SettingEntries(page.entries) }
                 }
             }
+            return@AnimatedContent
         }
-        if (!searching) {
-            entranceItem("settings", "categories", shown.size + 2, contentType = "settings-categories") {
-                SettingsCategoryGrid(categories) { openCategory = it }
+        LazyColumn(
+            state = mainListState,
+            modifier = Modifier
+                .weaveScrollRefreshRate(mainListState)
+                .weaveCompactTitle("设置", mainListState)
+                .testTag("settings-list")
+                .fillMaxSize()
+                .padding(bottom = bottomPadding),
+            contentPadding = listPadding,
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
+        ) {
+            entranceItem("settings", "header", 0, contentType = "settings-header") {
+                Column(modifier = Modifier.padding(top = WeaveUiTokens.headerActionSize + 12.dp)) {
+                    Text(
+                        "设置",
+                        style = MaterialTheme.typography.displaySmall,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
+                            .semantics { heading() },
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
+                }
             }
-            // Only while there is something to do: with notifications on, the card was a line of
-            // status text with no action at the end of the page.
-            if (!notificationsEnabled) {
-                entranceItem("settings", "notifications", shown.size + 3, contentType = "settings-notifications") {
-                    Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-                        NotificationStatusCard(notificationsEnabled, onRequestNotifications)
+            shown.forEachIndexed { index, section ->
+                entranceItem("settings", section.key, index + 1, contentType = "settings-group") {
+                    SettingsGroup(title = section.title) {
+                        // A tapped result closes the keyboard first, so the dialog it opens is not
+                        // squeezed above the keyboard and the keyboard does not pop back afterwards.
+                        SettingEntries(
+                            section.entries,
+                            forceShowToggleSubtitles = searching,
+                            beforeAction = if (searching) clearSearchFocus else null,
+                        )
                     }
                 }
             }
-        }
-        if (shown.isEmpty()) {
-            item(key = "no-match", contentType = "settings-no-match") {
-                WeaveStateBlock(
-                    title = "没有匹配的设置",
-                    modifier = Modifier.testTag("settings-no-match").semantics { liveRegion = LiveRegionMode.Polite },
-                    actionLabel = "清除搜索",
-                    onAction = { query = "" },
-                )
+            if (!searching) {
+                entranceItem("settings", "categories", shown.size + 1, contentType = "settings-categories") {
+                    SettingsCategoryList(categories) { openCategory = it }
+                }
+                // Only while there is something to do: with notifications on, the card was a line of
+                // status text with no action at the end of the page.
+                if (!notificationsEnabled) {
+                    entranceItem("settings", "notifications", shown.size + 2, contentType = "settings-notifications") {
+                        Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                            NotificationStatusCard(notificationsEnabled, onRequestNotifications)
+                        }
+                    }
+                }
+            }
+            if (shown.isEmpty()) {
+                item(key = "no-match", contentType = "settings-no-match") {
+                    WeaveStateBlock(
+                        title = "没有匹配的设置",
+                        modifier = Modifier.testTag("settings-no-match").semantics { liveRegion = LiveRegionMode.Polite },
+                        actionLabel = "清除搜索",
+                        onAction = { query = "" },
+                    )
+                }
             }
         }
     }
@@ -997,7 +993,7 @@ private class SettingsSearchIndex(
             staged: StagedComposeLocale?,
         ): SettingsSearchIndex {
             fun terms(source: String) = settingsCopyTerms(source, language, released, staged)
-            val groupTerms = if (section.searchOnly) emptyList() else terms(section.title) + listOfNotNull(section.summary)
+            val groupTerms = if (section.matchGroupTitle) terms(section.title) + listOfNotNull(section.summary) else emptyList()
             val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(::terms) + entry.keywords }
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }
@@ -1064,8 +1060,11 @@ private data class SettingsSection(
     /** Already-localized one-line description of the category page. */
     val summary: String? = null,
     val activeTitles: List<String> = emptyList(),
-    /** Rows reachable elsewhere on the page (the overview tiles); listed only in search results. */
-    val searchOnly: Boolean = false,
+    /**
+     * Whether a search for the group's own title lists every row. Off for "DNS 与连接", so
+     * searching "DNS" does not also bring up Weave Share or subscription updates.
+     */
+    val matchGroupTitle: Boolean = true,
 )
 
 @Composable
@@ -1076,7 +1075,7 @@ private fun ColumnScope.SettingEntries(
     beforeAction: (() -> Unit)? = null,
 ) {
     entries.forEachIndexed { index, entry ->
-        if (index > 0) WeaveDivider()
+        if (index > 0) SettingsRowDivider()
         when (entry) {
             is LinkEntry -> LinkSetting(
                 entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle,
@@ -1137,10 +1136,10 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
             Row(
                 modifier = Modifier
                     .height(WeaveUiTokens.minTouchTarget)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(CircleShape)
                     .background(container)
-                    .border(1.dp, edge, RoundedCornerShape(14.dp))
-                    .padding(start = 14.dp, end = 4.dp),
+                    .border(1.dp, edge, CircleShape)
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -1191,8 +1190,8 @@ private fun ThemeSetting(entry: ThemeEntry) {
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(scrollState)
-                // 48dp targets around the 42dp swatches; offsets keep the circles aligned with the title.
-                .padding(start = WeaveUiTokens.rowHorizontal + 41.dp, end = WeaveUiTokens.rowHorizontal, bottom = 11.dp)
+                // 48dp targets around 34dp circles; the first circle's edge lines up with the title.
+                .padding(start = WeaveUiTokens.rowHorizontal + SettingsRowIconBox + SettingsRowIconGap - 7.dp, end = WeaveUiTokens.rowHorizontal, bottom = 11.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1254,7 +1253,7 @@ private fun ThemeSetting(entry: ThemeEntry) {
 /** Paper and ink of each palette, the two colors its swatch splits between. */
 private fun swatchPair(palette: WeavePalette): Pair<Color, Color> = when (palette) {
     WeavePalette.MINIMAL_LIGHT -> Color(0xFFF4F6F8) to Color(0xFF2F4858)
-    WeavePalette.MINIMAL_DARK -> Color(0xFF0B0E13) to Color(0xFFC5DCEB)
+    WeavePalette.MINIMAL_DARK -> Color(0xFF0C0D10) to Color(0xFFBFD4EA)
     WeavePalette.MINIMAL_WHITE_GREEN -> Color.White to Color(0xFF2C6E16)
     WeavePalette.MINIMAL_PAPER -> Color.White to Color(0xFF171717)
     WeavePalette.IMPRESSION_SUNRISE -> Color(0xFFF2ECE2) to Color(0xFFDF9A7D)
@@ -1281,12 +1280,12 @@ private fun SettingsGroup(
     }
 }
 
-/** The top of a category page: a back action, the category name and what it holds. */
+/** The top of a category page: a back action over the page name, nothing else. */
 @Composable
 private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit) {
     Column(
         modifier = Modifier.padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         IconButton(
             onClick = onBack,
@@ -1301,243 +1300,97 @@ private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit)
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Row(
-            modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                section.title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            WeaveCountBadge(section.entries.size.toString(), translate = false)
-        }
-        section.summary?.let { summary ->
-            Text(
-                summary,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                translate = false,
-                modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
-            )
-        }
+        Text(
+            section.title,
+            style = MaterialTheme.typography.displaySmall,
+            maxLines = 2,
+            modifier = Modifier
+                .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
+                .semantics { heading() },
+        )
     }
 }
 
-/** The "更多" tiles: two per row, one at large font scales. */
+/**
+ * "更多" as one list: each row opens its category page. A dot marks a page with a switch turned
+ * on, and the switches it means are read out to TalkBack.
+ */
 @Composable
-private fun SettingsCategoryGrid(categories: List<SettingsSection>, onOpen: (String) -> Unit) {
+private fun SettingsCategoryList(categories: List<SettingsSection>, onOpen: (String) -> Unit) {
     if (categories.isEmpty()) return
-    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WeaveSectionHeading("更多")
-        Column(
-            modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            categories.chunked(columns).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    row.forEach { section ->
-                        SettingsCategoryTile(section, Modifier.weight(1f).fillMaxHeight()) { onOpen(section.key) }
-                    }
-                    if (row.size < columns) Spacer(Modifier.weight(1f))
-                }
-            }
+    SettingsGroup(title = "更多") {
+        categories.forEachIndexed { index, section ->
+            if (index > 0) SettingsRowDivider()
+            SettingsCategoryRow(section) { onOpen(section.key) }
         }
     }
 }
 
 @Composable
-private fun SettingsCategoryTile(section: SettingsSection, modifier: Modifier, onClick: () -> Unit) {
+private fun SettingsCategoryRow(section: SettingsSection, onClick: () -> Unit) {
     val copy = rememberAppOwnedCopy()
     val icon = section.icon ?: return
-    LiquidGlassPanel(
-        modifier = modifier.testTag("settings-category-${section.key}"),
-        shape = RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
-        onClick = onClick,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingRowIcon(icon)
-                Spacer(Modifier.weight(1f))
-                WeaveCountBadge(section.entries.size.toString(), active = section.activeTitles.isNotEmpty(), translate = false)
-            }
-            Text(section.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            // What is inside, drawn as the rows' own icons rather than a paragraph of small text.
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                section.entries.mapNotNull { it.rowIcon }.distinct().take(4).forEach { rowIcon ->
-                    Icon(
-                        rowIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            if (section.activeTitles.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = section.activeTitles.joinToString(" · ", transform = copy),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        translate = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** One tappable fact on the overview card: what is set now, and a tap opens its setting. */
-private class SettingsQuickTile(
-    val icon: ImageVector,
-    /** Already-localized label. */
-    val label: String,
-    /** Already-localized current value. */
-    val value: String,
-    val active: Boolean,
-    val onClick: () -> Unit,
-)
-
-/** What is set up right now as four tappable tiles, plus the privacy check and the guide. */
-@Composable
-private fun SettingsOverviewCard(
-    tiles: List<SettingsQuickTile>,
-    onOpenGuide: () -> Unit,
-    onOpenPrivacy: () -> Unit,
-) {
-    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
-    LiquidGlassPanel(
-        modifier = Modifier
-            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .fillMaxWidth()
-            .testTag("settings-overview"),
-        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            tiles.chunked(columns).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    row.forEach { tile -> SettingsQuickTileView(tile, Modifier.weight(1f).fillMaxHeight()) }
-                    if (row.size < columns) Spacer(Modifier.weight(1f))
-                }
-            }
-            val stackActions = LocalDensity.current.fontScale >= 1.5f
-            if (stackActions) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onOpenPrivacy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
-                    ) {
-                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = onOpenGuide,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = onOpenPrivacy,
-                        modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("settings-run-check"),
-                    ) {
-                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_run_check), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = onOpenGuide,
-                        modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget),
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.usage_guide), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsQuickTileView(tile: SettingsQuickTile, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val ink = if (tile.active) scheme.primary else scheme.onSurfaceVariant
     val interaction = remember { MutableInteractionSource() }
-    androidx.compose.material3.Surface(
-        onClick = tile.onClick,
-        interactionSource = interaction,
-        modifier = modifier
-            .pressScale(interaction)
-            .heightIn(min = 72.dp)
-            .semantics(mergeDescendants = true) {}
-            .testTag("settings-quick-${tile.icon.name}"),
-        color = scheme.surfaceVariant.copy(alpha = if (tile.active) 0.55f else 0.32f),
-        shape = RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(28.dp).clip(CircleShape).background(ink.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(tile.icon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    tile.label,
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    translate = false,
-                )
-            }
-            Text(
-                tile.value,
-                color = if (tile.active) scheme.onSurface else scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                translate = false,
+    val active = section.activeTitles.isNotEmpty()
+    val activeDescription = remember(section.activeTitles, copy) {
+        section.activeTitles.joinToString(" · ", transform = copy)
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .pressScale(interaction, pressedScale = 0.985f)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
             )
+            .semantics { if (active) stateDescription = activeDescription }
+            .testTag("settings-category-${section.key}")
+            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingRowIcon(icon)
+        Spacer(Modifier.width(SettingsRowIconGap))
+        Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, modifier = Modifier.weight(1f))
+        if (active) {
+            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Spacer(Modifier.width(8.dp))
         }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { scaleX = if (rtl) -1f else 1f },
+        )
     }
 }
 
+/** Rows' leading icons share one column; dividers start where the row text starts. */
+private val SettingsRowIconBox = 24.dp
+private val SettingsRowIconGap = 14.dp
+
+@Composable
+private fun SettingsRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + SettingsRowIconBox + SettingsRowIconGap),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+/** A plain line icon, like the leading glyphs of a phone's own settings list. */
 @Composable
 private fun SettingRowIcon(icon: ImageVector) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+    Box(modifier = Modifier.size(SettingsRowIconBox), contentAlignment = Alignment.Center) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -1573,7 +1426,7 @@ internal fun LinkSetting(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingRowIcon(icon)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(SettingsRowIconGap))
         if (subtitle == null) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         } else {
@@ -1618,7 +1471,7 @@ internal fun LinkSetting(
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
         }
@@ -1653,7 +1506,7 @@ private fun ToggleSetting(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingRowIcon(icon)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(SettingsRowIconGap))
         Column(modifier = Modifier.weight(1f).animateContentSize(WeaveMotion.quick())) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if ((checked || forceShowSubtitle) && subtitle != null) {
@@ -1825,7 +1678,7 @@ private fun PaletteSwatch(palette: WeavePalette) {
 private val PaletteSwatchColors: Map<WeavePalette, List<Color>> = mapOf(
     WeavePalette.MINIMAL_PAPER to listOf(Color(0xFF171717), Color(0xFFF0F0F0), Color.White),
     WeavePalette.MINIMAL_LIGHT to listOf(Color(0xFF1D252D), Color(0xFFDCE7EE), Color(0xFFF4F6F8)),
-    WeavePalette.MINIMAL_DARK to listOf(Color(0xFFF1F3F6), Color(0xFFC5DCEB), Color(0xFF0B0E13)),
+    WeavePalette.MINIMAL_DARK to listOf(Color(0xFFECEEF1), Color(0xFFBFD4EA), Color(0xFF0C0D10)),
     WeavePalette.MINIMAL_WHITE_GREEN to listOf(Color(0xFF151813), Color(0xFF2C6E16), Color.White),
     WeavePalette.IMPRESSION_SUNRISE to listOf(Color(0xFF3E5875), Color(0xFFA0BAB1), Color(0xFFDF9A7D)),
     WeavePalette.WATER_LILIES to listOf(Color(0xFF405D6B), Color(0xFF97BDB5), Color(0xFFAAA1C3)),

@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">नियम क्रम, प्रीसेट, नियम सेट, समूह और नीति पैक</string>
     <string name="settings_cat_diagnostics">लाइव कनेक्शन, कोर लॉग, रिकवरी और ऑटोमेशन</string>
     <string name="settings_cat_about">गाइड, अपडेट, लाइसेंस और सोर्स कोड</string>
-    <string name="settings_run_check">गोपनीयता जाँच</string>
     <string name="share_flow_guest">अतिथि डिवाइस</string>
     <string name="share_flow_exit">निकास</string>
     <string name="share_copied">कॉपी किया गया</string>

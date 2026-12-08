@@ -41,10 +41,12 @@ private fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens =
         coral = Color(0xFF9B6254), canvas = Color(0xFFF4F6F8), paper = Color(0xFFFBFCFD),
         muted = Color(0xFF5D6873), good = Color(0xFF3D6F63),
     )
+    // Graphite rather than navy: a near-neutral canvas, cards that lift by lightness alone and one
+    // soft blue for controls, so the page reads as layered glass instead of a blue-grey wash.
     WeavePalette.MINIMAL_DARK -> PaletteTokens(
-        ink = Color(0xFFF1F3F6), accent = Color(0xFFC5DCEB), lavender = Color(0xFF283440),
-        coral = Color(0xFFDFAFA6), canvas = Color(0xFF0B0E13), paper = Color(0xFF171C23),
-        muted = Color(0xFFADB6C2), good = Color(0xFF8CCCB3),
+        ink = Color(0xFFECEEF1), accent = Color(0xFFBFD4EA), lavender = Color(0xFF262A31),
+        coral = Color(0xFFE6B2A8), canvas = Color(0xFF0C0D10), paper = Color(0xFF17181C),
+        muted = Color(0xFFA3A9B3), good = Color(0xFF8FD0B7),
     )
     WeavePalette.MINIMAL_WHITE_GREEN -> PaletteTokens(
         ink = Color(0xFF151813), accent = Color(0xFF2C6E16), lavender = Color(0xFFEAF2E6),
@@ -136,15 +138,16 @@ private fun materialColors(
         error = Color(0xFFBA1A1A),
     )
 } else if (dark && minimalDark) {
-    // A neutral near-black canvas with distinct, low-chroma layers, not a green-tinted wash.
+    // Four steps of graphite (canvas, card, raised fill, selected fill) carry the hierarchy; the
+    // containers keep only a trace of blue or green, so selections look lifted, not painted.
     darkColorScheme(
         primary = tokens.accent,
         onPrimary = tokens.canvas,
-        primaryContainer = Color(0xFF273746),
+        primaryContainer = Color(0xFF262C35),
         onPrimaryContainer = tokens.ink,
         secondary = tokens.good,
         onSecondary = tokens.canvas,
-        secondaryContainer = Color(0xFF233832),
+        secondaryContainer = Color(0xFF1F2C28),
         onSecondaryContainer = tokens.ink,
         tertiary = tokens.coral,
         onTertiary = tokens.canvas,
@@ -152,11 +155,26 @@ private fun materialColors(
         onBackground = tokens.ink,
         surface = tokens.paper,
         onSurface = tokens.ink,
-        surfaceVariant = Color(0xFF232A34),
+        surfaceVariant = Color(0xFF212328),
         onSurfaceVariant = tokens.muted,
-        outline = Color(0xFF626D7B),
-        outlineVariant = Color(0xFF333C48),
-        error = Color(0xFFFFB4AB),
+        outline = Color(0xFF5D626B),
+        outlineVariant = Color(0xFF2B2D33),
+        inverseSurface = Color(0xFFE6E8EB),
+        inverseOnSurface = Color(0xFF17181C),
+        inversePrimary = Color(0xFF3B5672),
+        surfaceTint = tokens.accent,
+        scrim = Color.Black,
+        // Menus, sheets and cards from Material fall back to these; left unset they would take the
+        // library's violet-grey defaults and stand out from every Weave surface.
+        surfaceDim = tokens.canvas,
+        surfaceBright = Color(0xFF2A2C31),
+        surfaceContainerLowest = Color(0xFF08090B),
+        surfaceContainerLow = Color(0xFF131417),
+        surfaceContainer = Color(0xFF1A1B1F),
+        surfaceContainerHigh = Color(0xFF1F2125),
+        surfaceContainerHighest = Color(0xFF26282D),
+        error = Color(0xFFF2B8B0),
+        onError = Color(0xFF3A1410),
     )
 } else if (!dark && minimalWhiteGreen) {
     lightColorScheme(

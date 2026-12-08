@@ -43,7 +43,13 @@ internal fun MonetAtmosphere(
         // Minimal canvases stay neutral; green belongs to actions, not the backdrop. A faint fall of
         // light from the top and a cool bloom in the corner give the page depth without a tint.
         val surface = MaterialTheme.colorScheme.surface
-        val cool = MaterialTheme.colorScheme.primaryContainer
+        // On the graphite dark canvas a container-colored bloom reads as a muddy blue patch; a
+        // trace of the control blue gives the same depth as cool light instead.
+        val cool = if (palette == WeavePalette.MINIMAL_DARK) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        }
         Spacer(
             modifier = modifier
                 .background(background)
@@ -213,10 +219,12 @@ internal fun LiquidGlassPanel(
         if (minimal) {
             Brush.linearGradient(
                 colors = if (dark) {
+                    // Only the graphite dark palette reaches here: a soft lift at the top-left
+                    // corner settling just below the card color reads as frosted glass.
                     listOf(
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.035f),
+                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.05f),
                         surface,
-                        androidx.compose.ui.graphics.lerp(surface, Color.Black, 0.06f),
+                        androidx.compose.ui.graphics.lerp(surface, Color.Black, 0.10f),
                     )
                 } else if (minimalWhiteGreen) {
                     listOf(
@@ -255,7 +263,11 @@ internal fun LiquidGlassPanel(
             )
         }
     }
-    val edge = if (minimal) {
+    val minimalDark = palette == WeavePalette.MINIMAL_DARK
+    val edge = if (minimalDark) {
+        // A faint white hairline separates graphite cards cleanly; the grey outline looked dusty.
+        Color.White.copy(alpha = 0.075f)
+    } else if (minimal) {
         // Use the theme's neutral outline instead of a bright white stroke. It is more legible
         // on the white/green canvas and avoids the "dirty white + grey" look on adjacent cards.
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.58f else 0.42f)
@@ -301,9 +313,9 @@ internal fun LiquidGlassPanel(
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx())
                 val rim = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (dark) 0.20f else 0.78f),
+                        Color.White.copy(alpha = if (minimalDark) 0.11f else if (dark) 0.20f else 0.78f),
                         Color.White.copy(alpha = 0.025f),
-                        edge.copy(alpha = if (dark) 0.15f else 0.30f),
+                        edge.copy(alpha = if (minimalDark) 0.03f else if (dark) 0.15f else 0.30f),
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height),

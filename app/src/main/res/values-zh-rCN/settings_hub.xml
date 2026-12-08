@@ -3,7 +3,6 @@
     <string name="settings_cat_routing">规则顺序、路由方案、规则集、策略组与策略包</string>
     <string name="settings_cat_diagnostics">实时连接、内核日志、恢复与自动化</string>
     <string name="settings_cat_about">指南、更新、许可与源码</string>
-    <string name="settings_run_check">隐私检测</string>
     <string name="share_flow_guest">接收设备</string>
     <string name="share_flow_exit">出口</string>
     <string name="share_copied">已复制</string>
