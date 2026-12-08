@@ -457,7 +457,7 @@ internal fun SettingsScreen(
                     "开源许可与第三方组件",
                     "Weave ${BuildConfig.VERSION_NAME}",
                     translateSubtitle = false,
-                    keywords = listOf("版本", "许可证", "版本號", "許可證", "Mihomo", "GPL", "license", "version", "open-source"),
+                    keywords = openSourceDetailsSearchAliases,
                 ) { showOpenSourceDetails = true },
                 LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
                 LinkEntry(

@@ -9,6 +9,10 @@ import java.util.concurrent.ConcurrentHashMap
 /** The UI language is app-local and does not change the device-wide locale. */
 val LocalWeaveLanguage = staticCompositionLocalOf { WeaveLanguage.SIMPLIFIED_CHINESE }
 
+/** Search-only aliases, matched verbatim in any UI language and never displayed. */
+internal val openSourceDetailsSearchAliases =
+    listOf("版本", "许可证", "版本號", "許可證", "Mihomo", "GPL", "license", "version", "open-source")
+
 /** Supplied only by an isolated locale preview at present; no settings picker is wired to it. */
 internal val LocalStagedWeaveLocale = staticCompositionLocalOf<StagedComposeLocale?> { null }
 
