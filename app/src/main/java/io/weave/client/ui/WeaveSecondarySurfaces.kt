@@ -37,14 +37,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -275,6 +281,7 @@ internal fun WeaveSegmentedTabs(
     val segment = RoundedCornerShape(14.dp)
     // Graphite: the chosen segment is a raised key sitting in a recessed track.
     val graphite = isGraphite()
+    val outline = MaterialTheme.colorScheme.primary.copy(alpha = Graphite.stateOutlineAlpha)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -292,6 +299,7 @@ internal fun WeaveSegmentedTabs(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            var keyboardFocused by remember { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -300,13 +308,33 @@ internal fun WeaveSegmentedTabs(
                     .then(
                         when {
                             selected && graphite -> Modifier.graphiteRaised(segment)
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = Graphite.stateOutlineAlpha), segment)
+                                .border(1.dp, outline, segment)
                             selected -> Modifier
                                 .clip(segment)
                                 .background(MaterialTheme.colorScheme.surface)
                                 .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment)
                             else -> Modifier.clip(segment)
                         },
+                    )
+                    .then(
+                        if (!graphite) Modifier else Modifier
+                            .onFocusChanged { keyboardFocused = it.isFocused }
+                            .drawWithContent {
+                                drawContent()
+                                if (enabled && keyboardFocused) {
+                                    // Inset focus stays distinct from the selection's outer border.
+                                    val inset = 4.dp.toPx()
+                                    if (size.minDimension > 2 * inset) {
+                                        drawRoundRect(
+                                            color = outline,
+                                            topLeft = Offset(inset, inset),
+                                            size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                                            cornerRadius = CornerRadius(10.dp.toPx()),
+                                            style = Stroke(width = 2.dp.toPx()),
+                                        )
+                                    }
+                                }
+                            },
                     )
                     .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
                     .then(testTags.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier)
