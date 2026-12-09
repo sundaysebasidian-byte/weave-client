@@ -252,6 +252,9 @@ internal fun WeaveSwitch(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // Graphite: a pearl track with a dark thumb when on, a recessed track with a soft grey thumb
+    // when off, and no outline either way.
+    val graphite = isGraphite()
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -267,9 +270,9 @@ internal fun WeaveSwitch(
             checkedTrackColor = scheme.primary,
             checkedIconColor = scheme.primary,
             checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = scheme.outline.copy(alpha = 0.9f),
-            uncheckedTrackColor = scheme.surfaceVariant,
-            uncheckedBorderColor = scheme.outline.copy(alpha = 0.28f),
+            uncheckedThumbColor = if (graphite) Graphite.thumbOff else scheme.outline.copy(alpha = 0.9f),
+            uncheckedTrackColor = if (graphite) Graphite.sunken else scheme.surfaceVariant,
+            uncheckedBorderColor = if (graphite) Color.White.copy(alpha = 0.07f) else scheme.outline.copy(alpha = 0.28f),
         ),
     )
 }
@@ -279,12 +282,15 @@ internal fun WeaveSwitch(
 internal fun WeaveSnackbarHost(state: androidx.compose.material3.SnackbarHostState) {
     val scheme = MaterialTheme.colorScheme
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    // A pearl glow under a light capsule reads as neon on graphite; a plain deep shadow does not.
+    val glow = if (isGraphite()) Color.Black else scheme.primary
+    val glowAlpha = if (isGraphite()) 0.6f else 0.18f
     androidx.compose.material3.SnackbarHost(state) { data ->
         androidx.compose.material3.Snackbar(
             snackbarData = data,
             modifier = Modifier
                 .padding(horizontal = 18.dp, vertical = 6.dp)
-                .shadow(14.dp, shape, ambientColor = scheme.primary.copy(alpha = 0.18f), spotColor = scheme.primary.copy(alpha = 0.24f)),
+                .shadow(14.dp, shape, ambientColor = glow.copy(alpha = glowAlpha), spotColor = glow.copy(alpha = glowAlpha + 0.06f)),
             shape = shape,
             containerColor = scheme.inverseSurface,
             contentColor = scheme.inverseOnSurface,

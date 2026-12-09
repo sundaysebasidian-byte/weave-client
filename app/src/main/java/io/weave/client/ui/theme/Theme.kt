@@ -41,10 +41,10 @@ private fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens =
         coral = Color(0xFF9B6254), canvas = Color(0xFFF4F6F8), paper = Color(0xFFFBFCFD),
         muted = Color(0xFF5D6873), good = Color(0xFF3D6F63),
     )
-    // Graphite rather than navy: a near-neutral canvas, cards that lift by lightness alone and one
-    // soft blue for controls, so the page reads as layered glass instead of a blue-grey wash.
+    // Graphite and pearl: a near-neutral canvas, cards that lift by lightness alone and controls in
+    // a cool pearl, so colour is left to state (green for verified, coral for caution).
     WeavePalette.MINIMAL_DARK -> PaletteTokens(
-        ink = Color(0xFFECEEF1), accent = Color(0xFFBFD4EA), lavender = Color(0xFF262A31),
+        ink = Color(0xFFECEEF1), accent = Color(0xFFE4E8ED), lavender = Color(0xFF262A31),
         coral = Color(0xFFE6B2A8), canvas = Color(0xFF0C0D10), paper = Color(0xFF17181C),
         muted = Color(0xFFA3A9B3), good = Color(0xFF8FD0B7),
     )
@@ -139,15 +139,15 @@ private fun materialColors(
     )
 } else if (dark && minimalDark) {
     // Four steps of graphite (canvas, card, raised fill, selected fill) carry the hierarchy; the
-    // containers keep only a trace of blue or green, so selections look lifted, not painted.
+    // containers are neutral, so a selection looks lifted, not painted, and pearl marks controls.
     darkColorScheme(
         primary = tokens.accent,
         onPrimary = tokens.canvas,
-        primaryContainer = Color(0xFF262C35),
+        primaryContainer = Color(0xFF2A2D33),
         onPrimaryContainer = tokens.ink,
         secondary = tokens.good,
         onSecondary = tokens.canvas,
-        secondaryContainer = Color(0xFF1F2C28),
+        secondaryContainer = Color(0xFF272A2F),
         onSecondaryContainer = tokens.ink,
         tertiary = tokens.coral,
         onTertiary = tokens.canvas,
@@ -157,11 +157,12 @@ private fun materialColors(
         onSurface = tokens.ink,
         surfaceVariant = Color(0xFF212328),
         onSurfaceVariant = tokens.muted,
-        outline = Color(0xFF5D626B),
+        // Field and button outlines stay visible but recede; pearl takes over on focus.
+        outline = Color(0xFF555960),
         outlineVariant = Color(0xFF2B2D33),
         inverseSurface = Color(0xFFE6E8EB),
         inverseOnSurface = Color(0xFF17181C),
-        inversePrimary = Color(0xFF3B5672),
+        inversePrimary = Color(0xFF3E4650),
         surfaceTint = tokens.accent,
         scrim = Color.Black,
         // Menus, sheets and cards from Material fall back to these; left unset they would take the

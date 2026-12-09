@@ -84,8 +84,10 @@ internal val WeaveRowShape = RoundedCornerShape(16.dp)
 @Composable
 internal fun Modifier.weaveSelectionSurface(selected: Boolean, shape: Shape = WeaveRowShape): Modifier {
     val primary = MaterialTheme.colorScheme.primary
+    // Pearl is bright, so graphite needs less of it for the same lift.
+    val strength = if (isGraphite()) 0.065f else 0.085f
     val wash by androidx.compose.animation.animateColorAsState(
-        primary.copy(alpha = if (selected) 0.085f else 0f),
+        primary.copy(alpha = if (selected) strength else 0f),
         WeaveMotion.quick(),
         label = "selection-wash",
     )
@@ -271,12 +273,19 @@ internal fun WeaveSegmentedTabs(
 ) {
     val track = RoundedCornerShape(17.dp)
     val segment = RoundedCornerShape(14.dp)
+    // Graphite: the chosen segment is a raised key sitting in a recessed track.
+    val graphite = isGraphite()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(track)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .then(
+                if (graphite) {
+                    Modifier.graphiteSunken(track)
+                } else {
+                    Modifier.clip(track).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                },
+            )
             .padding(3.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -288,13 +297,14 @@ internal fun WeaveSegmentedTabs(
                     .weight(1f)
                     .fillMaxHeight()
                     .heightIn(min = WeaveUiTokens.minTouchTarget)
-                    .clip(segment)
-                    .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
                     .then(
-                        if (selected) {
-                            Modifier.border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment)
-                        } else {
-                            Modifier
+                        when {
+                            selected && graphite -> Modifier.graphiteRaised(segment)
+                            selected -> Modifier
+                                .clip(segment)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment)
+                            else -> Modifier.clip(segment)
                         },
                     )
                     .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })

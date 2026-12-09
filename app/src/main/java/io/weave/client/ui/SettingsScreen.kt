@@ -1184,13 +1184,14 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
         released = LocalReleasedAppCopy.current,
     )
     var focused by remember { mutableStateOf(false) }
+    val graphite = isGraphite()
     val container by androidx.compose.animation.animateColorAsState(
-        if (focused) scheme.surface else scheme.surfaceVariant,
+        if (focused) scheme.surface else if (graphite) Graphite.raised else scheme.surfaceVariant,
         WeaveMotion.quick(),
         label = "settings-search",
     )
     val edge by androidx.compose.animation.animateColorAsState(
-        if (focused) scheme.primary.copy(alpha = 0.42f) else Color.Transparent,
+        if (focused) scheme.primary.copy(alpha = if (graphite) 0.30f else 0.42f) else Color.Transparent,
         WeaveMotion.quick(),
         label = "settings-search-edge",
     )
@@ -1214,6 +1215,8 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
                     .height(WeaveUiTokens.minTouchTarget)
                     .clip(CircleShape)
                     .background(container)
+                    // Graphite keeps a lit top edge on the pill so it reads as glass, not a hole.
+                    .then(if (graphite) Modifier.border(0.5.dp, graphiteRim(top = 0.12f, bottom = 0.03f), CircleShape) else Modifier)
                     .border(1.dp, edge, CircleShape)
                     .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1329,7 +1332,7 @@ private fun ThemeSetting(entry: ThemeEntry) {
 /** Paper and ink of each palette, the two colors its swatch splits between. */
 private fun swatchPair(palette: WeavePalette): Pair<Color, Color> = when (palette) {
     WeavePalette.MINIMAL_LIGHT -> Color(0xFFF4F6F8) to Color(0xFF2F4858)
-    WeavePalette.MINIMAL_DARK -> Color(0xFF0C0D10) to Color(0xFFBFD4EA)
+    WeavePalette.MINIMAL_DARK -> Color(0xFF0C0D10) to Color(0xFFE4E8ED)
     WeavePalette.MINIMAL_WHITE_GREEN -> Color.White to Color(0xFF2C6E16)
     WeavePalette.MINIMAL_PAPER -> Color.White to Color(0xFF171717)
     WeavePalette.IMPRESSION_SUNRISE -> Color(0xFFF2ECE2) to Color(0xFFDF9A7D)
@@ -1377,6 +1380,9 @@ private fun SettingsCategoryHeader(section: SettingsSection) {
 @Composable
 private fun SettingsShortcuts(entries: List<LinkEntry>) {
     val density = LocalDensity.current
+    val graphite = isGraphite()
+    val tileShape = RoundedCornerShape(12.dp)
+    val tileColor = MaterialTheme.colorScheme.surfaceContainerHigh
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
         val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.25f) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1387,8 +1393,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>) {
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 58.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .then(if (graphite) Modifier.graphiteRaised(tileShape) else Modifier.clip(tileShape).background(tileColor))
                                 .clickable(role = Role.Button, onClick = entry.onClick)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1776,7 +1781,7 @@ private fun PaletteSwatch(palette: WeavePalette) {
 private val PaletteSwatchColors: Map<WeavePalette, List<Color>> = mapOf(
     WeavePalette.MINIMAL_PAPER to listOf(Color(0xFF171717), Color(0xFFF0F0F0), Color.White),
     WeavePalette.MINIMAL_LIGHT to listOf(Color(0xFF1D252D), Color(0xFFDCE7EE), Color(0xFFF4F6F8)),
-    WeavePalette.MINIMAL_DARK to listOf(Color(0xFFECEEF1), Color(0xFFBFD4EA), Color(0xFF0C0D10)),
+    WeavePalette.MINIMAL_DARK to listOf(Color(0xFFECEEF1), Color(0xFF3A3D44), Color(0xFF0C0D10)),
     WeavePalette.MINIMAL_WHITE_GREEN to listOf(Color(0xFF151813), Color(0xFF2C6E16), Color.White),
     WeavePalette.IMPRESSION_SUNRISE to listOf(Color(0xFF3E5875), Color(0xFFA0BAB1), Color(0xFFDF9A7D)),
     WeavePalette.WATER_LILIES to listOf(Color(0xFF405D6B), Color(0xFF97BDB5), Color(0xFFAAA1C3)),

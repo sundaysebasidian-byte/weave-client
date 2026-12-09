@@ -40,6 +40,7 @@ internal fun WeaveDialog(
     properties: DialogProperties = DialogProperties(),
 ) {
     val colors = MaterialTheme.colorScheme
+    val graphite = isGraphite()
     val shape = RoundedCornerShape(WeaveUiTokens.panelRadius + 2.dp)
     // A short settle as the dialog appears: it rises from slightly smaller instead of popping in.
     // It grows out of the touch that opened it, when there was one.
@@ -73,7 +74,8 @@ internal fun WeaveDialog(
             .recordWeaveTouches()
             .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), shape),
         shape = shape,
-        containerColor = colors.surface,
+        // On graphite a dialog floats one step above the cards behind the scrim.
+        containerColor = if (graphite) Graphite.floating else colors.surface,
         tonalElevation = 0.dp,
         titleContentColor = colors.onSurface,
         textContentColor = colors.onSurfaceVariant,
