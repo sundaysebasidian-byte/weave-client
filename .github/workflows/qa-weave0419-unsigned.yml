@@ -1,0 +1,74 @@
+name: Weave 0.4.19 unsigned packaging
+
+on: [create]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/qa/weave0419-arm64-c245d3d-build142' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the exact product tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c245d3d44d0bb26a9213b49465d37f3d768cfffb
+          test "$(git rev-parse 'HEAD^^{tree}')" = 65db0d40be2f168edbbcaad8b40351cd803d3760
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/qa-weave0419-unsigned.yml
+          test -z "$(git status --porcelain)"
+          test "$(uname -m)" = x86_64
+      - name: Install the exact Java toolchain
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/weave-temurin17"
+          archive="$RUNNER_TEMP/weave-temurin17.tar.gz"
+          mkdir "$jdk"
+          curl --fail --silent --show-error --location --max-time 150 --proto '=https' --proto-redir '=https' --output "$archive" 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz'
+          printf '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  %s\n' "$archive" | sha256sum -c -
+          tar -xzf "$archive" --strip-components=1 -C "$jdk"
+          printf 'JAVA_HOME=%s\n' "$jdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$jdk/bin" >> "$GITHUB_PATH"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Build and seal one exact unsigned Android ARM64 APK
+        run: |
+          set -euo pipefail
+          if compgen -e | grep -E '^(WEAVE_RELEASE_|ORG_GRADLE_PROJECT_(weaveRelease|weaveDeviceTest))' >/dev/null; then exit 1; fi
+          sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+          grep -Eq '^Pkg.Revision *= *36[.]0[.]0$' "$ANDROID_HOME/build-tools/36.0.0/source.properties"
+          grep -Eq '^Pkg.Revision *= *29[.]0[.]14206865$' "$ANDROID_HOME/ndk/29.0.14206865/source.properties"
+          grep -Eq '^Pkg.Revision *= *3[.]31[.]6$' "$ANDROID_HOME/cmake/3.31.6/source.properties"
+          bash tools/verify-android-core-hashes.sh
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache
+          out="$RUNNER_TEMP/weave0419"
+          install -d -m 700 "$out"
+          apk=app-arm64-v8a-release-unsigned.apk
+          install -m 600 "app/build/outputs/apk/release/$apk" "$out/$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$out/$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$out/$apk" > "$out/badging.txt"
+          grep -F "package: name='io.weave.client.next' versionCode='142' versionName='0.4.19'" "$out/badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$out/$apk" >/dev/null 2>&1; then exit 1; fi
+          test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
+          cd "$out"
+          sha256sum "$apk" > SHA256SUMS
+          printf '%s\n' c245d3d44d0bb26a9213b49465d37f3d768cfffb 65db0d40be2f168edbbcaad8b40351cd803d3760 > product-revision.txt
+          stat -c '%s' "$apk" > apk-bytes.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: weave0419-unsigned-arm64-c245d3d-build142
+          path: ${{ runner.temp }}/weave0419/
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
