@@ -66,7 +66,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -735,6 +734,15 @@ internal fun LogsScreen(
 ) {
     val context = LocalContext.current
     val lines = remember { mutableStateListOf<VisibleLogLine>() }
+    val retainedLevels = remember { RetainedLogLevels(CoreApi.LEVELS) }
+    var levelCounts by remember { mutableStateOf(retainedLevels.snapshot()) }
+    fun clearLines() {
+        Snapshot.withMutableSnapshot {
+            lines.clear()
+            retainedLevels.reset()
+            levelCounts = emptyList()
+        }
+    }
     val scope = rememberCoroutineScope()
     val language = LocalWeaveLanguage.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -770,7 +778,13 @@ internal fun LogsScreen(
                         // A singleton already has its row; don't allocate a mapped batch for it.
                         if (batch.size == 1) lines.add(VisibleLogLine(nextLineId++, batch[0]))
                         else lines.addAll(batch.map { VisibleLogLine(nextLineId++, it) })
-                        if (lines.size > MAX_LOG_LINES) lines.removeRange(0, lines.size - MAX_LOG_LINES)
+                        for (line in batch) retainedLevels.add(line.level)
+                        val excess = lines.size - MAX_LOG_LINES
+                        if (excess > 0) {
+                            repeat(excess) { retainedLevels.remove(lines[it].line.level) }
+                            lines.removeRange(0, excess)
+                        }
+                        levelCounts = retainedLevels.snapshot()
                     }
                 }
             },
@@ -815,7 +829,7 @@ internal fun LogsScreen(
             }
             IconButton(onClick = {
                 collectionEpoch++
-                lines.clear()
+                clearLines()
                 followsTail = true
             }, enabled = lines.isNotEmpty()) {
                 Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"))
@@ -833,7 +847,7 @@ internal fun LogsScreen(
                     onClick = {
                         if (level != option) {
                             collectionEpoch++
-                            lines.clear()
+                            clearLines()
                             followsTail = true
                             level = option
                             if (error) running = true
@@ -852,7 +866,7 @@ internal fun LogsScreen(
             Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
             WeaveSwitch(checked = redacted, onCheckedChange = null)
         }
-        LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        LogLevelOverview(levelCounts, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         if (!followsTail && lines.isNotEmpty()) {
             TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text("跳到最新日志")
@@ -930,12 +944,9 @@ private fun logLevelColor(level: String): Color = when (level) {
     else -> MaterialTheme.colorScheme.outline
 }
 
-/** How the retained window splits across levels; recomputed only when the window changes. */
+/** Chart and rows describe the same retained log window. */
 @Composable
-private fun LogLevelOverview(lines: List<VisibleLogLine>, modifier: Modifier = Modifier) {
-    val counts by remember(lines) {
-        derivedStateOf { logLevelCounts(lines, CoreApi.LEVELS) { it.line.level } }
-    }
+private fun LogLevelOverview(counts: List<Pair<String, Int>>, modifier: Modifier = Modifier) {
     if (counts.isEmpty()) return
     val error = logLevelColor("error")
     val warning = logLevelColor("warning")

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -143,6 +144,10 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
         return
     }
 
+    val result = report
+    val term = query.trim()
+    val hasTags = remember(result) { result?.groups?.any { group -> group.any { it.identity?.label != null } } == true }
+    val groups = result?.let { rememberExactReviewFilter(it, term) }
     WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("相同节点") }, text = {
         LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Text("仅合并显示完全相同的配置；原订阅、收藏和路由不变。") }
@@ -150,20 +155,17 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
             receipt?.let { written ->
                 item { TextButton(enabled = !busy && !reading, onClick = { mutate(written.group, written.label, true) }) { Text("撤回标签改动") } }
             }
-            val result = report
             if (result == null) item { Text(if (failed) "无法读取节点" else "正在读取") }
             else {
-                if (result.groups.any { entries -> entries.any { it.identity?.label != null } } || query.isNotEmpty()) item {
+                if (hasTags || query.isNotEmpty()) item {
                     OutlinedTextField(query, { query = it.take(64) }, label = { Text("按标签查找") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
                 if (result.truncated || result.skipped > 0) item { Text("部分节点未比较") }
                 if (result.groups.isEmpty()) item { Text("未找到跨订阅相同节点") }
-                val groups = result.groups.filter { entries ->
-                    query.isBlank() || entries.any { it.identity?.label?.contains(query.trim(), ignoreCase = true) == true }
-                }
-                if (groups.isEmpty() && query.isNotBlank()) item { Text("没有匹配的标签") }
-                items(groups) { origins ->
+                if (groups == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (groups?.isEmpty() == true && term.isNotEmpty()) item { Text("没有匹配的标签") }
+                items(groups.orEmpty()) { origins ->
                     Column {
                         val tags = remember(origins) { origins.mapNotNull { it.identity?.label }.distinct().sorted() }
                         TextButton(enabled = !reading && !busy, onClick = { details = origins }) {
@@ -175,6 +177,15 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
             }
         }
     }, confirmButton = { TextButton(enabled = !busy, onClick = close) { Text("关闭") } })
+}
+
+@Composable
+internal fun rememberExactReviewFilter(report: ExactNodeReview.Report, term: String): List<List<ExactNodeReview.Origin>>? {
+    if (term.isEmpty()) return report.groups
+    val workSize = remember(report) { report.participatingOriginCount() }
+    val owner = remember(report, term) { Any() }
+    val project = remember(owner) { { check: () -> Unit -> filterExactReviewGroups(report.groups, term, check) } }
+    return rememberNodeProjection(workSize, owner, project, debounceMillis = 90)
 }
 
 /** A separate lazy list keeps every origin reachable, including matches beyond the former eight-row cap. */

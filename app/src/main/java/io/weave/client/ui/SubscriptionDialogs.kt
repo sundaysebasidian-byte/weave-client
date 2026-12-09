@@ -86,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -107,6 +108,9 @@ import io.weave.client.ui.LocalWeaveLanguage
 import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.subscription.LocalSubscriptionNameLimit
 import io.weave.client.subscription.SubscriptionAuditSeverity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val SUBSCRIPTION_FILE_TYPES = arrayOf(
     "text/*",
@@ -308,6 +312,7 @@ internal fun LanTransferDialog(
     onImport: (String, String, Long) -> Unit,
     onScanQr: (String) -> Unit,
     fileDialog: (@Composable (Set<String>, () -> Unit) -> Unit)? = null,
+    renderQr: (String) -> ImageBitmap = { QrCodeGenerator.create(it).asImageBitmap() },
 ) {
     var fileSelection by remember { mutableStateOf<Set<String>?>(null) }
     var importDraft by remember {
@@ -341,11 +346,6 @@ internal fun LanTransferDialog(
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
-    val qrBitmap = remember(state.exportLink) {
-        state.exportLink.takeIf(String::isNotEmpty)?.let { link ->
-            runCatching { QrCodeGenerator.create(link).asImageBitmap() }.getOrNull()
-        }
-    }
     if (showScanner) {
         LiveQrScanner(onDismiss = { showScanner = false }, onResult = { value ->
             showScanner = false
@@ -366,6 +366,20 @@ internal fun LanTransferDialog(
         }
     }
     val exporting = state.exportLink.isNotEmpty()
+    val qrLink = state.exportLink.takeIf { mode == LanTransferMode.EXPORT && exporting }
+    val qrBitmap = remember(qrLink) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(qrLink) {
+        if (qrLink != null) {
+            // Use a new state slot for each link: a retired code must never accompany its replacement.
+            qrBitmap.value = try {
+                withContext(Dispatchers.Default) { renderQr(qrLink) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null // The copyable link is still available if it does not fit a QR code.
+            }
+        }
+    }
     val allSelected = availableIds.isNotEmpty() && selectedIds.containsAll(availableIds)
     val fileIds = fileSelection
     if (fileIds != null && fileDialog != null) {
@@ -506,7 +520,7 @@ internal fun LanTransferDialog(
                     item(key = "export-active", contentType = "lan-transfer-active") {
                         LanExportActiveSection(
                             state = state,
-                            qrBitmap = qrBitmap,
+                            qrBitmap = qrBitmap.value,
                             onCopy = {
                                 if (!copySensitiveText(context, "Weave 一次性局域网链接", state.exportLink)) {
                                     android.widget.Toast.makeText(context, localizeWeaveText("无法写入剪贴板，请重试", copyLanguage), android.widget.Toast.LENGTH_SHORT).show()
@@ -695,6 +709,7 @@ private fun LanExportActiveSection(
                     bitmap = bitmap,
                     contentDescription = localizedContentDescription("一次性传输二维码"),
                     modifier = Modifier
+                        .testTag("lan-transfer-qr")
                         .widthIn(max = 240.dp)
                         .fillMaxWidth()
                         .aspectRatio(1f)
