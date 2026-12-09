@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
@@ -31,7 +30,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.weave.client.domain.RoutingMode
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.log10
@@ -161,8 +158,7 @@ internal fun WeaveStrands(
     val currentStage by rememberUpdatedState(stage)
     val motion = homeMotionAllowed()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val window = LocalWindowInfo.current
-    LaunchedEffect(motion, frayed, lifecycleOwner, window) {
+    LaunchedEffect(motion, frayed, lifecycleOwner) {
         if (!motion) return@LaunchedEffect
         // A failed attempt only needs frames until its threads have come to rest.
         val limit = if (frayed) 1.8f else Float.MAX_VALUE
@@ -171,24 +167,19 @@ internal fun WeaveStrands(
         var lastRate = 0L
         var target = 0f
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            // The host activity can stay RESUMED beneath an in-app dialog. Stop scheduling
-            // decorative frames until this window takes focus again; preserve the weave phase.
-            snapshotFlow { window.isWindowFocused }.collectLatest { focused ->
-                if (!focused) return@collectLatest
-                var last = 0L
-                while (elapsed < limit) {
-                    withInfiniteAnimationFrameNanos { now ->
-                        val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
-                        last = now
-                        elapsed += dt
-                        val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
-                        if (rate != lastRate) {
-                            lastRate = rate
-                            target = trafficLevel(rate)
-                        }
-                        boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
-                        clock.floatValue = advanceWeaveClock(clock.floatValue, dt * (speed.value + boost.floatValue * 1.4f))
+            var last = 0L
+            while (elapsed < limit) {
+                withInfiniteAnimationFrameNanos { now ->
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+                    last = now
+                    elapsed += dt
+                    val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
+                    if (rate != lastRate) {
+                        lastRate = rate
+                        target = trafficLevel(rate)
                     }
+                    boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
+                    clock.floatValue = advanceWeaveClock(clock.floatValue, dt * (speed.value + boost.floatValue * 1.4f))
                 }
             }
         }
