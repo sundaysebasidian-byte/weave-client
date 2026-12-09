@@ -1,0 +1,30 @@
+name: Weave Linux emulator capability probe
+
+on: [create]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/qa/weave0419-kvm-probe-30b4068' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Measure existing runner capabilities without configuration changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'HOST_ONLINE_CPUS=%s\n' "$(getconf _NPROCESSORS_ONLN)"
+          test "$(uname -m)" = x86_64
+          ls -l /dev/kvm
+          python3 - <<'PY'
+          import os
+          fd = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC)
+          os.close(fd)
+          print('KVM_OPEN=ok')
+          PY
+          sdk="$ANDROID_HOME"
+          test -x "$sdk/emulator/emulator"
+          "$sdk/emulator/emulator" -version
+          "$sdk/emulator/emulator" -accel-check
