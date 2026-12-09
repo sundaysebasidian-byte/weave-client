@@ -1,0 +1,23 @@
+name: Weave temporary Windows emulator capability
+on: [create]
+permissions: {}
+jobs:
+  whpx:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/qa/weave0419-windows-whpx-30b4068' && github.run_attempt == '1'
+    runs-on: windows-2025
+    timeout-minutes: 4
+    steps:
+      - name: Check stock SDK acceleration without installing anything
+        shell: pwsh
+        run: |
+          Write-Output "HOST_ONLINE_CPUS=$([Environment]::ProcessorCount)"
+          if (-not $env:ANDROID_HOME) { throw 'ANDROID_HOME not set' }
+          $exe = Join-Path $env:ANDROID_HOME 'emulator/emulator.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Stock emulator not installed' }
+          & $exe -version
+          $lines = & $exe -accel-check 2>&1
+          $code = $LASTEXITCODE
+          $lines | Write-Output
+          if ($code -ne 0 -or ($lines -join "`n") -notmatch '(?im)^\s*0\s*$' -or ($lines -join "`n") -notmatch '(?i)WHPX[^\r\n]*usable') {
+            throw 'Existing usable WHPX acceleration not demonstrated; no changes attempted'
+          }
