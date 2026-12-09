@@ -300,6 +300,7 @@ internal fun WeaveSegmentedTabs(
                     .then(
                         when {
                             selected && graphite -> Modifier.graphiteRaised(segment)
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = Graphite.stateOutlineAlpha), segment)
                             selected -> Modifier
                                 .clip(segment)
                                 .background(MaterialTheme.colorScheme.surface)

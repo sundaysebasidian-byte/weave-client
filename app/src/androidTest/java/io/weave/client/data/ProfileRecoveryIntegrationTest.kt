@@ -87,6 +87,23 @@ class ProfileRecoveryIntegrationTest {
         }
     }
 
+    @Test fun failedJournalPreparationDoesNotLeaveAStagingDirectoryOrChangeTheProfile() = isolated { f ->
+        val original = ProfileStorage.fingerprint(f.context)
+        val invalid = File(f.root, "custom-proxy-groups.enc.pending")
+        check(invalid.mkdir())
+        var mutated = false
+        try {
+            assertTrue(runCatching {
+                ProfileStorage.editGroupProfile(f.context, ProfileStorage.restoreEpoch(f.context)) { mutated = true }
+            }.isFailure)
+            assertFalse(mutated)
+            assertTrue(invalid.isDirectory)
+            assertFalse(File(f.root, "profile-restore.preparing").exists())
+            assertFalse(File(f.root, "profile-restore.active").exists())
+        } finally { check(invalid.delete()) }
+        assertEquals(original, ProfileStorage.fingerprint(f.context))
+    }
+
     @Test fun failedRecoveryCanBeRetriedWithoutLosingOriginalFiles() = isolated { f ->
         val before = ProfileStorage.fingerprint(f.context)
         val blocking = File(f.root, "local-route-rules.enc")

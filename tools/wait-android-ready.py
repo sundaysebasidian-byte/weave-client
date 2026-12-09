@@ -14,9 +14,12 @@ def wait_ready(adb, serial, port, timeout, emulator_pid=None):
     stable_pid = None
     last_state = None
     def query(*command):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return ""
         try:
             result = subprocess.run([adb, "-P", str(port), "-s", serial, "shell", *command],
-                                    capture_output=True, text=True, timeout=5, check=False)
+                                    capture_output=True, text=True, timeout=min(5, remaining), check=False)
             return result.stdout.strip() if result.returncode == 0 else ""
         except subprocess.TimeoutExpired:
             return ""
@@ -49,7 +52,9 @@ def wait_ready(adb, serial, port, timeout, emulator_pid=None):
         stable_pid = pid if all(state) else None
         if stable >= 2:
             return
-        time.sleep(2)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(2, remaining))
     raise RuntimeError("Timed out waiting for stable Android package and activity services")
 
 

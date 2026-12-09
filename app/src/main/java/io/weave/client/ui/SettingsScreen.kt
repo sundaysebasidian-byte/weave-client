@@ -8,7 +8,7 @@ import io.weave.client.R
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
@@ -132,6 +132,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
@@ -225,9 +226,6 @@ internal fun SettingsScreen(
     val linkContext = LocalContext.current
     val focusManager = LocalFocusManager.current
     val lookExchangeLabel = stringResource(R.string.look_exchange)
-    val catConnectionSummary = stringResource(R.string.settings_cat_connection)
-    val catRoutingSummary = stringResource(R.string.settings_cat_routing)
-    val catDiagnosticsSummary = stringResource(R.string.settings_cat_diagnostics)
     val taskerStatusLabel = stringResource(R.string.tasker_status_title)
     val usageGuideLabel = stringResource(R.string.usage_guide)
     val helpLabel = stringResource(R.string.settings_help_category)
@@ -271,7 +269,6 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "dns-connection",
             title = "DNS 与连接",
-            matchGroupTitle = false,
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Dns,
@@ -312,6 +309,10 @@ internal fun SettingsScreen(
             key = "protection",
             title = "安全保护",
             icon = Icons.Rounded.Security,
+            activeTitles = listOfNotNull(
+                "重启解锁后尝试重连".takeIf { preferences.reconnectAfterBoot },
+                "阻止 UDP STUN".takeIf { preferences.blockUdpStun },
+            ),
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Visibility,
@@ -323,7 +324,7 @@ internal fun SettingsScreen(
                 LinkEntry(
                     Icons.Rounded.Bolt,
                     "Always-on 与断网保护",
-                    if (preferences.reconnectAfterBoot) "已开启" else null,
+                    if (preferences.reconnectAfterBoot) "重启解锁后尝试重连" else null,
                     keywords = listOf("Always-on", "kill-switch", "boot", "reconnect", "lockdown"),
                 ) { showAlwaysOn = true },
                 LinkEntry(
@@ -355,17 +356,15 @@ internal fun SettingsScreen(
             ),
         )
     }
-    // Less common settings live on their own category pages. Each tile states what is inside
-    // and which of its switches are on, so nothing important is hidden behind the tile.
+    // Less common settings live on their own category pages.
     val connectionSection = remember(
         preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps,
-        preferences.systemHttpProxy, catConnectionSummary, onBypassDirectAppsChanged, onSystemHttpProxyChanged,
+        preferences.systemHttpProxy, onBypassDirectAppsChanged, onSystemHttpProxyChanged,
     ) {
         SettingsSection(
             key = "connection-advanced",
             title = "连接进阶",
             icon = Icons.Rounded.Tune,
-            summary = catConnectionSummary,
             activeTitles = listOfNotNull(
                 "直连应用绕过 VPN".takeIf { preferences.bypassDirectApps },
                 "系统 HTTP 代理".takeIf { preferences.systemHttpProxy },
@@ -391,14 +390,13 @@ internal fun SettingsScreen(
         )
     }
     val routingSection = remember(
-        preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
+        preferences.domesticDirect, routingPresetLabel, onOpenRoutingPresets, onDomesticDirectChanged,
         onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
     ) {
         SettingsSection(
             key = "routing",
             title = "路由与规则",
             icon = Icons.Rounded.Route,
-            summary = catRoutingSummary,
             activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
             entries = listOf(
                 LinkEntry(Icons.Rounded.Tune, "高级路由", null, keywords = listOf("priority", "order", "routing")) { showRoutingDetails = true },
@@ -416,13 +414,12 @@ internal fun SettingsScreen(
         )
     }
     val diagnosticsSection = remember(
-        catDiagnosticsSummary, taskerStatusLabel, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
+        taskerStatusLabel, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
     ) {
         SettingsSection(
             key = "diagnostics",
             title = "诊断",
             icon = Icons.Rounded.Speed,
-            summary = catDiagnosticsSummary,
             entries = listOf(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active"), onClick = onOpenConnections),
                 LinkEntry(Icons.Rounded.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
@@ -473,29 +470,28 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val sections = remember(
-        appearanceSection, dnsSection, protectionSection, dataSection,
-        connectionSection, routingSection, diagnosticsSection, helpSection, aboutSection,
-    ) {
+    // Shortcut entries are rendered from the same objects as search and the connection page.
+    val categories = remember(connectionSection, dnsSection, routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection) {
         listOf(
-            appearanceSection, dnsSection, protectionSection, dataSection,
-            connectionSection, routingSection, diagnosticsSection, helpSection, aboutSection,
+            connectionSection.copy(entries = dnsSection.entries + connectionSection.entries),
+            routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection,
         )
     }
+    val pages = remember(categories, aboutSection) { categories + aboutSection }
     val releasedCopy = LocalReleasedAppCopy.current
     val stagedCopy = LocalStagedWeaveLocale.current
-    val searchTerm = query.trim()
-    val searching = searchTerm.isNotEmpty()
+    val searchWords = remember(query) { SettingsSearchWords.query(query) }
+    val searching = searchWords.isNotEmpty()
     // Every searchable word of every row, localized once per language and only once a search
     // starts. Each keystroke then only scans prepared strings instead of re-running localization
     // (and its pattern fallbacks) for every title and subtitle.
-    val searchIndex = remember(sections, language, releasedCopy, stagedCopy) {
-        lazy(LazyThreadSafetyMode.NONE) { sections.map { SettingsSearchIndex.of(it, language, releasedCopy, stagedCopy) } }
+    val searchIndex = remember(pages, language, releasedCopy, stagedCopy) {
+        lazy(LazyThreadSafetyMode.NONE) { pages.map { SettingsSearchIndex.of(it, language, releasedCopy, stagedCopy) } }
     }
     // While searching, every group shows only its matching rows, and category pages open flat so
     // a match is never hidden behind a row that opens a page.
-    val shown = remember(searchTerm, searchIndex) {
-        if (searchTerm.isEmpty()) emptyList() else searchIndex.value.mapNotNull { it.filter(searchTerm) }
+    val shown = remember(searchWords, searchIndex) {
+        if (!searching) emptyList() else searchIndex.value.mapNotNull { it.filter(searchWords) }
     }
     // Only a single in-app destination may open from the keyboard search action.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
@@ -508,24 +504,16 @@ internal fun SettingsScreen(
             is ToggleEntry, null -> Unit
         }
     }
-    // Shortcut entries are rendered from the same objects as search and the connection page.
-    val categories = remember(connectionSection, dnsSection, routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection) {
-        listOf(
-            connectionSection.copy(entries = dnsSection.entries + connectionSection.entries),
-            routingSection, protectionSection, diagnosticsSection, appearanceSection, dataSection, helpSection,
-        )
-    }
-    val pages = remember(categories, aboutSection) { categories + aboutSection }
     val category = remember(pages, openCategory, searching) {
         pages.firstOrNull { it.key == openCategory }?.takeUnless { searching }
     }
     val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
-    BackHandler(enabled = category != null || searching) {
-        if (searching) {
+    BackHandler(enabled = category != null || query.isNotEmpty()) {
+        if (category != null) {
+            openCategory = null
+        } else {
             query = ""
             focusManager.clearFocus()
-        } else {
-            openCategory = null
         }
     }
 
@@ -546,8 +534,10 @@ internal fun SettingsScreen(
     val hubListState = searchListState ?: mainListState
     LaunchedEffect(hubListState, searching) {
         if (!searching) return@LaunchedEffect
-        snapshotFlow { hubListState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) focusManager.clearFocus()
+        // Allow a real drag to dismiss the keyboard; accessibility and IME bring-into-view
+        // scrolls must not silently cancel the search field that requested them.
+        hubListState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) focusManager.clearFocus()
         }
     }
     val bottomPadding = contentPadding.calculateBottomPadding()
@@ -578,7 +568,8 @@ internal fun SettingsScreen(
         val page = pages.firstOrNull { it.key == pageKey }
         if (page != null) {
             val pageState = rememberSmoothLazyListState()
-            Box(Modifier.fillMaxSize().padding(bottom = bottomPadding)) {
+            val pageTitle = copy(page.title)
+            Box(Modifier.fillMaxSize().padding(bottom = bottomPadding).semantics { paneTitle = pageTitle }) {
                 LazyColumn(
                     state = pageState,
                     modifier = Modifier
@@ -669,7 +660,7 @@ internal fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
+                    SettingsSearchField(query = query, onQueryChange = { query = SettingsSearchWords.limitInput(it) }, onSearch = submitSearch)
                 }
             }
             if (!searching) {
@@ -1027,7 +1018,9 @@ internal fun matchesSettingsCopy(
     language: WeaveLanguage,
     released: ReleasedAppCopy?,
     staged: StagedComposeLocale? = null,
-): Boolean = settingsCopyTerms(source, language, released, staged).any { it.contains(query, ignoreCase = true) }
+): Boolean = SettingsSearchWords.matches(
+    SettingsSearchWords.query(query), emptyList(), settingsCopyTerms(source, language, released, staged).map(SettingsSearchWords::fold),
+)
 
 /** The Chinese source of a label plus the forms people read it in; a search matches any of them. */
 private fun settingsCopyTerms(
@@ -1052,11 +1045,9 @@ private class SettingsSearchIndex(
     private val entryTerms: List<List<String>>,
 ) {
     /** The group with only its matching rows, or null when nothing in it matches. */
-    fun filter(query: String): SettingsSection? {
-        val entries = if (groupTerms.anyContains(query)) {
-            section.entries
-        } else {
-            section.entries.filterIndexed { index, _ -> entryTerms[index].anyContains(query) }
+    fun filter(words: List<String>): SettingsSection? {
+        val entries = section.entries.filterIndexed { index, _ ->
+            SettingsSearchWords.matches(words, groupTerms, entryTerms[index])
         }
         return if (entries.isEmpty()) null else section.copy(entries = entries, icon = null)
     }
@@ -1069,12 +1060,12 @@ private class SettingsSearchIndex(
             staged: StagedComposeLocale?,
         ): SettingsSearchIndex {
             fun terms(source: String) = settingsCopyTerms(source, language, released, staged)
-            val groupTerms = if (section.matchGroupTitle) terms(section.title) + listOfNotNull(section.summary) else emptyList()
-            val entryTerms = section.entries.map { entry -> entry.searchSources.flatMap(::terms) + entry.keywords }
+            val groupTerms = terms(section.title).map(SettingsSearchWords::fold).distinct()
+            val entryTerms = section.entries.map { entry ->
+                (entry.searchSources.flatMap(::terms) + entry.keywords).map(SettingsSearchWords::fold).distinct()
+            }
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }
-
-        private fun List<String>.anyContains(query: String) = any { it.contains(query, ignoreCase = true) }
     }
 }
 
@@ -1133,14 +1124,7 @@ private data class SettingsSection(
     val title: String,
     val entries: List<SettingEntry>,
     val icon: ImageVector? = null,
-    /** Already-localized one-line description of the category page. */
-    val summary: String? = null,
     val activeTitles: List<String> = emptyList(),
-    /**
-     * Whether a search for the group's own title lists every row. Off for "DNS 与连接", so
-     * searching "DNS" does not also bring up Weave Share or subscription updates.
-     */
-    val matchGroupTitle: Boolean = true,
 )
 
 @Composable
@@ -1191,7 +1175,7 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
         label = "settings-search",
     )
     val edge by androidx.compose.animation.animateColorAsState(
-        if (focused) scheme.primary.copy(alpha = if (graphite) 0.30f else 0.42f) else Color.Transparent,
+        if (focused) scheme.primary.copy(alpha = if (graphite) Graphite.stateOutlineAlpha else 0.42f) else Color.Transparent,
         WeaveMotion.quick(),
         label = "settings-search-edge",
     )

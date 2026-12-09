@@ -76,6 +76,7 @@ for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefre
   concurrentFirstReadCannotReplaceAPublishedCommit \
   staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp \
   disabledOrMeteredDuringRefreshNeverAppliesPendingData \
+  failedJournalPreparationDoesNotLeaveAStagingDirectoryOrChangeTheProfile \
   unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins \
   refreshWithoutAnyRemovedIdentityNeverLoadsPinStores; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
@@ -146,6 +147,7 @@ quality_cases=(
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
+  io.weave.client.ui.WeaveThemeVisualTest#graphiteFocusAndSelectionOutlinesContrastWithTheirSurfaces
   io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepPackageAnchorAndOpenGroup
   io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable
   io.weave.client.ui.SubscriptionsScreenUiTest#largeLibraryRetainsItsUnfilteredAnchorAndRemovesSupersededChoices
@@ -243,6 +245,9 @@ for screen in settings settings-about settings-dark settings-search settings-cat
   "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/settings/$settings_capture_run/$screen.png"     "$results/$screen.png"
   test -s "$results/$screen.png"
 done
+
+"${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/graphite-segments.png" "$results/graphite-segments.png"
+test -s "$results/graphite-segments.png"
 
 "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
 test -s "$results/connection-actions.png"

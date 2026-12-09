@@ -7,12 +7,12 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import io.weave.client.core.ipc.CoreClient
+import io.weave.client.subscription.withRefreshBinding
 import io.weave.client.core.vpn.WeaveVpnService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,8 +54,8 @@ class SignedRuleUpdateJob : JobService() {
     private var revision = 0L
 
     override fun onStartJob(params: JobParameters): Boolean {
-        running?.cancel()
         val token = ++revision
+        running?.cancel()
         running = scope.launch {
             try {
                 withContext(Dispatchers.IO) { runOnce(applicationContext) }
@@ -88,10 +88,18 @@ class SignedRuleUpdateJob : JobService() {
         val now = System.currentTimeMillis()
         val due = store.scheduledSets(now)
         if (due.isEmpty()) return
-        withContext(NonCancellable + Dispatchers.Main.immediate) { CoreClient.attach(context) }
         var changed = false
-        try {
-            if (!CoreClient.awaitConnected()) return
+        withRefreshBinding(Dispatchers.Main.immediate, Dispatchers.IO, { CoreClient.attach(context) }, {
+            try {
+                if (changed) {
+                    SignedRuleUpdateScheduler.published()
+                    WeaveVpnService.reloadIfRunning(context)
+                }
+            } finally {
+                CoreClient.detach()
+            }
+        }) {
+            if (!CoreClient.awaitConnected()) return@withRefreshBinding
             for (candidate in due) {
                 currentCoroutineContext().ensureActive()
                 try {
@@ -102,14 +110,6 @@ class SignedRuleUpdateJob : JobService() {
                 } catch (_: Exception) {
                     // Continue independently: one stale or invalid source does not block others.
                 }
-            }
-        } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) {
-                if (changed) {
-                    SignedRuleUpdateScheduler.published()
-                    WeaveVpnService.reloadIfRunning(context)
-                }
-                CoreClient.detach()
             }
         }
     }

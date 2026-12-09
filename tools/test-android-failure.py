@@ -28,7 +28,7 @@ class FailureEvidenceTests(unittest.TestCase):
             if len(calls) == 2:
                 kwargs["stdout"].write("permission denied\n")
                 return subprocess.CompletedProcess(args, 1)
-            kwargs["stdout"].write("synthetic capacity\n")
+            kwargs["stdout"].write(" ".join(args[6:]) + "\n")
             return subprocess.CompletedProcess(args, 0)
 
         with tempfile.TemporaryDirectory(prefix="weave-failure-evidence-") as directory:
@@ -40,7 +40,10 @@ class FailureEvidenceTests(unittest.TestCase):
             self.assertEqual("partial ANR stack\n", (results / "last-anr.txt").read_text())
             self.assertEqual(1, status["app-anr-dropbox.txt"]["exit_code"])
             self.assertEqual(0, status["data-space.txt"]["exit_code"])
-            self.assertEqual("synthetic capacity\n", (results / "data-space.txt").read_text())
+            self.assertEqual("df -h /data\n", (results / "data-space.txt").read_text())
+            self.assertEqual("dumpsys dropbox --print system_app_anr\n",
+                             (results / "system-anr-dropbox.txt").read_text())
+            self.assertEqual("dumpsys window windows\n", (results / "window-state.txt").read_text())
 
 
 if __name__ == "__main__":

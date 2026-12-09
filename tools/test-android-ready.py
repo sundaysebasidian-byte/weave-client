@@ -89,6 +89,28 @@ class ReadinessTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "emulator exited"):
             self.run_states([], pid=123)
 
+    def test_slow_adb_commands_share_the_same_deadline(self):
+        elapsed = 0.0
+        timeouts = []
+
+        def run(args, *, timeout, **kwargs):
+            nonlocal elapsed
+            timeouts.append(timeout)
+            if len(timeouts) == 1:
+                elapsed += 4.5
+                return subprocess.CompletedProcess(args, 0, stdout="1", stderr="")
+            elapsed += timeout
+            raise subprocess.TimeoutExpired(args, timeout)
+
+        with patch.object(readiness.time, "monotonic", side_effect=lambda: elapsed), \
+                patch.object(readiness.time, "sleep") as sleep, \
+                patch.object(readiness.subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(RuntimeError, "Timed out"):
+                readiness.wait_ready("fake-adb", "emulator-5580", 5041, 5)
+        self.assertEqual([5, 0.5], timeouts)
+        self.assertEqual(5, elapsed)
+        sleep.assert_not_called()
+
     def test_published_services_during_system_server_startup_are_not_ready(self):
         elapsed = 0
 

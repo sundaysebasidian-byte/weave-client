@@ -80,15 +80,7 @@ internal class ForegroundLinkHistory internal constructor(context: Context) : De
         catch (e: FileNotFoundException) { if (file.baseFile.exists()) throw e }
     }
     private fun readFile(file: AtomicFile, maxBytes: Int = 8192): String? = try { file.openRead().use { input ->
-        val bytes = ByteArray(maxBytes + 1)
-        var n = 0
-        while (n < bytes.size) {
-            val read = input.read(bytes, n, bytes.size - n)
-            if (read < 0) break
-            n += read
-        }
-        if (n == bytes.size) throw IOException("Oversized history")
-        String(bytes, 0, n, Charsets.US_ASCII)
+        BoundedEvidenceRead.text(input, maxBytes, Charsets.US_ASCII) ?: throw IOException("Oversized history")
     } } catch (e: FileNotFoundException) {
         if (file.baseFile.exists()) throw e
         null

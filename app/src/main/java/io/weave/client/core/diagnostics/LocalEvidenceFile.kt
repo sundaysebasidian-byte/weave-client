@@ -8,14 +8,7 @@ import java.io.IOException
 internal class LocalEvidenceFile(private val file: AtomicFile, private val maxBytes: Int) {
     fun read(): String? = try {
         file.openRead().use { stream ->
-            val buffer = ByteArray(maxBytes + 1)
-            var count = 0
-            while (count < buffer.size) {
-                val read = stream.read(buffer, count, buffer.size - count)
-                if (read <= 0) break
-                count += read
-            }
-            if (count > maxBytes) "" else String(buffer, 0, count, Charsets.UTF_8)
+            BoundedEvidenceRead.text(stream, maxBytes, Charsets.UTF_8) ?: ""
         }
     } catch (failure: FileNotFoundException) {
         if (file.baseFile.exists()) throw failure

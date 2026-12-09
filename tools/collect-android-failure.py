@@ -13,6 +13,8 @@ def collect(adb, port, serial, results):
     commands = {
         "last-anr.txt": ["dumpsys", "activity", "lastanr"],
         "app-anr-dropbox.txt": ["dumpsys", "dropbox", "--print", "data_app_anr"],
+        "system-anr-dropbox.txt": ["dumpsys", "dropbox", "--print", "system_app_anr"],
+        "window-state.txt": ["dumpsys", "window", "windows"],
         "data-space.txt": ["df", "-h", "/data"],
     }
     for name, command in commands.items():

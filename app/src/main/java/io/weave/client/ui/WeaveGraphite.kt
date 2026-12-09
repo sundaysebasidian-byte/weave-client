@@ -27,6 +27,8 @@ import io.weave.client.ui.theme.LocalWeavePalette
 internal fun isGraphite(): Boolean = LocalWeavePalette.current == WeavePalette.MINIMAL_DARK
 
 internal object Graphite {
+    // State outlines need more contrast than the decorative, directional rim.
+    const val stateOutlineAlpha = 0.50f
     /** A control lifted off a card: selected segment, dock pill, icon tile. */
     val raised = Color(0xFF25272C)
     /** A track pressed into a card: segmented control, unchecked switch. */

@@ -203,6 +203,20 @@ internal object ProfileStorage {
             // Incomplete staging has never modified the profile and can be safely regenerated.
             removeJournal(preparing)
             check(preparing.mkdir())
+            try {
+                writePreparingJournal(scope)
+                move(preparing, active)
+            } catch (failure: Throwable) {
+                // No profile file has been touched. A failed copy (notably ENOSPC) should not
+                // keep its partial duplicate until the user attempts another restore.
+                try { removeJournal(preparing) } catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
+            // A failure after publication must leave the active recovery journal intact.
+            syncDirectory(data)
+        }
+
+        private fun writePreparingJournal(scope: JournalScope) {
             val manifest = JSONArray()
             val hasher = JournalFileHasher()
             val copyBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -218,8 +232,6 @@ internal object ProfileStorage {
                 output.fd.sync()
             }
             syncDirectory(preparing)
-            move(preparing, active)
-            syncDirectory(data)
         }
 
         fun recover() {
