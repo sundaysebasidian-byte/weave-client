@@ -443,7 +443,8 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
             expanded = open,
             onDismissRequest = { open = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = scheme.surface,
+            containerColor = if (isGraphite()) Graphite.floating else scheme.surface,
+            border = if (isGraphite()) androidx.compose.foundation.BorderStroke(0.5.dp, graphiteRim(top = 0.16f, bottom = 0.045f)) else null,
         ) {
             listOf(true to "大陆直连 · 海外代理", false to "全部代理").forEach { (value, text) ->
                 val selected = if (value) mainland else routingMode == RoutingMode.GLOBAL

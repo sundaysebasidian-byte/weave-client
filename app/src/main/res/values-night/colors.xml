@@ -3,9 +3,9 @@
     <color name="widget_surface">#17181C</color>
     <color name="widget_ink">#ECEEF1</color>
     <color name="widget_sub">#A3A9B3</color>
-    <color name="widget_button">#262C35</color>
-    <color name="widget_button_icon">#BFD4EA</color>
-    <color name="widget_strand">#4DBFD4EA</color>
+    <color name="widget_button">#2A2D33</color>
+    <color name="widget_button_icon">#E4E8ED</color>
+    <color name="widget_strand">#4DE4E8ED</color>
     <color name="widget_dot_on">#8FD0B7</color>
     <color name="widget_dot_off">#56616E</color>
     <color name="widget_dot_error">#D8A08F</color>

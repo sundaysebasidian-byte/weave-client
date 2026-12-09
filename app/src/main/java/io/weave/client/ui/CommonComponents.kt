@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 
@@ -190,11 +191,12 @@ internal fun WeaveIconTile(
     container: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val shape = RoundedCornerShape(WeaveUiTokens.iconTileRadius)
     Box(
         modifier = modifier
             .size(WeaveUiTokens.iconTile)
-            .clip(RoundedCornerShape(WeaveUiTokens.iconTileRadius))
-            .background(container),
+            // Graphite tiles are small raised keys: lit from above with a glinting top edge.
+            .then(if (isGraphite()) Modifier.graphiteRaised(shape, base = container.compositeOver(MaterialTheme.colorScheme.surface)) else Modifier.clip(shape).background(container)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(WeaveUiTokens.iconSize))
@@ -361,6 +363,7 @@ internal fun InformationDialog(
 /** A rim that is bright where light falls on it and settles into the outline below. */
 @Composable
 internal fun weaveRimBrush(): androidx.compose.ui.graphics.Brush {
+    if (isGraphite()) return graphiteRim(top = 0.16f, bottom = 0.045f)
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
     val top = Color.White.copy(alpha = if (dark) 0.16f else 0.95f)

@@ -150,11 +150,18 @@ internal fun WeaveNavigationDock(
     }
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
-    val indicatorFill = scheme.primaryContainer.copy(alpha = 0.92f)
-    val indicatorTop = androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
-    val indicatorRimTop = Color.White.copy(alpha = if (dark) 0.12f else 0.8f)
-    val indicatorRimBottom = scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
-    val indicatorShadow = scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
+    // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
+    // pearl-tinted pill and glow would read as a light leak on the near-black dock.
+    val graphite = isGraphite()
+    val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
+    val indicatorTop = if (graphite) {
+        Color(0xFF303238)
+    } else {
+        androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
+    }
+    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.16f else if (dark) 0.12f else 0.8f)
+    val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
+    val indicatorShadow = if (graphite) Color.Black.copy(alpha = 0.55f) else scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
