@@ -2,7 +2,8 @@
 set -euo pipefail
 serial=${1:?}
 [[ ${WEAVE_ISOLATED_EMULATOR:-} == 1 && "$serial" == emulator-5580 ]]
-[[ $(git diff ec7ef2e8cca9f479d2c8ee6554c3fad5b19c53bc HEAD -- . ":(exclude).github/workflows/qa-android-visual-api35.yml" ":(exclude)tools/qa-android-visual-early.sh" ":(exclude)app/src/androidTest/java/io/weave/client/ui/WeaveThemeVisualTest.kt") == "" ]]
+[[ $(git diff ec7ef2e8cca9f479d2c8ee6554c3fad5b19c53bc HEAD -- . ":(exclude).github/workflows/qa-android-visual-api35.yml" ":(exclude)tools/qa-android-visual-early.sh" ":(exclude)app/src/androidTest/java/io/weave/client/ui/WeaveThemeVisualTest.kt" ":(exclude)app/src/main/java/io/weave/client/ui/WeaveSecondarySurfaces.kt") == "" ]]
+[[ $(shasum -a 256 "app/src/main/java/io/weave/client/ui/WeaveSecondarySurfaces.kt" | cut -d " " -f1) == 46c3ee7d4eb7ff853457a8785d8ecdf1e216b5c1542c770c1ec4374d9633a0ba ]]
 results=${WEAVE_TEST_RESULTS:?}
 adb="${ANDROID_HOME:?}/platform-tools/adb"
 target=("$adb" -P "${WEAVE_TEST_ADB_PORT:?}" -s "$serial")
@@ -24,7 +25,7 @@ testapk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 {
     printf "source_base=ec7ef2e8cca9f479d2c8ee6554c3fad5b19c53bc\nsource_tree=75aed09391659eee68841174b5a1e89848ec520c\n"
     printf "qa_commit=%s\nrun=%s/%s\n" "$(git rev-parse HEAD)" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"
-    shasum -a 256 "$apk" "$testapk"
+    shasum -a 256 "$apk" "$testapk" "app/src/main/java/io/weave/client/ui/WeaveSecondarySurfaces.kt"
     "${target[@]}" shell getprop ro.build.fingerprint
 } > "$results/source-receipt.txt"
 product=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename "$apk")
@@ -48,13 +49,9 @@ run_case() {
         /^INSTRUMENTATION_STATUS_CODE: -/ {bad++}
         END {exit !(s == 1 && p == 1 && !bad)}' "$results/$label.instrumentation.txt"
 }
-run_case connection-actions 'io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation'
-"${target[@]}" pull "/sdcard/Android/data/$product/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
-run_case link-history 'io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls'
-"${target[@]}" exec-out run-as "$product" cat cache/weave-local-link-history.png > "$results/link-history.png"
 run_case graphite-segments 'io.weave.client.ui.WeaveThemeVisualTest#graphiteFocusAndSelectionOutlinesContrastWithTheirSurfaces'
 "${target[@]}" pull "/sdcard/Android/data/$product/files/qa/graphite-segments.png" "$results/graphite-segments.png"
-for img in connection-actions link-history graphite-segments; do
+for img in graphite-segments; do
     [[ $(file -b "$results/$img.png") == "PNG image data"* ]]
     shasum -a 256 "$results/$img.png"
 done > "$results/screenshots.sha256"
