@@ -1,0 +1,113 @@
+name: Weave exact candidate visual recapture
+
+on: [create]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/qa/weave0419-visual-30b4068' && github.run_attempt == '1'
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact product tree and workflow-only commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 30b40688de33ebb73b95dc8c04b8366df94cb173
+          test "$(git rev-parse 'HEAD^^{tree}')" = e5847e9cb941fb43e4f7b31436e7bd6da17853b5
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/qa-weave0419-visual.yml
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the locked emulator tools and x86_64 Android 36 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          # Use the stock Mac SDK tools; the pinned Linux installer has no matching Mac archive.
+          tools="$sdk/cmdline-tools/latest/bin"
+          test -x "$tools/sdkmanager"
+          test -x "$tools/avdmanager"
+          test -x "$sdk/emulator/emulator"
+          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
+      - name: Build the debug and test APKs from this checkout
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
+      - name: Recapture only the two obscured views
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_USER_HOME="$RUNNER_TEMP/weave-android-user"
+          export ANDROID_EMULATOR_HOME="$RUNNER_TEMP/weave-android-emulator"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/weave-avds"
+          export ANDROID_ADB_SERVER_PORT=5041
+          export ADB_MDNS_AUTO_CONNECT=''
+          export WEAVE_TEST_ADB_PORT=5041
+          export WEAVE_ISOLATED_EMULATOR=1
+          export WEAVE_HOSTED_SLOW_TIMING=1
+          export WEAVE_TEST_BOOT_TIMEOUT=840
+          export WEAVE_TEST_RESULTS="$RUNNER_TEMP/weave-storage-results"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
+          printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k 'system-images;android-36;default;x86_64'
+          "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
+          emulator_pid=''
+          cleanup() {
+            result=$?
+            if [[ $result != 0 ]]; then tail -80 "$WEAVE_TEST_RESULTS/emulator.log" || true; fi
+            "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 emu kill >/dev/null 2>&1 || true
+            if [[ -n "$emulator_pid" ]]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+            "$ANDROID_HOME/platform-tools/adb" -P 5041 kill-server || true
+          }
+          trap cleanup EXIT
+          # Device acceptance requires an already authorized hardware accelerator.
+          if ! "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$WEAVE_TEST_RESULTS/acceleration.txt"; then
+            echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on \
+            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+            -gpu swiftshader -memory 3072 -cores 2 -show-kernel -camera-back none -camera-front none \
+            > "$WEAVE_TEST_RESULTS/emulator.log" 2>&1 &
+          emulator_pid=$!
+          export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
+          probe=tools/.weave-visual-probe.sh
+          test ! -e "$probe"
+          sed -n '1,55p' tools/test-android-storage.sh > "$probe"
+          cat >> "$probe" <<'BASH'
+          first=io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation
+          second=io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls
+          for pack in "connection:$first" "history:$second"; do
+            name=${pack%%:*}
+            case_name=${pack#*:}
+            "${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true -e class "$case_name" "$component" > "$results/$name.log" 2>&1
+            grep -Fx 'OK (1 test)' "$results/$name.log"
+            test "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0' "$results/$name.log")" = 1
+          done
+          "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
+          "${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
+          test -s "$results/connection-actions.png" && test -s "$results/link-history.png"
+          BASH
+          bash -n "$probe"
+          bash "$probe" emulator-5580
+      - name: Preserve exact visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: weave0419-visual-30b4068
+          path: ${{ runner.temp }}/weave-storage-results/
+          if-no-files-found: warn
+          retention-days: 2
