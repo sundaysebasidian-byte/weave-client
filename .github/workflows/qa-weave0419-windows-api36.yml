@@ -1,0 +1,87 @@
+name: Weave Windows API 36 clean boot
+on: [create]
+permissions: {}
+jobs:
+  environment:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'create' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/qa/weave0419-windows-api36-30b4068' && github.run_attempt == '1'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - name: Validate stable emulator and Android launcher without Weave
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'weave-api36'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $sdk = $env:ANDROID_HOME
+          $adb = Join-Path $sdk 'platform-tools/adb.exe'
+          $emu = Join-Path $sdk 'emulator/emulator.exe'
+          $cmd = Join-Path $sdk 'cmdline-tools/latest/bin'
+          $env:ANDROID_USER_HOME = Join-Path $env:RUNNER_TEMP 'weave-user'
+          $env:ANDROID_EMULATOR_HOME = Join-Path $env:RUNNER_TEMP 'weave-emu'
+          $env:ANDROID_AVD_HOME = Join-Path $env:RUNNER_TEMP 'weave-avd'
+          New-Item -ItemType Directory -Path $env:ANDROID_USER_HOME,$env:ANDROID_EMULATOR_HOME,$env:ANDROID_AVD_HOME | Out-Null
+          $env:ANDROID_ADB_SERVER_PORT = '5041'
+          $env:ADB_MDNS_AUTO_CONNECT = ''
+          $addr = @('-P','5041','-s','emulator-5580')
+          function Device { & $adb @addr @args }
+          $meta = Get-Content (Join-Path $sdk 'emulator/source.properties') | Select-String '^Pkg.Revision\s*=\s*37\.3\.10\s*$'
+          if (-not $meta) { throw 'Different emulator version' }
+          $a = & $emu -accel-check 2>&1
+          $code = $LASTEXITCODE
+          $a | Set-Content (Join-Path $out 'acceleration.txt')
+          if ($code -ne 0 -or ($a -join "`n") -notmatch '(?i)WHPX[^\r\n]*installed and usable') { throw 'No usable WHPX' }
+          $image = 'system-images;android-36;default;x86_64'
+          & (Join-Path $cmd 'sdkmanager.bat') $image
+          if ($LASTEXITCODE) { throw 'Image installation failed' }
+          'no' | & (Join-Path $cmd 'avdmanager.bat') create avd -n weaveqa -k $image
+          if ($LASTEXITCODE) { throw 'AVD creation failed' }
+          & $adb -P 5041 --one-device weave-isolated-no-usb start-server
+          if ($LASTEXITCODE) { throw 'Isolated adb failed' }
+          $native = $null
+          try {
+            $native = Start-Process -FilePath $emu -ArgumentList @('@weaveqa','-port','5580','-accel','on','-no-window','-no-audio','-no-boot-anim','-no-snapshot','-no-metrics','-gpu','swiftshader','-memory','3072','-cores','2','-show-kernel','-camera-back','none','-camera-front','none') -RedirectStandardOutput (Join-Path $out 'emulator.txt') -RedirectStandardError (Join-Path $out 'emulator-error.txt') -PassThru
+            $cutoff = (Get-Date).AddMinutes(13)
+            $ready = $false
+            while ((Get-Date) -lt $cutoff) {
+              $native.Refresh()
+              if ($native.HasExited) { throw 'Emulator exited before guest boot' }
+              $devices = & $adb -P 5041 devices
+              if (($devices -join "`n") -match '(?m)^emulator-5580\s+device\s*$' -and "$(Device shell getprop sys.boot_completed)".Trim() -eq '1') {
+                $ready = $true
+                break
+              }
+              Start-Sleep -Seconds 8
+            }
+            if (-not $ready) { throw 'Android boot timed out' }
+            "$(Device shell getprop ro.build.fingerprint)" | Set-Content (Join-Path $out 'guest-fingerprint.txt')
+            "$(Device shell cat /sys/devices/system/cpu/online)" | Set-Content (Join-Path $out 'guest-cpus.txt')
+            Device shell svc power stayon true
+            Device shell input keyevent KEYCODE_WAKEUP
+            Device shell wm dismiss-keyguard
+            Device shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
+            $launch = "$(Device shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | Select-Object -Last 1)".Trim()
+            if ($launch -notmatch '^([^/]+)/.+') { throw 'Could not resolve launcher' }
+            $pkg = $Matches[1]
+            foreach ($sample in 1..3) {
+              Start-Sleep -Seconds 10
+              $events = Device logcat -d -b events -v threadtime
+              $events | Set-Content (Join-Path $out "events-$sample.txt")
+              $win = Device shell dumpsys window
+              $win | Set-Content (Join-Path $out "window-$sample.txt")
+              if (($events | Select-String 'am_(anr|crash)\s*:') -or -not ($win | Select-String ('mCurrentFocus=.*' + [regex]::Escape($pkg) + '/'))) { throw 'Guest foreground not clean' }
+            }
+            Device shell screencap -p /data/local/tmp/weave-preflight.png
+            Device pull /data/local/tmp/weave-preflight.png (Join-Path $out 'preflight.png')
+            if ($LASTEXITCODE -or -not (Test-Path (Join-Path $out 'preflight.png'))) { throw 'Missing launcher frame' }
+          } finally {
+            if ($native -and -not $native.HasExited) { Stop-Process -Id $native.Id -ErrorAction SilentlyContinue }
+            & $adb -P 5041 kill-server
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: weave0419-windows-api36-health
+          path: ${{ runner.temp }}/weave-api36/
+          if-no-files-found: warn
+          retention-days: 2
