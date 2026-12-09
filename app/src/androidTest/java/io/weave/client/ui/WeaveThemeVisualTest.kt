@@ -8,6 +8,14 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -48,11 +56,13 @@ class WeaveThemeVisualTest {
 
     @Test
     fun graphiteFocusAndSelectionOutlinesContrastWithTheirSurfaces() {
+        lateinit var inputMode: InputModeManager
         var primary = Color.Unspecified
         var surface = Color.Unspecified
         var background = Color.Unspecified
         composeRule.setContent {
             WeaveTheme(palette = WeavePalette.MINIMAL_DARK, darkTheme = true) {
+                inputMode = LocalInputModeManager.current
                 val scheme = MaterialTheme.colorScheme
                 SideEffect {
                     primary = scheme.primary
@@ -80,6 +90,11 @@ class WeaveThemeVisualTest {
             assertContrast("selected outline / track", selection, Graphite.sunken)
         }
         if (InstrumentationRegistry.getArguments().getString("captureUi") == "true") {
+            composeRule.runOnIdle { check(inputMode.requestInputMode(InputMode.Keyboard)) }
+            val export = composeRule.onNodeWithText("Export")
+            export.performSemanticsAction(SemanticsActions.RequestFocus)
+            export.assertIsFocused().assertIsNotSelected()
+            composeRule.onNodeWithText("Import").assertIsSelected().assertIsNotFocused()
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val output = File(context.getExternalFilesDir(null), "qa/graphite-segments.png")
             output.parentFile?.mkdirs()
