@@ -63,20 +63,22 @@ class PrimaryFlowRegressionTest {
             }
         }
         val chip = compose.onNodeWithTag("home-mode-chip")
+        val selector = compose.onNodeWithTag("home-mode-selector")
         chip.performClick()
+        compose.onNodeWithText("直连").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("直连").performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("home-mode-selector").assertDoesNotExist()
+            selector.assertDoesNotExist()
             chip.performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("全局").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(listOf(RoutingMode.DIRECT, RoutingMode.GLOBAL), selected)
+            selector.assertExists()
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        compose.onNodeWithText("全局").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(RoutingMode.DIRECT, RoutingMode.GLOBAL), selected) }
     }
 
     @Test fun aCancelledSwipeDoesNotChangeTheModeOrDismissTheDial() {
