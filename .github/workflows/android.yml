@@ -65,22 +65,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify Linux KVM access before installing SDK packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'The hosted runner did not provide an accessible KVM device. No permission changes were attempted.' >&2
+            exit 1
+          fi
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: runner.os == 'Linux'
+        with:
+          packages: platform-tools emulator
+          cmdline-tools-version: '15859902'
       - name: Install the locked emulator tools and x86_64 Android 36 image
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk"
-          # Use the hosted SDK on either platform; no SDK or hypervisor permission changes.
-          tools="$sdk/cmdline-tools/latest/bin"
-          test -x "$tools/sdkmanager"
-          test -x "$tools/avdmanager"
-          test -x "$sdk/emulator/emulator"
-          if [[ "${RUNNER_OS:-}" == Linux && ( ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
-            echo 'The hosted runner did not provide an accessible KVM device. No permission changes were attempted.' >&2
-            exit 1
+          [[ -n "$sdk" ]] || { echo 'Hosted Android SDK path was not provided.' >&2; exit 1; }
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            manager="$(command -v sdkmanager)"
+            tools="$(dirname "$manager")"
+          else
+            tools="$sdk/cmdline-tools/latest/bin"
           fi
+          [[ -x "$tools/sdkmanager" && -x "$tools/avdmanager" && -x "$sdk/emulator/emulator" ]] ||
+            { echo 'Android SDK command-line tools or emulator were unavailable after setup.' >&2; exit 1; }
           "$sdk/emulator/emulator" -accel-check
           "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
