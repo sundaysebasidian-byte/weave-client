@@ -8,6 +8,55 @@ import sys
 import time
 
 
+def check_guest_ui(adb, serial, port, report):
+    """An empty emulator must foreground its own Settings before app tests."""
+    target = [adb, "-P", str(port), "-s", serial, "shell"]
+
+    def query(label, *command):
+        try:
+            result = subprocess.run(target + list(command), capture_output=True,
+                                    text=True, timeout=20, check=False)
+            output = result.stdout + result.stderr
+            code = result.returncode
+        except subprocess.TimeoutExpired:
+            output, code = "ADB command timed out", 124
+        with report.open("a", encoding="utf-8") as log:
+            log.write(f"{label} (exit {code}):\n{output}\n")
+        return code, output
+
+    for label, command in (
+        ("Keep display awake", ("svc", "power", "stayon", "true")),
+        ("Wake disposable display", ("input", "keyevent", "KEYCODE_WAKEUP")),
+        ("Dismiss stock emulator keyguard", ("wm", "dismiss-keyguard")),
+    ):
+        query(label, *command)
+    code, _ = query("Resolve platform Settings", "cmd", "package", "resolve-activity",
+                    "--brief", "-a", "android.settings.SETTINGS")
+    if code:
+        raise RuntimeError("Android guest UI preflight could not resolve platform Settings")
+    code, launch = query("Launch platform Settings", "am", "start", "-W",
+                         "-a", "android.settings.SETTINGS")
+    deadline = time.monotonic() + 18
+    while time.monotonic() < deadline:
+        _, windows = query("Focused window", "dumpsys", "window")
+        focus = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.MULTILINE)
+        if any(re.search(r"Application Not Responding: com\.android\.systemui(?:[}\s]|$)", line)
+               for line in focus):
+            raise RuntimeError("Android guest failure before APK install: SystemUI ANR owns the window")
+        if code == 0 and re.search(r"^Status: ok\s*$", launch, re.MULTILINE) and any(
+            re.search(r"\bcom\.android\.settings/", line) for line in focus
+        ):
+            home_code, _ = query("Return to launcher", "input", "keyevent", "KEYCODE_HOME")
+            if home_code:
+                raise RuntimeError("Android guest UI preflight could not return to the launcher")
+            return
+        # A timed-out or rejected launch cannot become a valid neutral control.
+        if code != 0 or not re.search(r"^Status: ok\s*$", launch, re.MULTILINE):
+            break
+        time.sleep(1)
+    raise RuntimeError("Android guest UI preflight failed: platform Settings did not own the window")
+
+
 def wait_ready(adb, serial, port, timeout, emulator_pid=None):
     deadline = time.monotonic() + timeout
     stable = 0
@@ -54,12 +103,14 @@ def wait_ready(adb, serial, port, timeout, emulator_pid=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: wait-android-ready.py emulator-PORT")
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("Usage: wait-android-ready.py emulator-PORT [UI-report-path]")
     serial = sys.argv[1]
     if os.environ.get("WEAVE_ISOLATED_EMULATOR") != "1" or not serial.startswith("emulator-"):
         raise SystemExit("Readiness checks require explicit opt-in to an isolated emulator")
-    wait_ready(str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb"), serial,
-               int(os.environ.get("WEAVE_TEST_ADB_PORT", "5037")),
-               int(os.environ.get("WEAVE_TEST_BOOT_TIMEOUT", "180")),
+    adb = str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb")
+    port = int(os.environ.get("WEAVE_TEST_ADB_PORT", "5037"))
+    wait_ready(adb, serial, port, int(os.environ.get("WEAVE_TEST_BOOT_TIMEOUT", "180")),
                int(os.environ["WEAVE_TEST_EMULATOR_PID"]) if "WEAVE_TEST_EMULATOR_PID" in os.environ else None)
+    if len(sys.argv) == 3:
+        check_guest_ui(adb, serial, port, Path(sys.argv[2]))
