@@ -19,9 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
@@ -108,8 +106,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlin.math.atan2
 
 /** What the woven line under the headline shows. One value per connection state. */
@@ -199,7 +195,6 @@ internal fun ModeChip(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     val rtl = layoutDirection == LayoutDirection.Rtl
     val current by rememberUpdatedState(selected)
@@ -210,20 +205,13 @@ internal fun ModeChip(
     var pressed by remember { mutableStateOf(false) }
     var hover by remember { mutableIntStateOf(DialModes.indexOf(selected)) }
     var deg by remember { mutableStateOf<Float?>(null) }
-    var closing by remember { mutableStateOf<Job?>(null) }
-
-    fun close(after: Long = 0) {
-        closing?.cancel()
-        closing = scope.launch {
-            delay(after)
-            open = false
-            chipDrag = false
-            dragging = false
-            deg = null
-        }
+    fun close() {
+        open = false
+        chipDrag = false
+        dragging = false
+        deg = null
     }
     fun show(drag: Boolean) {
-        closing?.cancel()
         hover = DialModes.indexOf(current)
         deg = null
         chipDrag = drag
@@ -240,17 +228,13 @@ internal fun ModeChip(
         }
     }
     fun pick(index: Int) {
-        chipDrag = false
-        dragging = false
-        deg = null
-        hover = index
+        if (!open) return
         val mode = DialModes[index]
-        if (mode == current) {
-            close(220)
-        } else {
+        // Release the input-capturing dialog before the next tap, even on the current option.
+        close()
+        if (mode != current) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             choose(mode)
-            close(380)
         }
     }
 
@@ -388,7 +372,7 @@ internal fun ModeChip(
             spring(dampingRatio = 0.62f, stiffness = 520f, visibilityThreshold = 0.002f),
             label = "mode-dial-appear",
         )
-        if (open || appear > 0.01f) {
+        if (open) {
             val density = LocalDensity.current
             val placement = remember(density) { FullWindowAnchor() }
             Popup(
@@ -469,7 +453,6 @@ internal fun ModeChip(
                                     dragging = dragging,
                                     compact = width < DialWidth.roundToPx(),
                                     onDrag = { base, travel ->
-                                        if (!dragging) closing?.cancel()
                                         dragging = true
                                         follow(base, travel)
                                     },

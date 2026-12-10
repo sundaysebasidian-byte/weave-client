@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,6 +118,7 @@ internal fun SubscriptionsScreen(
     onCreateManual: (() -> Unit)? = null,
     onManageManual: (() -> Unit)? = null,
 ) {
+    val focusManager = LocalFocusManager.current
     var showExactReview by remember { mutableStateOf(false) }
     if (showExactReview) ExactNodeReviewDialog { showExactReview = false }
     val language = LocalWeaveLanguage.current
@@ -216,16 +221,17 @@ internal fun SubscriptionsScreen(
                         TextButton(onClick = onManageManual) { Text("整理手动节点") }
                     }
                     if (subscriptions.size > 1) {
-                        androidx.compose.material3.TextButton(onClick = { showExactReview = true }) { Text("相同节点") }
+                        androidx.compose.material3.TextButton(onClick = { focusManager.clearFocus(); showExactReview = true }) { Text("相同节点") }
                     }
                 }
             }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
                     query = query,
-                    onQueryChange = { query = it.take(MAX_QUERY_LENGTH) },
+                    onQueryChange = { query = boundedSearchInput(it, MAX_QUERY_LENGTH) },
                     source = source,
                     onSourceChange = { sourceName = it.name },
+                    onSearchDone = { focusManager.clearFocus() },
                 )
             }
             if (projection == null) {
@@ -253,7 +259,7 @@ internal fun SubscriptionsScreen(
                     refreshResult = refreshResultsById[subscription.id],
                     refreshing = refreshState.running && refreshState.currentId == subscription.id,
                     refreshEnabled = !refreshState.running,
-                    onClick = { onSubscriptionClick(subscription.id) },
+                    onClick = { focusManager.clearFocus(); onSubscriptionClick(subscription.id) },
                     // Only a declared remote source can be fetched again; local files have no URL.
                     onRefresh = onRefreshSubscription?.takeIf { subscription.remote }
                         ?.let { refresh -> { refresh(subscription.id) } },
@@ -976,6 +982,7 @@ private fun SubscriptionFindControls(
     onQueryChange: (String) -> Unit,
     source: SubscriptionSourceFilter,
     onSourceChange: (SubscriptionSourceFilter) -> Unit,
+    onSearchDone: () -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
     val clearButton: (@Composable () -> Unit)? = if (query.isNotEmpty()) {
@@ -1003,6 +1010,8 @@ private fun SubscriptionFindControls(
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = clearButton,
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSearchDone() }),
             modifier = Modifier.fillMaxWidth().testTag("subscription-search"),
         )
         // Scrolls sideways instead of clipping when translations or 200% type outgrow the width.

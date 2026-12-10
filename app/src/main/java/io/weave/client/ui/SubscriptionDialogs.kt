@@ -819,12 +819,12 @@ internal fun SubscriptionManagerDialog(
     onEditManualNode: (() -> Unit)? = null,
 ) {
     val editor = state.editor
+    val committedName = editor?.name ?: subscription.name
+    val detailListState = androidx.compose.runtime.key(subscription.id) { rememberLazyListState() }
     var editCadence by remember(subscription.id) { mutableStateOf(false) }
     var editCheckpoint by remember(subscription.id) { mutableStateOf(false) }
     var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
-    var name by remember(subscription.id, state.revision, editor?.name) {
-        mutableStateOf(editor?.name ?: subscription.name)
-    }
+    var name by remember(subscription.id, committedName) { mutableStateOf(committedName) }
     var sourceUrl by remember(subscription.id, state.revision, editor?.sourceUrl) {
         mutableStateOf(editor?.sourceUrl.orEmpty())
     }
@@ -912,7 +912,7 @@ internal fun SubscriptionManagerDialog(
         },
         text = {
             LazyColumn(
-                state = rememberLazyListState(),
+                state = detailListState,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
                     .testTag("subscription-detail-list"),
             ) {
@@ -959,8 +959,8 @@ internal fun SubscriptionManagerDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             TextButton(
-                                onClick = { onRename(name) },
-                                enabled = !state.running && name.trim() != editor?.name,
+                                onClick = { onRename(name.trim()) },
+                                enabled = !state.running && name.isNotBlank() && name.trim() != committedName.trim(),
                             ) {
                                 Text("保存名称")
                             }
@@ -1202,7 +1202,7 @@ internal fun SubscriptionManagerDialog(
                             if (shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
                                 OutlinedTextField(
                                     value = nodeQuery,
-                                    onValueChange = { nodeQuery = it.take(120) },
+                                    onValueChange = { nodeQuery = boundedSearchInput(it, 120) },
                                     label = { Text("搜索节点或协议") },
                                     trailingIcon = {
                                         if (nodeQuery.isNotEmpty()) TextButton(onClick = { nodeQuery = "" }) {

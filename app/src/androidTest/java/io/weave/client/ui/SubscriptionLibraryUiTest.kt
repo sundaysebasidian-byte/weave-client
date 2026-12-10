@@ -162,6 +162,17 @@ class SubscriptionLibraryUiTest {
         assertShown("a", "c")
     }
 
+    @Test fun finishingSubscriptionSearchHidesKeyboardButKeepsTheResult() {
+        start()
+        val search = find("subscription-search")
+        search.performClick().assertIsFocused()
+        search.performTextInput("Cloud Alpha")
+        search.performImeAction()
+        search.assertIsNotFocused()
+        assertShown("a")
+        captureUxJourney(list(), "ux10-subscription-search.png")
+    }
+
     @Test fun noMatchOffersClearInsteadOfOnboardingAndClearRestoresList() {
         start()
         find("subscription-search").performTextInput("zzz")

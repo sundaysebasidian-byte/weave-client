@@ -50,6 +50,35 @@ class PrimaryFlowRegressionTest {
         compose.runOnIdle { assertEquals(RoutingMode.DIRECT, mode.value) }
     }
 
+    @Test fun choosingAModeReleasesThePopupImmediatelyForTheNextTap() {
+        val mode = mutableStateOf(RoutingMode.RULE)
+        val selected = mutableListOf<RoutingMode>()
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme {
+                    Box(Modifier.fillMaxSize().padding(bottom = 76.dp), contentAlignment = Alignment.BottomCenter) {
+                        ModeChip(mode.value, { mode.value = it; selected += it })
+                    }
+                }
+            }
+        }
+        val chip = compose.onNodeWithTag("home-mode-chip")
+        chip.performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("直连").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("home-mode-selector").assertDoesNotExist()
+            chip.performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("全局").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(listOf(RoutingMode.DIRECT, RoutingMode.GLOBAL), selected)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun aCancelledSwipeDoesNotChangeTheModeOrDismissTheDial() {
         val mode = mutableStateOf(RoutingMode.RULE)
         compose.setContent {

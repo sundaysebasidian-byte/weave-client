@@ -78,6 +78,20 @@ jobs:
           "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
+      - name: Build the published Android baseline source for the same emulator
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
+            jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
+          [[ "$stable" =~ ^weave-next-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags origin "refs/tags/$stable"
+          control="$RUNNER_TEMP/weave-stable-control"
+          git worktree add --detach "$control" FETCH_HEAD
+          (cd "$control" && ./gradlew assembleDebug --no-daemon --no-configuration-cache)
+          echo "WEAVE_STABLE_DEBUG_APK=$control/app/build/outputs/apk/debug/app-x86_64-debug.apk" >> "$GITHUB_ENV"
+          echo "WEAVE_STABLE_DEBUG_REF=$stable@$(git -C "$control" rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Build the debug and test APKs from this checkout
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
       - name: Storage transactions on a disposable Android emulator
