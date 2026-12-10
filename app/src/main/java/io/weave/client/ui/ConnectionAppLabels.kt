@@ -24,18 +24,17 @@ internal fun filterConnectionRows(
         c in '0'..'9' || c == '-' || c == ' ' ||
             c.equals('U', ignoreCase = true) || c.equals('I', ignoreCase = true) || c.equals('D', ignoreCase = true)
     }
+    val folded = CaseFoldNeedle(needle)
     return connections.filterIndexed { index, connection ->
         if (index % 128 == 0) checkActive()
-        if (connection.destination.contains(needle, ignoreCase = true) ||
-            connection.rule.contains(needle, ignoreCase = true)
-        ) return@filterIndexed true
+        if (folded.foundIn(connection.destination) || folded.foundIn(connection.rule)) return@filterIndexed true
         val resolvedLabel = labels[connection.uid]
         if (resolvedLabel != null) {
-            resolvedLabel.contains(needle, ignoreCase = true) || connection.process.contains(needle, ignoreCase = true)
+            folded.foundIn(resolvedLabel) || folded.foundIn(connection.process)
         } else if (connection.process.isNotBlank()) {
-            connection.process.contains(needle, ignoreCase = true)
+            folded.foundIn(connection.process)
         } else {
-            canMatchUid && uidLabel(connection.uid).contains(needle, ignoreCase = true)
+            canMatchUid && folded.foundIn(uidLabel(connection.uid))
         }
     }
 }

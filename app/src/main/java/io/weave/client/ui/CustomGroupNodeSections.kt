@@ -10,10 +10,11 @@ internal fun groupMatchingCustomGroupNodes(
 ): Map<String, List<ProxyNode>> {
     val needle = query.trim()
     val grouped = linkedMapOf<String, MutableList<ProxyNode>>()
+    val folded = CaseFoldNeedle(needle)
     var index = 0
     for (node in nodes) {
         if (index++ % 128 == 0) checkActive()
-        if (needle.isEmpty() || node.name.contains(needle, ignoreCase = true)) {
+        if (needle.isEmpty() || folded.foundIn(node.name)) {
             grouped.getOrPut(node.subscriptionId) { mutableListOf() }.add(node)
         }
     }

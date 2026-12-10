@@ -39,10 +39,11 @@ internal fun projectSubscriptions(
     val matches = if (term.isEmpty() && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
     var nodes = 0L
     var timed = false
+    val needle = CaseFoldNeedle(term)
     subscriptions.forEachIndexed { index, row ->
         if (index % 128 == 0) checkActive()
         if ((source == SubscriptionSourceFilter.ALL || row.remote == (source == SubscriptionSourceFilter.REMOTE)) &&
-            (term.isEmpty() || row.name.contains(term, ignoreCase = true))) {
+            (term.isEmpty() || needle.foundIn(row.name))) {
             matches?.add(row)
             nodes += row.nodeCount.toLong()
             timed = timed || row.hasTimeLabel()

@@ -367,9 +367,10 @@ class CoreApi(private val context: Context) {
             val connections = (0 until minOf(array?.length() ?: 0, MAX_CONNECTIONS)).mapNotNull { index ->
                 val value = array?.optJSONObject(index) ?: return@mapNotNull null
                 val id = value.text("id")
-                if (!ID.matches(id) || !seen.add(id)) return@mapNotNull null
+                if (!isConnectionId(id) || !seen.add(id)) return@mapNotNull null
                 val metadata = value.optJSONObject("metadata")
                 val chains = value.optJSONArray("chains")
+                val rule = value.text("rule")
                 val host = metadata?.text("host")?.ifBlank { metadata.text("destinationIP") }.orEmpty()
                 val port = when (val raw = metadata?.opt("destinationPort")) {
                     is String -> raw
@@ -382,18 +383,27 @@ class CoreApi(private val context: Context) {
                     process = metadata?.text("process").orEmpty().take(120),
                     network = metadata?.text("network").orEmpty().take(16),
                     destination = (if (port.isBlank() || host.isBlank()) host else ConnectionEndpoint.withPort(host, port)).take(260),
-                    rule = connectionRuleLabel(value.text("rule"), value.text("rulePayload")),
+                    rule = connectionRuleLabel(rule, value.text("rulePayload")),
                     chain = chains.summary(),
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
                     startedAt = value.text("start").take(40),
                     hasMeasuredCounters = isNonNegativeLong(value.opt("upload")) && isNonNegativeLong(value.opt("download")),
                     observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
-                    observedRule = value.text("rule").take(40),
+                    observedRule = rule.take(40),
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
                 json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
+        }
+
+        /** Same as [ID] matching the whole id, without running a regex for every row of every poll. */
+        internal fun isConnectionId(id: String): Boolean {
+            if (id.length !in 1..64) return false
+            for (c in id) {
+                if (c !in 'A'..'Z' && c !in 'a'..'z' && c !in '0'..'9' && c != '-') return false
+            }
+            return true
         }
 
         private fun isNonNegativeLong(value: Any?): Boolean = when (value) {
@@ -450,20 +460,70 @@ object LogRedactor {
     fun redact(value: String): String {
         // Earlier replacements never introduce a marker absent from the original row.
         // Keep the replacement order: URL userinfo/query before credentials, then IPs.
+        // Each regex runs only when a necessary condition for a match holds in the original row;
+        // replacements only shorten or mask text, so they never create a new match.
         val colon = ':' in value
-        val dot = '.' in value
         val equals = '=' in value
+        // The case-insensitive keywords are ASCII. Platform regex case folding can also map a
+        // few non-ASCII letters (Kelvin sign, long s) onto them, so such rows keep the regex.
+        val asciiOnly = isAscii(value)
         var redacted = value
         if (colon) {
             if ("//" in value) {
                 if ('@' in value) redacted = redacted.replace(URL_USER_INFO, "$1")
                 if ('?' in value || '#' in value) redacted = redacted.replace(URL_QUERY, "$1?…")
             }
-            redacted = redacted.replace(AUTHORIZATION, "$1[redacted]")
+            if (!asciiOnly || value.contains("authorization", ignoreCase = true)) {
+                redacted = redacted.replace(AUTHORIZATION, "$1[redacted]")
+            }
         }
-        if (equals) redacted = redacted.replace(CREDENTIAL, "$1=[redacted]")
-        if (dot) redacted = redacted.replace(IPV4, "$1.$2.x.x")
-        if (colon) redacted = redacted.replace(IPV6, "[ipv6]")
+        if (equals && (!asciiOnly || hasCredentialKey(value))) redacted = redacted.replace(CREDENTIAL, "$1=[redacted]")
+        if (hasDigitDotDigit(value)) redacted = redacted.replace(IPV4, "$1.$2.x.x")
+        if (colon && hasHexGroupBetweenColons(value)) redacted = redacted.replace(IPV6, "[ipv6]")
         return redacted
     }
+
+    private val CREDENTIAL_KEYS = arrayOf("password", "passwd", "token", "uuid", "secret", "key")
+
+    private fun isAscii(value: String): Boolean {
+        for (index in value.indices) if (value[index].code > 0x7F) return false
+        return true
+    }
+
+    /** Some '=' directly follows one of the credential keys, ignoring ASCII case. */
+    private fun hasCredentialKey(value: String): Boolean {
+        var equals = value.indexOf('=')
+        while (equals >= 0) {
+            for (key in CREDENTIAL_KEYS) {
+                val start = equals - key.length
+                if (start >= 0 && value.regionMatches(start, key, 0, key.length, ignoreCase = true)) return true
+            }
+            equals = value.indexOf('=', equals + 1)
+        }
+        return false
+    }
+
+    /** An IPv4 match needs a digit on both sides of some '.'; regex digits include all Nd digits. */
+    private fun hasDigitDotDigit(value: String): Boolean {
+        var dot = value.indexOf('.', 1)
+        while (dot in 1 until value.length - 1) {
+            if (Character.isDigit(value[dot - 1]) && Character.isDigit(value[dot + 1])) return true
+            dot = value.indexOf('.', dot + 1)
+        }
+        return false
+    }
+
+    /** An IPv6 match needs ':' followed by at most four hex digits and another ':'. */
+    private fun hasHexGroupBetweenColons(value: String): Boolean {
+        var colon = value.indexOf(':')
+        while (colon >= 0) {
+            var next = colon + 1
+            while (next < value.length && next - colon <= 5 && isHex(value[next])) next++
+            if (next < value.length && next - colon <= 5 && value[next] == ':') return true
+            colon = value.indexOf(':', colon + 1)
+        }
+        return false
+    }
+
+    private fun isHex(c: Char): Boolean = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 }

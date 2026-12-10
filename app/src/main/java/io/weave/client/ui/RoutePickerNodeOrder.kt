@@ -78,19 +78,20 @@ internal fun filterNamedPickerRows(
     rows: List<ProxyNode>, term: String, checkActive: () -> Unit,
 ): List<ProxyNode> {
     if (term.isEmpty()) return rows
+    val needle = CaseFoldNeedle(term)
     if (rows.size <= 512 || term.all { it in '0'..'9' }) return rows.filterIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        node.name.contains(term, ignoreCase = true) || node.protocol.contains(term, ignoreCase = true)
+        needle.foundIn(node.name) || needle.foundIn(node.protocol)
     }
     // Usually a handful of protocol strings are shared by thousands of rows. Preserve exact
     // JVM Unicode matching and compute the answer once per distinct protocol per query.
     val protocolMatches = HashMap<String, Boolean>(8)
     return rows.filterIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        val matches = protocolMatches[node.protocol] ?: node.protocol.contains(term, ignoreCase = true).also {
+        val matches = protocolMatches[node.protocol] ?: needle.foundIn(node.protocol).also {
             if (protocolMatches.size < 16) protocolMatches[node.protocol] = it
         }
-        matches || node.name.contains(term, ignoreCase = true)
+        matches || needle.foundIn(node.name)
     }
 }
 
@@ -105,6 +106,7 @@ internal fun orderRoutePickerNodes(
 ): List<ProxyNode> {
     if (favoritesOnly && favorites.isEmpty()) return emptyList()
     val hasQuery = query.isNotBlank()
+    val needle = CaseFoldNeedle(query)
     // Before a health run (with no favorites), the only ordering key is the name.
     if (scoreFor == null && favorites.isEmpty() && !hasQuery) {
         if (checkActive == null) return nodes.sortedBy { it.name }
@@ -121,7 +123,7 @@ internal fun orderRoutePickerNodes(
     val ranked = ArrayList<RankedPickerNode>()
     for ((index, node) in nodes.withIndex()) {
         if (checkActive != null && index % 128 == 0) checkActive()
-        if (hasQuery && !node.name.contains(query, ignoreCase = true)) continue
+        if (hasQuery && !needle.foundIn(node.name)) continue
         val favorite = isFavorite(node)
         if (favoritesOnly && !favorite) continue
         ranked.add(RankedPickerNode(node, favorite, scoreFor?.invoke(node.name)))
