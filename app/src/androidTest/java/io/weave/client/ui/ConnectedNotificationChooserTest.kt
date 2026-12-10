@@ -214,14 +214,73 @@ class ConnectedNotificationChooserTest {
                 }
                 SystemClock.sleep(150)
             }
+            val shade = sequenceOf(automation.rootInActiveWindow) +
+                automation.windows.asSequence().map { it.root }
+            val layout = shade.filterNotNull().filter { it.packageName == "com.android.systemui" }.take(6)
+                .map { describeShade(it, marker, title) }.joinToString(" / ")
+            val control = runCatching { probePlainNotification() }
+                .fold({ it.toString() }, { "error:${it.javaClass.simpleName}" })
             throw AssertionError(
                 "Synthetic notification action unavailable: systemUi=$sawSystemUi, " +
-                    "marker=$sawMarker, row=$sawRow, expansionRequested=$expansionRequested",
+                    "marker=$sawMarker, row=$sawRow, expansionRequested=$expansionRequested; " +
+                    "shadeBeforeCancel=$layout; plainSameChannelVisible=$control",
             )
         } finally {
             service.flags = originalFlags
             automation.serviceInfo = service
         }
+    }
+
+    /** Diagnostic only: a plain notification in the same guest, app and channel cannot pass the test. */
+    private fun probePlainNotification(): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val marker = "Weave plain notification control"
+        val tag = "offline-chooser-plain-control"
+        val id = 34013
+        val channel = WeaveVpnService.CONNECTION_NOTIFICATION_CHANNEL_ID
+        return try {
+            manager.notify(tag, id, android.app.Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_stat_weave)
+                .setContentTitle(marker)
+                .build())
+            val automation = instrumentation.uiAutomation
+            val deadline = SystemClock.uptimeMillis() + 8_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                val roots = sequenceOf(automation.rootInActiveWindow) +
+                    automation.windows.asSequence().map { it.root }
+                if (roots.filterNotNull().filter { it.packageName == "com.android.systemui" }.any { root ->
+                        root.findAccessibilityNodeInfosByText(marker).any { it.isVisibleToUser }
+                    }) return true
+                SystemClock.sleep(200)
+            }
+            false
+        } finally {
+            manager.cancel(tag, id)
+        }
+    }
+
+    /** Only layout and synthetic match flags are retained, never the contents of other rows. */
+    private fun describeShade(root: AccessibilityNodeInfo, marker: String, title: String): String {
+        val pending = ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        val ids = linkedSetOf<String>()
+        var visited = 0
+        var markerNodes = 0
+        var visibleMarkers = 0
+        var actionNodes = 0
+        while (pending.isNotEmpty() && visited < 150) {
+            val node = pending.removeFirst()
+            visited++
+            node.viewIdResourceName?.substringAfterLast('/')?.let { ids.add(it) }
+            if (node.text?.contains(marker) == true || node.contentDescription?.contains(marker) == true) {
+                markerNodes++
+                if (node.isVisibleToUser) visibleMarkers++
+            }
+            if (node.text?.toString().equals(title, ignoreCase = true)) actionNodes++
+            for (index in 0 until node.childCount) node.getChild(index)?.let { pending.add(it) }
+        }
+        return "nodes=$visited,allMarkers=$markerNodes,visibleMarkers=$visibleMarkers," +
+            "actionLabels=$actionNodes,ids=${ids.take(45)}"
     }
 
     private fun tap(node: AccessibilityNodeInfo) {
