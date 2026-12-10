@@ -12,6 +12,9 @@
     <string name="tile_connected">接続済み</string>
     <string name="tile_disconnected">オフ</string>
     <string name="tile_connecting">接続中…</string>
+    <string name="tile_waiting">ネットワークを待機中</string>
+    <string name="tile_recovering">復旧中</string>
+    <string name="tile_failed">接続できませんでした</string>
     <string name="tile_needs_app">Weave を開いて VPN を許可してください</string>
     <string name="shortcut_connect_short">接続</string>
     <string name="shortcut_connect_long">Weave に接続</string>

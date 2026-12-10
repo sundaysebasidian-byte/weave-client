@@ -45,7 +45,7 @@ class ConnectedNotificationChooserTest {
 
     @Test fun systemActionOpensChooserOnceOnColdActivityAndWarmDelivery() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("weaveOfflineChooser") == "1")
-        check(context.packageName == "io.weave.client.acceptance" && Build.VERSION.SDK_INT == 36 &&
+        check(context.packageName == "io.weave.client.next.acceptance" && Build.VERSION.SDK_INT == 36 &&
             Build.HARDWARE == "ranchu" && context.getSystemService(UserManager::class.java).isSystemUser)
         assertOfflineWithoutVpn()
         val manager = context.getSystemService(NotificationManager::class.java)

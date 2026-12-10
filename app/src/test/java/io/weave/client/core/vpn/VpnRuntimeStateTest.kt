@@ -1,5 +1,6 @@
 package io.weave.client.core.vpn
 
+import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.NetworkPathStatus
 import org.junit.Assert.*
@@ -11,15 +12,14 @@ class VpnRuntimeStateTest {
 
     @Test fun `generic connected and a rollback cannot confirm a newly saved grant`() {
         VpnRuntimeState.update(ConnectionState.CONNECTING)
-        VpnRuntimeState.reportGrantReceipts(setOf("candidate"))
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
         VpnRuntimeState.update(ConnectionState.CONNECTED)
-        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        VpnRuntimeState.installedRuntime(null, true, Ipv6Mode.DUAL_STACK, setOf("previous"))
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
         VpnRuntimeState.update(ConnectionState.CONNECTED)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
-        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        VpnRuntimeState.installedRuntime(null, true, Ipv6Mode.DUAL_STACK, setOf("previous"))
         assertFalse("candidate" in VpnRuntimeState.snapshot.value.configuredGrantReceipts)
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())

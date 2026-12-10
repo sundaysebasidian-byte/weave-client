@@ -14,7 +14,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -66,7 +66,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -117,6 +116,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -747,8 +747,10 @@ internal fun LogsScreen(
     var error by remember { mutableStateOf(false) }
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
-    val dragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragged) { if (dragged) followsTail = false }
+    // Start and stop can fall in the same frame: listen for the drag itself, not its sampled state.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) followsTail = false }
+    }
     val collectionLevel = level
     val requestedEpoch = collectionEpoch
     val shouldCollect = running && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
@@ -767,10 +769,12 @@ internal fun LogsScreen(
                     }
                 }.buffer(64).collectCurrentLogBatches(stillCurrent) { batch ->
                     Snapshot.withMutableSnapshot {
-                        // A singleton already has its row; don't allocate a mapped batch for it.
-                        if (batch.size == 1) lines.add(VisibleLogLine(nextLineId++, batch[0]))
-                        else lines.addAll(batch.map { VisibleLogLine(nextLineId++, it) })
-                        if (lines.size > MAX_LOG_LINES) lines.removeRange(0, lines.size - MAX_LOG_LINES)
+                        val firstId = nextLineId
+                        if (batch.size == 1) lines.add(VisibleLogLine(firstId, batch[0]))
+                        else lines.addAll(batch.mapIndexed { i, row -> VisibleLogLine(firstId + i, row) })
+                        nextLineId = firstId + batch.size
+                        val dropped = (lines.size - MAX_LOG_LINES).coerceAtLeast(0)
+                        if (dropped > 0) lines.removeRange(0, dropped)
                     }
                 }
             },
@@ -781,9 +785,9 @@ internal fun LogsScreen(
     // Sequence keys keep repeated messages distinct when the bounded window rotates.
     // The index is read here, with the rows this composition shows: a batch that lands before the
     // list recomposes must not send the scroll past the items the list knows about.
-    val lastIndex = lines.lastIndex
-    LaunchedEffect(lines.lastOrNull()?.id, followsTail) {
-        if (followsTail && lastIndex >= 0) listState.scrollToItem(lastIndex)
+    if (followsTail && lines.isNotEmpty()) {
+        val lastIndex = lines.lastIndex
+        LaunchedEffect(lines[lastIndex].id) { listState.scrollToItem(lastIndex) }
     }
     WeaveToolScreen(
         title = "内核日志",
@@ -930,33 +934,32 @@ private fun logLevelColor(level: String): Color = when (level) {
     else -> MaterialTheme.colorScheme.outline
 }
 
-/** How the retained window splits across levels; recomputed only when the window changes. */
+/** Read four counters, not every retained message, when drawing the legend. */
 @Composable
 private fun LogLevelOverview(lines: List<VisibleLogLine>, modifier: Modifier = Modifier) {
-    val counts by remember(lines) {
-        derivedStateOf { logLevelCounts(lines, CoreApi.LEVELS) { it.line.level } }
-    }
-    if (counts.isEmpty()) return
+    val window = remember { LogLevelWindow(CoreApi.LEVELS, MAX_LOG_LINES) }
+    val firstId = lines.firstOrNull()?.id ?: 0L
+    val counts = remember(firstId, lines.size) { window.read(firstId, lines.size) { lines[it].line.level } }
     val error = logLevelColor("error")
     val warning = logLevelColor("warning")
     val info = logLevelColor("info")
     val debug = logLevelColor("debug")
-    // Most severe first, so a single error is never hidden behind a long info run.
-    val shares = counts.sortedByDescending { CoreApi.LEVELS.indexOf(it.first) }.map { (level, count) ->
-        WeaveShare(
-            label = level.uppercase(),
-            value = count.toLong(),
-            valueText = count.toString(),
-            color = when (level) {
-                "error" -> error
-                "warning" -> warning
-                "info" -> info
-                else -> debug
-            },
-            translateLabel = false,
-        )
+    val shares = remember(counts, error, warning, info, debug) {
+        buildList {
+            // The chip order is least to most severe; draw the legend in reverse.
+            for (i in counts.indices.reversed()) {
+                val count = counts[i]
+                if (count == 0) continue
+                val level = CoreApi.LEVELS[i]
+                add(WeaveShare(
+                    label = level.uppercase(), value = count.toLong(), valueText = count.toString(),
+                    color = when (level) { "error" -> error; "warning" -> warning; "info" -> info; else -> debug },
+                    translateLabel = false,
+                ))
+            }
+        }
     }
-    WeaveShareBar(shares, modifier = modifier, height = 6.dp)
+    if (shares.isNotEmpty()) WeaveShareBar(shares, modifier = modifier, height = 6.dp)
 }
 
 private const val MAX_LOG_LINES = 500

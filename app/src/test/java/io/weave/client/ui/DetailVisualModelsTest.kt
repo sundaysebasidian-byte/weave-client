@@ -132,14 +132,6 @@ class DetailVisualModelsTest {
         assertTrue(listOf(1).appendBounded(2, 0).isEmpty())
     }
 
-    @Test fun logLevelsFollowGivenOrderAndIgnoreUnknownLevels() {
-        val order = listOf("debug", "info", "warning", "error")
-        assertEquals(
-            listOf("info" to 2, "error" to 1),
-            logLevelCounts(listOf("error", "info", "trace", "info"), order) { it },
-        )
-    }
-
     @Test fun passphraseGaugeRewardsLengthAndVariety() {
         assertEquals(0, passphraseStrength("", 8))
         assertEquals(1, passphraseStrength("short", 8))

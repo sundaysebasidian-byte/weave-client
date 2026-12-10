@@ -31,6 +31,21 @@ internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
 
 internal fun VpnRuntimeSnapshot.appliedTunIpMode(): Ipv6Mode? = installedTunIpMode.takeIf { isCurrentTun(revision) }
 
+internal enum class ShortcutStatus(val source: String) {
+    OFF("未连接"), STARTING("正在连接"), CONNECTED("已连接"), WAITING("等待网络"), RECOVERING("正在恢复"), FAILED("连接未建立"),
+}
+
+/** The widget uses app copy; the tile uses Android resources for every supported locale. */
+internal fun VpnRuntimeSnapshot.shortcutStatus(): ShortcutStatus = when (state) {
+    ConnectionState.ERROR -> ShortcutStatus.FAILED
+    ConnectionState.DISCONNECTED -> ShortcutStatus.OFF
+    ConnectionState.CONNECTING, ConnectionState.CONNECTED -> when (pathStatus) {
+        NetworkPathStatus.WAITING_NETWORK -> ShortcutStatus.WAITING
+        NetworkPathStatus.RECOVERING -> ShortcutStatus.RECOVERING
+        else -> if (state == ConnectionState.CONNECTED) ShortcutStatus.CONNECTED else ShortcutStatus.STARTING
+    }
+}
+
 /**
  * Runtime status bus. The copy in the `:vpn` process is authoritative; the UI process holds a
  * mirror fed by CoreClient and forwards reachability evidence back through
@@ -54,7 +69,7 @@ object VpnRuntimeState {
     /** Apply a sample only to the connected revision that started the engine query. */
     @Synchronized fun exitChanged(revision: Long, name: String?): Boolean {
         val current = mutableSnapshot.value
-        if (current.state != ConnectionState.CONNECTED || current.revision != revision) return false
+        if (!current.isCurrentTun(revision)) return false
         mutableExitName.value = name?.takeIf(String::isNotBlank)
         return true
     }
@@ -81,9 +96,39 @@ object VpnRuntimeState {
         if (state != ConnectionState.CONNECTED) mutableExitName.value = null
     }
 
-    @Synchronized internal fun reportGrantReceipts(receipts: Set<String>) {
+    /** An installed tunnel is one observation. Never publish a briefly online, empty profile first. */
+    @Synchronized internal fun installedRuntime(
+        message: String?, hasUpstream: Boolean, mode: Ipv6Mode, grantReceipts: Set<String>,
+    ) {
         val current = mutableSnapshot.value
-        if (current.state == ConnectionState.CONNECTED) mutableSnapshot.value = current.copy(configuredGrantReceipts = receipts)
+        mutableExitName.value = null
+        mutableSnapshot.value = VpnRuntimeSnapshot(
+            state = ConnectionState.CONNECTED, revision = current.revision + 1, message = message,
+            pathStatus = if (hasUpstream) NetworkPathStatus.TUN_READY else NetworkPathStatus.WAITING_NETWORK,
+            installedTunIpMode = mode, configuredGrantReceipts = grantReceipts,
+            systemManagedSession = current.systemManagedSession,
+        )
+    }
+
+    @Synchronized internal fun waitingForStartupNetwork(message: String) {
+        val current = mutableSnapshot.value
+        if (current.state != ConnectionState.CONNECTING) return
+        mutableSnapshot.value = current.copy(pathStatus = NetworkPathStatus.WAITING_NETWORK, message = message)
+    }
+
+    @Synchronized internal fun resumeStartupAttempt(): Boolean {
+        val current = mutableSnapshot.value
+        if (current.state != ConnectionState.CONNECTING || current.pathStatus != NetworkPathStatus.WAITING_NETWORK) return false
+        mutableSnapshot.value = current.copy(pathStatus = NetworkPathStatus.STARTING, message = null)
+        return true
+    }
+
+    /** The service can be destroyed by Android without an explicit stop. Keep genuine errors readable. */
+    @Synchronized internal fun serviceDestroyed() {
+        when (mutableSnapshot.value.state) {
+            ConnectionState.CONNECTED, ConnectionState.CONNECTING -> update(ConnectionState.DISCONNECTED)
+            else -> Unit
+        }
     }
 
     @Synchronized internal fun reportInstalledTunIpMode(mode: Ipv6Mode?) {
@@ -91,8 +136,24 @@ object VpnRuntimeState {
         mutableSnapshot.value = current.copy(installedTunIpMode = mode.takeIf { current.state == ConnectionState.CONNECTED })
     }
 
+    /** A physical-network callback can outlive the connected state that scheduled it. */
+    @Synchronized internal fun upstreamChanged(available: Boolean) {
+        val current = mutableSnapshot.value
+        if (current.state != ConnectionState.CONNECTED) return
+        mutableExitName.value = null
+        mutableSnapshot.value = current.copy(
+            revision = current.revision + 1,
+            pathStatus = if (available) NetworkPathStatus.TUN_READY else NetworkPathStatus.WAITING_NETWORK,
+            message = if (available) current.message.takeUnless { it == UPSTREAM_LOST_MESSAGE } else UPSTREAM_LOST_MESSAGE,
+        )
+    }
+
+    private const val UPSTREAM_LOST_MESSAGE = "底层网络已断开，Weave 将在网络恢复后自动重连"
+
     @Synchronized fun pathChanged(status: NetworkPathStatus) {
         val current = mutableSnapshot.value
+        if (current.state != ConnectionState.CONNECTED) return
+        mutableExitName.value = null
         mutableSnapshot.value = current.copy(revision = current.revision + 1, pathStatus = status)
     }
 

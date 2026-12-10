@@ -7,11 +7,11 @@ Build the debug app and its instrumentation APK with a separate application ID:
   :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
-The app is `io.weave.client.acceptance` (`Weave Device Test`); its runner is
-`io.weave.client.acceptance.test/androidx.test.runner.AndroidJUnitRunner`.
+The app is `io.weave.client.next.acceptance` (`Weave Device Test`); its runner is
+`io.weave.client.next.acceptance.test/androidx.test.runner.AndroidJUnitRunner`.
 Android assigns separate app storage and a separate Keystore namespace. Launcher
 shortcuts are empty because the production shortcuts explicitly target the owner's
-`io.weave.client` installation. Release and normal debug builds are unchanged.
+`io.weave.client.next` installation. Release and normal debug builds are unchanged.
 
 Before installation, inspect both APK manifests and confirm the instrumentation
 target. Refuse to replace an existing acceptance package unless its identity and
@@ -32,7 +32,7 @@ without changing device power or security settings:
 
 ```sh
 adb -s DEVICE shell am start --user 0 \
-  -n io.weave.client.acceptance/androidx.activity.ComponentActivity
+  -n io.weave.client.next.acceptance/io.weave.client.MainActivity
 ```
 
 Keep the interrupted result and repeat the affected suite in the foreground.

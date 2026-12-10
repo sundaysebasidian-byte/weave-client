@@ -20,7 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Job
 
 /**
  * The 2×2 home screen widget: the connection state as a headline, the routing mode and exit
@@ -29,12 +29,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class WeaveStatusWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
         observe(context)
         render(context, manager, appWidgetIds)
         signalInstanceChange(context)
     }
 
     override fun onDisabled(context: Context) {
+        observer?.cancel()
+        observer = null
         signalInstanceChange(context)
     }
 
@@ -49,19 +52,21 @@ class WeaveStatusWidget : AppWidgetProvider() {
                 .getAppWidgetIds(ComponentName(context, WeaveStatusWidget::class.java)).isNotEmpty()
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        private val observing = AtomicBoolean(false)
+        // Both the receiver and Service.onCreate call this on the :vpn main thread.
+        private var observer: Job? = null
         private const val REQUEST_OPEN_WIDGET = 1123
         private const val REQUEST_CONNECT = 21
         private const val REQUEST_DISCONNECT = 22
         private const val REQUEST_SYSTEM_SETTINGS = 23
 
-        /** Starts one process-wide observer; later calls are no-ops. */
+        /** Observe only while a launcher owns a widget; onUpdate starts it again after re-adding. */
         fun observe(context: Context) {
-            if (!observing.compareAndSet(false, true)) return
+            if (observer?.isActive == true) return
             val app = context.applicationContext
-            scope.launch {
+            observer = scope.launch {
                 combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges) { snapshot, exit, _ ->
-                    Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
+                    Triple(snapshot.shortcutStatus(), exit.takeIf { snapshot.isCurrentTun(snapshot.revision) },
+                        SystemVpnProtection.hasSystemManagedSession() to snapshot.state)
                 }
                     .distinctUntilChanged()
                     .collect { refresh(app) }
@@ -80,8 +85,9 @@ class WeaveStatusWidget : AppWidgetProvider() {
 
         /** The widget's views for the current runtime state; also rendered by the UI tests. */
         internal fun views(context: Context): RemoteViews {
-            val state = VpnRuntimeState.snapshot.value.state
-            val exit = VpnRuntimeState.exitName.value
+            val snapshot = VpnRuntimeState.snapshot.value
+            val state = snapshot.state
+            val exit = VpnRuntimeState.exitName.value.takeIf { snapshot.isCurrentTun(snapshot.revision) }
             val settings = RuntimeSettingsStore(context)
             val language = settings.language()
             val connected = state == ConnectionState.CONNECTED
@@ -89,14 +95,7 @@ class WeaveStatusWidget : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_status)
             views.setTextViewText(
                 R.id.widget_status,
-                localizeWeaveText(
-                    when (state) {
-                        ConnectionState.CONNECTED -> "已连接"
-                        ConnectionState.CONNECTING -> "正在连接"
-                        else -> "未连接"
-                    },
-                    language,
-                ),
+                localizeWeaveText(snapshot.shortcutStatus().source, language),
             )
             // The mode is read when drawn; showing it only while connected keeps a stale value
             // from sitting on the home screen after it changes in the app.

@@ -12,6 +12,9 @@
     <string name="tile_connected">कनेक्ट है</string>
     <string name="tile_disconnected">कनेक्ट नहीं है</string>
     <string name="tile_connecting">कनेक्ट हो रहा है…</string>
+    <string name="tile_waiting">नेटवर्क के लिए प्रतीक्षारत</string>
+    <string name="tile_recovering">पुनर्प्राप्त कर रहा है</string>
+    <string name="tile_failed">कनेक्शन स्थापित नहीं हुआ</string>
     <string name="tile_needs_app">VPN की अनुमति देने के लिए Weave खोलें</string>
     <string name="shortcut_connect_short">कनेक्ट करें</string>
     <string name="shortcut_connect_long">Weave कनेक्ट करें</string>

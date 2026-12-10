@@ -12,6 +12,9 @@
     <string name="tile_connected">Verbunden</string>
     <string name="tile_disconnected">Aus</string>
     <string name="tile_connecting">Verbinde…</string>
+    <string name="tile_waiting">Warten auf Netzwerk</string>
+    <string name="tile_recovering">Wiederherstellung</string>
+    <string name="tile_failed">Verbindung nicht hergestellt</string>
     <string name="tile_needs_app">Weave öffnen, um das VPN zu erlauben</string>
     <string name="shortcut_connect_short">Verbinden</string>
     <string name="shortcut_connect_long">Weave verbinden</string>
