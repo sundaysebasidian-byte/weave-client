@@ -48,7 +48,7 @@ internal object LanShareTopology {
                 privateLiteral(source).orEmpty()
             }.takeIf(String::isNotEmpty) ?: return@repeat
             val id = row.optString("id")
-            if (!CoreApi.ID.matches(id) || !ids.add(id)) return@repeat
+            if (!CoreApi.isConnectionId(id) || !ids.add(id)) return@repeat
             val key = SharedDeviceKey(address, user.takeIf { port == LanShareGrantStore.PORT })
             val device = devices.getOrPut(key) { Device() }
             device.ids.add(id)

@@ -14,9 +14,10 @@ internal fun filterNodeChoices(
     val byProvider = if (reserved.size < 3) null else buildMap<String, MutableSet<String>> {
         for (ref in reserved) getOrPut(ref.subscriptionId) { HashSet() }.add(ref.nodeId)
     }
+    val folded = CaseFoldNeedle(needle)
     return nodes.filterIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        (needle.isEmpty() || node.name.contains(needle, ignoreCase = true)) &&
+        (needle.isEmpty() || folded.foundIn(node.name)) &&
             if (byProvider == null) reserved.none { it.subscriptionId == node.subscriptionId && it.nodeId == node.id }
             else byProvider[node.subscriptionId]?.contains(node.id) != true
     }

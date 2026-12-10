@@ -47,4 +47,26 @@ class CoreApiTest {
         val line = "2026-01-01T00:00:00Z connected"
         assertTrue(LogRedactor.redact(line) == line)
     }
+
+    @Test fun `log redaction prechecks never skip a pattern that can match`() {
+        assertEquals("[TCP] 198.18.x.x:43210 --> www.example.com:443 match DomainSuffix(example.com)",
+            LogRedactor.redact("[TCP] 198.18.0.1:43210 --> www.example.com:443 match DomainSuffix(example.com)"))
+        assertEquals("[TCP] [[ipv6]]:55222 --> [[ipv6]]:443", LogRedactor.redact("[TCP] [fd00::1]:55222 --> [2001:db8::1]:443"))
+        assertEquals("AUTHORIZATION : basic [redacted] end", LogRedactor.redact("AUTHORIZATION : basic dXNlcg== end"))
+        assertEquals("TOKEN=[redacted] Passwd=[redacted]", LogRedactor.redact("TOKEN=abc Passwd=def"))
+        assertEquals("[ipv6] [ipv6]", LogRedactor.redact("ab:cd:ef dead:beef::1"))
+        val hostOnly = "match DomainSuffix(service.example.org) using Proxy"
+        assertSame(hostOnly, LogRedactor.redact(hostOnly))
+    }
+
+    @Test fun `connection ids accept exactly what the id pattern accepts`() {
+        val samples = listOf("", "a", "A-z-0-9", "x".repeat(64), "x".repeat(65), "a b", "a_b", "é", "abc\n", "-", "0123-abcd-EF")
+        for (id in samples) assertEquals(id, CoreApi.ID.matches(id), CoreApi.isConnectionId(id))
+        val alphabet = "aZ09-_ .é"
+        val random = java.util.Random(5)
+        repeat(20_000) {
+            val id = String(CharArray(random.nextInt(70)) { alphabet[random.nextInt(alphabet.length)] })
+            assertEquals(id, CoreApi.ID.matches(id), CoreApi.isConnectionId(id))
+        }
+    }
 }

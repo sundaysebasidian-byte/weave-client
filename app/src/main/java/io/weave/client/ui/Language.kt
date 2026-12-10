@@ -48,7 +48,7 @@ internal fun rememberAppOwnedCopy(language: WeaveLanguage = LocalWeaveLanguage.c
     }
 }
 
-private val TRANSLATION_REGEX_CACHE = ConcurrentHashMap<String, Regex>()
+private val TRANSLATION_REGEX_CACHE = ConcurrentHashMap<String, GatedRegex>()
 private const val LOCALIZE_CACHE_MAX_ENTRIES = 1024
 private const val LOCALIZE_CACHE_MAX_TEXT_LENGTH = 256
 private val BUILTIN_LOCALIZE_CACHES = Array(WeaveLanguage.entries.size) { ConcurrentHashMap<String, String>(256) }
@@ -101,9 +101,9 @@ private const val MAX_TRANSLATION_DEPTH = 12
 private val TRANSLATION_DEPTH = ThreadLocal.withInitial { IntArray(1) }
 
 /** Dynamic UI patterns are stable constants; compile each one once instead of per text render. */
-private fun translationRegex(pattern: String): Regex {
+private fun translationRegex(pattern: String): GatedRegex {
     TRANSLATION_REGEX_CACHE[pattern]?.let { return it }
-    val compiled = Regex(pattern)
+    val compiled = GatedRegex(pattern)
     return TRANSLATION_REGEX_CACHE.putIfAbsent(pattern, compiled) ?: compiled
 }
 

@@ -807,7 +807,7 @@ private val COUNT_TEMPLATES = listOf(
     CountTemplate("^最多保存 (\\d+) 个策略组$", SupplementalTranslation("You can save up to %d groups", "最多儲存 %d 個策略組", "グループは最大 %d 件です", "Jusqu’à %d groupes", "Höchstens %d Gruppen")),
 )
 
-private val COUNT_REGEXES = COUNT_TEMPLATES.map { Regex(it.pattern) to it.translation }
+private val COUNT_REGEXES = COUNT_TEMPLATES.map { GatedRegex(it.pattern) to it.translation }
 
 internal fun translateV2Patterns(
     text: String,
@@ -818,7 +818,7 @@ internal fun translateV2Patterns(
     COUNT_REGEXES.forEach { (regex, translation) ->
         regex.matchEntire(text)?.let { match ->
             if (locale != null) {
-                val sourcePattern = regex.pattern
+                val sourcePattern = regex.regex.pattern
                     .replace(RELEASE_VERSION_CAPTURE, "\${RELEASE_VERSION_CAPTURE}")
                     .replace(RELEASE_BUILD_CAPTURE, "\${RELEASE_BUILD_CAPTURE}")
                 return locale.format(

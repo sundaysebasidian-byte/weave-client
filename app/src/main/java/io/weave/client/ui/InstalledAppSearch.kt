@@ -6,9 +6,12 @@ internal fun matchingInstalledApps(
     apps: List<InstalledApp>,
     term: String,
     checkActive: () -> Unit,
-): List<InstalledApp> = apps.filterIndexed { index, app ->
-    if (index % 128 == 0) checkActive()
-    app.label.contains(term, ignoreCase = true) || app.packageName.contains(term, ignoreCase = true)
+): List<InstalledApp> {
+    val needle = CaseFoldNeedle(term)
+    return apps.filterIndexed { index, app ->
+        if (index % 128 == 0) checkActive()
+        needle.foundIn(app.label) || needle.foundIn(app.packageName)
+    }
 }
 
 /**
