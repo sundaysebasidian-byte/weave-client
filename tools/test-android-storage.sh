@@ -172,6 +172,11 @@ quality_cases=(
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
+  io.weave.client.ui.LogTailScrollTest#draggingRetainsTheViewportAndJumpResumesTailFollowing
+  io.weave.client.ui.LogTailScrollTest#changingLevelRetiresOldRowsAndLegendBeforeTheNewStreamPublishes
+  io.weave.client.ui.LogTailScrollTest#repeatedTailAtCapacityFollowsAgainAndClearedPausedRowsStayGone
+  io.weave.client.ui.StatusWidgetRenderTest#widgetReappliesConnectionSequenceWithoutRetainingPreviousExit
+  io.weave.client.ui.ConnectedNotificationChooserTest#systemActionOpensChooserOnceOnColdActivityAndWarmDelivery
   io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess
   io.weave.client.ui.SensitiveClipboardAccessTest#policyDeniedClipboardDoesNotCrashOrReportSuccess
   io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal
