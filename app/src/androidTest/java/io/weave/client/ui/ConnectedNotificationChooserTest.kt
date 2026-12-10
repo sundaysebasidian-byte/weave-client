@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -158,42 +159,69 @@ class ConnectedNotificationChooserTest {
 
     private fun clickNotificationAction(marker: String, title: String) {
         val automation = instrumentation.uiAutomation
-        automation.executeShellCommand("cmd statusbar expand-notifications").close()
-        val deadline = SystemClock.uptimeMillis() + 12_000
-        var expanded = false
-        while (SystemClock.uptimeMillis() < deadline) {
-            val root = automation.rootInActiveWindow
-            if (root?.packageName == "com.android.systemui") {
-                val anchor = root.findAccessibilityNodeInfosByText(marker).firstOrNull {
-                    it.isVisibleToUser && it.text?.contains(marker) == true
-                }
-                // Match the notification row, including hosts that only expose its parent stack ID.
-                val row = generateSequence(anchor) { it.parent }.firstOrNull {
-                    it.viewIdResourceName?.substringAfterLast('/') == "expandableNotificationRow" ||
-                        it.parent?.viewIdResourceName == "com.android.systemui:id/notification_stack_scroller"
-                }
-                if (row != null) {
+        val service = automation.serviceInfo
+        val originalFlags = service.flags
+        service.flags = originalFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = service
+        var sawSystemUi = false
+        var sawMarker = false
+        var sawRow = false
+        var expansionRequested = false
+        try {
+            automation.executeShellCommand("cmd statusbar expand-notifications").close()
+            val deadline = SystemClock.uptimeMillis() + 22_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                val roots = sequenceOf(automation.rootInActiveWindow) +
+                    automation.windows.asSequence().map { it.root }
+                for (root in roots.filterNotNull().filter { it.packageName == "com.android.systemui" }) {
+                    sawSystemUi = true
+                    val anchor = root.findAccessibilityNodeInfosByText(marker).firstOrNull {
+                        it.isVisibleToUser && (it.text?.contains(marker) == true ||
+                            it.contentDescription?.contains(marker) == true)
+                    } ?: continue
+                    sawMarker = true
+                    val row = generateSequence(anchor) { it.parent }.firstOrNull { node ->
+                        node.viewIdResourceName?.substringAfterLast('/') == "expandableNotificationRow" ||
+                            node.parent?.viewIdResourceName?.substringAfterLast('/') == "notification_stack_scroller" ||
+                            node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND) ||
+                            node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE)
+                    } ?: continue
+                    sawRow = true
                     val action = row.findAccessibilityNodeInfosByText(title).singleOrNull { node ->
-                        node.isVisibleToUser && node.text?.toString().equals(title, ignoreCase = true)
+                        node.isVisibleToUser && node.isClickable &&
+                            node.text?.toString().equals(title, ignoreCase = true)
                     }
                     if (action != null) {
                         tap(action)
                         return
                     }
-                    if (!expanded) {
-                        val button = sequenceOf("android:id/expand_button", "com.android.systemui:id/expand_button")
-                            .flatMap { row.findAccessibilityNodeInfosByViewId(it).asSequence() }
-                            .firstOrNull { it.isVisibleToUser }
-                        if (button != null) {
-                            tap(button)
-                            expanded = true
+                    if (!expansionRequested) {
+                        if (row.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND) &&
+                            row.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id)
+                        ) {
+                            expansionRequested = true
+                        } else {
+                            val button = sequenceOf("android:id/expand_button", "com.android.systemui:id/expand_button")
+                                .flatMap { row.findAccessibilityNodeInfosByViewId(it).asSequence() }
+                                .firstOrNull { it.isVisibleToUser }
+                            if (button != null) {
+                                tap(button)
+                                expansionRequested = true
+                            }
                         }
                     }
                 }
+                SystemClock.sleep(150)
             }
-            SystemClock.sleep(150)
+            throw AssertionError(
+                "Synthetic notification action unavailable: systemUi=$sawSystemUi, " +
+                    "marker=$sawMarker, row=$sawRow, expansionRequested=$expansionRequested",
+            )
+        } finally {
+            service.flags = originalFlags
+            automation.serviceInfo = service
         }
-        throw AssertionError("The synthetic connection notification did not expose its action in SystemUI")
     }
 
     private fun tap(node: AccessibilityNodeInfo) {
