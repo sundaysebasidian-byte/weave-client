@@ -402,10 +402,13 @@ dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop
     markTOC();syncExpand();enhance();
   }
   function stopJump(){cancelAnimationFrame(motionFrame);motionFrame=0;if(landing){landing=null;markTOC()}}
+  function jumpTop(node){
+    if(node.id==='overview')return 0;
+    const top=q('.chrome').getBoundingClientRect().bottom+18;
+    return Math.max(0,Math.min(document.documentElement.scrollHeight-innerHeight,scrollY+node.getBoundingClientRect().top-top));
+  }
   function smoothTo(node,entry,done){
-    const top=q('.chrome').getBoundingClientRect().height+18;
-    const start=scrollY, max=Math.max(0,document.documentElement.scrollHeight-innerHeight);
-    const end=node.id==='overview'?0:Math.min(max,Math.max(0,start+node.getBoundingClientRect().top-top));
+    const start=scrollY,end=jumpTop(node);
     if(Math.abs(end-start)<2){scrollTo({top:end,behavior:'instant'});done?.();return}
     landing=entry;const duration=Math.min(520,Math.max(290,Math.sqrt(Math.abs(end-start))*10));
     let elapsedFrom;
@@ -437,9 +440,12 @@ dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop
     stopJump();if(entry.dataset.tab!==active||!observed.length)choose(entry.dataset.tab);
     const d=node.closest('details');if(d){if(!d.open)quiet(d);d.open=true;syncExpand()}
     reveal(entry,true);
-    if(animate&&!reduced.matches)smoothTo(node,entry,()=>land(node,entry));
-    else{node.scrollIntoView({block:'start',behavior:'instant'});land(node,entry)}
-    if(focus)(node.matches('details')?q('summary',node):node).focus({preventScroll:true});
+    // A whole-release notes link opens the details but lands at the version heading.
+    // Individual change links still land on their exact item.
+    const anchor=node.matches('details.group')?entry:node;
+    if(animate&&!reduced.matches)smoothTo(anchor,entry,()=>land(node,entry));
+    else{scrollTo({top:jumpTop(anchor),behavior:'instant'});land(node,entry)}
+    if(focus)(anchor===node?node:q('h2 a',entry)).focus({preventScroll:true});
     markTOC();return true;
   }
   function go(id,focus=true,animate=false){if(location.hash!=='#'+id)history.pushState(null,'','#'+id);visit(id,focus,animate)}
