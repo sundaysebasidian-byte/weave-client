@@ -170,6 +170,7 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
+  io.weave.client.ui.NextUpdateUiTest#viewUpdateNoticeOpensWithAvailableVersionAndInstallActionFirst
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess
@@ -249,6 +250,9 @@ test -s "$results/connection-actions.png"
 
 "${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
 test -s "$results/link-history.png"
+
+"${target[@]}" exec-out run-as "$product_id" cat cache/weave-update-notice.png > "$results/update-notice.png"
+test -s "$results/update-notice.png"
 
 # Run the namespace-isolated provider picker case last; the outer job discards its guest.
 WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"

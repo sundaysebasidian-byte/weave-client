@@ -170,32 +170,18 @@ internal fun NextUpdateUi(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Weave Next ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", translate = false)
-                if (!controller.ready || controller.busy || controller.installSessionId != null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().testTag("app-update-progress"))
-                }
-                if (controller.ready && controller.eligible) {
-                    Row(
-                        Modifier.fillMaxWidth().testTag("app-update-automatic")
-                            .toggleable(controller.enabled, role = Role.Switch, onValueChange = controller::changeAutomatic)
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("自动检查更新")
-                            Text(
-                                "只在打开应用时检查，每 24 小时最多一次。",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        WeaveSwitch(checked = controller.enabled, onCheckedChange = null)
-                    }
-                }
+                val installedVersion = "Weave Next ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}"
+                // Keep the release above the fold when the user opens the availability notice.
                 if (release != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("可用版本", style = MaterialTheme.typography.labelLarge)
                         Text("${release.version} · Build ${release.build}", translate = false)
                     }
+                } else {
+                    Text(installedVersion, translate = false)
+                }
+                if (!controller.ready || controller.busy || controller.installSessionId != null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().testTag("app-update-progress"))
                 }
                 val status = when {
                     pickerError -> "无法打开系统文件选择器。请安装或启用文件管理应用后重试。"
@@ -219,6 +205,24 @@ internal fun NextUpdateUi(
                         modifier = Modifier.testTag("app-update-save"),
                         onClick = { pickerError = false; controller.prepare(NextApkAction.SAVE) },
                     ) { Text("保存安装包") }
+                }
+                if (release != null) Text(installedVersion, translate = false)
+                if (controller.ready && controller.eligible) {
+                    Row(
+                        Modifier.fillMaxWidth().testTag("app-update-automatic")
+                            .toggleable(controller.enabled, role = Role.Switch, onValueChange = controller::changeAutomatic)
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("自动检查更新")
+                            Text(
+                                "只在打开应用时检查，每 24 小时最多一次。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        WeaveSwitch(checked = controller.enabled, onCheckedChange = null)
+                    }
                 }
             }
         },
