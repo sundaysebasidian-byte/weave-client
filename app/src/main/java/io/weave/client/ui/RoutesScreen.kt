@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,6 +112,11 @@ internal fun RoutesScreen(
     onDefaultTarget: (() -> Unit)? = null,
     onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
 ) {
+    val focusManager = LocalFocusManager.current
+    fun openRoute(packageName: String) {
+        focusManager.clearFocus()
+        onRouteClick(packageName)
+    }
     var routeQuery by rememberSaveable { mutableStateOf("") }
     val searching = routeQuery.isNotBlank()
     val term = routeQuery.trim()
@@ -182,9 +191,11 @@ internal fun RoutesScreen(
             entranceItem("routes", "route-search", 3) {
                 OutlinedTextField(
                     value = routeQuery,
-                    onValueChange = { routeQuery = it.take(100) },
+                    onValueChange = { routeQuery = boundedSearchInput(it, 100) },
                     label = { Text("搜索应用或包名") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
                         .testTag("routes-search"),
                     trailingIcon = {
@@ -237,7 +248,7 @@ internal fun RoutesScreen(
                     panelAlpha = listAlpha,
                     modifier = EntranceRowSlots.ROUTES.key(index)?.let { Modifier.weaveEntrance(it, 7) } ?: Modifier,
                 ) {
-                    AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
+                    AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                 }
             }
         }
@@ -262,7 +273,7 @@ internal fun RoutesScreen(
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
                     RoutePanelPiece(first = false, last = index == direct.lastIndex && searching && blocked.isEmpty(), panelAlpha = listAlpha) {
-                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
+                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                     }
                 }
             }
@@ -288,7 +299,7 @@ internal fun RoutesScreen(
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
                     RoutePanelPiece(first = false, last = index == blocked.lastIndex, panelAlpha = listAlpha) {
-                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { onRouteClick(route.packageName) })
+                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                     }
                 }
             }

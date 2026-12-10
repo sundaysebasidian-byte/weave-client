@@ -13,7 +13,7 @@ internal fun shouldShowSubscriptionNodeSearch(nodeCount: Int, query: String): Bo
     nodeCount > 8 || query.isNotBlank()
 
 /**
- * Narrows the list by source and by a trimmed, case-insensitive name match. A blank query keeps
+ * Narrows the list by source and by case-insensitive name terms. A blank query keeps
  * every name. The original objects and their order are returned untouched.
  */
 internal fun filterSubscriptions(
@@ -36,14 +36,14 @@ internal fun projectSubscriptions(
     subscriptions: List<Subscription>, term: String, source: SubscriptionSourceFilter,
     checkActive: () -> Unit,
 ): SubscriptionProjection {
-    val matches = if (term.isEmpty() && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
+    val terms = WeaveSearchTerms(term)
+    val matches = if (terms.empty && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
     var nodes = 0L
     var timed = false
-    val needle = CaseFoldNeedle(term)
     subscriptions.forEachIndexed { index, row ->
         if (index % 128 == 0) checkActive()
         if ((source == SubscriptionSourceFilter.ALL || row.remote == (source == SubscriptionSourceFilter.REMOTE)) &&
-            (term.isEmpty() || needle.foundIn(row.name))) {
+            terms.matchesOne(row.name)) {
             matches?.add(row)
             nodes += row.nodeCount.toLong()
             timed = timed || row.hasTimeLabel()

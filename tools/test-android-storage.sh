@@ -45,6 +45,30 @@ test_id=$("$aapt2" dump packagename "$test_apk")
 [[ $product_id =~ ^io\.weave\.client(\.next)?$ && $test_id == "$product_id.test" ]] ||
   { echo 'Unexpected debug/test APK identities.' >&2; exit 1; }
 component="$test_id/androidx.test.runner.AndroidJUnitRunner"
+if [[ -n ${WEAVE_STABLE_DEBUG_APK:-} ]]; then
+  [[ $("$aapt2" dump packagename "$WEAVE_STABLE_DEBUG_APK") == "$product_id" ]]
+  printf '%s\n' "${WEAVE_STABLE_DEBUG_REF:?Published source ref required}" > "$results/control-ref.txt"
+  # Both are clean installs on the same explicitly disposable AVD. This is an ABI-matched
+  # rebuild of the published source, not the signed ARM64 binary or an upgrade assertion.
+  smoke_start() {
+    local phase=$1 apk=$2 attempt
+    "${target[@]}" install "$apk" > "$results/$phase-install.txt"
+    "${target[@]}" shell am start -W -n "$product_id/io.weave.client.MainActivity" > "$results/$phase-launch.txt"
+    for attempt in {1..25}; do
+      "${target[@]}" shell dumpsys window > "$results/$phase-window.txt"
+      if grep -F 'mCurrentFocus=' "$results/$phase-window.txt" | grep -Fq "$product_id/"; then
+        "${target[@]}" exec-out screencap -p > "$results/$phase-startup.png"
+        "${target[@]}" uninstall "$product_id" > "$results/$phase-cleanup.txt"
+        return 0
+      fi
+      sleep 1
+    done
+    echo "App did not own the foreground during the $phase smoke; see the preserved window and logs." >&2
+    return 1
+  }
+  smoke_start stable "$WEAVE_STABLE_DEBUG_APK"
+  smoke_start candidate "$product_apk"
+fi
 "${target[@]}" install -r "$product_apk"
 "${target[@]}" install -r "$test_apk"
 "${target[@]}" shell pm list instrumentation "$product_id" | tr -d '\r' |
@@ -111,7 +135,7 @@ routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointS
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-expected_routing_tests=36
+expected_routing_tests=37
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt"
 awk -v expected="$expected_routing_tests" '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
@@ -170,6 +194,10 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
+  io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult
+  io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult
+  io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
+  io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess
@@ -249,6 +277,11 @@ test -s "$results/connection-actions.png"
 
 "${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
 test -s "$results/link-history.png"
+
+for screen in ux10-route-search ux10-subscription-search; do
+  "${target[@]}" exec-out run-as "$product_id" cat "cache/$screen.png" > "$results/$screen.png"
+  test -s "$results/$screen.png"
+done
 
 # Run the namespace-isolated provider picker case last; the outer job discards its guest.
 WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"

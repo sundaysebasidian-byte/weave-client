@@ -1,11 +1,15 @@
 package io.weave.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +25,7 @@ import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.Subscription
 import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.ui.theme.WeaveTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +34,41 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SubscriptionDetailScrollTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun cancellingDeleteReturnsToTheSameNodeInTheDetailList() {
+        val nodes = (1..50).map { ProxyNode("id-$it", "end-fixture-$it", "", "fixture", "http", null) }
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", 50), nodes,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, { error("Cancel must not delete") })
+        } }
+        val end = compose.onNodeWithText("end-fixture-50")
+        compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText("end-fixture-50"))
+        end.assertIsDisplayed()
+        compose.onNodeWithText("删除订阅").performClick()
+        compose.onNodeWithText("取消").performClick()
+        end.assertIsDisplayed()
+    }
+
+    @Test fun newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames() {
+        val editor = EditableSubscription("fixture", "Original", SubscriptionSourceKind.REMOTE, "https://example.test/fixture")
+        val state = mutableStateOf(SubscriptionEditorState(editor = editor))
+        val renamed = mutableListOf<String>()
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Original", 0), emptyList(),
+                state.value, SubscriptionHealthState(), false, {}, {}, { renamed += it },
+                { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        val name = compose.onNodeWithText("订阅名称")
+        val save = compose.onNodeWithText("保存名称")
+        name.performTextReplacement("   ")
+        save.assertIsNotEnabled()
+        name.performTextReplacement("New name")
+        compose.runOnIdle { state.value = state.value.copy(revision = 1L) }
+        name.assertTextContains("New name")
+        save.performClick()
+        compose.runOnIdle { assertEquals(listOf("New name"), renamed) }
+    }
 
     @Test fun fullDetailsAndLongNodeListShareOneScrollViewport() {
         val nodes = (1..200).map {
