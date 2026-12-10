@@ -159,11 +159,8 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
                 }
                 if (result.truncated || result.skipped > 0) item { Text("部分节点未比较") }
                 if (result.groups.isEmpty()) item { Text("未找到跨订阅相同节点") }
-                // LazyListScope is not composable, so the needle is built once per pass rather than remembered.
-                val term = query.trim()
-                val needle = CaseFoldNeedle(term)
-                val groups = if (term.isEmpty()) result.groups else result.groups.filter { entries ->
-                    entries.any { it.identity?.label?.let(needle::foundIn) == true }
+                val groups = result.groups.filter { entries ->
+                    query.isBlank() || entries.any { it.identity?.label?.contains(query.trim(), ignoreCase = true) == true }
                 }
                 if (groups.isEmpty() && query.isNotBlank()) item { Text("没有匹配的标签") }
                 items(groups) { origins ->
