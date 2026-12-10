@@ -53,10 +53,12 @@ jobs:
         run: bash tools/verify-android-core-hashes.sh
 
   storage-on-disposable-emulator:
-    # Keep other release jobs on their existing runner. The UX stable control exposed
-    # a SystemUI ANR on the Intel Mac image; use Linux KVM for both UX builds.
-    runs-on: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'ubuntu-24.04' || 'macos-15-intel' }}
+    # Isolate the UX comparison from the API 36 SystemUI ANR on the older image.
+    # Other branches keep the existing release test environment.
+    runs-on: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
+    env:
+      WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,37 +67,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify Linux KVM access before installing SDK packages
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo 'The hosted runner did not provide an accessible KVM device. No permission changes were attempted.' >&2
-            exit 1
-          fi
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: runner.os == 'Linux'
-        with:
-          packages: platform-tools emulator
-          cmdline-tools-version: '15859902'
-      - name: Install the locked emulator tools and x86_64 Android 36 image
+      - name: Verify hosted Android tools and install the selected x86_64 image
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           [[ -n "$sdk" ]] || { echo 'Hosted Android SDK path was not provided.' >&2; exit 1; }
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            manager="$(command -v sdkmanager)"
-            tools="$(dirname "$manager")"
-          else
-            tools="$sdk/cmdline-tools/latest/bin"
-          fi
+          tools="$sdk/cmdline-tools/latest/bin"
           [[ -x "$tools/sdkmanager" && -x "$tools/avdmanager" && -x "$sdk/emulator/emulator" ]] ||
-            { echo 'Android SDK command-line tools or emulator were unavailable after setup.' >&2; exit 1; }
+            { echo 'Hosted Android SDK command-line tools or emulator are unavailable.' >&2; exit 1; }
           "$sdk/emulator/emulator" -accel-check
-          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
+          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "$WEAVE_ANDROID_IMAGE"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
       - name: Build the published Android baseline source for the same emulator
@@ -130,7 +113,7 @@ jobs:
           export WEAVE_TEST_BOOT_TIMEOUT=840
           export WEAVE_TEST_RESULTS="$RUNNER_TEMP/weave-storage-results"
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
-          printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k 'system-images;android-36;default;x86_64'
+          printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k "$WEAVE_ANDROID_IMAGE"
           "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
           emulator_pid=''
           cleanup() {
