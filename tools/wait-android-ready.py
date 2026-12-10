@@ -30,6 +30,24 @@ def check_guest_ui(adb, serial, port, report):
         ("Dismiss stock emulator keyguard", ("wm", "dismiss-keyguard")),
     ):
         query(label, *command)
+    # Boot services can be ready before first-run setup gives the launcher a
+    # window. Launching Settings during that transition can be preempted.
+    def focused_windows():
+        _, windows = query("Focused window", "dumpsys", "window")
+        focus = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.MULTILINE)
+        if any(re.search(r"Application Not Responding: com\.android\.systemui(?:[}\s]|$)", line)
+               for line in focus):
+            raise RuntimeError("Android guest failure before APK install: SystemUI ANR owns the window")
+        return focus
+
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if any(re.search(r"\bcom\.android\.launcher3/", line) for line in focused_windows()):
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("Android guest UI preflight did not reach the stock launcher after setup")
+
     code, _ = query("Resolve platform Settings", "cmd", "package", "resolve-activity",
                     "--brief", "-a", "android.settings.SETTINGS")
     if code:
@@ -38,11 +56,7 @@ def check_guest_ui(adb, serial, port, report):
                          "-a", "android.settings.SETTINGS")
     deadline = time.monotonic() + 18
     while time.monotonic() < deadline:
-        _, windows = query("Focused window", "dumpsys", "window")
-        focus = re.findall(r"^\s*mCurrentFocus=(.*)$", windows, re.MULTILINE)
-        if any(re.search(r"Application Not Responding: com\.android\.systemui(?:[}\s]|$)", line)
-               for line in focus):
-            raise RuntimeError("Android guest failure before APK install: SystemUI ANR owns the window")
+        focus = focused_windows()
         if code == 0 and re.search(r"^Status: ok\s*$", launch, re.MULTILINE) and any(
             re.search(r"\bcom\.android\.settings/", line) for line in focus
         ):

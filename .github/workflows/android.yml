@@ -139,15 +139,6 @@ jobs:
             export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
           }
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
-            start_guest weave-preflight
-            # Qualify an empty guest first. Save evidence even when no APK was built.
-            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui.txt" |
-              tee "$WEAVE_TEST_RESULTS/guest-readiness.txt"; then
-              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
-                emulator-5580 "$WEAVE_TEST_RESULTS" || true
-              exit 1
-            fi
-            stop_guest
             stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
               jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
             [[ "$stable" =~ ^weave-next-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -166,6 +157,15 @@ jobs:
             ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
           fi
           start_guest weave-storage
+          if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
+            # Qualify this empty guest before either APK is installed.
+            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui.txt" |
+              tee "$WEAVE_TEST_RESULTS/guest-readiness.txt"; then
+              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
+                emulator-5580 "$WEAVE_TEST_RESULTS" || true
+              exit 1
+            fi
+          fi
           bash tools/test-android-storage.sh emulator-5580
           # The storage suite includes the three startup catalog regressions and the no-removal pin-store regression.
           expected_storage_tests=123

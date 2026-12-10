@@ -11,6 +11,8 @@ spec = importlib.util.spec_from_file_location(
 ready = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ready)
 
+LAUNCHER = "  mCurrentFocus=Window{abc u0 com.android.launcher3/.QuickstepLauncher}\n"
+SETUP = "  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{abc u0 com.android.sdksetup/.DefaultActivity t7}\n"
 RESOLVED = "com.android.settings/.Settings\n"
 STARTED = "Status: ok\nActivity: com.android.settings/.Settings\n"
 SETTINGS = "  mCurrentFocus=Window{abc u0 com.android.settings/com.android.settings.Settings}\n"
@@ -26,8 +28,10 @@ class GuestUiTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.report = Path(tmp.name) / "guest.txt"
 
-    def run_ui(self, steps):
-        with patch.object(ready.subprocess, "run", side_effect=[self.result("")] * 3 + steps) as run:
+    def run_ui(self, steps, before_settings=None):
+        startup = [self.result(LAUNCHER)] if before_settings is None else before_settings
+        with patch.object(ready.subprocess, "run", side_effect=[self.result("")] * 3 + startup + steps) as run, \
+             patch.object(ready.time, "sleep"):
             ready.check_guest_ui("adb", "emulator-5580", 5041, self.report)
         self.assertTrue(all(c.args[0][:6] == [
             "adb", "-P", "5041", "-s", "emulator-5580", "shell"]
@@ -62,3 +66,21 @@ class GuestUiTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "could not return to the launcher"):
             self.run_ui([self.result(RESOLVED), self.result(STARTED),
                          self.result(SETTINGS), self.result("not connected", 1)])
+
+    def test_first_run_setup_must_yield_to_a_real_launcher_before_launch(self):
+        self.run_ui([self.result(RESOLVED), self.result(STARTED),
+                     self.result(SETTINGS), self.result("")],
+                    before_settings=[self.result(SETUP), self.result(LAUNCHER)])
+        log = self.report.read_text()
+        self.assertLess(log.index("com.android.sdksetup/"),
+                        log.index("com.android.launcher3/"))
+        self.assertLess(log.index("com.android.launcher3/"),
+                        log.index("Launch platform Settings"))
+
+    def test_launcher_activity_without_window_does_not_qualify_guest(self):
+        no_window = ("  mCurrentFocus=null\n"
+                     "  mFocusedApp=ActivityRecord{abc u0 com.android.launcher3/.QuickstepLauncher t8}\n")
+        with patch.object(ready.time, "monotonic", side_effect=[0, 1, 91]):
+            with self.assertRaisesRegex(RuntimeError, "did not reach the stock launcher"):
+                self.run_ui([], before_settings=[self.result(no_window)])
+        self.assertNotIn("Launch platform Settings", self.report.read_text())
