@@ -53,7 +53,9 @@ jobs:
         run: bash tools/verify-android-core-hashes.sh
 
   storage-on-disposable-emulator:
-    runs-on: macos-15-intel
+    # Keep other release jobs on their existing runner. The UX stable control exposed
+    # a SystemUI ANR on the Intel Mac image; use Linux KVM for both UX builds.
+    runs-on: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'ubuntu-24.04' || 'macos-15-intel' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,11 +72,16 @@ jobs:
           test "$(uname -m)" = x86_64
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk"
-          # Use the stock Mac SDK tools; the pinned Linux installer has no matching Mac archive.
+          # Use the hosted SDK on either platform; no SDK or hypervisor permission changes.
           tools="$sdk/cmdline-tools/latest/bin"
           test -x "$tools/sdkmanager"
           test -x "$tools/avdmanager"
           test -x "$sdk/emulator/emulator"
+          if [[ "${RUNNER_OS:-}" == Linux && ( ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+            echo 'The hosted runner did not provide an accessible KVM device. No permission changes were attempted.' >&2
+            exit 1
+          fi
+          "$sdk/emulator/emulator" -accel-check
           "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
