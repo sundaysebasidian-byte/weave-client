@@ -151,7 +151,13 @@ jobs:
             stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
               jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
             [[ "$stable" =~ ^weave-next-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            git fetch --no-tags origin "refs/tags/$stable"
+            # Only the selected control tree is needed, not its full history.
+            # Retry one failed transport before creating any worktree.
+            if ! git fetch --no-tags --depth=1 origin "refs/tags/$stable"; then
+              echo "Stable tag fetch failed; retrying once: $stable" >&2
+              sleep 3
+              git fetch --no-tags --depth=1 origin "refs/tags/$stable"
+            fi
             control="$RUNNER_TEMP/weave-stable-control"
             git worktree add --detach "$control" FETCH_HEAD
             (cd "$control" && ./gradlew assembleDebug --no-daemon --no-configuration-cache)
