@@ -635,5 +635,13 @@ dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop
   let rtick=0,lastW=0;const ro=new ResizeObserver(()=>{cancelAnimationFrame(rtick);rtick=requestAnimationFrame(()=>{if(loom.clientWidth!==lastW){lastW=loom.clientWidth;drawLoom()}placeInk();placeTOCInk(true)})});ro.observe(loom);ro.observe(q('.rail'));ro.observe(q(".tabbar"));
   document.fonts?.ready.then(placeInk);
   setLang(store.get('lang')==='en');readHash();
+  // On a fresh document the browser may scroll to the raw fragment after this script.
+  // Reapply whole-release links after that native scroll, but not a later navigation.
+  const initialNotesHash=location.hash;
+  if(document.getElementById(initialNotesHash.slice(1))?.matches('details.group')){
+    addEventListener('load',()=>requestAnimationFrame(()=>{
+      if(location.hash===initialNotesHash)readHash();
+    }),{once:true});
+  }
 })();
 </script></body></html>
