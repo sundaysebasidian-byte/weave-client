@@ -485,7 +485,8 @@ internal fun SettingsScreen(
     val releasedCopy = LocalReleasedAppCopy.current
     val stagedCopy = LocalStagedWeaveLocale.current
     val searchTerm = query.trim()
-    val searching = searchTerm.isNotEmpty()
+    val searchWords = remember(searchTerm) { WeaveSearchTerms(searchTerm) }
+    val searching = !searchWords.empty
     // Every searchable word of every row, localized once per language and only once a search
     // starts. Each keystroke then only scans prepared strings instead of re-running localization
     // (and its pattern fallbacks) for every title and subtitle.
@@ -494,8 +495,8 @@ internal fun SettingsScreen(
     }
     // While searching, every group shows only its matching rows, and category pages open flat so
     // a match is never hidden behind a row that opens a page.
-    val shown = remember(searchTerm, searchIndex) {
-        if (searchTerm.isEmpty()) emptyList() else searchIndex.value.mapNotNull { it.filter(searchTerm) }
+    val shown = remember(searchWords, searchIndex) {
+        if (!searching) emptyList() else searchIndex.value.mapNotNull { it.filter(searchWords) }
     }
     // Only a single in-app destination may open from the keyboard search action.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
@@ -669,7 +670,7 @@ internal fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    SettingsSearchField(query = query, onQueryChange = { query = it.take(60) }, onSearch = submitSearch)
+                    SettingsSearchField(query = query, onQueryChange = { query = boundedSearchInput(it, 60) }, onSearch = submitSearch)
                 }
             }
             if (!searching) {
@@ -1052,11 +1053,11 @@ private class SettingsSearchIndex(
     private val entryTerms: List<List<String>>,
 ) {
     /** The group with only its matching rows, or null when nothing in it matches. */
-    fun filter(query: String): SettingsSection? {
-        val entries = if (groupTerms.anyContains(query)) {
+    fun filter(words: WeaveSearchTerms): SettingsSection? {
+        val entries = if (words.matchesWords(groupTerms)) {
             section.entries
         } else {
-            section.entries.filterIndexed { index, _ -> entryTerms[index].anyContains(query) }
+            section.entries.filterIndexed { index, _ -> words.matchesWords(entryTerms[index], groupTerms) }
         }
         return if (entries.isEmpty()) null else section.copy(entries = entries, icon = null)
     }
@@ -1074,7 +1075,6 @@ private class SettingsSearchIndex(
             return SettingsSearchIndex(section, groupTerms, entryTerms)
         }
 
-        private fun List<String>.anyContains(query: String) = any { it.contains(query, ignoreCase = true) }
     }
 }
 

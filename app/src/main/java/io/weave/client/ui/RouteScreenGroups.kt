@@ -13,11 +13,10 @@ internal fun groupRoutes(routes: List<AppRoute>, query: String = "", checkActive
     val proxied = ArrayList<AppRoute>()
     val direct = ArrayList<AppRoute>()
     val blocked = ArrayList<AppRoute>()
-    val term = query.trim()
-    val needle = CaseFoldNeedle(term)
+    val terms = WeaveSearchTerms(query)
     for ((index, route) in routes.withIndex()) {
         if (index % 128 == 0) checkActive()
-        if (term.isNotEmpty() && !needle.foundIn(route.appName) && !needle.foundIn(route.packageName)) continue
+        if (!terms.matchesEitherField(route.appName, route.packageName)) continue
         when (route.target.kind) {
             RouteKind.AUTO, RouteKind.FIXED, RouteKind.GROUP -> proxied.add(route)
             RouteKind.DIRECT -> direct.add(route)

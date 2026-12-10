@@ -49,6 +49,31 @@ component="$test_id/androidx.test.runner.AndroidJUnitRunner"
 results=${WEAVE_TEST_RESULTS:-"$root/app/build/reports/storage-integration"}
 mkdir -p "$results/backup-picker-readiness"
 WEAVE_ISOLATED_BACKUP_FIXTURE=1 python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$results/backup-picker-readiness" "$product_id" "$test_id"
+
+# The real system notification fixture requires an offline API 36 acceptance APK.
+# Check the runner explicitly and grant only this fresh disposable package permission.
+[[ $("${target[@]}" shell getprop ro.build.version.sdk | tr -d '\r') == 36 ]]
+[[ $("${target[@]}" shell getprop ro.hardware | tr -d '\r') == ranchu ]]
+"${target[@]}" shell pm grant "$product_id" android.permission.POST_NOTIFICATIONS
+chooser_suite=io.weave.client.ui.ConnectedNotificationChooserTest
+chooser_case=systemActionOpensChooserOnceOnColdActivityAndWarmDelivery
+"${target[@]}" shell am instrument -w -r -e class "$chooser_suite#$chooser_case" \
+  -e weaveOfflineChooser 1 "$component" > "$results/notification-chooser.txt" 2>&1
+grep -Fx 'OK (1 test)' "$results/notification-chooser.txt"
+awk -v suite="$chooser_suite" -v method="$chooser_case" '
+  { sub(/\r$/, "") }
+  /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, index($0, "=") + 1) }
+  /^INSTRUMENTATION_STATUS: test=/ { name = substr($0, index($0, "=") + 1) }
+  /^INSTRUMENTATION_STATUS_CODE:/ {
+    if (cls != suite || name != method) bad++
+    else if ($2 == 1) starts++
+    else if ($2 == 0) passes++
+    else bad++
+    cls = name = ""
+  }
+  END { exit !(bad == 0 && starts == 1 && passes == 1) }
+' "$results/notification-chooser.txt"
+
 prefix=io.weave.client.ui.BackupDocumentPickerIntegrationTest
 a=retiringTheOwnerDuringRealProviderOpenDoesNotReadOrPublish
 b=truncatedResultLeavesRecordsUntouchedAndASecondPickerSelectionPreviews

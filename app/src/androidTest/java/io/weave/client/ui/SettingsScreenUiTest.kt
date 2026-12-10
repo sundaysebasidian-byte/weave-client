@@ -183,6 +183,10 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(zhResources.getString(io.weave.client.R.string.usage_guide)).assertExists()
         compose.onNodeWithText("应用更新").assertDoesNotExist()
         compose.onNodeWithText("VPN 数据路径说明").assertDoesNotExist()
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        compose.onNodeWithTag("settings-search").performTextInput("更新　应用")
+        compose.onNodeWithText("应用更新").assertIsDisplayed()
+        compose.onNodeWithText("语言").assertDoesNotExist()
         listOf("许可证", "許可證", "版本", "版本號", "license", "version").forEach { query ->
             compose.onNodeWithTag("settings-search").performTextClearance()
             compose.onNodeWithTag("settings-search").performTextInput(query)

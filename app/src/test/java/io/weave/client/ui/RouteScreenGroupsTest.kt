@@ -27,6 +27,14 @@ class RouteScreenGroupsTest {
         assertEquals(groupRoutes(routes, "fixture.42"), groupRoutes(routes, "fixture 42"))
         assertTrue(groupRoutes(routes, "missing").isEmpty)
     }
+    @Test fun combinedLabelAndPackageStillSelectsOnlyTheMatchingRule() {
+        val target = RouteTarget(RouteKind.DIRECT, "Direct")
+        val work = AppRoute("tools.work.chat", "Messages", "A", target, 0)
+        val personal = AppRoute("tools.personal.chat", "Messages", "A", target, 0)
+        assertEquals(listOf(work), groupRoutes(listOf(personal, work), "messages tools.work").direct)
+        assertEquals(listOf(work), groupRoutes(listOf(personal, work), "TOOLS.WORK messages").direct)
+    }
+
     @Test fun supersededQueryStopsBeforeWalkingTheCatalog() {
         val routes = List(4096) { AppRoute("pkg.$it", "App $it", "A", RouteTarget(RouteKind.DIRECT, ""), 0) }
         var checks = 0

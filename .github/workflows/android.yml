@@ -53,8 +53,12 @@ jobs:
         run: bash tools/verify-android-core-hashes.sh
 
   storage-on-disposable-emulator:
-    runs-on: macos-15-intel
+    # Isolate the UX comparison from the API 36 SystemUI ANR on the older image.
+    # Other branches keep the existing release test environment.
+    runs-on: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
+    env:
+      WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,25 +67,29 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install the locked emulator tools and x86_64 Android 36 image
+      - name: Exercise emulator preflight classification
+        run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
+      - name: Verify hosted Android tools and install the selected x86_64 image
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk"
-          # Use the stock Mac SDK tools; the pinned Linux installer has no matching Mac archive.
+          [[ -n "$sdk" ]] || { echo 'Hosted Android SDK path was not provided.' >&2; exit 1; }
           tools="$sdk/cmdline-tools/latest/bin"
-          test -x "$tools/sdkmanager"
-          test -x "$tools/avdmanager"
-          test -x "$sdk/emulator/emulator"
-          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "system-images;android-36;default;x86_64"
+          [[ -x "$tools/sdkmanager" && -x "$tools/avdmanager" && -x "$sdk/emulator/emulator" ]] ||
+            { echo 'Hosted Android SDK command-line tools or emulator are unavailable.' >&2; exit 1; }
+          "$sdk/emulator/emulator" -accel-check
+          "$tools/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6" "$WEAVE_ANDROID_IMAGE"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "WEAVE_AVDMANAGER=$tools/avdmanager" >> "$GITHUB_ENV"
       - name: Build the debug and test APKs from this checkout
+        if: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/')) }}
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
       - name: Storage transactions on a disposable Android emulator
-        timeout-minutes: 60
+        timeout-minutes: 80
+        env:
+          WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -96,17 +104,21 @@ jobs:
           export WEAVE_TEST_BOOT_TIMEOUT=840
           export WEAVE_TEST_RESULTS="$RUNNER_TEMP/weave-storage-results"
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
-          printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n weave-storage -k 'system-images;android-36;default;x86_64'
           "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
           emulator_pid=''
-          cleanup() {
-            result=$?
-            if [[ $result != 0 ]]; then tail -80 "$WEAVE_TEST_RESULTS/emulator.log" || true; fi
+          log="$WEAVE_TEST_RESULTS/emulator.log"
+          stop_guest() {
             "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 emu kill >/dev/null 2>&1 || true
             if [[ -n "$emulator_pid" ]]; then
               kill "$emulator_pid" 2>/dev/null || true
               wait "$emulator_pid" 2>/dev/null || true
             fi
+            emulator_pid=''
+          }
+          cleanup() {
+            result=$?
+            if [[ $result != 0 ]]; then tail -80 "$log" || true; fi
+            stop_guest
             "$ANDROID_HOME/platform-tools/adb" -P 5041 kill-server || true
           }
           trap cleanup EXIT
@@ -115,12 +127,45 @@ jobs:
             echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
             exit 1
           fi
-          "$ANDROID_HOME/emulator/emulator" @weave-storage -port 5580 -accel on \
-            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-            -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \
-            > "$WEAVE_TEST_RESULTS/emulator.log" 2>&1 &
-          emulator_pid=$!
-          export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
+          start_guest() {
+            local name=$1
+            log="$WEAVE_TEST_RESULTS/$name-emulator.log"
+            printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
+            "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
+              -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+              -gpu swiftshader -memory 2048 -show-kernel -camera-back none -camera-front none \
+              > "$log" 2>&1 &
+            emulator_pid=$!
+            export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
+          }
+          if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
+            stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
+              jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
+            [[ "$stable" =~ ^weave-next-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            # Only the selected control tree is needed, not its full history.
+            # Retry one failed transport before creating any worktree.
+            if ! git fetch --no-tags --depth=1 origin "refs/tags/$stable"; then
+              echo "Stable tag fetch failed; retrying once: $stable" >&2
+              sleep 3
+              git fetch --no-tags --depth=1 origin "refs/tags/$stable"
+            fi
+            control="$RUNNER_TEMP/weave-stable-control"
+            git worktree add --detach "$control" FETCH_HEAD
+            (cd "$control" && ./gradlew assembleDebug --no-daemon --no-configuration-cache)
+            export WEAVE_STABLE_DEBUG_APK="$control/app/build/outputs/apk/debug/app-x86_64-debug.apk"
+            export WEAVE_STABLE_DEBUG_REF="$stable@$(git -C "$control" rev-parse HEAD)"
+            ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
+          fi
+          start_guest weave-storage
+          if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
+            # Qualify this empty guest before either APK is installed.
+            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui.txt" |
+              tee "$WEAVE_TEST_RESULTS/guest-readiness.txt"; then
+              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
+                emulator-5580 "$WEAVE_TEST_RESULTS" || true
+              exit 1
+            fi
+          fi
           bash tools/test-android-storage.sh emulator-5580
           # The storage suite includes the three startup catalog regressions and the no-removal pin-store regression.
           expected_storage_tests=123

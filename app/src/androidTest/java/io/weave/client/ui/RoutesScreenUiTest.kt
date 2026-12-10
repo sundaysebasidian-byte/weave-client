@@ -22,6 +22,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
@@ -119,6 +122,22 @@ class RoutesScreenUiTest {
     @Test fun directRoutesUseViewportCompositionAfterExpanding() = assertViewport(RouteKind.DIRECT, "direct")
 
     @Test fun blockedRoutesUseViewportCompositionAfterExpanding() = assertViewport(RouteKind.BLOCK, "block")
+
+    @Test fun routeSearchKeyboardCanCloseWithoutChangingTheResult() {
+        val rule = AppRoute("tools.work.chat", "Messages", "M", RouteTarget(RouteKind.DIRECT, "直连"), 0)
+        compose.setContent { WeaveTheme {
+            RoutesScreen({}, listOf(rule), {}, {}, {}, PaddingValues(0.dp))
+        } }
+        val search = compose.onNodeWithTag("routes-search")
+        compose.onNodeWithTag("routes-list").performScrollToKey("route-search")
+        search.performClick().assertIsFocused()
+        search.performTextInput("Messages tools.work")
+        search.performImeAction()
+        search.assertIsNotFocused()
+        compose.onNodeWithTag("routes-list").performScrollToKey(routeItemKey(rule.packageName))
+        compose.onNodeWithText(rule.appName).assertIsDisplayed()
+        captureUxJourney(compose.onNodeWithTag("routes-list"), "ux10-route-search.png")
+    }
 
     @Test fun insertionAndReorderKeepPackageAnchorAndOpenGroup() {
         val original = rows(RouteKind.DIRECT)

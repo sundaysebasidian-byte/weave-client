@@ -35,6 +35,13 @@ class SubscriptionLibraryModelTest {
     }
 
     @Test
+    fun `multiple name fragments narrow within the selected source type`() {
+        assertEquals(listOf("c"), ids(filterSubscriptions(all, "backup　WORK", SubscriptionSourceFilter.LOCAL)))
+        assertEquals(listOf("a"), ids(filterSubscriptions(all, "proxy Work", SubscriptionSourceFilter.REMOTE)))
+        assertEquals(emptyList<Subscription>(), filterSubscriptions(all, "proxy work", SubscriptionSourceFilter.LOCAL))
+    }
+
+    @Test
     fun `blank query keeps every name and the source filter still applies`() {
         listOf("", "   ", "\t\n").forEach { query ->
             assertEquals(ids(all), ids(filterSubscriptions(all, query, SubscriptionSourceFilter.ALL)))
