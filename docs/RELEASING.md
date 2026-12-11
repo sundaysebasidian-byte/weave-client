@@ -1,0 +1,84 @@
+# 发布流程
+
+Weave 的各平台客户端放在同一个仓库，但**各自编号、各自发布**。Android 可能一天发两版，Windows 一个月才发一版；两者的版本号也不相关（例如 Android 0.4.23 与 Windows 0.5.1 同时是最新版）。下面的规则让每个平台的用户、应用内更新和文档都只看到属于自己的那一条线。
+
+## 发布渠道
+
+| 平台 | 标签 | 发布标题 | 安装包文件名 | GitHub「Latest」 | 应用内更新如何找到它 |
+|---|---|---|---|---|---|
+| Android（Weave Next） | `weave-next-vX.Y.Z` | `Weave Next for Android X.Y.Z · Build N` | `Weave-Next-X.Y.Z-buildN-arm64-v8a.apk` | 是 | 读取发布列表，只接受 `weave-next-v` 前缀、带 ARM64 APK 的公开发布（`NextRelease.PREFIX`） |
+| Windows | `windows-vX.Y.Z` | `Weave for Windows X.Y.Z` | `Weave-Windows-X.Y.Z-x64-Setup.exe` | 否 | 读取 main 上已签名的 `windows/releases/stable.txt`，再按固定地址下载该标签的安装包（`WindowsUpdate.cs`） |
+| macOS | 预留 `macos-vX.Y.Z` | `Weave for macOS X.Y.Z` | 待定 | 否 | 尚未发布 |
+| iOS | 预留 `ios-vX.Y.Z` | `Weave for iOS X.Y.Z` | 待定 | 否 | 尚未发布 |
+
+预发布版在版本号后加 `-rcN`（例如 `weave-next-v0.5.0-rc1`、`windows-v0.6.0-rc1`），标题末尾加「· 预发布」，并勾选 GitHub 的 *Pre-release*。
+
+### 为什么这样分
+
+- **一个发布只属于一个平台。** 不把多个平台的安装包塞进同一个发布：各平台节奏不同，合并发布会出现「Windows 资产停在旧版、Android 已经更新」的混乱，也无法给单个平台写清楚更新说明。
+- **标签前缀就是渠道。** 已安装的 Android 和 Windows 客户端靠标签前缀和固定文件名找更新，**不能改名或移动已有标签**，否则旧版本的用户会收不到更新。新平台从第一版起就用自己的前缀。
+- **「Latest」只给 Android。** GitHub 只有一个 `releases/latest`，README 和大多数用户把它当作 Android 下载入口。发布 Windows（以及以后的 macOS、iOS）时必须关闭「Set as the latest release」。README 里的 Windows 链接指向按 `windows-v` 筛选的发布列表，版本徽章也按前缀筛选，因此发布新版后 README 不用改。
+
+## 版本号
+
+- 每个平台独立使用 `主版本.次版本.修订号`。修复与小改进加修订号，较大的功能或存储格式变化加次版本号。1.0 之前允许不兼容变更，但必须在说明里写明迁移方式。
+- Android 的 `versionCode`（发布说明里的 Build 号）只增不减，`versionName` 与标签一致。两者都在 `app/build.gradle.kts`。
+- Windows 的版本在 `windows/src/Weave.Windows/Weave.Windows.csproj`、安装器脚本和 `stable.txt` 中必须一致。
+
+## 发布说明模板
+
+双语，中文在前。只写用户能感知的变化；内部重构、测试和 CI 调整不写。性能数字须注明是局部基准还是整机实测。
+
+```markdown
+## 改动 / What's new
+
+- 中文一句话说明。
+- English, one sentence each.
+
+## 安装与升级 / Installation and upgrade
+
+- 平台与系统要求（例如 Android ARM64 · Android 8.0+ · Build 145）。
+- 签名与覆盖升级验证情况；需要手动安装或迁移时写明原因和步骤。
+
+## 校验 / Verification
+
+- 安装包 SHA-256 `…`
+- 源码提交 `…`（完整 40 位）
+- 对应源码、第三方声明（Android 0.4.17 起随发布附带）
+```
+
+## Android 发布步骤
+
+1. 在 PR 中更新 `versionName` / `versionCode`，CI（含模拟器，约 50 分钟）全部通过后合并到 main。
+2. 在持有生产签名密钥的电脑上，从 main 上该合并提交打标签 `weave-next-vX.Y.Z` 并推送。
+3. 构建、签名，并运行 `bash tools/audit-local-release.sh`。生成对应源码包和第三方声明包。
+4. 用 `gh release create <tag> --draft --verify-tag --title "Weave Next for Android X.Y.Z · Build N"` 建草稿，上传 APK、`…-ARM64-Corresponding-Source.zip`、`…-ARM64-Notices.zip`，按模板写说明。
+5. 下载草稿中的 APK 重新核对 SHA-256，再公开（`gh release edit <tag> --draft=false --latest`）。公开后旧版用户会收到应用内更新。
+6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。
+
+## Windows 发布步骤
+
+签名、生成更新源和端到端验证的细节见 [windows/releases/README.md](../windows/releases/README.md)。与渠道有关的要点：
+
+1. 标签用 `windows-vX.Y.Z`，安装包文件名必须是 `Weave-Windows-X.Y.Z-x64-Setup.exe`（客户端按此拼下载地址）。
+2. 创建发布时关闭 Latest：`gh release create windows-vX.Y.Z --latest=false …`，或在网页上取消勾选「Set as the latest release」。
+3. 读回并核对公开资产的哈希之后，才把新的 `windows/releases/stable.txt` 合并到 main。
+4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，并更新 [windows/README.md](../windows/README.md) 中的版本号。
+
+## 更新记录页
+
+在线更新记录在 `gh-pages` 分支的 `quality-log.html`，按平台分标签页。每个发布对应一个 `<article>`：
+
+- `id`：Android 用 `v0-4-23` 形式，Windows 用 `win-v0-5-1` 形式；`data-tab` 写平台。
+- 标题链接的 `data-release` 指向该版本的发布页，`<time>` 写发布日期（北京时间，UTC+8），`data-build` 写构建号。
+- 条目内容与 GitHub 发布说明保持一致，只写该版本安装包里的变化。网站（体验页、使用指南）的更新不写进应用版本条目。
+- 页面脚本会根据条目自动生成统计、目录和「最新」标记，不需要手工维护。
+
+同时在 [CHANGELOG.md](../CHANGELOG.md) 对应平台的表格顶部加一行。
+
+## 发布后检查
+
+- 发布页标题、标签、资产名符合上表；只有 Android 发布带「Latest」。
+- README 徽章显示新版本；`releases/latest` 仍指向 Android。
+- 上一版客户端能在应用内发现并安装更新。
+- 完整发布前检查清单见 [OPEN_SOURCE_RELEASE_CHECKLIST.md](OPEN_SOURCE_RELEASE_CHECKLIST.md)。
