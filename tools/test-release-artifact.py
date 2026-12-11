@@ -28,4 +28,21 @@ class ReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertIn('Wrong application ID',check.violations(self.metadata(),'candidate','0.4.0-rc1',107,expected_application_id=check.NEXT_APP_ID))
         bad_next=next_apk|{'permissions':list(check.ALLOWED_PERMISSIONS)}
         self.assertIn('Unexpected Android permission',check.violations(bad_next,'candidate','0.4.0-rc1',107,expected_application_id=check.NEXT_APP_ID))
+
+    def test_wifi_and_package_installer_permissions_apply_only_to_next(self):
+        permissions = list(check.NEXT_ONLY_PERMISSIONS)
+        self.assertIn('Unexpected Android permission',
+                      check.violations(self.metadata(permissions=permissions), 'candidate', '0.4.0-rc1', 107))
+        next_apk = self.metadata(application_id=check.NEXT_APP_ID, permissions=permissions)
+        self.assertEqual([], check.violations(next_apk, 'candidate', '0.4.0-rc1', 107,
+                                               expected_application_id=check.NEXT_APP_ID))
+
+    def test_lock_rejects_missing_duplicate_and_malformed_entries(self):
+        key = 'libclash.arm64-v8a.sha256'
+        digest = 'a' * 64
+        valid = f'{key}={digest}'
+        self.assertEqual(digest, check.locked_value(valid, key, r'[0-9a-f]{64}'))
+        for content in ('', f'{valid}\n{valid}', f'{key}=invalid'):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                check.locked_value(content, key, r'[0-9a-f]{64}')
 if __name__=='__main__':unittest.main()

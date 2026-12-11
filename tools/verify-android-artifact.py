@@ -1,16 +1,46 @@
 #!/usr/bin/env python3
 """Inspect APK bytes using installed Android tools; never install or sign an APK."""
-import argparse, hashlib, json, os, re, subprocess, zipfile
+import argparse, hashlib, json, os, re, subprocess, tempfile, zipfile
 from pathlib import Path
 
 DEVELOPMENT_CERT = '54271ffd8e45ca026f886b96a78a55fa97ff4175c7403f4938310047a4f784c2'
-CORE_SHA256 = 'd98ef51225c40b89e2ddc8eecb0677c677b80ae7298eee08859b9392d136f6df'
+REPOSITORY = Path(__file__).resolve().parents[1]
 LEGACY_APP_ID = 'io.weave.client'
 NEXT_APP_ID = 'io.weave.client.next'
 ALLOWED_PERMISSIONS = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
     'android.permission.POST_NOTIFICATIONS', 'android.permission.CAMERA',
     'android.permission.RECEIVE_BOOT_COMPLETED', 'io.weave.client.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+NEXT_ONLY_PERMISSIONS = {
+    'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_FINE_LOCATION',
+    'android.permission.ACCESS_WIFI_STATE',
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+}
+
+def locked_value(lock, key, pattern):
+    prefix = key + '='
+    matches = [line[len(prefix):] for line in lock.splitlines() if line.startswith(prefix)]
+    if len(matches) != 1 or not re.fullmatch(pattern, matches[0]):
+        raise ValueError(f'Missing, duplicate or invalid {key} in core-lock.properties')
+    return matches[0]
+
+def expected_packaged_core_hash(sdk):
+    lock = (REPOSITORY / 'core-lock.properties').read_text(encoding='utf-8')
+    source_hash = locked_value(lock, 'libclash.arm64-v8a.sha256', r'[0-9a-f]{64}')
+    ndk = locked_value(lock, 'ndk.version', r'\d+\.\d+\.\d+')
+    source = REPOSITORY / 'app/src/main/jniLibs/arm64-v8a/libclash.so'
+    if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
+        raise ValueError('Checkout ARM64 core does not match core-lock.properties')
+    tool_name = 'llvm-strip.exe' if os.name == 'nt' else 'llvm-strip'
+    tools = list((sdk / 'ndk' / ndk / 'toolchains/llvm/prebuilt').glob(f'*/bin/{tool_name}'))
+    if len(tools) != 1:
+        raise ValueError(f'Expected one llvm-strip in Android NDK {ndk}')
+    # Match Android Gradle Plugin packaging without mutating the pinned input.
+    with tempfile.TemporaryDirectory(prefix='weave-core-audit-') as directory:
+        stripped = Path(directory) / source.name
+        subprocess.run([str(tools[0]), '--strip-unneeded', '-o', str(stripped), str(source)], check=True)
+        return hashlib.sha256(stripped.read_bytes()).hexdigest()
 
 def parse_metadata(badging, certificates):
     package = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
@@ -35,6 +65,8 @@ def violations(metadata, channel, expected_version, expected_code, production_ce
     if len(metadata['signer_sha256']) != 1:errors.append('Expected one verified signer')
     allowed = ALLOWED_PERMISSIONS - {LEGACY_APP_ID + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
     allowed.add(expected_application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')
+    if expected_application_id == NEXT_APP_ID:
+        allowed.update(NEXT_ONLY_PERMISSIONS)
     if set(metadata['permissions']) - allowed:errors.append('Unexpected Android permission')
     if channel == 'candidate':
         if not re.fullmatch(r'\d+\.\d+\.\d+-rc\d+', expected_version):errors.append('Candidate must carry an RC version')
@@ -57,6 +89,10 @@ def main():
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
     if not args.sdk:parser.error('ANDROID_HOME or --sdk is required')
+    try:
+        expected_core_hash = expected_packaged_core_hash(args.sdk)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
     tool_dir=args.sdk/'build-tools/36.0.0'
     def run(name,*options):return subprocess.check_output([str(tool_dir/name),*map(str,options)],text=True,stderr=subprocess.STDOUT)
     badging=run('aapt2','dump','badging',args.apk)
@@ -70,7 +106,7 @@ def main():
     with zipfile.ZipFile(args.apk) as z:
         names=z.namelist()
         core_hash=hashlib.sha256(z.read('lib/arm64-v8a/libclash.so')).hexdigest()
-        if core_hash!=CORE_SHA256:errors.append('Packaged native core changed without provenance review')
+        if core_hash!=expected_core_hash:errors.append('Packaged native core does not match the locked and stripped core')
         dex=b''.join(z.read(n) for n in names if re.fullmatch(r'classes\d*\.dex',n))
         for contract in ['NativeBridge','NativeCompletion','NativeTunCallback']:
             if ('Lio/weave/client/core/bridge/'+contract+';').encode() not in dex:errors.append('JNI contract missing after R8: '+contract)
@@ -79,7 +115,8 @@ def main():
         if any(n.endswith('cache.db') for n in names):errors.append('Runtime cache leaked into APK')
     result={'channel':args.channel,'passed':not errors,'errors':errors,'metadata':metadata,
         'bytes':args.apk.stat().st_size,'sha256':hashlib.sha256(args.apk.read_bytes()).hexdigest(),
-        'native_core_sha256':core_hash,'signature_verified':True,'installed_or_vpn_tested':False}
+        'native_core_sha256':core_hash,'expected_native_core_sha256':expected_core_hash,
+        'signature_verified':True,'installed_or_vpn_tested':False}
     if args.output:args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2));raise SystemExit(0 if not errors else 1)
 

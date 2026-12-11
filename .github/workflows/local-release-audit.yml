@@ -20,6 +20,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ripgrep
       - name: Audit guard regressions
-        run: python3 tools/test-local-release-audit.py
+        run: |
+          python3 tools/test-local-release-audit.py
+          python3 tools/test-release-artifact.py
       - name: Audit local-open-source distribution profile
         run: bash tools/audit-local-release.sh
