@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# On a failed instrumentation run, print each failing test's class, name and stack before exiting, so
+# the cause is in the job log even when the uploaded report cannot be opened.
+show_instrumentation_failures() {
+  awk '
+    { sub(/\r$/, "") }
+    /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, 31) }
+    /^INSTRUMENTATION_STATUS: test=/ { name = substr($0, 30) }
+    /^INSTRUMENTATION_STATUS: stack=/ { stack = 1; print "FAILED " cls "#" name; print substr($0, 31); next }
+    /^INSTRUMENTATION_STATUS/ { stack = 0 }
+    stack && shown[cls "#" name]++ < 40 { print }
+    /^(Tests run|FAILURES|OK \(|INSTRUMENTATION_RESULT|INSTRUMENTATION_CODE)/ { print }
+  ' "$1" >&2
+}
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 serial=${1:?Pass the serial of a fresh disposable emulator}
 [[ ${WEAVE_ISOLATED_EMULATOR:-} == 1 && $serial == emulator-* ]] || {
@@ -136,7 +150,10 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 expected_routing_tests=37
-grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt"
+grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
+  show_instrumentation_failures "$results/routing-instrumentation.txt"
+  exit 1
+}
 awk -v expected="$expected_routing_tests" '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
   /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
@@ -256,7 +273,10 @@ quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
 settings_capture_run=hosted
 "${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true -e weaveQaRun "$settings_capture_run" -e class "$quality_filter" \
   "$component" > "$results/quality-regressions.txt" 2>&1
-grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt"
+grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt" || {
+  show_instrumentation_failures "$results/quality-regressions.txt"
+  exit 1
+}
 awk -v expected="$quality_filter" '
   BEGIN { count = split(expected, cases, ","); for (i = 1; i <= count; i++) named[cases[i]] = 1 }
   { sub(/\r$/, "") }

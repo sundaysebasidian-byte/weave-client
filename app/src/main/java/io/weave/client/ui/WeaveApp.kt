@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -134,14 +133,14 @@ internal fun WeaveNavigationDock(
     onSelect: (Destination) -> Unit,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
-) = BoxWithConstraints(
+) = Box(
     Modifier
         .fillMaxWidth()
         .wrapContentWidth(Alignment.CenterHorizontally)
         .widthIn(max = WeaveUiTokens.dockMaxWidth)
         .fillMaxWidth(),
 ) {
-    if (destinations.isEmpty()) return@BoxWithConstraints
+    if (destinations.isEmpty()) return@Box
     val labels = destinations.map { localizedContentDescription(it.label) }
     // Every tab keeps its own label. A label that is too long for its slot is shortened on its own
     // instead of hiding the labels of the other tabs.
@@ -827,9 +826,9 @@ fun WeaveApp(
                         translationX = tabMotion.direction * (1f - arriving) * TabJumpShift.toPx()
                     }
                     .testTag("navigation-content"),
-                // The neighbours stay composed so a swipe or a tap on the next tab never has to build
-                // a whole page on its first frame.
-                beyondViewportPageCount = 1,
+                // Only the visible page is composed: composing neighbours puts a second copy of their
+                // text in the semantics tree, which screen readers and single-match lookups would find.
+                beyondViewportPageCount = 0,
                 key = { page -> visibleDestinations[page].name },
             ) { page ->
             val shown = visibleDestinations[page]
