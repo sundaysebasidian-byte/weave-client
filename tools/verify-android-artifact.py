@@ -79,18 +79,53 @@ def violations(metadata, channel, expected_version, expected_code, production_ce
         if DEVELOPMENT_CERT in metadata['signer_sha256'] or metadata['debug_signer_dn']:errors.append('Development signer is not allowed for stable publication')
     return errors
 
+def published_release_violations(release, channel, version, version_code, apk_size, apk_sha256):
+    if not isinstance(release, dict) or not isinstance(release.get('assets'), list):
+        return ['Expected GitHub release metadata with assets']
+
+    errors = []
+    if release.get('draft') is not False or release.get('prerelease') is not (channel == 'candidate'):
+        errors.append('GitHub release visibility or channel does not match')
+    if release.get('tag_name') != f'weave-next-v{version}':
+        errors.append('GitHub release tag does not match the APK version')
+
+    basename = f'Weave-Next-{version}-build{version_code}'
+    apk_name = f'{basename}-arm64-v8a.apk'
+    expected = (apk_name, f'{basename}-ARM64-Corresponding-Source.zip', f'{basename}-ARM64-Notices.zip')
+    assets = [asset for asset in release['assets'] if isinstance(asset, dict)]
+    matching_apk = re.compile(rf'Weave-Next-{re.escape(version)}-build[1-9][0-9]*-arm64-v8a\.apk')
+    if sum(1 for asset in assets if matching_apk.fullmatch(str(asset.get('name', '')))) > 1:
+        errors.append('GitHub release has more than one matching Weave Next ARM64 APK')
+    for name in expected:
+        entries = [asset for asset in assets if asset.get('name') == name]
+        if len(entries) != 1:
+            errors.append(f'Expected exactly one GitHub asset named {name}')
+            continue
+        asset = entries[0]
+        size, digest = asset.get('size'), asset.get('digest')
+        if (asset.get('state') != 'uploaded' or type(size) is not int or size <= 0
+                or not isinstance(digest, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest)):
+            errors.append(f'GitHub asset is missing uploaded bytes or a SHA-256 digest: {name}')
+        elif name == apk_name and (size != apk_size or digest != f'sha256:{apk_sha256}'):
+            errors.append('GitHub APK size or digest does not match the audited file')
+    return errors
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk',type=Path);parser.add_argument('--channel',choices=['candidate','stable'],required=True)
     parser.add_argument('--application-id',choices=[LEGACY_APP_ID,NEXT_APP_ID],default=LEGACY_APP_ID)
     parser.add_argument('--version',required=True);parser.add_argument('--version-code',type=int,required=True)
     parser.add_argument('--production-certificate-sha256',help='Public certificate fingerprint only; never pass a private key')
+    parser.add_argument('--release-json',type=Path,help='Additionally check the public Weave Next GitHub release metadata')
     parser.add_argument('--sdk',type=Path,default=os.environ.get('ANDROID_HOME'))
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
     if not args.sdk:parser.error('ANDROID_HOME or --sdk is required')
+    if args.release_json and args.application_id != NEXT_APP_ID:
+        parser.error('--release-json requires the Weave Next application ID')
     try:
         expected_core_hash = expected_packaged_core_hash(args.sdk)
+        release = json.loads(args.release_json.read_text(encoding='utf-8')) if args.release_json else None
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     tool_dir=args.sdk/'build-tools/36.0.0'
@@ -113,8 +148,12 @@ def main():
         for fixture in ['Build105SubscriptionBaselineKt','HomeStateFixturesKt']:
             if fixture.encode() in dex:errors.append('Debug screen fixtures leaked into APK')
         if any(n.endswith('cache.db') for n in names):errors.append('Runtime cache leaked into APK')
+    apk_size = args.apk.stat().st_size
+    apk_sha256 = hashlib.sha256(args.apk.read_bytes()).hexdigest()
+    if args.release_json:
+        errors.extend(published_release_violations(release, args.channel, args.version, args.version_code, apk_size, apk_sha256))
     result={'channel':args.channel,'passed':not errors,'errors':errors,'metadata':metadata,
-        'bytes':args.apk.stat().st_size,'sha256':hashlib.sha256(args.apk.read_bytes()).hexdigest(),
+        'bytes':apk_size,'sha256':apk_sha256,'release_metadata_checked':args.release_json is not None,
         'native_core_sha256':core_hash,'expected_native_core_sha256':expected_core_hash,
         'signature_verified':True,'installed_or_vpn_tested':False}
     if args.output:args.output.write_text(json.dumps(result,indent=2)+'\n')
