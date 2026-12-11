@@ -12,6 +12,9 @@
     <string name="tile_connected">متصل</string>
     <string name="tile_disconnected">متوقف</string>
     <string name="tile_connecting">جارٍ الاتصال…</string>
+    <string name="tile_waiting">بانتظار الشبكة</string>
+    <string name="tile_recovering">جارٍ الاستعادة</string>
+    <string name="tile_failed">تعذّر الاتصال</string>
     <string name="tile_needs_app">افتح Weave للسماح باتصال VPN</string>
     <string name="shortcut_connect_short">اتصال</string>
     <string name="shortcut_connect_long">الاتصال عبر Weave</string>

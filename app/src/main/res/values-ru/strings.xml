@@ -12,6 +12,9 @@
     <string name="tile_connected">Подключено</string>
     <string name="tile_disconnected">Не подключено</string>
     <string name="tile_connecting">Подключение…</string>
+    <string name="tile_waiting">Ожидание сети</string>
+    <string name="tile_recovering">Восстановление</string>
+    <string name="tile_failed">Ошибка подключения</string>
     <string name="tile_needs_app">Откройте Weave, чтобы разрешить VPN</string>
     <string name="shortcut_connect_short">Подключить</string>
     <string name="shortcut_connect_long">Подключить Weave</string>

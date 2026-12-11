@@ -38,8 +38,10 @@ class WeaveTileService : TileService() {
             kotlinx.coroutines.flow.combine(
                 VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges,
             ) { snapshot, exit, _ ->
-                Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
-            }.distinctUntilChanged().collect { (state, exit, managed) -> render(state, exit, managed) }
+                val subtitle = exit?.takeIf { snapshot.isCurrentTun(snapshot.revision) }
+                    ?: getString(snapshot.shortcutStatus().tileResource)
+                Triple(snapshot.state, subtitle, SystemVpnProtection.hasSystemManagedSession())
+            }.distinctUntilChanged().collect { (state, subtitle, managed) -> render(state, subtitle, managed) }
         }
     }
 
@@ -72,25 +74,19 @@ class WeaveTileService : TileService() {
     }
 
     /** Connected, the subtitle names the exit once the core reports it. */
-    private fun render(state: ConnectionState, exit: String?, managed: Boolean) {
+    private fun render(state: ConnectionState, subtitle: String, managed: Boolean) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_label)
         tile.contentDescription = if (managed) {
             val label = localizeWeaveText("打开 VPN 设置", WeaveLanguage.fromSystem(resources.configuration.locales[0]))
             "${tile.label} · $label"
-        } else tile.label
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) "${tile.label} · $subtitle" else tile.label
         tile.state = when (state) {
             ConnectionState.CONNECTED -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = exit?.takeIf { state == ConnectionState.CONNECTED } ?: getString(
-                when (state) {
-                    ConnectionState.CONNECTED -> R.string.tile_connected
-                    ConnectionState.CONNECTING -> R.string.tile_connecting
-                    else -> R.string.tile_disconnected
-                },
-            )
+            tile.subtitle = subtitle
         }
         tile.updateTile()
     }
@@ -109,4 +105,13 @@ class WeaveTileService : TileService() {
             startActivityAndCollapse(intent)
         }
     }
+}
+
+internal val ShortcutStatus.tileResource: Int get() = when (this) {
+    ShortcutStatus.OFF -> R.string.tile_disconnected
+    ShortcutStatus.STARTING -> R.string.tile_connecting
+    ShortcutStatus.CONNECTED -> R.string.tile_connected
+    ShortcutStatus.WAITING -> R.string.tile_waiting
+    ShortcutStatus.RECOVERING -> R.string.tile_recovering
+    ShortcutStatus.FAILED -> R.string.tile_failed
 }

@@ -19,7 +19,12 @@ internal class AutomaticVpnStart {
         var announced = false
         while (current()) {
             val observed = changes.value
-            if (hasNetwork()) attempt()?.let { return it }
+            if (hasNetwork()) {
+                // A real attempt ends the previous wait. If this link disappears during setup
+                // the next wait must be announced again; idle callbacks alone remain silent.
+                announced = false
+                attempt()?.let { return it }
+            }
             if (!announced && current()) {
                 announced = true
                 onWaiting()

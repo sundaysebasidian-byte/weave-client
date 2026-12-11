@@ -50,6 +50,8 @@ internal class TrafficNotificationPolicy(
     ): Long? {
         val owner = VpnRuntimeState.snapshot.value
         if (owner.state != ConnectionState.CONNECTED || surface() == TrafficSurface.NONE) return null
+        // No current path can own an exit or a speed reading while the radio is unavailable.
+        if (!owner.isCurrentTun(owner.revision)) return IDLE_INTERVAL_MS
         val runtime = query() ?: return IDLE_INTERVAL_MS
         val currentSurface = surface()
         if (currentSurface == TrafficSurface.NONE) return null

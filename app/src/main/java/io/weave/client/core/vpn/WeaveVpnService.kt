@@ -205,7 +205,7 @@ class WeaveVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         cachedLanguage = WeaveLanguage.fromSystem(resources.configuration.locales[0])
-        WeaveStatusWidget.observe(this)
+        if (WeaveStatusWidget.hasInstances(this)) WeaveStatusWidget.observe(this)
         ContextCompat.registerReceiver(
             this,
             screenReceiver,
@@ -394,7 +394,7 @@ class WeaveVpnService : VpnService() {
         synchronized(lifecycleLock) {
             startOwnership.clear()
             shutdownRequested = true
-            VpnRuntimeState.reportInstalledTunIpMode(null)
+            VpnRuntimeState.serviceDestroyed()
         }
         if (screenReceiverRegistered) {
             unregisterReceiver(screenReceiver)
@@ -499,13 +499,12 @@ class WeaveVpnService : VpnService() {
             }
             return
         }
-        preferredUnderlyingNetwork = preferred
+        synchronized(lifecycleLock) {
+            preferredUnderlyingNetwork = preferred
+            if (!shutdownRequested) VpnRuntimeState.upstreamChanged(preferred != null)
+        }
         if (lastSuccessfulRuntime != null) {
             serviceScope.launch { CoreApi(this@WeaveVpnService).resetAdaptiveDns() }
-        }
-        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            VpnRuntimeState.pathChanged(if (preferred == null) io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK
-                else io.weave.client.domain.NetworkPathStatus.TUN_READY)
         }
         if (preferred == null) {
             markUnderlyingNetworkUnavailable()
@@ -534,10 +533,6 @@ class WeaveVpnService : VpnService() {
             lastSuccessfulRuntime != null
         ) {
             scheduleOutboundRecovery()
-        } else if (previous == null && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            // The existing healthy TUN follows the new default network on Q+. Do not drop every
-            // session by rebuilding it just because there was a gap between the two callbacks.
-            VpnRuntimeState.update(ConnectionState.CONNECTED)
         }
     }
 
@@ -552,12 +547,6 @@ class WeaveVpnService : VpnService() {
             updateVpnUnderlyingNetworks(emptyArray())
         }
         networkRecoveryJob?.cancel()
-        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            VpnRuntimeState.update(
-                ConnectionState.CONNECTED,
-                "底层网络已断开，Weave 将在网络恢复后自动重连",
-            )
-        }
     }
 
     /**
@@ -698,11 +687,20 @@ class WeaveVpnService : VpnService() {
                     current = { current() && permitted() },
                     hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
                     onWaiting = {
-                        VpnRuntimeState.update(ConnectionState.CONNECTING, "等待底层网络恢复")
-                        VpnRuntimeState.pathChanged(io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK)
-                        notifyStatus("等待底层网络恢复")
+                        val announce = synchronized(lifecycleLock) {
+                            if (!current()) false else {
+                                VpnRuntimeState.waitingForStartupNetwork("等待底层网络恢复")
+                                true
+                            }
+                        }
+                        if (announce) notifyStatus("等待底层网络恢复")
                     },
-                    attempt = {
+                    attempt = retry@{
+                        val resumed = synchronized(lifecycleLock) {
+                            if (!current()) return@retry null
+                            VpnRuntimeState.resumeStartupAttempt()
+                        }
+                        if (resumed) notifyStatus("正在验证配置")
                         try { attempt() } catch (failure: RuntimeFailureException) {
                             if (failure.failure != RuntimeFailure.UNDERLYING_NETWORK) throw failure
                             null
@@ -750,9 +748,7 @@ class WeaveVpnService : VpnService() {
     }
 
     private suspend fun reloadRuntime() {
-        val (tunGeneration, retainedIpMode) = synchronized(lifecycleLock) {
-            commandGeneration to VpnRuntimeState.snapshot.value.appliedTunIpMode()
-        }
+        val tunGeneration = synchronized(lifecycleLock) { commandGeneration }
         VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
         val previous = lastSuccessfulRuntime
         if (previous == null || VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED) {
@@ -781,12 +777,8 @@ class WeaveVpnService : VpnService() {
                     return
                 }
                 recoveryVault.recordFailure("candidate_validation_failed:${safeFailureCode(error)}")
-                VpnRuntimeState.update(
-                    ConnectionState.CONNECTED,
-                    "新配置未通过校验，已继续使用原连接：${safeError(error)}",
-                )
-                reportAppliedGrants(tunGeneration, previous)
-                reportInstalledTunMode(tunGeneration, retainedIpMode.takeIf { preferredUnderlyingNetwork != null })
+                // No engine swap took place. Publish the still-installed profile, not the rejected candidate.
+                publishConnected(previous, "新配置未通过校验，已继续使用原连接：${safeError(error)}", tunGeneration)
                 return
             }
 
@@ -1011,25 +1003,14 @@ class WeaveVpnService : VpnService() {
     }
 
     // A late result from a superseded command is not evidence for the current descriptor.
-    private fun reportInstalledTunMode(generation: Long, mode: Ipv6Mode?) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
-    }
-
-    private fun reportAppliedGrants(generation: Long, prepared: PreparedRuntime) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) {
-            VpnRuntimeState.reportGrantReceipts(prepared.assembled.configuredGrantReceipts)
-        }
-    }
-
     private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long) {
         synchronized(lifecycleLock) {
-            if (shutdownRequested || commandGeneration != tunGeneration) return
-            VpnRuntimeState.update(ConnectionState.CONNECTED, message)
-            VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
-                io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK else io.weave.client.domain.NetworkPathStatus.TUN_READY)
-            reportInstalledTunMode(tunGeneration, prepared.ipMode)
-            reportAppliedGrants(tunGeneration, prepared)
+            if (shutdownRequested || tunGeneration != commandGeneration) return
+            VpnRuntimeState.installedRuntime(message, preferredUnderlyingNetwork != null, prepared.ipMode,
+                prepared.assembled.configuredGrantReceipts)
         }
+        // ACTION_RELOAD posted "applying". Even if validation failed before touching the engine,
+        // restore the actual ongoing notification and restart the sampler for its current consumers.
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
         } else {
@@ -1064,6 +1045,12 @@ class WeaveVpnService : VpnService() {
             var nextDelay = TrafficNotificationPolicy.ACTIVE_INTERVAL_MS
             while (isActive) {
                 delay(nextDelay)
+                val snapshot = VpnRuntimeState.snapshot.value
+                if (snapshot.state == ConnectionState.CONNECTED && !snapshot.isCurrentTun(snapshot.revision) &&
+                    trafficSurface() == TrafficSurface.NOTIFICATION && policy.shouldPublish("path:${snapshot.pathStatus}")) {
+                    // Replace the previous exit/speed without making up a zero rate while offline.
+                    notifyStatus(connectedStatus, localizeWeaveText(snapshot.shortcutStatus().source, cachedLanguage))
+                }
                 nextDelay = policy.sample(
                     surface = { if (isActive) trafficSurface() else TrafficSurface.NONE },
                     query = engine::queryRuntime,

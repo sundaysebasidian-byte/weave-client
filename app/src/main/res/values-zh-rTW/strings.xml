@@ -12,6 +12,9 @@
     <string name="tile_connected">已連線</string>
     <string name="tile_disconnected">已關閉</string>
     <string name="tile_connecting">正在連線…</string>
+    <string name="tile_waiting">等待網路</string>
+    <string name="tile_recovering">正在復原</string>
+    <string name="tile_failed">連線未建立</string>
     <string name="tile_needs_app">請開啟 Weave 授權 VPN</string>
     <string name="shortcut_connect_short">連線</string>
     <string name="shortcut_connect_long">連線 Weave</string>

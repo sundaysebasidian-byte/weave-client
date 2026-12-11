@@ -73,7 +73,9 @@ class CoreControlService : Service() {
                 val removed = clients.removeAll { it.binder == client.binder }
                 if (removed && clients.isEmpty()) AppConnectionTrace.stop()
             }
-            CoreIpc.MSG_CONFIRM_REACHABLE -> VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
+            CoreIpc.MSG_CONFIRM_REACHABLE -> if (isRegistered(replyTo) && data.containsKey(CoreIpc.KEY_REVISION)) {
+                VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
+            } else Unit
             // A queued command from a detached window must not affect the next binding.
             CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) AppConnectionTrace.start() else Unit
             CoreIpc.MSG_TRACE_STOP -> if (isRegistered(replyTo)) AppConnectionTrace.stop() else Unit

@@ -126,16 +126,6 @@ internal fun <T> List<T>.appendBounded(value: T, capacity: Int): List<T> {
     return kept + value
 }
 
-/** Counts of the retained log rows per core level, in the order the level chips use. */
-internal inline fun <T> logLevelCounts(rows: Iterable<T>, order: List<String>, levelOf: (T) -> String): List<Pair<String, Int>> {
-    val counts = IntArray(order.size)
-    for (row in rows) {
-        val index = order.indexOf(levelOf(row))
-        if (index >= 0) counts[index]++
-    }
-    return order.indices.mapNotNull { index -> counts[index].takeIf { it > 0 }?.let { order[index] to it } }
-}
-
 /**
  * A passphrase gauge from 0 to 4. It reflects only length and character variety; it never claims
  * that a passphrase is safe, and the export rule (minimum length) is enforced elsewhere.

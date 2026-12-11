@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -45,7 +46,7 @@ class ConnectedNotificationChooserTest {
 
     @Test fun systemActionOpensChooserOnceOnColdActivityAndWarmDelivery() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("weaveOfflineChooser") == "1")
-        check(context.packageName == "io.weave.client.acceptance" && Build.VERSION.SDK_INT == 36 &&
+        check(context.packageName == "io.weave.client.next.acceptance" && Build.VERSION.SDK_INT == 36 &&
             Build.HARDWARE == "ranchu" && context.getSystemService(UserManager::class.java).isSystemUser)
         assertOfflineWithoutVpn()
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -158,42 +159,194 @@ class ConnectedNotificationChooserTest {
 
     private fun clickNotificationAction(marker: String, title: String) {
         val automation = instrumentation.uiAutomation
-        automation.executeShellCommand("cmd statusbar expand-notifications").close()
-        val deadline = SystemClock.uptimeMillis() + 12_000
-        var expanded = false
-        while (SystemClock.uptimeMillis() < deadline) {
-            val root = automation.rootInActiveWindow
-            if (root?.packageName == "com.android.systemui") {
-                val anchor = root.findAccessibilityNodeInfosByText(marker).firstOrNull {
-                    it.isVisibleToUser && it.text?.contains(marker) == true
+        val service = automation.serviceInfo
+        val originalFlags = service.flags
+        service.flags = originalFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = service
+        var sawSystemUi = false
+        var sawMarker = false
+        var sawRow = false
+        var expansionRequested = false
+        try {
+            automation.executeShellCommand("cmd statusbar expand-notifications").close()
+            val deadline = SystemClock.uptimeMillis() + 22_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                val roots = shadeRoots()
+                sawSystemUi = sawSystemUi || roots.isNotEmpty()
+                val matches = roots.map { root ->
+                    boundedTree(root) { it.isVisibleToUser && matchesMarker(it, marker) }
                 }
-                // Match the notification row, including hosts that only expose its parent stack ID.
-                val row = generateSequence(anchor) { it.parent }.firstOrNull {
-                    it.viewIdResourceName?.substringAfterLast('/') == "expandableNotificationRow" ||
-                        it.parent?.viewIdResourceName == "com.android.systemui:id/notification_stack_scroller"
+                if (matches.any { it == null }) {
+                    SystemClock.sleep(150)
+                    continue
                 }
-                if (row != null) {
-                    val action = row.findAccessibilityNodeInfosByText(title).singleOrNull { node ->
-                        node.isVisibleToUser && node.text?.toString().equals(title, ignoreCase = true)
+                val anchors = matches.filterNotNull().flatten().distinct()
+                sawMarker = sawMarker || anchors.isNotEmpty()
+                val rows = anchors.mapNotNull { anchor ->
+                    lineage(anchor).firstOrNull { node ->
+                        node.packageName == SYSTEM_UI &&
+                            resourceName(node) == "expandableNotificationRow"
                     }
-                    if (action != null) {
-                        tap(action)
+                }.distinct()
+                val row = rows.singleOrNull()
+                if (row != null) {
+                    sawRow = true
+                    val labels = boundedTree(row) { node ->
+                        node.isVisibleToUser && (node.text?.toString()?.trim() == title ||
+                            node.contentDescription?.toString()?.trim() == title)
+                    }
+                    if (labels == null) {
+                        SystemClock.sleep(150)
+                        continue
+                    }
+                    val actions = labels.mapNotNull { label ->
+                        val ancestry = lineage(label).toList()
+                        val rowIndex = ancestry.indexOf(row)
+                        if (rowIndex <= 0) return@mapNotNull null
+                        ancestry.take(rowIndex).firstOrNull { node ->
+                            node.packageName == SYSTEM_UI && node.isVisibleToUser &&
+                                node.isEnabled && node.isClickable && hasBounds(node)
+                        }
+                    }.distinct()
+                    if (actions.size == 1) {
+                        tap(actions.single())
                         return
                     }
-                    if (!expanded) {
-                        val button = sequenceOf("android:id/expand_button", "com.android.systemui:id/expand_button")
-                            .flatMap { row.findAccessibilityNodeInfosByViewId(it).asSequence() }
-                            .firstOrNull { it.isVisibleToUser }
-                        if (button != null) {
-                            tap(button)
-                            expanded = true
+                    if (actions.isEmpty() && !expansionRequested) {
+                        if (row.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND) &&
+                            row.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id)
+                        ) {
+                            expansionRequested = true
+                        } else {
+                            val button = boundedTree(row) { node ->
+                                resourceName(node) == "expand_button" &&
+                                    node.isVisibleToUser && node.isEnabled && node.isClickable && hasBounds(node)
+                            }?.distinct()?.singleOrNull()
+                            if (button != null) {
+                                tap(button)
+                                expansionRequested = true
+                            }
                         }
                     }
                 }
+                SystemClock.sleep(150)
             }
-            SystemClock.sleep(150)
+            val layout = shadeRoots().take(6)
+                .map { describeShade(it, marker, title) }.joinToString(" / ")
+            val control = runCatching { probePlainNotification() }
+                .fold({ it.toString() }, { "error:${it.javaClass.simpleName}" })
+            throw AssertionError(
+                "Synthetic notification action unavailable: systemUi=$sawSystemUi, " +
+                    "marker=$sawMarker, row=$sawRow, expansionRequested=$expansionRequested; " +
+                    "shadeBeforeCancel=$layout; plainSameChannelVisible=$control",
+            )
+        } finally {
+            service.flags = originalFlags
+            automation.serviceInfo = service
         }
-        throw AssertionError("The synthetic connection notification did not expose its action in SystemUI")
+    }
+
+    /** Diagnostic only: a plain notification in the same guest, app and channel cannot pass the test. */
+    private fun probePlainNotification(): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val marker = "Weave plain notification control"
+        val tag = "offline-chooser-plain-control"
+        val id = 34013
+        val channel = WeaveVpnService.CONNECTION_NOTIFICATION_CHANNEL_ID
+        return try {
+            manager.notify(tag, id, android.app.Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_stat_weave)
+                .setContentTitle(marker)
+                .build())
+            val deadline = SystemClock.uptimeMillis() + 8_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                if (shadeRoots().any { root ->
+                        boundedTree(root) { it.isVisibleToUser && matchesMarker(it, marker) }
+                            ?.isNotEmpty() == true
+                    }) return true
+                SystemClock.sleep(200)
+            }
+            false
+        } finally {
+            manager.cancel(tag, id)
+        }
+    }
+
+    private companion object {
+        const val SYSTEM_UI = "com.android.systemui"
+        const val NODE_LIMIT = 384
+    }
+
+    private fun shadeRoots(): List<AccessibilityNodeInfo> {
+        val automation = instrumentation.uiAutomation
+        return (sequenceOf(automation.rootInActiveWindow) + automation.windows.asSequence().map { it.root })
+            .filterNotNull().filter { it.packageName == SYSTEM_UI }.distinct().take(9).toList()
+            .takeIf { it.size <= 8 }.orEmpty()
+    }
+
+    private fun resourceName(node: AccessibilityNodeInfo): String? =
+        node.viewIdResourceName?.substringAfterLast('/')
+
+    private fun hasBounds(node: AccessibilityNodeInfo): Boolean =
+        !Rect().also(node::getBoundsInScreen).isEmpty
+
+    private fun lineage(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
+        generateSequence(node) { it.parent }.take(24)
+
+    private fun matchesMarker(node: AccessibilityNodeInfo, marker: String): Boolean =
+        sequenceOf(node.text, node.contentDescription).filterNotNull().any { value ->
+            val needle = value.indexOf(marker)
+            val end = needle + marker.length
+            needle >= 0 &&
+                (needle == 0 || !value[needle - 1].isLetterOrDigit()) &&
+                (end == value.length || !value[end].isLetterOrDigit())
+        }
+
+    /** Fail closed if any part of this bounded search is not inspected. */
+    private fun boundedTree(
+        root: AccessibilityNodeInfo,
+        matches: (AccessibilityNodeInfo) -> Boolean,
+    ): List<AccessibilityNodeInfo>? {
+        val pending = ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        val seen = HashSet<AccessibilityNodeInfo>()
+        val result = ArrayList<AccessibilityNodeInfo>()
+        var discovered = 1
+        while (pending.isNotEmpty()) {
+            val node = pending.removeFirst()
+            if (!seen.add(node)) continue
+            if (node.packageName == SYSTEM_UI && matches(node)) result.add(node)
+            if (node.childCount > NODE_LIMIT - discovered) return null
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let { pending.add(it); discovered++ }
+            }
+        }
+        return result
+    }
+
+    /** Only layout and synthetic match flags are retained, never the contents of other rows. */
+    private fun describeShade(root: AccessibilityNodeInfo, marker: String, title: String): String {
+        val pending = ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        val ids = linkedSetOf<String>()
+        var visited = 0
+        var markerNodes = 0
+        var visibleMarkers = 0
+        var actionNodes = 0
+        while (pending.isNotEmpty() && visited < 150) {
+            val node = pending.removeFirst()
+            visited++
+            node.viewIdResourceName?.substringAfterLast('/')?.let { ids.add(it) }
+            if (node.text?.contains(marker) == true || node.contentDescription?.contains(marker) == true) {
+                markerNodes++
+                if (node.isVisibleToUser) visibleMarkers++
+            }
+            if (node.text?.toString().equals(title, ignoreCase = true)) actionNodes++
+            for (index in 0 until node.childCount) node.getChild(index)?.let { pending.add(it) }
+        }
+        return "nodes=$visited,allMarkers=$markerNodes,visibleMarkers=$visibleMarkers," +
+            "actionLabels=$actionNodes,ids=${ids.take(45)}"
     }
 
     private fun tap(node: AccessibilityNodeInfo) {

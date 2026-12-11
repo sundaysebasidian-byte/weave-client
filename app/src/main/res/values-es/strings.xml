@@ -12,6 +12,9 @@
     <string name="tile_connected">Conectado</string>
     <string name="tile_disconnected">Desactivado</string>
     <string name="tile_connecting">Conectando…</string>
+    <string name="tile_waiting">Esperando conexión de red</string>
+    <string name="tile_recovering">Recuperando</string>
+    <string name="tile_failed">No se pudo conectar</string>
     <string name="tile_needs_app">Abre Weave para autorizar la VPN</string>
     <string name="shortcut_connect_short">Conectar</string>
     <string name="shortcut_connect_long">Conectar Weave</string>

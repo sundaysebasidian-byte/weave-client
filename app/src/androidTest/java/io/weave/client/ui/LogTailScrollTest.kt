@@ -32,7 +32,7 @@ class LogTailScrollTest {
     private class Stream {
         val lines = Channel<CoreLogLine>(Channel.UNLIMITED)
         val closed = AtomicBoolean(false)
-        fun emit(message: String) = lines.trySend(CoreLogLine("info", message)).getOrThrow()
+        fun emit(message: String, level: String = "info") = lines.trySend(CoreLogLine(level, message)).getOrThrow()
     }
 
     @Test fun draggingRetainsTheViewportAndJumpResumesTailFollowing() {
@@ -57,12 +57,20 @@ class LogTailScrollTest {
         val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
         list.performTouchInput { swipeDown() }
         compose.onNodeWithText("跳到最新日志").assertIsDisplayed()
-        stream.emit("latest message")
+        // Stabilize a known viewport after the fling. Wait for publication via the legend
+        // rather than testing the viewport before the asynchronous append has reached the UI.
+        list.performScrollToIndex(0)
+        stream.emit("latest message", level = "warning")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("WARNING").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("INFO  line-1").assertIsDisplayed()
+        compose.onNodeWithText("WARN  latest message").assertDoesNotExist()
         compose.onNodeWithText("跳到最新日志").performClick()
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithText("INFO  latest message").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("WARN  latest message").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("INFO  latest message").assertIsDisplayed()
+        compose.onNodeWithText("WARN  latest message").assertIsDisplayed()
     }
 
     @Test fun clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows() {
@@ -88,15 +96,56 @@ class LogTailScrollTest {
         }
         compose.waitUntil("Initial producer starts", 10_000) { streams.isNotEmpty() }
         val old = streams.remove()
-        old.emit("before clear")
-        awaitRow("INFO  before clear")
+        old.emit("before clear", level = "error")
+        awaitRow("ERRO  before clear")
+        compose.onNodeWithText("ERROR").assertIsDisplayed()
         compose.onNodeWithContentDescription("清除").performClick()
         compose.waitUntil("Clear detaches the old producer", 10_000) { old.closed.get() && streams.isNotEmpty() }
         val replacement = streams.remove()
         assertNotSame(old, replacement)
         replacement.emit("after clear")
         awaitRow("INFO  after clear")
-        compose.onNodeWithText("INFO  before clear").assertDoesNotExist()
+        compose.onNodeWithText("ERRO  before clear").assertDoesNotExist()
+        compose.onNodeWithText("ERROR").assertDoesNotExist()
+    }
+
+    @Test fun changingLevelRetiresOldRowsAndLegendBeforeTheNewStreamPublishes() {
+        val streams = LinkedBlockingQueue<Pair<String, Stream>>()
+        compose.setContent {
+            WeaveTheme {
+                LogsScreen(onDismiss = {}) { level, publish ->
+                    withContext(Dispatchers.Default) {
+                        val stream = Stream()
+                        streams.add(level to stream)
+                        try {
+                            for (row in stream.lines) publish(row)
+                        } finally {
+                            stream.lines.cancel()
+                            stream.closed.set(true)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitUntil("Initial stream", 10_000) { streams.isNotEmpty() }
+        val (initialLevel, old) = streams.remove()
+        org.junit.Assert.assertEquals("info", initialLevel)
+        old.emit("old warning", "warning")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("WARN  old warning").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("WARNING").assertIsDisplayed()
+        compose.onNodeWithText("error").performClick()
+        compose.waitUntil("Error filter replaces the old stream", 10_000) { old.closed.get() && streams.isNotEmpty() }
+        val (newLevel, current) = streams.remove()
+        org.junit.Assert.assertEquals("error", newLevel)
+        compose.onNodeWithText("WARN  old warning").assertDoesNotExist()
+        compose.onNodeWithText("WARNING").assertDoesNotExist()
+        current.emit("only new error", "error")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("ERRO  only new error").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("ERROR").assertIsDisplayed()
     }
 
     @Test fun repeatedTailAtCapacityFollowsAgainAndClearedPausedRowsStayGone() {
