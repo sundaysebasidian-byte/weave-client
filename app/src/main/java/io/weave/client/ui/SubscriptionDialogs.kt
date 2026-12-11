@@ -754,8 +754,13 @@ private fun LanExportActiveSection(
     }
 }
 
-/** Marks one-time transfer keys as sensitive and removes our copy after a short grace period. */
-internal fun copySensitiveText(context: Context, label: String, value: String): Boolean {
+/** Marks text as sensitive and optionally expires copies such as one-time transfer keys. */
+internal fun copySensitiveText(
+    context: Context,
+    label: String,
+    value: String,
+    expireAfterCopy: Boolean = true,
+): Boolean {
     val clipboard: ClipboardManager
     val copy = SensitiveClipboardCopy()
     try {
@@ -781,6 +786,7 @@ internal fun copySensitiveText(context: Context, label: String, value: String): 
     } catch (_: SecurityException) {
         false
     }
+    if (!expireAfterCopy) return confirmed
 
     // Even an unverifiable write might have succeeded. Retry ownership at expiry; no other clip
     // is eligible to be cleared. Android offers only separate, best-effort check and clear calls.

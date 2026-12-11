@@ -164,6 +164,7 @@ quality_cases=(
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
   io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeRetiresCanceledCallbacksAndAllowsRetryAfterSameRevisionPathLoss
+  io.weave.client.ui.DiagnosticSummaryUiTest#deniedClipboardLeavesDiagnosticPreviewOpenForRetry
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#stateDistinguishesAlwaysOnFromLockdownAndUnknown
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#notificationOnlyOffersDisconnectForUserControlledConnections
   io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown

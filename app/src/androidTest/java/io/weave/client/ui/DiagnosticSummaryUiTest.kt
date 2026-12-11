@@ -1,5 +1,10 @@
 package io.weave.client.ui
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.getValue
@@ -34,24 +39,34 @@ class DiagnosticSummaryUiTest {
         dns: PrivacyDnsState = PrivacyDnsState(),
         browser: BrowserPrivacyResult? = null,
         onRunDnsCheck: (() -> Unit)? = null,
+        clipboardService: (() -> Any?)? = null,
     ) {
         val row = CommonEndpointResult(CommonEndpointProbe.COMMON_ENDPOINTS.first(),
             CommonEndpointState.ATTENTION, null, null, "域名解析失败", EndpointFailure.DNS)
         compose.setContent {
-            WeaveTheme {
-                NetworkPrivacyCenterDialog(
-                    dns = dns,
-                    report = PrivacyObservationReport(1, emptyList()),
-                    ipQualityState = IpQualityProbeState(),
-                    endpointState = CommonEndpointProbeState(running = running,
-                        report = if (running) null else CommonEndpointReport(1, listOf(row), 10),
-                        progress = if (running) listOf(row) + extraProgress else emptyList()),
-                    browserResult = browser, browserProbeRequest = null, browserError = null,
-                    onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
-                    onRunDnsCheck = onRunDnsCheck,
-                    canCreateBrowserProbe = { false }, browserCheckEnabled = false,
-                    onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
-                )
+            val currentContext = LocalContext.current
+            val context = remember(currentContext, clipboardService) {
+                if (clipboardService == null) currentContext else object : ContextWrapper(currentContext) {
+                    override fun getSystemService(name: String): Any? =
+                        if (name == Context.CLIPBOARD_SERVICE) clipboardService() else super.getSystemService(name)
+                }
+            }
+            CompositionLocalProvider(LocalContext provides context) {
+                WeaveTheme {
+                    NetworkPrivacyCenterDialog(
+                        dns = dns,
+                        report = PrivacyObservationReport(1, emptyList()),
+                        ipQualityState = IpQualityProbeState(),
+                        endpointState = CommonEndpointProbeState(running = running,
+                            report = if (running) null else CommonEndpointReport(1, listOf(row), 10),
+                            progress = if (running) listOf(row) + extraProgress else emptyList()),
+                        browserResult = browser, browserProbeRequest = null, browserError = null,
+                        onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
+                        onRunDnsCheck = onRunDnsCheck,
+                        canCreateBrowserProbe = { false }, browserCheckEnabled = false,
+                        onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
+                    )
+                }
             }
         }
     }
@@ -213,6 +228,23 @@ class DiagnosticSummaryUiTest {
         capture("weave-diagnostics-summary.png")
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("脱敏检测摘要").assertDoesNotExist()
+    }
+
+    @Test fun deniedClipboardLeavesDiagnosticPreviewOpenForRetry() {
+        var attempts = 0
+        show(false, clipboardService = {
+            attempts++
+            throw SecurityException("Managed profile denies clipboard access")
+        })
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText("预览脱敏摘要"))
+        compose.onNodeWithText("预览脱敏摘要").performClick()
+        repeat(2) {
+            compose.onNodeWithText("脱敏检测摘要").assertIsDisplayed()
+            compose.onNodeWithText("复制").performClick()
+        }
+        compose.onNodeWithText("脱敏检测摘要").assertIsDisplayed()
+        compose.onNodeWithText("已复制脱敏摘要").assertDoesNotExist()
+        compose.runOnIdle { org.junit.Assert.assertEquals(2, attempts) }
     }
 
     @Test fun runningEvidenceCannotBeCopiedAndShowsIndividualFailure() {
