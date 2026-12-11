@@ -32,7 +32,7 @@ struct SettingsView: View {
                             "显示模式",
                             selection: Binding(
                                 get: { model.appearance },
-                                set: model.updateAppearance
+                                set: { model.updateAppearance($0) }
                             )
                         ) {
                             ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
