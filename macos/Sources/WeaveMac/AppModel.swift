@@ -256,7 +256,6 @@ final class AppModel: ObservableObject {
             do {
                 let imported = try await DirectSubscriptionImporter.fetchHTTPS(subscription.source, hostResolver: core.subscriptionHostResolver)
                 try await stageSubscriptionUpdate(subscription, imported: imported)
-                directImportMessage = "更新已下载，请检查变化后保存"
             } catch {
                 directImportMessage = error.localizedDescription
             }
@@ -271,7 +270,14 @@ final class AppModel: ObservableObject {
         guard vault.subscriptions.first(where: { $0.id == original.id }) == original else {
             throw WeaveMacError.message("下载期间订阅已被修改，请重新刷新")
         }
+        // Compare stored bytes because canonically equivalent Swift strings can encode different credentials.
+        if prepared.source.utf8.elementsEqual(original.source.utf8),
+           prepared.payload.utf8.elementsEqual(original.payload.utf8) {
+            directImportMessage = "订阅内容没有变化"
+            return
+        }
         pendingSubscriptionUpdate = prepared
+        directImportMessage = "更新已下载，请检查变化后保存"
     }
 
     func applyPendingSubscriptionUpdate() async {
