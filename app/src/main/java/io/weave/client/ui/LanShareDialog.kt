@@ -213,100 +213,82 @@ internal fun LanProxySharingDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("Weave Share", translate = false, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
-                WeaveSegmentedTabs(
-                    listOf(stringResource(R.string.share_pair), stringResource(R.string.share_devices), copy("可信 Wi-Fi")),
-                    page, { page = it }, testTags = listOf("share-pair", "share-devices", "share-trust"),
-                )
-                LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
-                    modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    item {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = WeaveUiTokens.minTouchTarget)
-                                .toggleable(value = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onToggle),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            WeaveSwitch(enabled, onCheckedChange = null)
-                        }
-                    }
-                    item {
-                        val status = when {
-                            !enabled -> R.string.share_off
-                            !connected -> R.string.share_connect_first
-                            !trustsLoaded -> R.string.local_link_reading
-                            trust.hotspotOnly && trustedLink == null -> when (hotspot.state) {
-                                HotspotState.UNSUPPORTED -> R.string.share_hotspot_requires_android16
-                                HotspotState.UNAVAILABLE -> R.string.share_hotspot_unavailable
-                                HotspotState.CHECKING -> R.string.local_link_reading
-                                HotspotState.WAITING_FOR_ADDRESS -> R.string.share_wait_ip
-                                else -> R.string.share_hotspot_wait
-                            }
-                            trust.restricted && trustedLink == null -> R.string.share_wait_trust
-                            address == null -> R.string.share_wait_ip
-                            else -> R.string.share_address_ready
-                        }
-                        val tone = when (status) {
-                            R.string.share_address_ready -> WeaveStatusTone.PROGRESS
-                            R.string.share_off, R.string.local_link_reading -> WeaveStatusTone.NEUTRAL
-                            else -> WeaveStatusTone.CAUTION
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
-                            if (page == 1) devices?.let { observed ->
-                                ShareFlowStrip(shareFlowStage(enabled, active, address != null, observed.size))
-                            }
-                            if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    if (page == 0 && Build.VERSION.SDK_INT >= 36 && trustsLoaded && !enabled && !trust.restricted) item {
-                        androidx.compose.material3.Button(onClick = {
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { trustStore.pinHotspot() }
-                                    trust = TrustedLanPolicy(true, hotspotOnly = true)
-                                    onToggle(true)
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (_: Exception) { failed = true }
-                            }
-                        }) { Text(stringResource(R.string.share_hotspot_start), translate = false) }
-                    }
-                    if (page == 2 && Build.VERSION.SDK_INT < 36 && !trust.hotspotOnly) item {
-                        Text(stringResource(R.string.share_hotspot_requires_android16), translate = false, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (page == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
-                        Text(stringResource(R.string.share_trust_api), translate = false)
-                    }
-                    if (page == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
+            DialogNoticeHost {
+                Column {
+                    WeaveSegmentedTabs(
+                        listOf(stringResource(R.string.share_pair), stringResource(R.string.share_devices), copy("可信 Wi-Fi")),
+                        page, { page = it }, testTags = listOf("share-pair", "share-devices", "share-trust"),
+                    )
+                    LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
+                        modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         item {
-                            if (trust.restricted) {
-                                Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_scope) else trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
-                                TextButton(enabled = !enabled, onClick = {
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { trustStore.clear() }
-                                            trust = TrustedLanPolicy(false)
-                                            if (connected && enabled) WeaveVpnService.reload(app)
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            failed = true
-                                        }
-                                    }
-                                }) { Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_remove) else copy("移除可信 Wi-Fi"), translate = false) }
-                            } else {
-                                val currentWifi = links.singleOrNull()?.id
-                                TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
-                                    if (!locationGranted) permissions.launch(arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    ))
-                                    else currentWifi?.let { id ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = WeaveUiTokens.minTouchTarget)
+                                    .toggleable(value = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onToggle),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("开启共享", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                WeaveSwitch(enabled, onCheckedChange = null)
+                            }
+                        }
+                        item {
+                            val status = when {
+                                !enabled -> R.string.share_off
+                                !connected -> R.string.share_connect_first
+                                !trustsLoaded -> R.string.local_link_reading
+                                trust.hotspotOnly && trustedLink == null -> when (hotspot.state) {
+                                    HotspotState.UNSUPPORTED -> R.string.share_hotspot_requires_android16
+                                    HotspotState.UNAVAILABLE -> R.string.share_hotspot_unavailable
+                                    HotspotState.CHECKING -> R.string.local_link_reading
+                                    HotspotState.WAITING_FOR_ADDRESS -> R.string.share_wait_ip
+                                    else -> R.string.share_hotspot_wait
+                                }
+                                trust.restricted && trustedLink == null -> R.string.share_wait_trust
+                                address == null -> R.string.share_wait_ip
+                                else -> R.string.share_address_ready
+                            }
+                            val tone = when (status) {
+                                R.string.share_address_ready -> WeaveStatusTone.PROGRESS
+                                R.string.share_off, R.string.local_link_reading -> WeaveStatusTone.NEUTRAL
+                                else -> WeaveStatusTone.CAUTION
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
+                                if (page == 1) devices?.let { observed ->
+                                    ShareFlowStrip(shareFlowStage(enabled, active, address != null, observed.size))
+                                }
+                                if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (page == 0 && Build.VERSION.SDK_INT >= 36 && trustsLoaded && !enabled && !trust.restricted) item {
+                            androidx.compose.material3.Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { trustStore.pinHotspot() }
+                                        trust = TrustedLanPolicy(true, hotspotOnly = true)
+                                        onToggle(true)
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { failed = true }
+                                }
+                            }) { Text(stringResource(R.string.share_hotspot_start), translate = false) }
+                        }
+                        if (page == 2 && Build.VERSION.SDK_INT < 36 && !trust.hotspotOnly) item {
+                            Text(stringResource(R.string.share_hotspot_requires_android16), translate = false, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (page == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
+                            Text(stringResource(R.string.share_trust_api), translate = false)
+                        }
+                        if (page == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
+                            item {
+                                if (trust.restricted) {
+                                    Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_scope) else trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
+                                    TextButton(enabled = !enabled, onClick = {
                                         scope.launch {
                                             try {
-                                                withContext(Dispatchers.IO) { trustStore.pin(id) }
-                                                trust = TrustedLanPolicy(true, id)
+                                                withContext(Dispatchers.IO) { trustStore.clear() }
+                                                trust = TrustedLanPolicy(false)
                                                 if (connected && enabled) WeaveVpnService.reload(app)
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
@@ -314,131 +296,151 @@ internal fun LanProxySharingDialog(
                                                 failed = true
                                             }
                                         }
-                                    }
-                                }) { Text("仅在此 Wi-Fi 共享") }
-                            }
-                        }
-                    }
-                    if (page == 0) item {
-                        Text(stringResource(if (trust.hotspotOnly) R.string.share_hotspot_guide else R.string.guide_share), translate = false, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (page == 0 && enabled) {
-                        item {
-                            if (connected && !trust.restricted && addresses.isEmpty()) {
-                                Text("在手机 Wi-Fi 详情查看 IP。使用热点时，可在接收端查看网关地址。", fontSize = 12.sp)
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                selectableAddresses.forEach { candidate ->
-                                    FilterChip(
-                                        selected = candidate == address,
-                                        onClick = { selectedAddress = candidate },
-                                        label = { Text(candidate, translate = false, fontFamily = FontFamily.Monospace) },
-                                    )
-                                }
-                            }
-                            if (address != null) {
-                                val host = if (':' in address) "[$address]" else address
-                                Spacer(Modifier.height(6.dp))
-                                ShareCopyRow(
-                                    stringResource(R.string.share_address_label),
-                                    "$host:${if (trust.hotspotOnly) LanShareGrantStore.PORT else MihomoConfigAssembler.MIXED_PORT}",
-                                    monospace = true,
-                                )
-                            }
-                            Text("Mixed · HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (active && address != null) {
-                                TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
-                            }
-                            if (!trust.hotspotOnly && active && address != null && credentials == null) {
-                                androidx.compose.material3.Button(onClick = onReveal) {
-                                    Text(stringResource(R.string.share_show_pairing), translate = false)
-                                }
-                            } else if (!trust.hotspotOnly && active && address != null && credentials != null) {
-                                TextButton(onClick = onHideCredentials) { Text(stringResource(R.string.share_hide_pairing), translate = false) }
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ShareCopyRow(copy("用户名"), credentials.first)
-                                    ShareCopyRow(copy("密码"), credentials.second, monospace = true)
-                                }
-                                if (qrPayload != null) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
-                                            FilterChip(protocol == scheme, { protocol = scheme }, {
-                                                Text(label, translate = false)
-                                            })
-                                        }
-                                    }
-                                    qr?.takeIf { it.first == qrPayload }?.let {
-                                        Image(it.second, localizedContentDescription("二维码"), Modifier.size(180.dp).padding(4.dp))
-                                    }
-                                }
-                            }
-                            Text(
-                                stringResource(R.string.share_credentials_warning),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    if (page == 1 && trustsLoaded && trust.hotspotOnly) item {
-                        TextButton(onClick = { managingHotspot = true }) {
-                            Text(stringResource(R.string.share_manage_devices), translate = false)
-                        }
-                    }
-                    if (page == 1 && active) {
-                        if (address != null && !trust.hotspotOnly) item {
-                            TextButton(onClick = { grantAddress = address }) { Text(copy("临时授权"), translate = false) }
-                        }
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("实时连接", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    devices?.takeIf { it.isNotEmpty() }?.let { WeaveCountBadge(it.size.toString(), translate = false) }
-                                }
-                                if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                                if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (devices?.isEmpty() == true) Text("暂无连接")
-                                if (!deviceReadFailed && devices == null) Text("等待连接数据")
-                                val configuration = LocalResources.current.configuration
-                                val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                                devices?.takeIf { it.size > 1 }?.let { list ->
-                                    ShareTrafficBar(
-                                        list.filter { it.downloadComplete }.map { device ->
-                                            (device.key.grantUser?.let(grantLabels::get) ?: device.address) to device.downloaded
-                                        },
-                                    ) { Formatter.formatShortFileSize(formatContext, it) }
-                                }
-                            }
-                        }
-                        items(devices.orEmpty(), key = { it.key.listKey }) { device ->
-                            androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
-                                        device.key.grantLabel).joinToString(" · ")
-                                    Text(source, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    WeaveHopChain(listOf("Weave") + device.exits.ifEmpty { listOf("—") })
-                                    val configuration = LocalResources.current.configuration
-                                    val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                                    val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
-                                    val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
-                                    Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false,
-                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    TextButton(enabled = !disconnecting, onClick = {
-                                        disconnecting = true
-                                        failed = false
-                                        scope.launch {
-                                            try {
-                                                failed = !api.disconnectSharedDevice(device.key)
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (_: Exception) {
-                                                failed = true
-                                            } finally {
-                                                disconnecting = false
+                                    }) { Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_remove) else copy("移除可信 Wi-Fi"), translate = false) }
+                                } else {
+                                    val currentWifi = links.singleOrNull()?.id
+                                    TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
+                                        if (!locationGranted) permissions.launch(arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ))
+                                        else currentWifi?.let { id ->
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { trustStore.pin(id) }
+                                                    trust = TrustedLanPolicy(true, id)
+                                                    if (connected && enabled) WeaveVpnService.reload(app)
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    failed = true
+                                                }
                                             }
                                         }
-                                    }) { Text("断开") }
+                                    }) { Text("仅在此 Wi-Fi 共享") }
+                                }
+                            }
+                        }
+                        if (page == 0) item {
+                            Text(stringResource(if (trust.hotspotOnly) R.string.share_hotspot_guide else R.string.guide_share), translate = false, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (page == 0 && enabled) {
+                            item {
+                                if (connected && !trust.restricted && addresses.isEmpty()) {
+                                    Text("在手机 Wi-Fi 详情查看 IP。使用热点时，可在接收端查看网关地址。", fontSize = 12.sp)
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    selectableAddresses.forEach { candidate ->
+                                        FilterChip(
+                                            selected = candidate == address,
+                                            onClick = { selectedAddress = candidate },
+                                            label = { Text(candidate, translate = false, fontFamily = FontFamily.Monospace) },
+                                        )
+                                    }
+                                }
+                                if (address != null) {
+                                    val host = if (':' in address) "[$address]" else address
+                                    Spacer(Modifier.height(6.dp))
+                                    ShareCopyRow(
+                                        stringResource(R.string.share_address_label),
+                                        "$host:${if (trust.hotspotOnly) LanShareGrantStore.PORT else MihomoConfigAssembler.MIXED_PORT}",
+                                        monospace = true,
+                                    )
+                                }
+                                Text("Mixed · HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (active && address != null) {
+                                    TextButton(onClick = { grantAddress = address }) { Text(if (trust.hotspotOnly) stringResource(if (page == 0) R.string.share_pair_device else R.string.share_manage_devices) else copy("临时授权"), translate = false) }
+                                }
+                                if (!trust.hotspotOnly && active && address != null && credentials == null) {
+                                    androidx.compose.material3.Button(onClick = onReveal) {
+                                        Text(stringResource(R.string.share_show_pairing), translate = false)
+                                    }
+                                } else if (!trust.hotspotOnly && active && address != null && credentials != null) {
+                                    TextButton(onClick = onHideCredentials) { Text(stringResource(R.string.share_hide_pairing), translate = false) }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ShareCopyRow(copy("用户名"), credentials.first)
+                                        ShareCopyRow(copy("密码"), credentials.second, monospace = true)
+                                    }
+                                    if (qrPayload != null) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
+                                                FilterChip(protocol == scheme, { protocol = scheme }, {
+                                                    Text(label, translate = false)
+                                                })
+                                            }
+                                        }
+                                        qr?.takeIf { it.first == qrPayload }?.let {
+                                            Image(it.second, localizedContentDescription("二维码"), Modifier.size(180.dp).padding(4.dp))
+                                        }
+                                    }
+                                }
+                                Text(
+                                    stringResource(R.string.share_credentials_warning),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                        if (page == 1 && trustsLoaded && trust.hotspotOnly) item {
+                            TextButton(onClick = { managingHotspot = true }) {
+                                Text(stringResource(R.string.share_manage_devices), translate = false)
+                            }
+                        }
+                        if (page == 1 && active) {
+                            if (address != null && !trust.hotspotOnly) item {
+                                TextButton(onClick = { grantAddress = address }) { Text(copy("临时授权"), translate = false) }
+                            }
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("实时连接", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                        devices?.takeIf { it.isNotEmpty() }?.let { WeaveCountBadge(it.size.toString(), translate = false) }
+                                    }
+                                    if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                                    if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (devices?.isEmpty() == true) Text("暂无连接")
+                                    if (!deviceReadFailed && devices == null) Text("等待连接数据")
+                                    val configuration = LocalResources.current.configuration
+                                    val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                    devices?.takeIf { it.size > 1 }?.let { list ->
+                                        ShareTrafficBar(
+                                            list.filter { it.downloadComplete }.map { device ->
+                                                (device.key.grantUser?.let(grantLabels::get) ?: device.address) to device.downloaded
+                                            },
+                                        ) { Formatter.formatShortFileSize(formatContext, it) }
+                                    }
+                                }
+                            }
+                            items(devices.orEmpty(), key = { it.key.listKey }) { device ->
+                                androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        val source = listOfNotNull(device.key.grantUser?.let(grantLabels::get), device.address,
+                                            device.key.grantLabel).joinToString(" · ")
+                                        Text(source, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        WeaveHopChain(listOf("Weave") + device.exits.ifEmpty { listOf("—") })
+                                        val configuration = LocalResources.current.configuration
+                                        val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                        val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
+                                        val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
+                                        Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false,
+                                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        TextButton(enabled = !disconnecting, onClick = {
+                                            disconnecting = true
+                                            failed = false
+                                            scope.launch {
+                                                try {
+                                                    failed = !api.disconnectSharedDevice(device.key)
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    failed = true
+                                                } finally {
+                                                    disconnecting = false
+                                                }
+                                            }
+                                        }) { Text("断开") }
+                                    }
                                 }
                             }
                         }

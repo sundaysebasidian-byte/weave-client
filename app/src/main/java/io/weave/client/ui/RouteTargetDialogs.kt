@@ -178,10 +178,9 @@ internal fun AppPickerDialog(
                                     Text(
                                         app.packageName,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                                         translate = false,
                                     )
                                 }
@@ -515,7 +514,7 @@ private fun ConditionalTargetDialog(
                                 heading = { headingModifier ->
                                     Text(
                                         "手动选择节点",
-                                        fontSize = 11.sp,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         letterSpacing = 0.8.sp,
@@ -552,7 +551,7 @@ private fun ConditionalTargetDialog(
                                         Text(
                                             error,
                                             color = MaterialTheme.colorScheme.error,
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             lineHeight = 16.sp,
                                         )
                                     }
@@ -561,7 +560,7 @@ private fun ConditionalTargetDialog(
                                         Text(
                                             localizeWeaveText("检测时间", language) + " · " +
                                                 java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
-                                            translate = false, fontSize = 11.sp,
+                                            translate = false, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -737,7 +736,7 @@ internal fun NodeHealthEvidence(
             Text(
                 protocol,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelMedium,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -757,7 +756,6 @@ internal fun NodeHealthEvidence(
                     detail,
                     translate = false,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
                     lineHeight = 16.sp,
                     style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                 )
@@ -783,7 +781,6 @@ private fun NodeStatusLabel(status: String, tone: WeaveStatusTone, modifier: Mod
             status,
             translate = false,
             color = textColor,
-            fontSize = 11.sp,
             lineHeight = 16.sp,
             fontWeight = if (tone == WeaveStatusTone.NEUTRAL) FontWeight.Normal else FontWeight.SemiBold,
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
@@ -804,7 +801,6 @@ private fun NodeStatusLabel(status: String, tone: WeaveStatusTone, modifier: Mod
             status,
             translate = false,
             color = textColor,
-            fontSize = 11.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
@@ -873,7 +869,7 @@ private fun TargetDialogFooter(content: @Composable () -> Unit) {
 internal fun TargetSectionLabel(text: String) {
     Text(
         text = text,
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 0.8.sp,

@@ -111,9 +111,10 @@ import kotlinx.coroutines.withContext
                 }
             }
             if (totals.isNotEmpty()) item("copy") {
+                val notice = LocalDialogNotice.current
                 TextButton(onClick = {
                     copied = copySensitiveText(context, "Weave foreground totals", TrafficHistoryCodec.shareTotals(totals))
-                    if (!copied) android.widget.Toast.makeText(context, localizeWeaveText("无法写入剪贴板，请重试", copyLanguage), android.widget.Toast.LENGTH_SHORT).show()
+                    if (!copied) notice.show(localizeWeaveText("无法写入剪贴板，请重试", copyLanguage))
                 }) { Text(stringResource(if (copied) R.string.local_traffic_copied else R.string.local_traffic_copy), translate = false) }
             }
             if (if (axis == null) totals.isEmpty() else breakdown.isEmpty()) item("empty") {

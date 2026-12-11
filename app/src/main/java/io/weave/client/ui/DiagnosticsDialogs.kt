@@ -189,7 +189,7 @@ private fun IpQualityDialog(
                     Text(
                         stringResource(R.string.privacy_asn_estimate),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 16.sp,
                     )
                 }
@@ -226,7 +226,7 @@ private fun IpQualityDialog(
                         Text(
                             latency.detail,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     item {
@@ -246,7 +246,7 @@ private fun IpQualityDialog(
                         Text(
                             "完成 ${report.completedProbes}/${report.totalProbes} 项 · ${report.elapsedMillis} ms",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 } else if (!state.running) {
@@ -283,7 +283,7 @@ private fun ExternalIpTestLinks() {
         Text(
             "应用内探测无法替代浏览器 DNS、IPv6 或 WebRTC 测试；点击后交给系统浏览器打开公开测试站。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
             lineHeight = 16.sp,
         )
         Text(
@@ -336,12 +336,12 @@ private fun IpQualityIdentityCard(report: IpQualityReport) {
                     append(metadata?.organization ?: metadata?.isp ?: "未知运营商")
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             metadata?.edgeLocation?.let {
-                Text("边缘节点  $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text("边缘节点  $it", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -362,9 +362,9 @@ private fun IpQualityCheckRow(check: IpQualityCheck) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(check.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Spacer(Modifier.width(6.dp))
-                Text(label, color = color, fontSize = 10.sp)
+                Text(label, color = color, style = MaterialTheme.typography.labelMedium)
             }
-            Text(check.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+            Text(check.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp)
         }
     }
 }

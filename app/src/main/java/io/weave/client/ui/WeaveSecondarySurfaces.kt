@@ -468,8 +468,7 @@ internal fun WeaveStateTag(
         Text(
             label,
             color = color,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
             translate = translate,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -579,8 +578,7 @@ private fun WeaveMetricTile(metric: WeaveMetric, modifier: Modifier) {
             Text(
                 metric.label,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
