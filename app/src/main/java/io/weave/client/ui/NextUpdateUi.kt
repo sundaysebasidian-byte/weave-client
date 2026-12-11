@@ -225,7 +225,7 @@ internal fun NextUpdateUi(
         confirmButton = {
             TextButton(
                 modifier = Modifier.testTag("app-update-check"),
-                enabled = controller.ready && controller.eligible && !blocked && !controller.staged,
+                enabled = controller.ready && controller.eligible && !blocked,
                 onClick = { pickerError = false; controller.manual() },
             ) { Text("检查更新") }
         },

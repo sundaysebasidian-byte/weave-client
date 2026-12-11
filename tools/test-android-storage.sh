@@ -193,6 +193,7 @@ quality_cases=(
   io.weave.client.ui.update.NextReleaseFeedTest#findsHighestSemverAcrossPagesWithIncompleteOrUnrelatedReleases
   io.weave.client.ui.update.NextReleaseFeedTest#refusesToReportCurrentOrOfferAnUpdateFromATruncatedFeed
   io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate
+  io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRetainsOnlyAStillAvailableVerifiedDownload
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
   io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings
   io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
@@ -200,6 +201,7 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
+  io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
   io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult
   io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult

@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -85,6 +86,55 @@ class NextUpdateUiTest {
             assertEquals(1, downloads.get())
             assertEquals(1, sessions.get() + permissions.get())
             assertEquals(if (context.packageManager.canRequestPackageInstalls()) 1 else 0, sessions.get())
+        } finally {
+            apk.delete()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test fun cancellingTheSavePickerStillAllowsCheckingForUpdates() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "save_cancel_update_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val apk = File.createTempFile("fixture-save-cancel-", ".apk", context.cacheDir)
+        val release = fixtureNextRelease()
+        val checks = AtomicInteger()
+        val launches = AtomicInteger()
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
+                    input: I, options: ActivityOptionsCompat?) {
+                    assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
+                    launches.incrementAndGet()
+                    dispatchResult(requestCode, ActivityResult(Activity.RESULT_CANCELED, null))
+                }
+            }
+        }
+        try {
+            compose.setContent {
+                val scope = rememberCoroutineScope()
+                val controller = remember {
+                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                        downloadApk = { _, _ -> apk },
+                        saveApk = { _, _, _, _ -> error("Cancelled picker must not write an APK") },
+                    ) { _, _ -> true to if (checks.incrementAndGet() == 1) release else null }
+                }
+                val snackbar = remember { SnackbarHostState() }
+                androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner,
+                    LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
+                    WeaveTheme { NextUpdateUi(controller, true, false, snackbar, {}, {}) }
+                }
+            }
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithTag("app-update-save").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("app-update-save").performClick()
+            compose.waitUntil(8_000) { launches.get() == 1 }
+            compose.onNodeWithTag("app-update-check").assertIsEnabled().performClick()
+            compose.waitUntil(8_000) { checks.get() == 2 }
+            compose.onNodeWithTag("app-update-install").assertDoesNotExist()
+            compose.onNodeWithTag("app-update-save").assertDoesNotExist()
         } finally {
             apk.delete()
             context.deleteSharedPreferences(prefsName)

@@ -300,6 +300,68 @@ class NextUpdateOptOutTest {
         }
     }
 
+    @Test fun manualRefreshRetainsOnlyAStillAvailableVerifiedDownload() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "next_update_test_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val apk = File.createTempFile("fixture-update-", ".apk", context.cacheDir)
+        val release = fixtureNextRelease()
+        val replaced = requireNotNull(NextRelease.parse(release.tag, false, false, "0.4.0",
+            release.name, "sha256:" + "1".repeat(64), release.size, release.url))
+        var checks = 0
+        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+            downloadApk = { _, _ -> apk },
+        ) { _, _ ->
+            when (++checks) {
+                1 -> true to release
+                2 -> throw IOException("fixture network outage")
+                3 -> true to fixtureNextRelease()
+                4 -> true to replaced
+                else -> error("Unexpected update check")
+            }
+        }
+        try {
+            phase("recheck after a verified save is dismissed") {
+                withContext(Dispatchers.Main) {
+                    controller.foreground()
+                    while (controller.busy) delay(10)
+                    controller.prepare(NextApkAction.SAVE)
+                    while (controller.busy) delay(10)
+                    controller.manual()
+                    assertEquals(1, checks)
+                    assertEquals(NextApkAction.SAVE, controller.takeVerifiedAction())
+
+                    controller.manual()
+                    while (controller.busy) delay(10)
+                    assertEquals("NETWORK", controller.status)
+                    assertTrue(controller.staged)
+                    assertTrue(apk.isFile)
+
+                    controller.manual()
+                    while (controller.busy) delay(10)
+                    assertEquals("VERIFIED", controller.status)
+                    assertTrue(controller.staged)
+                    assertTrue(apk.isFile)
+
+                    controller.manual()
+                    while (controller.busy) delay(10)
+                    assertEquals(4, checks)
+                    assertEquals("AVAILABLE", controller.status)
+                    assertEquals(replaced.digest, controller.release?.digest)
+                    assertFalse(controller.staged)
+                    assertFalse(apk.exists())
+                    assertNull(controller.takeVerifiedAction())
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { controller.close() }
+            scope.cancel()
+            apk.delete()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
     @Test fun manualRefreshRemovesAnOutdatedAutomaticNotice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefsName = "next_update_test_${UUID.randomUUID()}"
