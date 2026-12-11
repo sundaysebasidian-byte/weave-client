@@ -1,16 +1,16 @@
 import Foundation
 @preconcurrency import NetworkExtension
+import os
 import WeaveCore
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let core = MobileCoreBridge()
-    private var containerURL: URL?
+    private let containerURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
 
     override func startTunnel(
         options: [String: NSObject]?,
-        completionHandler: @escaping (Error?) -> Void
+        completionHandler: @escaping @Sendable (Error?) -> Void
     ) {
-        let completion = TunnelCompletion(completionHandler)
         do {
             guard core.isAvailable else { throw MobileCoreBridgeError.frameworkMissing }
             guard let container = FileManager.default.containerURL(
@@ -18,31 +18,33 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ) else {
                 throw WeaveError.message("Packet Tunnel 无法访问共享 App Group")
             }
-            containerURL = container
+            containerURL.withLock { $0 = container }
             let descriptor = try decodeDescriptor(options: options)
-            Task { [weak self] in
-                guard let self else {
-                    completion.finish(WeaveError.message("Packet Tunnel 已释放"))
+            let runtime = try RuntimeConfigCompiler.validateStagedRuntime(descriptor: descriptor, in: container)
+            let core = core
+            let flow = packetFlow
+            setTunnelNetworkSettings(networkSettings(ipv6Enabled: descriptor.ipv6Enabled)) { error in
+                if let error {
+                    completionHandler(error)
                     return
                 }
-                do {
-                    try await self.start(descriptor: descriptor, container: container)
-                    completion.finish(nil)
-                } catch {
-                    completion.finish(error)
+                Task {
+                    do {
+                        try await core.start(configurationDirectory: runtime, packetFlow: flow)
+                        completionHandler(nil)
+                    } catch {
+                        await core.stop()
+                        RuntimeConfigCompiler.clearRuntime(in: container)
+                        completionHandler(error)
+                    }
                 }
             }
         } catch {
-            completion.finish(error)
+            completionHandler(error)
         }
     }
 
-    private func start(descriptor: RuntimeLaunchDescriptor, container: URL) async throws {
-        let runtime = try RuntimeConfigCompiler.validateStagedRuntime(
-            descriptor: descriptor,
-            in: container
-        )
-
+    private func networkSettings(ipv6Enabled: Bool) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.18.0.1")
         let ipv4 = NEIPv4Settings(
             addresses: ["198.18.0.1"],
@@ -56,7 +58,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         settings.ipv4Settings = ipv4
 
         var dnsServers = ["198.18.0.2"]
-        if descriptor.ipv6Enabled {
+        if ipv6Enabled {
             let ipv6 = NEIPv6Settings(addresses: ["fdfe:dcba:9876::1"], networkPrefixLengths: [64])
             ipv6.includedRoutes = [.default()]
             settings.ipv6Settings = ipv6
@@ -64,24 +66,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         settings.dnsSettings = NEDNSSettings(servers: dnsServers)
         settings.mtu = 8_500
-
-        try await setTunnelNetworkSettings(settings)
-        do {
-            try await core.start(configurationDirectory: runtime, packetFlow: packetFlow)
-        } catch {
-            await core.stop()
-            RuntimeConfigCompiler.clearRuntime(in: container)
-            throw error
-        }
+        return settings
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
         await core.stop()
-        if let containerURL { RuntimeConfigCompiler.clearRuntime(in: containerURL) }
+        if let container = containerURL.withLock({ $0 }) { RuntimeConfigCompiler.clearRuntime(in: container) }
     }
 
     override func handleAppMessage(_ messageData: Data) async -> Data? {
-        core.statusData()
+        await core.statusData()
     }
 
     private func decodeDescriptor(options: [String: NSObject]?) throws -> RuntimeLaunchDescriptor {
@@ -93,25 +87,5 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         do { return try JSONDecoder().decode(RuntimeLaunchDescriptor.self, from: data) }
         catch { throw WeaveError.message("Packet Tunnel 运行清单无法解析") }
-    }
-}
-
-private final class TunnelCompletion: @unchecked Sendable {
-    private let lock = NSLock()
-    private var callback: ((Error?) -> Void)?
-
-    init(_ callback: @escaping (Error?) -> Void) {
-        self.callback = callback
-    }
-
-    func finish(_ error: Error?) {
-        lock.lock()
-        guard let callback else {
-            lock.unlock()
-            return
-        }
-        self.callback = nil
-        lock.unlock()
-        callback(error)
     }
 }

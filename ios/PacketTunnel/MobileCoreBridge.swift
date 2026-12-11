@@ -21,12 +21,12 @@ enum MobileCoreBridgeError: LocalizedError {
 /// The optional framework must expose `PacketEngine` with the initializer and
 /// lifecycle below. Keeping the bridge in one file prevents the SwiftUI/data
 /// layers from depending on a particular Go-mobile binding.
-final class MobileCoreBridge {
+actor MobileCoreBridge {
     #if canImport(WeaveMihomoMobile)
     private var engine: WeaveMihomoMobile.PacketEngine?
     #endif
 
-    var isAvailable: Bool {
+    nonisolated var isAvailable: Bool {
         #if canImport(WeaveMihomoMobile)
         true
         #else
@@ -50,8 +50,9 @@ final class MobileCoreBridge {
 
     func stop() async {
         #if canImport(WeaveMihomoMobile)
-        await engine?.stop()
+        let stoppingEngine = engine
         engine = nil
+        await stoppingEngine?.stop()
         #endif
     }
 

@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import NetworkExtension
 import SwiftUI
+import UIKit
 import WeaveCore
 
 enum AppearanceMode: String, CaseIterable, Identifiable {
@@ -32,8 +33,8 @@ final class AppModel: ObservableObject {
     @Published var appearance: AppearanceMode = .system
     @Published var notice = ""
     @Published var busy = false
-    @Published var transferLink = ""
-    @Published var transferConfirmationCode = ""
+    @Published private(set) var exportLink: TransferLink?
+    @Published private(set) var exportMessage = ""
     @Published var transferMessage = ""
     @Published var importConfirmationCode = ""
     @Published var transferImportLink = ""
@@ -42,6 +43,7 @@ final class AppModel: ObservableObject {
 
     private var store: SecureSubscriptionStore?
     private var transferServer: OneTimeTransferServer?
+    private var exportTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private let defaults = UserDefaults.standard
 
@@ -248,39 +250,78 @@ final class AppModel: ObservableObject {
     }
 
     func startExport() {
-        perform {
-            guard let store = self.store else { throw WeaveError.message("订阅库不可用") }
-            let items = try await store.exportItems()
-            guard !items.isEmpty else { throw WeaveError.message("没有可导出的订阅") }
-            self.stopExport()
-            let material = try TransferMaterial.make(items: items)
-            guard let host = LocalAddress.privateIPv4() else {
-                throw WeaveError.message("未找到可用的局域网 IPv4 地址")
+        guard !busy else { return }
+        guard let store else {
+            exportMessage = "订阅库不可用"
+            return
+        }
+        guard let host = LocalAddress.privateIPv4() else {
+            exportMessage = "未找到可用的局域网 IPv4 地址"
+            return
+        }
+        stopExport()
+        exportMessage = ""
+        busy = true
+        exportTask = Task {
+            defer {
+                busy = false
+                exportTask = nil
             }
-            let server = OneTimeTransferServer(packet: material.packet, token: material.token)
-            let port = try await server.start()
-            self.transferServer = server
-            self.transferLink = TransferLink(
-                host: host,
-                port: port,
-                token: material.token,
-                key: material.key
-            ).string
-            self.transferConfirmationCode = TransferLink(
-                host: host,
-                port: port,
-                token: material.token,
-                key: material.key
-            ).confirmationCode
-            self.transferMessage = "链接将在 5 分钟或成功导入一次后失效"
+            do {
+                let items = try await store.exportItems()
+                guard !items.isEmpty else { throw WeaveError.message("没有可导出的订阅") }
+                try Task.checkCancellation()
+                let material = try await Task.detached(priority: .userInitiated) {
+                    try TransferMaterial.make(items: items)
+                }.value
+                try Task.checkCancellation()
+                let server = OneTimeTransferServer(packet: material.packet, token: material.token)
+                transferServer = server
+                let port = try await server.start(host: host)
+                try Task.checkCancellation()
+                if server.canShare {
+                    exportLink = TransferLink(host: host, port: port, token: material.token, key: material.key)
+                    exportMessage = "等待接收，可使用一次"
+                }
+                observeExport(server)
+            } catch {
+                transferServer?.stop()
+                transferServer = nil
+                if !Task.isCancelled { exportMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    private func observeExport(_ server: OneTimeTransferServer) {
+        Task { [weak self] in
+            for await result in server.completion {
+                guard let self, self.transferServer === server else { return }
+                self.transferServer = nil
+                self.exportLink = nil
+                self.exportMessage = switch result {
+                case .used: "一次性分享已使用，可以重新生成二维码"
+                case .expired: "分享已过期，请重新生成二维码"
+                case .stopped: "已停止分享，可以重新生成二维码"
+                case .interrupted: "分享连接已中断，请重新生成二维码"
+                }
+            }
         }
     }
 
     func stopExport() {
+        if exportTask != nil || transferServer != nil {
+            exportMessage = "已停止分享，可以重新生成二维码"
+        }
+        exportTask?.cancel()
         transferServer?.stop()
         transferServer = nil
-        transferLink = ""
-        transferConfirmationCode = ""
+        exportLink = nil
+    }
+
+    func copyExportLink() {
+        guard let exportLink, transferServer?.canShare == true else { return }
+        UIPasteboard.general.string = exportLink.string
+        exportMessage = "一次性链接已复制"
     }
 
     func importTransferLink(_ value: String) {
