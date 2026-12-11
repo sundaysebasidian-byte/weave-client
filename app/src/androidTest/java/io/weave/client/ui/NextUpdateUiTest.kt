@@ -2,6 +2,7 @@ package io.weave.client.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResult
@@ -104,9 +105,9 @@ class NextUpdateUiTest {
             override val activityResultRegistry = object : ActivityResultRegistry() {
                 override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
                     input: I, options: ActivityOptionsCompat?) {
-                    assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
+                    assertEquals(Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
                     launches.incrementAndGet()
-                    dispatchResult(requestCode, ActivityResult(Activity.RESULT_CANCELED, null))
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
                 }
             }
         }
