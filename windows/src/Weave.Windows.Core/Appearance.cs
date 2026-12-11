@@ -12,7 +12,11 @@ public sealed record ThemeColors(string Base, IReadOnlyList<string> Wash, string
     string Accent, string Accent2, string OnAccent, string Sun, IReadOnlyList<string> Knot,
     string Success, string Caution, string Danger);
 
-public sealed record AppearanceTheme(string Name, ThemeColors Light, ThemeColors Dark)
+/// <param name="ExactGround">
+/// The canvas is drawn exactly from <see cref="ThemeColors.Base"/> instead of being drawn toward the shared cool grey. Only the
+/// minimal theme uses it, so its canvas, cards and pills match Android's minimal light and graphite dark values.
+/// </param>
+public sealed record AppearanceTheme(string Name, ThemeColors Light, ThemeColors Dark, bool ExactGround = false)
 {
     public ThemeColors For(bool dark) => dark ? Dark : Light;
 }
@@ -29,23 +33,27 @@ public readonly record struct AppearanceSetting(int Theme, AppearanceMode Mode)
         _ => systemIsDark,
     };
 
-    public string Serialize() => $"v2:{Theme}:{Mode.ToString().ToLowerInvariant()}";
+    public string Serialize() => $"v3:{Theme}:{Mode.ToString().ToLowerInvariant()}";
 
     /// <summary>
-    /// Reads the saved text. The previous release stored a single palette index (0-7); it maps to the nearest new theme
-    /// and keeps its light/dark character so an existing install does not suddenly flip brightness.
+    /// Reads the saved text. v2 indices predate the minimal theme at index 0 and shift by one. The release before v2 stored a
+    /// single palette index (0-7); it maps to the nearest theme and keeps its light/dark character so an existing install does
+    /// not suddenly flip brightness.
     /// </summary>
     public static AppearanceSetting Parse(string? text)
     {
         text = text?.Trim();
         if (string.IsNullOrEmpty(text)) return Default;
-        if (text.StartsWith("v2:", StringComparison.Ordinal))
+        var v2 = text.StartsWith("v2:", StringComparison.Ordinal);
+        if (v2 || text.StartsWith("v3:", StringComparison.Ordinal))
         {
             var parts = text.Split(':');
             if (parts.Length == 3 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var theme) &&
-                theme < Appearance.Themes.Count && Enum.TryParse<AppearanceMode>(parts[2], true, out var mode) &&
-                Enum.IsDefined(mode))
-                return new(theme, mode);
+                Enum.TryParse<AppearanceMode>(parts[2], true, out var mode) && Enum.IsDefined(mode))
+            {
+                if (v2) theme++;
+                if (theme < Appearance.Themes.Count) return new(theme, mode);
+            }
             return Default;
         }
         if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var legacy) && legacy < Appearance.LegacyMap.Length)
@@ -59,14 +67,22 @@ public static class Appearance
     // Old palette index -> new setting: 浅色, 白绿, 深色, 素纸, 印象日出, 睡莲, 罂粟花田, 暮色花园.
     internal static readonly AppearanceSetting[] LegacyMap =
     {
-        new(0, AppearanceMode.Light), new(1, AppearanceMode.Light), new(4, AppearanceMode.Dark), new(5, AppearanceMode.Light),
-        new(0, AppearanceMode.Light), new(1, AppearanceMode.Light), new(2, AppearanceMode.Light), new(3, AppearanceMode.Light),
+        new(0, AppearanceMode.Light), new(2, AppearanceMode.Light), new(0, AppearanceMode.Dark), new(6, AppearanceMode.Light),
+        new(1, AppearanceMode.Light), new(2, AppearanceMode.Light), new(3, AppearanceMode.Light), new(4, AppearanceMode.Light),
     };
 
     // Design notes: one dominant hue per theme, a single warm or bright "sun" accent used sparingly, and ribbon colours that
     // stay within the theme's family. Dark palettes are deeper and greyer, never neon. Muted text is tuned to >= 4.5:1.
     public static IReadOnlyList<AppearanceTheme> Themes { get; } = new[]
     {
+        // The same values as Android's minimal light and graphite dark: a cool-neutral canvas with a quiet slate control colour
+        // in light mode, and graphite with pearl controls in dark mode. Colour is left to state.
+        new AppearanceTheme("极简",
+            new("F4F6F8", new[] { "DCE7EE99", "E9EDF166", "D1D8DE59" }, "1D252D", "56616E", "A9B2BB", "2F4858", "233846", "FFFFFF", "9B6254",
+                new[] { "2F4858", "6F8FA3", "9B6254" }, "3D6F63", "9D5D00", "BA1A1A"),
+            new("0C0D10", new[] { "26282D99", "1A1B1F66", "9DB3CB33" }, "ECEEF1", "A3A9B3", "5C6168", "E4E8ED", "C9CFD6", "0C0D10", "E6B2A8",
+                new[] { "C9D2DC", "8FD0B7", "E6B2A8" }, "8FD0B7", "E8C77A", "F2B8B0"),
+            ExactGround: true),
         new AppearanceTheme("印象日出",
             new("F3EDE3", new[] { "E8C9AD99", "B9C7D673", "CBC4D859" }, "27324F", "5E657F", "A3A7B8", "2F3A64", "232C50", "FFFFFF", "CF6A50",
                 new[] { "2B3866", "7BA3A3", "A599C2" }, "0F7B0F", "9D5D00", "C42B1C"),

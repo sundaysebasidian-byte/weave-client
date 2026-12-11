@@ -201,9 +201,9 @@
                                             <DataTemplate x:DataType="local:NodeRow">
                                                 <Grid Height="56" Padding="16,0,14,0" ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                    <Border Width="32" Height="22" CornerRadius="7" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center">
+                                                    <Border Width="36" Height="22" CornerRadius="8" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center">
                                                         <Grid>
-                                                            <TextBlock Text="{x:Bind RegionChip}" Visibility="{x:Bind IsNode}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="10" CharacterSpacing="80" Foreground="{ThemeResource WeaveMutedBrush}"/>
+                                                            <TextBlock Text="{x:Bind RegionChip}" Visibility="{x:Bind IsNode}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="12" CharacterSpacing="40" Foreground="{ThemeResource WeaveMutedBrush}"/>
                                                             <FontIcon Glyph="&#xE945;" FontSize="11" Visibility="{x:Bind IsAuto}" Foreground="{ThemeResource WeaveMutedBrush}"/>
                                                         </Grid>
                                                     </Border>
@@ -380,7 +380,7 @@
                                     <Button Grid.Column="3" Style="{StaticResource IconButton}" Click="StopDiagnostics_Click" ToolTipService.ToolTip="{Binding Stop, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Stop, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE71A;" FontSize="13"/></Button>
                                 </Grid>
                                 <Grid Grid.Row="1" Padding="14,0" ColumnSpacing="12" Height="24">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="1" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Node, Source={StaticResource UiText}}"/>
                                     <TextBlock Grid.Column="2" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Protocol, Source={StaticResource UiText}}"/>
                                     <TextBlock Grid.Column="3" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Trend, Source={StaticResource UiText}}"/>
@@ -396,8 +396,8 @@
                                     <ListView.ItemTemplate>
                                         <DataTemplate x:DataType="local:NodeRow">
                                             <Grid Height="44" Padding="14,0" ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
-                                                <Border Width="32" Height="22" CornerRadius="7" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center"><TextBlock Text="{x:Bind RegionChip}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="10" CharacterSpacing="80" Foreground="{ThemeResource WeaveMutedBrush}"/></Border>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+                                                <Border Width="36" Height="22" CornerRadius="8" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center"><TextBlock Text="{x:Bind RegionChip}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="12" CharacterSpacing="40" Foreground="{ThemeResource WeaveMutedBrush}"/></Border>
                                                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxLines="1"/>
                                                 <TextBlock Grid.Column="2" x:Phase="1" Text="{x:Bind Protocol}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap" VerticalAlignment="Center"/>
                                                 <local:Sparkline Grid.Column="3" x:Phase="1" Samples="{x:Bind Trend}" VerticalAlignment="Center"/>

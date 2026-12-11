@@ -135,7 +135,7 @@ jobs:
           }
           Stop-Process -Id $app.Id
           Remove-Item Env:WEAVE_PREVIEW_COMPACT
-          foreach ($theme in @(1,2,5)) {
+          foreach ($theme in @(2,3,6)) {
             $env:WEAVE_PREVIEW_THEME = "$theme"
             $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-$theme.png"
             $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
