@@ -324,8 +324,17 @@ final class AppModel: ObservableObject {
         exportMessage = "一次性链接已复制"
     }
 
-    func importTransferLink(_ value: String) {
-        perform { try await self.importTransfer(value, confirmationCode: self.importConfirmationCode) }
+    func importTransferLink(_ value: String, onSuccess: @escaping () -> Void) {
+        let code = importConfirmationCode
+        perform {
+            self.transferMessage = "正在接收订阅…"
+            do {
+                try await self.importTransfer(value, confirmationCode: code)
+                onSuccess()
+            } catch {
+                self.transferMessage = error.localizedDescription
+            }
+        }
     }
 
     func receiveDeepLink(_ url: URL) {
@@ -356,10 +365,12 @@ final class AppModel: ObservableObject {
         guard code == link.confirmationCode else {
             throw WeaveError.message("短码不匹配：请让发送设备重新显示当前二维码和短码")
         }
+        guard let store else { throw WeaveError.message("订阅库不可用") }
+        // Check the destination before the sender consumes the one-time link.
+        _ = try await store.all()
         let response = try await LANTransferClient.fetch(link)
         let plaintext = try TransferCodec.open(response, key: link.key)
         let items = try TransferCodec.decode(plaintext)
-        guard let store else { throw WeaveError.message("订阅库不可用") }
         try await store.replaceAll(with: items)
         await reloadSubscriptions()
         importConfirmationCode = ""

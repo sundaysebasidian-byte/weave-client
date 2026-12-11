@@ -297,8 +297,10 @@ private struct LANTransferView: View {
                         .textInputAutocapitalization(.never)
                         .keyboardType(.numberPad)
                     Button {
-                        model.importTransferLink(importLink)
-                        importLink = ""
+                        let submittedLink = importLink
+                        model.importTransferLink(submittedLink) {
+                            if importLink == submittedLink { importLink = "" }
+                        }
                     } label: {
                         Label("导入链接", systemImage: "square.and.arrow.down")
                     }
@@ -313,6 +315,7 @@ private struct LANTransferView: View {
                         Text(model.transferMessage).font(.caption)
                     }
                 }
+                .disabled(model.busy)
 
                 Section {
                     Text("HTTP 只承载 AES-256-GCM 密文；密钥只存在于二维码或链接 fragment 中。服务器在成功读取一次或 5 分钟后关闭。")
