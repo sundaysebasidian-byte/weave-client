@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 @preconcurrency import NetworkExtension
 import WeaveCore
@@ -10,20 +11,17 @@ final class TunnelManager: ObservableObject {
     @Published private(set) var message = "尚未配置系统 VPN"
 
     private var manager: NETunnelProviderManager?
-    private var observer: NSObjectProtocol?
+    private var statusObservation: AnyCancellable?
 
     init() {
-        observer = NotificationCenter.default.addObserver(
+        let observer = NotificationCenter.default.addObserver(
             forName: .NEVPNStatusDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshStatus() }
         }
-    }
-
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        statusObservation = AnyCancellable { NotificationCenter.default.removeObserver(observer) }
     }
 
     var isActive: Bool { status == .connected || status == .connecting || status == .reasserting }
