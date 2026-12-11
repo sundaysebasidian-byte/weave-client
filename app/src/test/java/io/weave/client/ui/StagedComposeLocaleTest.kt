@@ -12,7 +12,7 @@ class StagedComposeLocaleTest {
 
     @Test fun allStaticCatalogsRenderExactReviewedValues() {
         val source = (read("source-static", "en") + read("source-rc6-delta", "en")).keys
-        assertEquals(1416, source.size)
+        assertEquals(1418, source.size)
         assertTrue("无法读取本地路由规则。请检查存储空间，或从备份恢复。" in source)
         for (language in listOf("ar", "es", "ko", "ru", "hi")) {
             val data = read(language, "text")

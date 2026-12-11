@@ -374,7 +374,6 @@
 {"id":"域名解析失败","text":"No se pudo resolver el dominio"}
 {"id":"填写自己的加密 DoH 或 DoT 地址","text":"Introduce tu dirección DoH o DoT cifrada"}
 {"id":"墨绿画布与冷薄荷，柔和但保持对比","text":"Fondo verde oscuro y menta fría, suaves pero con buen contraste"}
-{"id":"墨蓝黑画布、柔白文字与克制青绿高光","text":"Fondo azul casi negro, texto blanco suave y toques discretos de verde azulado"}
 {"id":"备份与恢复","text":"Copia de seguridad y restauración"}
 {"id":"备份中存在重复记录","text":"La copia de seguridad contiene registros duplicados"}
 {"id":"备份中的应用分流无效","text":"El enrutamiento por aplicación de la copia de seguridad no es válido"}
@@ -1414,6 +1413,9 @@
 {"id":"确认指纹并换钥","text":"Confirmar la huella y cambiar la clave"}
 {"id":"核对新公钥","text":"Revisar la clave nueva"}
 {"id":"诊断尚在收尾，请稍后重试","text":"Las comprobaciones anteriores aún están finalizando. Vuelve a intentarlo en un momento."}
+{"id":"石墨画布、珍珠白控件与柔和的层次光","text":"Lienzo grafito, controles nacarados y luz suave por capas"}
+{"id":"跟随系统外观","text":"Según el sistema"}
+{"id":"随手机的深浅色设置，在浅色模式与深色模式之间自动切换","text":"Sigue el ajuste claro u oscuro del teléfono y cambia entre el modo claro y el modo oscuro"}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} [{code}]"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"Protección frente al tráfico DNS fuera del túnel"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

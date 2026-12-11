@@ -199,12 +199,12 @@ internal fun RuleSetsScreen(
                                 )
                             }
                             set.sha256?.let {
-                                Text("SHA-256 ${it.take(16)}…", fontFamily = FontFamily.Monospace, fontSize = 10.sp,
+                                Text("SHA-256 ${it.take(16)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                             }
                             set.updatedAtMillis?.let {
                                 Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)),
-                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                             }
                             if (set.entryCount > 0) {
                                 WeaveMeterBar(
@@ -359,7 +359,7 @@ internal fun RuleSetEditorDialog(
                     if (pinned == null || rotating) {
                         if (rotating && pinned != null) {
                             Text("当前公钥指纹", style = MaterialTheme.typography.labelSmall)
-                            Text(SignedRuleFeed.fingerprint(pinned.publicKey).orEmpty(), fontSize = 10.sp, translate = false)
+                            Text(SignedRuleFeed.fingerprint(pinned.publicKey).orEmpty(), style = MaterialTheme.typography.bodySmall, translate = false)
                         }
                         OutlinedTextField(
                             value = pin, onValueChange = { pin = it.take(SignedRuleFeed.MAX_PIN + 1) },
@@ -391,7 +391,7 @@ internal fun RuleSetEditorDialog(
                     }
                     if (rotating && fingerprint != null) Text("新公钥指纹", style = MaterialTheme.typography.labelSmall)
                     fingerprint?.let {
-                        Text(it, fontSize = 10.sp, fontFamily = FontFamily.Monospace, translate = false)
+                        Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, translate = false)
                     }
                 }
                 Text(
@@ -844,7 +844,7 @@ private fun CustomGroupEditor(
                         Spacer(Modifier.width(8.dp))
                         Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
-                        Text(node.protocol, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                        Text(node.protocol, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                     }
                 }
             }
@@ -909,7 +909,7 @@ private fun CustomGroupEditor(
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(subscriptionNames[node.subscriptionId].orEmpty(), fontSize = 11.sp,
+                                    Text(subscriptionNames[node.subscriptionId].orEmpty(), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                                 }
                             }

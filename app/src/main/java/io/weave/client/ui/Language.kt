@@ -1807,12 +1807,20 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
         "Surfaces blanches, accents verts doux et texte sombre net",
         "Klare weiße Flächen, sanftes Grün und gut lesbarer dunkler Text",
     ),
-    "墨蓝黑画布、柔白文字与克制青绿高光" to SupplementalTranslation(
-        "Ink-black canvas, soft white text and restrained green highlights",
-        "墨藍黑畫布、柔白文字與克制青綠高光",
-        "墨黒のキャンバス、柔らかな白文字、控えめなグリーンのハイライト",
-        "Toile noir encre, texte blanc doux et reflets verts discrets",
-        "Tintenschwarze Fläche, weicher Weißtext und dezente grüne Akzente",
+    "石墨画布、珍珠白控件与柔和的层次光" to SupplementalTranslation(
+        "Graphite canvas, pearl controls and soft layered light",
+        "石墨畫布、珍珠白控制項與柔和的層次光",
+        "グラファイトのキャンバス、パール調のコントロール、柔らかな重なりの光",
+        "Toile graphite, commandes nacrées et lumière douce en couches",
+        "Graphitfläche, perlweiße Bedienelemente und sanft geschichtetes Licht",
+    ),
+    "跟随系统外观" to SupplementalTranslation("Match system", "跟隨系統外觀", "システムに合わせる", "Comme le système", "Wie das System"),
+    "随手机的深浅色设置，在浅色模式与深色模式之间自动切换" to SupplementalTranslation(
+        "Follows your phone's light or dark setting and switches between Light mode and Dark mode",
+        "隨手機的深淺色設定，在淺色模式與深色模式之間自動切換",
+        "端末のライト／ダーク設定に合わせて、ライトモードとダークモードを自動で切り替えます",
+        "Suit le réglage clair ou sombre du téléphone et bascule entre le mode clair et le mode sombre",
+        "Folgt der hellen oder dunklen Einstellung des Telefons und wechselt zwischen hellem und dunklem Modus",
     ),
     "澄澈深蓝、海玻璃青与冷白层次" to SupplementalTranslation(
         "Clear deep blue, sea-glass cyan and cool white layers",

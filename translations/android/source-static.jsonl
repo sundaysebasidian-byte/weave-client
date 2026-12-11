@@ -374,7 +374,6 @@
 {"id":"域名解析失败","en":"Domain resolution failed"}
 {"id":"填写自己的加密 DoH 或 DoT 地址","en":"Enter your own encrypted DoH or DoT address"}
 {"id":"墨绿画布与冷薄荷，柔和但保持对比","en":"Ink-green canvas and cool mint: soft while keeping contrast"}
-{"id":"墨蓝黑画布、柔白文字与克制青绿高光","en":"Ink-black canvas, soft white text and restrained green highlights"}
 {"id":"备份与恢复","en":"Backup & restore"}
 {"id":"备份中存在重复记录","en":"The backup contains duplicate records"}
 {"id":"备份中的应用分流无效","en":"Invalid app route in the backup"}

@@ -216,137 +216,139 @@ internal fun ShareGrantDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("临时授权", fontWeight = FontWeight.Bold) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 490.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (failed) item { Text("请求失败", color = MaterialTheme.colorScheme.error) }
-                if (renameUser != null || edits) item {
-                    OutlinedTextField(label, { if (GrantDisplayName.accepts(it)) label = it },
-                        label = { Text(stringResource(R.string.share_grant_label), translate = false) },
-                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                }
-                if (renameUser != null) {
-                    item { Text("#" + renameUser.orEmpty().substringAfter('-').take(8), translate = false) }
-                } else if (edits) {
-                    if (hotspotOnly) item {
-                        Text(stringResource(R.string.share_quick_limits, minutes, rate), translate = false)
-                        TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.share_tune_limits), translate = false) }
+            DialogNoticeHost {
+                LazyColumn(Modifier.heightIn(max = 490.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (failed) item { Text("请求失败", color = MaterialTheme.colorScheme.error) }
+                    if (renameUser != null || edits) item {
+                        OutlinedTextField(label, { if (GrantDisplayName.accepts(it)) label = it },
+                            label = { Text(stringResource(R.string.share_grant_label), translate = false) },
+                            singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                     }
-                    if (advanced) item {
-                        Text("TCP · ${LanShareGrantStore.PORT}", translate = false)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (!custom) {
-                                (listOf(5, 15, 30, 60) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
-                                    FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text("$duration min", translate = false) })
+                    if (renameUser != null) {
+                        item { Text("#" + renameUser.orEmpty().substringAfter('-').take(8), translate = false) }
+                    } else if (edits) {
+                        if (hotspotOnly) item {
+                            Text(stringResource(R.string.share_quick_limits, minutes, rate), translate = false)
+                            TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.share_tune_limits), translate = false) }
+                        }
+                        if (advanced) item {
+                            Text("TCP · ${LanShareGrantStore.PORT}", translate = false)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!custom) {
+                                    (listOf(5, 15, 30, 60) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
+                                        FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text("$duration min", translate = false) })
+                                    }
+                                    (listOf(64, 256, 1024) + listOfNotNull(rate.toIntOrNull())).distinct().sorted().forEach { speed ->
+                                        FilterChip(rate == speed.toString(), { rate = speed.toString() }, { Text("$speed KiB/s", translate = false) })
+                                    }
                                 }
-                                (listOf(64, 256, 1024) + listOfNotNull(rate.toIntOrNull())).distinct().sorted().forEach { speed ->
-                                    FilterChip(rate == speed.toString(), { rate = speed.toString() }, { Text("$speed KiB/s", translate = false) })
+                                FilterChip(custom, {
+                                    if (custom) { minutes = minutes.toInt().toString(); rate = rate.toInt().toString() }
+                                    custom = !custom
+                                }, { Text("自定义") }, enabled = !busy && (!custom || limits != null))
+                            }
+                            if (custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(minutes, { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) minutes = it },
+                                    label = { Text("1–60 min", translate = false) }, singleLine = true, enabled = !busy,
+                                    isError = minutes.toIntOrNull() !in 1..60,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                                OutlinedTextField(rate, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) rate = it },
+                                    label = { Text("1–20480 KiB/s", translate = false) }, singleLine = true, enabled = !busy,
+                                    isError = rate.toIntOrNull() !in 1..20480,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
+                            }
+                            OutlinedTextField(query, { query = it.take(100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
+                            WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
+                        }
+                        if (advanced) items(exitPools, key = { "group.${it.id}" }) { pool ->
+                            WeaveChoiceRow(pool.name, groupId == pool.id, { groupId = pool.id; node = null },
+                                supporting = "故障切换", enabled = !busy, translateTitle = false)
+                        }
+                        if (advanced && matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        if (advanced) items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
+                            val reference = NodeRef(candidate.subscriptionId, candidate.id)
+                            val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }
+                            WeaveChoiceRow(displayName, node == reference, { node = reference; groupId = null },
+                                enabled = !busy, translateTitle = false)
+                        }
+                    } else {
+                        if (savedSelection != null && visible == null) item {
+                            Text(stringResource(if (requested != null && checking) R.string.share_grant_checking else R.string.share_grant_not_applied), translate = false)
+                            if (!checking && canPair) TextButton(onClick = {
+                                attempt++
+                                change { WeaveVpnService.reload(app) }
+                            }, enabled = !busy) { Text(stringResource(R.string.share_grant_retry), translate = false) }
+                        }
+                        if (visible != null) {
+                            item {
+                                Text(stringResource(if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
+                                val host = address.orEmpty().let { if (':' in it) "[$it]" else it }
+                                Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ShareCopyRow(stringResource(R.string.share_address_label), "$host:${LanShareGrantStore.PORT}", monospace = true)
+                                    ShareCopyRow(copy("用户名"), visible.user)
+                                    ShareCopyRow(copy("密码"), visible.password, monospace = true)
+                                }
+                                Text("HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, caption) ->
+                                        FilterChip(protocol == scheme, { protocol = scheme }, { Text(caption, translate = false) })
+                                    }
+                                    TextButton(onClick = { selected = null }) { Text("收起") }
+                                }
+                                qr?.takeIf { it.first == qrPayload }?.let {
+                                    Image(it.second, localizedContentDescription("二维码"), Modifier.size(220.dp).padding(4.dp))
                                 }
                             }
-                            FilterChip(custom, {
-                                if (custom) { minutes = minutes.toInt().toString(); rate = rate.toInt().toString() }
-                                custom = !custom
-                            }, { Text("自定义") }, enabled = !busy && (!custom || limits != null))
                         }
-                        if (custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(minutes, { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) minutes = it },
-                                label = { Text("1–60 min", translate = false) }, singleLine = true, enabled = !busy,
-                                isError = minutes.toIntOrNull() !in 1..60,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                            OutlinedTextField(rate, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) rate = it },
-                                label = { Text("1–20480 KiB/s", translate = false) }, singleLine = true, enabled = !busy,
-                                isError = rate.toIntOrNull() !in 1..20480,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
-                        }
-                        OutlinedTextField(query, { query = it.take(100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
-                        WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
-                    }
-                    if (advanced) items(exitPools, key = { "group.${it.id}" }) { pool ->
-                        WeaveChoiceRow(pool.name, groupId == pool.id, { groupId = pool.id; node = null },
-                            supporting = "故障切换", enabled = !busy, translateTitle = false)
-                    }
-                    if (advanced && matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
-                    if (advanced) items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
-                        val reference = NodeRef(candidate.subscriptionId, candidate.id)
-                        val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }
-                        WeaveChoiceRow(displayName, node == reference, { node = reference; groupId = null },
-                            enabled = !busy, translateTitle = false)
-                    }
-                } else {
-                    if (savedSelection != null && visible == null) item {
-                        Text(stringResource(if (requested != null && checking) R.string.share_grant_checking else R.string.share_grant_not_applied), translate = false)
-                        if (!checking && canPair) TextButton(onClick = {
-                            attempt++
-                            change { WeaveVpnService.reload(app) }
-                        }, enabled = !busy) { Text(stringResource(R.string.share_grant_retry), translate = false) }
-                    }
-                    if (visible != null) {
                         item {
-                            Text(stringResource(if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
-                            val host = address.orEmpty().let { if (':' in it) "[$it]" else it }
-                            Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ShareCopyRow(stringResource(R.string.share_address_label), "$host:${LanShareGrantStore.PORT}", monospace = true)
-                                ShareCopyRow(copy("用户名"), visible.user)
-                                ShareCopyRow(copy("密码"), visible.password, monospace = true)
-                            }
-                            Text("HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, caption) ->
-                                    FilterChip(protocol == scheme, { protocol = scheme }, { Text(caption, translate = false) })
-                                }
-                                TextButton(onClick = { selected = null }) { Text("收起") }
-                            }
-                            qr?.takeIf { it.first == qrPayload }?.let {
-                                Image(it.second, localizedContentDescription("二维码"), Modifier.size(220.dp).padding(4.dp))
+                            Button(enabled = canPair && epoch != null && !busy && hasRoom, onClick = { label = ""; selected = null; edits = true }) {
+                                Text("临时授权")
                             }
                         }
-                    }
-                    item {
-                        Button(enabled = canPair && epoch != null && !busy && hasRoom, onClick = { label = ""; selected = null; edits = true }) {
-                            Text("临时授权")
-                        }
-                    }
-                    items(active, key = LanShareGrant::user) { grant ->
-                        androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
-                            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                val shortId = "#" + grant.user.substringAfter('-').take(8)
-                                Text(listOf(grant.label, shortId).filter(String::isNotEmpty).joinToString(" · "),
-                                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, translate = false)
-                                val exitLabel = remember(grant.groupId, grant.node, names, groupNames, copy) {
-                                    grantExitLabel(grant.groupId, grant.node, names, groupNames, copy)
-                                }
-                                Text(exitLabel, translate = false, color = MaterialTheme.colorScheme.primary)
-                                val rateLabel = remember(formatContext, grant.maxBytesPerSec) {
-                                    Formatter.formatShortFileSize(formatContext, grant.maxBytesPerSec.toLong()) + "/s"
-                                }
-                                GrantTimerChip(grant.expiresAtMs - now, rateLabel)
-                                FlowRow {
-                                    TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
-                                        enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
-                                    TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
-                                    TextButton(onClick = {
-                                        change {
-                                            // Finish a committed revocation even if the dialog is dismissed.
-                                            withContext(kotlinx.coroutines.NonCancellable) {
-                                                withContext(Dispatchers.IO) {
-                                                    ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
-                                                }
-                                                if (selected == grant.user) selected = null
-                                                if (runtimeActive && !runCatching { api.revokeSharedGrant(grant.user) }.getOrDefault(false)) {
-                                                    // Do not leave an unacknowledged credential active pending a reload.
-                                                    try {
-                                                        WeaveVpnService.stop(app)
-                                                    } catch (_: IllegalStateException) {
-                                                        // UI may have gone into the background after committing the removal.
-                                                        app.stopService(android.content.Intent(app, WeaveVpnService::class.java))
+                        items(active, key = LanShareGrant::user) { grant ->
+                            androidx.compose.material3.Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
+                                Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val shortId = "#" + grant.user.substringAfter('-').take(8)
+                                    Text(listOf(grant.label, shortId).filter(String::isNotEmpty).joinToString(" · "),
+                                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, translate = false)
+                                    val exitLabel = remember(grant.groupId, grant.node, names, groupNames, copy) {
+                                        grantExitLabel(grant.groupId, grant.node, names, groupNames, copy)
+                                    }
+                                    Text(exitLabel, translate = false, color = MaterialTheme.colorScheme.primary)
+                                    val rateLabel = remember(formatContext, grant.maxBytesPerSec) {
+                                        Formatter.formatShortFileSize(formatContext, grant.maxBytesPerSec.toLong()) + "/s"
+                                    }
+                                    GrantTimerChip(grant.expiresAtMs - now, rateLabel)
+                                    FlowRow {
+                                        TextButton(onClick = { selected = null; label = grant.label; renameUser = grant.user },
+                                            enabled = epoch != null && !busy) { Text(stringResource(R.string.share_grant_rename), translate = false) }
+                                        TextButton(onClick = { selected = grant.user }, enabled = canPair && (!hotspotOnly || grant.hotspotAddress == address) && !busy) { Text("二维码") }
+                                        TextButton(onClick = {
+                                            change {
+                                                // Finish a committed revocation even if the dialog is dismissed.
+                                                withContext(kotlinx.coroutines.NonCancellable) {
+                                                    withContext(Dispatchers.IO) {
+                                                        ProfileStorage.withCurrentEpoch(app, checkNotNull(epoch)) { store.remove(grant.user) }
                                                     }
-                                                    failed = true
-                                                } else {
-                                                    WeaveVpnService.reloadIfRunning(app)
+                                                    if (selected == grant.user) selected = null
+                                                    if (runtimeActive && !runCatching { api.revokeSharedGrant(grant.user) }.getOrDefault(false)) {
+                                                        // Do not leave an unacknowledged credential active pending a reload.
+                                                        try {
+                                                            WeaveVpnService.stop(app)
+                                                        } catch (_: IllegalStateException) {
+                                                            // UI may have gone into the background after committing the removal.
+                                                            app.stopService(android.content.Intent(app, WeaveVpnService::class.java))
+                                                        }
+                                                        failed = true
+                                                    } else {
+                                                        WeaveVpnService.reloadIfRunning(app)
+                                                    }
                                                 }
                                             }
+                                        }, enabled = epoch != null && !busy && resumed) {
+                                            Text(if (hotspotOnly) stringResource(R.string.share_revoke) else copy("删除"), translate = false)
                                         }
-                                    }, enabled = epoch != null && !busy && resumed) {
-                                        Text(if (hotspotOnly) stringResource(R.string.share_revoke) else copy("删除"), translate = false)
                                     }
                                 }
                             }

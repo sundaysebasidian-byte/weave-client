@@ -262,7 +262,7 @@ internal fun DnsSettingsDialog(
                                 Text(
                                     stringResource(R.string.dns_transport_custom_note),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     translate = false,
                                 )
                             }

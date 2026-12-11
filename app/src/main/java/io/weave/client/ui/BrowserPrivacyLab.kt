@@ -202,13 +202,13 @@ internal fun BrowserPrivacyLabDialog(
                             Text(
                                 localized("host 数字地址会暴露本地网络表面；srflx 通常是当前 WebRTC 公网出口，必须与 VPN 出口对照后才能判断泄漏。"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 lineHeight = 17.sp,
                             )
                         }
                     }
                     report.error?.let { message ->
-                        item { Text(message, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                        item { Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 item {
@@ -221,7 +221,7 @@ internal fun BrowserPrivacyLabDialog(
                     Text(
                         stringResource(R.string.privacy_external_browser),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 17.sp,
                     )
                 }
@@ -229,7 +229,7 @@ internal fun BrowserPrivacyLabDialog(
                     Text(
                         stringResource(R.string.privacy_dns_external),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 17.sp,
                     )
                 }
@@ -269,17 +269,17 @@ internal fun BrowserIdentitySummary(result: BrowserPrivacyResult, language: Weav
     fun l(source: String) = localizeWeaveText(source, language)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(l("浏览器身份表面"), style = MaterialTheme.typography.titleSmall)
-        Text("UA  ${result.userAgent}", fontSize = 11.sp, maxLines = 3)
-        Text("${l("平台")}  ${result.platform} · ${result.languages}", fontSize = 11.sp)
-        Text("${l("时区 / 屏幕")}  ${result.timezone} · ${result.screen}", fontSize = 11.sp)
-        Text("${l("硬件提示")}  ${result.hardware}", fontSize = 11.sp)
-        Text("${l("客户端提示")}  ${result.clientHints}", fontSize = 11.sp, maxLines = 2)
-        Text("${l("隐私信号")}  ${result.privacySignals}", fontSize = 11.sp, maxLines = 2)
-        Text("Canvas  ${result.canvasHash} · WebGL  ${result.webGl}", fontSize = 11.sp, maxLines = 2)
+        Text("UA  ${result.userAgent}", style = MaterialTheme.typography.bodySmall, maxLines = 3)
+        Text("${l("平台")}  ${result.platform} · ${result.languages}", style = MaterialTheme.typography.bodySmall)
+        Text("${l("时区 / 屏幕")}  ${result.timezone} · ${result.screen}", style = MaterialTheme.typography.bodySmall)
+        Text("${l("硬件提示")}  ${result.hardware}", style = MaterialTheme.typography.bodySmall)
+        Text("${l("客户端提示")}  ${result.clientHints}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
+        Text("${l("隐私信号")}  ${result.privacySignals}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
+        Text("Canvas  ${result.canvasHash} · WebGL  ${result.webGl}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
         Text(
             l("这些字段组合后可能用于跨站指纹识别；本页只在本机展示，不保存唯一标识。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
             lineHeight = 17.sp,
         )
     }

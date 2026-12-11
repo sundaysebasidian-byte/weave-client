@@ -96,8 +96,7 @@ private fun ShareFlowNode(icon: ImageVector, label: String, lit: Boolean, modifi
         Spacer(Modifier.height(4.dp))
         Text(
             label,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             textAlign = TextAlign.Center,
             color = if (lit) scheme.onSurface else scheme.onSurfaceVariant,
@@ -129,6 +128,7 @@ private fun ShareFlowLink(lit: Boolean, live: Color, idle: Color, modifier: Modi
 @Composable
 internal fun ShareCopyRow(label: String, value: String, monospace: Boolean = false) {
     val context = LocalContext.current
+    val notice = LocalDialogNotice.current
     val copy = rememberAppOwnedCopy()
     val copied = stringResource(R.string.share_copied)
     val failed = copy("无法写入剪贴板，请重试")
@@ -143,7 +143,7 @@ internal fun ShareCopyRow(label: String, value: String, monospace: Boolean = fal
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                 Text(
                     value,
                     fontSize = 14.sp,
@@ -158,9 +158,9 @@ internal fun ShareCopyRow(label: String, value: String, monospace: Boolean = fal
             IconButton(
                 onClick = {
                     val ok = copySensitiveText(context, label, value)
-                    // Android 13+ already confirms clipboard writes itself; a second toast would stack on it.
+                    // Android 13+ already confirms clipboard writes itself; a second notice would repeat it.
                     if (!ok || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                        android.widget.Toast.makeText(context, if (ok) copied else failed, android.widget.Toast.LENGTH_SHORT).show()
+                        notice.show(if (ok) copied else failed)
                     }
                 },
                 modifier = Modifier.semantics { contentDescription = action },

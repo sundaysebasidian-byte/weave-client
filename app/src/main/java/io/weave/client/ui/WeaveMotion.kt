@@ -83,6 +83,14 @@ internal object WeaveMotion {
     /** Spring back after a gesture lets go: settles fast with a hint of follow-through. */
     fun <T> settle(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
 
+    /** A tab tap that slides to the next page: quick off the mark, then a long soft landing, no overshoot. */
+    fun <T> pageSlide(): FiniteAnimationSpec<T> = tween(PAGE_SLIDE_MS, easing = PageEasing)
+    /** A tab tap to a farther page: the dock pill glides over while the new page fades in. */
+    fun <T> pageJump(): FiniteAnimationSpec<T> = tween(PAGE_JUMP_MS, easing = PageEasing)
+    const val PAGE_SLIDE_MS = 300
+    const val PAGE_JUMP_MS = 240
+    private val PageEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
     /** Content swap for a status headline: the new state fades in while the old one leaves fast. */
     val statusEnter: EnterTransition = fadeIn(tween(STANDARD_MS, easing = LinearOutSlowInEasing))
     val statusExit: ExitTransition = fadeOut(tween(QUICK_MS))
@@ -235,52 +243,55 @@ internal fun WeaveToolScreen(
                 .recordWeaveTouches(),
         ) {
             MonetAtmosphere(palette = LocalWeavePalette.current, modifier = Modifier.fillMaxSize())
-            Column(
+            // The screen is its own window, so it hosts its own notices above the content.
+            DialogNoticeHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HeaderActionButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = localizedContentDescription("返回"),
-                        onClick = close,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        // Actions sit beside the title, so cap it at two lines rather than letting a
-                        // long translation push the content down at large font scales.
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() },
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeaderActionButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = localizedContentDescription("返回"),
+                            onClick = close,
                         )
-                        if (subtitle != null) {
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            // Actions sit beside the title, so cap it at two lines rather than letting a
+                            // long translation push the content down at large font scales.
                             Text(
-                                subtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                modifier = Modifier.semantics { heading() },
                             )
+                            if (subtitle != null) {
+                                Text(
+                                    subtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                )
+                            }
                         }
+                        actions()
                     }
-                    actions()
+                    WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
+                    Spacer(Modifier.height(8.dp))
+                    content()
                 }
-                WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
-                Spacer(Modifier.height(8.dp))
-                content()
             }
         }
     }

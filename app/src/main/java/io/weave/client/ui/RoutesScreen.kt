@@ -685,7 +685,7 @@ private fun CollapsedGroup(
                             if (icon != null) {
                                 Image(icon, contentDescription = null, modifier = Modifier.size(22.dp))
                             } else {
-                                Text(RouteBadgeMonogram.first(route.monogram), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = badge.content, translate = false)
+                                Text(RouteBadgeMonogram.first(route.monogram), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = badge.content, maxLines = 1, translate = false)
                             }
                         }
                     }

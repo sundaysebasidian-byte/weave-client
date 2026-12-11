@@ -10,38 +10,38 @@
                 <ResourceDictionary>
                 <!-- Appearance tokens. MainWindow.ApplyAppearance rewrites these brushes in place for the chosen theme and mode,
                      so every key must exist in both dictionaries with the same brush type. The values below are the default
-                     theme (Impression, Sunrise) on the cold neutral ground and only matter for the first frames before the
-                     saved choice is applied. -->
+                     theme (Minimal, the same values as Android's minimal light and graphite dark) and only matter for the first
+                     frames before the saved choice is applied. -->
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Light">
-                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#F0F1F3"/>
-                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#F8F8F9"/>
-                        <SolidColorBrush x:Key="WeavePopBrush" Color="#FAFAFB"/>
-                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#D9DBE1"/>
-                        <SolidColorBrush x:Key="WeaveInkBrush" Color="#27324F"/>
-                        <SolidColorBrush x:Key="WeaveMutedBrush" Color="#5E657F"/>
-                        <SolidColorBrush x:Key="WeaveFaintBrush" Color="#A3A7B8"/>
-                        <SolidColorBrush x:Key="WeaveAccentBrush" Color="#2F3A64"/>
-                        <SolidColorBrush x:Key="WeaveAccent2Brush" Color="#232C50"/>
-                        <SolidColorBrush x:Key="WeaveSunBrush" Color="#CF6A50"/>
-                        <SolidColorBrush x:Key="WeaveRimBrush" Color="#1A27324F"/>
-                        <SolidColorBrush x:Key="WeaveHairBrush" Color="#1A27324F"/>
-                        <SolidColorBrush x:Key="WeaveSubtleFillBrush" Color="#0F27324F"/>
-                        <SolidColorBrush x:Key="WeaveSubtlePressedBrush" Color="#1C27324F"/>
+                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#F4F6F8"/>
+                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#FAFBFC"/>
+                        <SolidColorBrush x:Key="WeavePopBrush" Color="#FCFDFD"/>
+                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#E1E4E8"/>
+                        <SolidColorBrush x:Key="WeaveInkBrush" Color="#1D252D"/>
+                        <SolidColorBrush x:Key="WeaveMutedBrush" Color="#56616E"/>
+                        <SolidColorBrush x:Key="WeaveFaintBrush" Color="#A9B2BB"/>
+                        <SolidColorBrush x:Key="WeaveAccentBrush" Color="#2F4858"/>
+                        <SolidColorBrush x:Key="WeaveAccent2Brush" Color="#233846"/>
+                        <SolidColorBrush x:Key="WeaveSunBrush" Color="#9B6254"/>
+                        <SolidColorBrush x:Key="WeaveRimBrush" Color="#1A1D252D"/>
+                        <SolidColorBrush x:Key="WeaveHairBrush" Color="#1A1D252D"/>
+                        <SolidColorBrush x:Key="WeaveSubtleFillBrush" Color="#0F1D252D"/>
+                        <SolidColorBrush x:Key="WeaveSubtlePressedBrush" Color="#1C1D252D"/>
                         <SolidColorBrush x:Key="WeaveSelectedBrush" Color="#D9FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTileBrush" Color="#80FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTileStrokeBrush" Color="#CCFFFFFF"/>
-                        <SolidColorBrush x:Key="WeaveTileOuterBrush" Color="#1227324F"/>
-                        <SolidColorBrush x:Key="WeaveSuccessBrush" Color="#0F7B0F"/>
+                        <SolidColorBrush x:Key="WeaveTileOuterBrush" Color="#121D252D"/>
+                        <SolidColorBrush x:Key="WeaveSuccessBrush" Color="#3D6F63"/>
                         <SolidColorBrush x:Key="WeaveCautionBrush" Color="#9D5D00"/>
-                        <SolidColorBrush x:Key="WeaveDangerBrush" Color="#C42B1C"/>
+                        <SolidColorBrush x:Key="WeaveDangerBrush" Color="#BA1A1A"/>
                         <SolidColorBrush x:Key="WeaveActionTextBrush" Color="#FFFFFF"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillBrush" Color="#2F3A64"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillHoverBrush" Color="#3A4676"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillPressedBrush" Color="#232C50"/>
-                        <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#2F3A64" Offset="0"/><GradientStop Color="#232C50" Offset="1"/></LinearGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3A4676" Offset="0"/><GradientStop Color="#2B3560" Offset="1"/></LinearGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#232C50" Offset="0"/><GradientStop Color="#1B2240" Offset="1"/></LinearGradientBrush>
+                        <SolidColorBrush x:Key="WeaveAccentFillBrush" Color="#2F4858"/>
+                        <SolidColorBrush x:Key="WeaveAccentFillHoverBrush" Color="#445A69"/>
+                        <SolidColorBrush x:Key="WeaveAccentFillPressedBrush" Color="#233846"/>
+                        <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#2F4858" Offset="0"/><GradientStop Color="#233846" Offset="1"/></LinearGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#445A69" Offset="0"/><GradientStop Color="#394C59" Offset="1"/></LinearGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#233846" Offset="0"/><GradientStop Color="#1E303C" Offset="1"/></LinearGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#54E8C9AD" Offset="0"/><GradientStop Color="#00E8C9AD" Offset="0.76"/></RadialGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#3FB9C7D6" Offset="0"/><GradientStop Color="#00B9C7D6" Offset="0.76"/></RadialGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#31CBC4D8" Offset="0"/><GradientStop Color="#00CBC4D8" Offset="0.76"/></RadialGradientBrush>
@@ -109,34 +109,34 @@
                     </ResourceDictionary>
     
                     <ResourceDictionary x:Key="Dark">
-                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#0E1117"/>
-                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#1C1F24"/>
-                        <SolidColorBrush x:Key="WeavePopBrush" Color="#23262B"/>
-                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#2A2C31"/>
-                        <SolidColorBrush x:Key="WeaveInkBrush" Color="#EFE8DE"/>
-                        <SolidColorBrush x:Key="WeaveMutedBrush" Color="#A2A5B4"/>
-                        <SolidColorBrush x:Key="WeaveFaintBrush" Color="#5B5F70"/>
-                        <SolidColorBrush x:Key="WeaveAccentBrush" Color="#E3A47E"/>
-                        <SolidColorBrush x:Key="WeaveAccent2Brush" Color="#D38E66"/>
-                        <SolidColorBrush x:Key="WeaveSunBrush" Color="#E5775B"/>
-                        <SolidColorBrush x:Key="WeaveRimBrush" Color="#1AEFE8DE"/>
-                        <SolidColorBrush x:Key="WeaveHairBrush" Color="#1AEFE8DE"/>
-                        <SolidColorBrush x:Key="WeaveSubtleFillBrush" Color="#14EFE8DE"/>
-                        <SolidColorBrush x:Key="WeaveSubtlePressedBrush" Color="#22EFE8DE"/>
+                        <SolidColorBrush x:Key="WeaveCanvasBrush" Color="#0C0D10"/>
+                        <SolidColorBrush x:Key="WeaveCardBrush" Color="#17181C"/>
+                        <SolidColorBrush x:Key="WeavePopBrush" Color="#1B1C20"/>
+                        <SolidColorBrush x:Key="WeaveActiveFillBrush" Color="#25272C"/>
+                        <SolidColorBrush x:Key="WeaveInkBrush" Color="#ECEEF1"/>
+                        <SolidColorBrush x:Key="WeaveMutedBrush" Color="#A3A9B3"/>
+                        <SolidColorBrush x:Key="WeaveFaintBrush" Color="#5C6168"/>
+                        <SolidColorBrush x:Key="WeaveAccentBrush" Color="#E4E8ED"/>
+                        <SolidColorBrush x:Key="WeaveAccent2Brush" Color="#C9CFD6"/>
+                        <SolidColorBrush x:Key="WeaveSunBrush" Color="#E6B2A8"/>
+                        <SolidColorBrush x:Key="WeaveRimBrush" Color="#1AECEEF1"/>
+                        <SolidColorBrush x:Key="WeaveHairBrush" Color="#1AECEEF1"/>
+                        <SolidColorBrush x:Key="WeaveSubtleFillBrush" Color="#14ECEEF1"/>
+                        <SolidColorBrush x:Key="WeaveSubtlePressedBrush" Color="#22ECEEF1"/>
                         <SolidColorBrush x:Key="WeaveSelectedBrush" Color="#1AFFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTileBrush" Color="#0DFFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTileStrokeBrush" Color="#17FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTileOuterBrush" Color="#00000000"/>
-                        <SolidColorBrush x:Key="WeaveSuccessBrush" Color="#6CCB5F"/>
-                        <SolidColorBrush x:Key="WeaveCautionBrush" Color="#FCE100"/>
-                        <SolidColorBrush x:Key="WeaveDangerBrush" Color="#FF99A4"/>
-                        <SolidColorBrush x:Key="WeaveActionTextBrush" Color="#2A1710"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillBrush" Color="#E3A47E"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillHoverBrush" Color="#EAB28F"/>
-                        <SolidColorBrush x:Key="WeaveAccentFillPressedBrush" Color="#D38E66"/>
-                        <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#E3A47E" Offset="0"/><GradientStop Color="#D38E66" Offset="1"/></LinearGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#EAB28F" Offset="0"/><GradientStop Color="#DB9A74" Offset="1"/></LinearGradientBrush>
-                        <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#D38E66" Offset="0"/><GradientStop Color="#C27D55" Offset="1"/></LinearGradientBrush>
+                        <SolidColorBrush x:Key="WeaveSuccessBrush" Color="#8FD0B7"/>
+                        <SolidColorBrush x:Key="WeaveCautionBrush" Color="#E8C77A"/>
+                        <SolidColorBrush x:Key="WeaveDangerBrush" Color="#F2B8B0"/>
+                        <SolidColorBrush x:Key="WeaveActionTextBrush" Color="#0C0D10"/>
+                        <SolidColorBrush x:Key="WeaveAccentFillBrush" Color="#E4E8ED"/>
+                        <SolidColorBrush x:Key="WeaveAccentFillHoverBrush" Color="#E7EAEF"/>
+                        <SolidColorBrush x:Key="WeaveAccentFillPressedBrush" Color="#C9CFD6"/>
+                        <LinearGradientBrush x:Key="WeaveActionBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#E4E8ED" Offset="0"/><GradientStop Color="#C9CFD6" Offset="1"/></LinearGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveActionHoverBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#E7EAEF" Offset="0"/><GradientStop Color="#CED4DA" Offset="1"/></LinearGradientBrush>
+                        <LinearGradientBrush x:Key="WeaveActionPressedBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#C9CFD6" Offset="0"/><GradientStop Color="#ADB2B8" Offset="1"/></LinearGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash0Brush" Center="0.9,0" GradientOrigin="0.9,0" RadiusX="0.7" RadiusY="0.8"><GradientStop Color="#7A4A2D22" Offset="0"/><GradientStop Color="#004A2D22" Offset="0.76"/></RadialGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash1Brush" Center="0,1" GradientOrigin="0,1" RadiusX="0.62" RadiusY="0.72"><GradientStop Color="#7A232C4A" Offset="0"/><GradientStop Color="#00232C4A" Offset="0.76"/></RadialGradientBrush>
                         <RadialGradientBrush x:Key="WeaveWash2Brush" Center="1,1" GradientOrigin="1,1" RadiusX="0.58" RadiusY="0.68"><GradientStop Color="#522E2436" Offset="0"/><GradientStop Color="#002E2436" Offset="0.76"/></RadialGradientBrush>
@@ -221,9 +221,9 @@
             <x:Double x:Key="SpaceL">16</x:Double>
             <x:Double x:Key="SpaceXL">24</x:Double>
             <x:Double x:Key="SpaceXXL">32</x:Double>
-            <CornerRadius x:Key="WeaveControlRadius">10</CornerRadius>
-            <CornerRadius x:Key="WeaveRowRadius">15</CornerRadius>
-            <CornerRadius x:Key="WeaveTileRadius">24</CornerRadius>
+            <CornerRadius x:Key="WeaveControlRadius">12</CornerRadius>
+            <CornerRadius x:Key="WeaveRowRadius">16</CornerRadius>
+            <CornerRadius x:Key="WeaveTileRadius">26</CornerRadius>
             <CornerRadius x:Key="WeaveTileInnerRadius">23</CornerRadius>
             <Thickness x:Key="WeaveCardPadding">24</Thickness>
 
@@ -231,7 +231,7 @@
             <Style x:Key="CaptionText" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="16"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <Style x:Key="SecondaryText" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="LineHeight" Value="20"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <Style x:Key="BodyStrongText" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
-            <Style x:Key="MicroText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveMicroFont}"/><Setter Property="FontSize" Value="11"/><Setter Property="CharacterSpacing" Value="140"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
+            <Style x:Key="MicroText" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource WeaveMicroFont}"/><Setter Property="FontSize" Value="12"/><Setter Property="CharacterSpacing" Value="120"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <!-- Hierarchy follows Android's scale: page title 28 semibold (headlineMedium), card title 18 semibold (titleLarge),
                  section label 12 semibold in the muted tone (labelLarge). Untracked, so Chinese labels stay evenly set. -->
             <Style x:Key="SectionTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="CharacterSpacing" Value="20"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
@@ -242,7 +242,7 @@
             <Style x:Key="UnitText" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <!-- No Foreground: lets navigation labels inherit the colour of their state-aware parent. -->
             <Style x:Key="ButtonLabel" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/></Style>
-            <Style x:Key="NavLabel" TargetType="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="TextAlignment" Value="Center"/></Style>
+            <Style x:Key="NavLabel" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="TextAlignment" Value="Center"/></Style>
 
             <!-- BasedOn keeps the themed WinUI templates; without it these implicit styles would replace them and bypass the
                  accent overrides above (the toggle fell back to the Windows accent colour). -->
@@ -395,7 +395,7 @@
                 <Setter Property="IsTabStop" Value="False"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContentControl">
                     <Grid>
-                        <Border Margin="-1" CornerRadius="25" BorderBrush="{ThemeResource WeaveTileOuterBrush}" BorderThickness="1" IsHitTestVisible="False"/>
+                        <Border Margin="-1" CornerRadius="27" BorderBrush="{ThemeResource WeaveTileOuterBrush}" BorderThickness="1" IsHitTestVisible="False"/>
                         <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}" BorderBrush="{ThemeResource WeaveTileStrokeBrush}" BorderThickness="1" IsHitTestVisible="False"/>
                         <!-- Glass sheen: light gathers along the top edge and fades within the upper half. -->
                         <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{ThemeResource WeaveTileSheenBrush}" IsHitTestVisible="False"/>

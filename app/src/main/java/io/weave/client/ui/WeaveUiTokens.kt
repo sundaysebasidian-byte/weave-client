@@ -17,6 +17,10 @@ internal object WeaveUiTokens {
     val navigationRadius: Dp = 27.dp
     val navigationHeight: Dp = 64.dp
     val navigationItemHeight: Dp = 52.dp
+    // On tablets and in landscape the pages and the dock keep a phone-like reading width instead
+    // of stretching cards and rows across the whole screen.
+    val contentMaxWidth: Dp = 720.dp
+    val dockMaxWidth: Dp = 560.dp
     // Header actions are tappable on their own, so they meet the 48dp accessibility minimum.
     val headerActionSize: Dp = 48.dp
     // Shallow hardware shadows for panels; only the hero/dock float higher. No backdrop blur,

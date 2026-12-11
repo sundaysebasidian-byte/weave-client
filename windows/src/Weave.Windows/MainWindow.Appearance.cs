@@ -69,8 +69,8 @@ public sealed partial class MainWindow
     {
         var theme = Appearance.Themes[_appearance.Theme];
         _appearanceDark = _appearance.ResolveDark(SystemIsDark());
-        SetThemeBrushes(false, theme.Light);
-        SetThemeBrushes(true, theme.Dark);
+        SetThemeBrushes(false, theme.Light, theme.ExactGround);
+        SetThemeBrushes(true, theme.Dark, theme.ExactGround);
         RootGrid.RequestedTheme = _appearanceDark ? ElementTheme.Dark : ElementTheme.Light;
         var colors = theme.For(_appearanceDark);
         ApplyCaptionColors(Rgb(colors.Ink), Rgb(colors.Muted));
@@ -113,7 +113,7 @@ public sealed partial class MainWindow
     // Cool greys the theme bases are drawn toward (Android minimal light canvas F4F6F8, minimal dark 0B0E13).
     private const string ColdLight = "F0F3F7", ColdDark = "0D1015";
 
-    private static void SetThemeBrushes(bool dark, ThemeColors c)
+    private static void SetThemeBrushes(bool dark, ThemeColors c, bool exactGround)
     {
         var d = ThemeDictionary(dark);
         void Solid(string key, WinColor value) => ((SolidColorBrush)d[key]).Color = value;
@@ -130,12 +130,14 @@ public sealed partial class MainWindow
         const string White = "FFFFFF", Black = "000000";
         // Cold neutral ground, as on Android's minimal palettes: every theme keeps a trace of its own base, but the canvas and
         // the surfaces built on it read as cool grey. Ink, accent, ribbon and sun still carry the theme.
-        var ground = Hex(Blend(c.Base, dark ? ColdDark : ColdLight, dark ? 0.75 : 0.80));
+        // The minimal theme keeps its canvas exactly, so its graphite steps match Android's (canvas 0C0D10, card 17181C,
+        // floating 1B1C20, raised 25272C) and its light canvas stays F4F6F8.
+        var ground = exactGround ? c.Base : Hex(Blend(c.Base, dark ? ColdDark : ColdLight, dark ? 0.75 : 0.80));
         Solid("WeaveCanvasBrush", Rgb(ground));
-        Solid("WeaveCardBrush", Blend(ground, White, dark ? 0.06 : 0.55));
-        Solid("WeavePopBrush", Blend(ground, White, dark ? 0.09 : 0.70));
+        Solid("WeaveCardBrush", Blend(ground, White, dark ? (exactGround ? 0.045 : 0.06) : 0.55));
+        Solid("WeavePopBrush", Blend(ground, White, dark ? (exactGround ? 0.06 : 0.09) : 0.70));
         // The current page's pill in the rail: a step of ink on the ground, opaque so Mica cannot wash it out.
-        Solid("WeaveActiveFillBrush", Blend(ground, c.Ink, dark ? 0.12 : 0.10));
+        Solid("WeaveActiveFillBrush", Blend(ground, c.Ink, dark ? (exactGround ? 0.11 : 0.12) : 0.10));
         Solid("WeaveInkBrush", Rgb(c.Ink));
         Solid("WeaveMutedBrush", Rgb(c.Muted));
         Solid("WeaveFaintBrush", Rgb(c.Faint));
