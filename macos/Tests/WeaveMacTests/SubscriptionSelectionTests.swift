@@ -61,6 +61,43 @@ struct SubscriptionSelectionTests {
         try await settle(model)
     }
 
+    @Test func identicalRefreshSkipsReviewAndLeavesTheVaultUntouched() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let original = fixture.vault.subscriptions[0]
+        let file = fixture.directory.appendingPathComponent("subscriptions.enc")
+        let savedBytes = try Data(contentsOf: file)
+
+        try await model.stageSubscriptionUpdate(original, imported: .init(
+            suggestedName: "Ignored import label", source: original.source, payload: payload("Alpha")
+        ))
+
+        #expect(model.pendingSubscriptionUpdate == nil)
+        #expect(model.directImportMessage.contains("没有变化"))
+        #expect(fixture.vault.subscriptions[0] == original)
+        #expect(try Data(contentsOf: file) == savedBytes)
+        try await settle(model)
+    }
+
+    @Test func sameNodeNamesStillRequireReviewWhenConnectionParametersChange() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let original = fixture.vault.subscriptions[0]
+        let newPayload = original.payload.replacingOccurrences(of: "example.invalid", with: "changed.invalid")
+
+        try await model.stageSubscriptionUpdate(original, imported: .init(
+            suggestedName: original.name, source: original.source, payload: newPayload
+        ))
+
+        let pending = try #require(model.pendingSubscriptionUpdate)
+        #expect(pending.added.isEmpty && pending.removed.isEmpty)
+        #expect(pending.payload.contains("changed.invalid"))
+        #expect(fixture.vault.subscriptions[0] == original)
+        try await settle(model)
+    }
+
     @Test func concurrentEditInvalidatesRefreshPreview() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
