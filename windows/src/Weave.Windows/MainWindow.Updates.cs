@@ -83,9 +83,13 @@ public sealed partial class MainWindow
             key.CopyTo(bytes);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
             if (!manual) _automaticFeedCheck = deadline;
-            _updatePreference.RecordProbe();
             byte[] feed;
-            try { feed = await WindowsUpdate.ReadFeedAsync(UpdateHttp,deadline.Token); }
+            try
+            {
+                if (!await Task.Run(() => _updatePreference.ReserveProbe(manual), deadline.Token)) return;
+                deadline.Token.ThrowIfCancellationRequested();
+                feed = await WindowsUpdate.ReadFeedAsync(UpdateHttp,deadline.Token);
+            }
             finally { _automaticFeedCheck = null; }
             deadline.Token.ThrowIfCancellationRequested();
             var update = WindowsUpdate.Read(feed,bytes.ToArray());
