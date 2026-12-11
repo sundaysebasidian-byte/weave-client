@@ -98,7 +98,8 @@ internal class NextUpdateController(
     }
 
     fun manual() {
-        if (ready && eligible && !busy && !staged) runOperation { check(manual = true) }
+        if (!ready || !eligible || busy || verifiedAction != null || installSessionId != null) return
+        runOperation { check(manual = true) }
     }
 
     private suspend fun check(manual: Boolean) {
@@ -125,9 +126,19 @@ internal class NextUpdateController(
             status = "NETWORK"; return
         }
         if (!manual && !enabled) return
+        val previous = release
+        if (staged && (candidate == null || previous == null || candidate.url != previous.url ||
+                candidate.digest != previous.digest || candidate.size != previous.size || temp?.isFile != true)) {
+            clearTemp()
+        }
         release = candidate
         prefs.edit().putString("release", candidate?.let(::serialize)).apply()
-        status = if (candidate != null) "AVAILABLE" else if (compatible) "CURRENT" else "NO_COMPATIBLE"
+        status = when {
+            staged -> "VERIFIED"
+            candidate != null -> "AVAILABLE"
+            compatible -> "CURRENT"
+            else -> "NO_COMPATIBLE"
+        }
         // A newer manual result supersedes any unconsumed automatic notice.
         notice = if (manual) null else candidate
     }
