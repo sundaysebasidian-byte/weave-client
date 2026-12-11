@@ -257,33 +257,35 @@ private struct LANTransferView: View {
         NavigationStack {
             Form {
                 Section("导出到局域网设备") {
-                    if model.transferLink.isEmpty {
+                    if let exportLink = model.exportLink {
+                        let url = exportLink.string
+                        QRCodeImage(value: url)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 230)
+                            .padding(.vertical, 8)
+                        Text(url)
+                            .font(.caption.monospaced())
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                        Text("确认短码：\(exportLink.confirmationCode)")
+                            .font(.system(.body, design: .monospaced).weight(.bold))
+                            .foregroundStyle(.tint)
+                        Button {
+                            model.copyExportLink()
+                        } label: {
+                            Label("复制链接", systemImage: "doc.on.doc")
+                        }
+                        Button("立即失效", role: .destructive) { model.stopExport() }
+                    } else {
                         Button {
                             model.startExport()
                         } label: {
                             Label("生成一次性二维码和链接", systemImage: "qrcode")
                         }
-                    } else {
-                        QRCodeImage(value: model.transferLink)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 230)
-                            .padding(.vertical, 8)
-                        Text(model.transferLink)
-                            .font(.caption.monospaced())
-                            .lineLimit(3)
-                            .textSelection(.enabled)
-                        Text("确认短码：\(model.transferConfirmationCode)")
-                            .font(.system(.body, design: .monospaced).weight(.bold))
-                            .foregroundStyle(.tint)
-                        Button {
-                            UIPasteboard.general.string = model.transferLink
-                            model.transferMessage = "一次性链接已复制"
-                        } label: {
-                            Label("复制链接", systemImage: "doc.on.doc")
-                        }
+                        .disabled(model.busy || model.subscriptions.isEmpty)
                     }
-                    if !model.transferMessage.isEmpty {
-                        Text(model.transferMessage).font(.caption)
+                    if !model.exportMessage.isEmpty {
+                        Text(model.exportMessage).font(.caption)
                     }
                 }
 
@@ -306,6 +308,9 @@ private struct LANTransferView: View {
                     }
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Label("识别照片二维码", systemImage: "photo")
+                    }
+                    if !model.transferMessage.isEmpty {
+                        Text(model.transferMessage).font(.caption)
                     }
                 }
 

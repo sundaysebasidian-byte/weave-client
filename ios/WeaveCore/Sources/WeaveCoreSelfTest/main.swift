@@ -12,9 +12,13 @@ struct WeaveCoreSelfTest {
         try testURIConversion()
         try testURLPolicy()
         try testTransferCodec()
+        try await testLANTransfer()
+        try await testLANExportEnds()
+        try await testLANExportCannotStartAfterCancellation()
+        try await testLANExportRejectsNonLANHost()
         try await testSecureStore()
         try testRuntimeCompiler()
-        print("WeaveCoreSelfTest: 6 checks passed")
+        print("WeaveCoreSelfTest: 10 checks passed")
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -76,6 +80,91 @@ struct WeaveCoreSelfTest {
             throw SelfTestFailure.failed("tampered transfer accepted")
         } catch let error as SelfTestFailure { throw error }
         catch {}
+    }
+
+    private static func testLANTransfer() async throws {
+        let payload = "proxies: []\n# " + String(repeating: "示", count: 350_000)
+        let items = [TransferSubscription(name: "演示", source: "https://example.com", payload: payload)]
+        let material = try TransferMaterial.make(items: items)
+        let server = OneTimeTransferServer(packet: material.packet, token: material.token)
+        defer { server.stop() }
+        let port = try await server.start(host: "127.0.0.1", expirySeconds: 10)
+        let link = TransferLink(host: "127.0.0.1", port: port, token: material.token, key: material.key)
+        let staleToken = (material.token.first == "0" ? "1" : "0") + String(material.token.dropFirst())
+        let staleLink = TransferLink(host: link.host, port: port, token: staleToken, key: material.key)
+        do {
+            _ = try await LANTransferClient.fetch(staleLink)
+            throw SelfTestFailure.failed("stale link accepted")
+        } catch WeaveError.message(let message) {
+            try require(message == "发送设备拒绝了传输或链接已失效", "stale link returned an unexpected error")
+        }
+        try require(server.canShare, "rejection invalidated the active share")
+        let packet = try await LANTransferClient.fetch(TransferLink.parse(link.string))
+        let received = try TransferCodec.decode(TransferCodec.open(packet, key: link.key))
+        try require(received == items, "LAN share did not return the original subscription")
+        let end = try await exportEnd(server)
+        try require(end == .used && !server.canShare, "a read share remained available")
+        print("LAN export: stale link rejected and encrypted subscription received once")
+    }
+
+    private static func testLANExportEnds() async throws {
+        let expiring = OneTimeTransferServer(packet: Data(), token: "fixture")
+        defer { expiring.stop() }
+        _ = try await expiring.start(host: "127.0.0.1", expirySeconds: 0.2)
+        let expiration = try await exportEnd(expiring)
+        try require(expiration == .expired && !expiring.canShare, "expired share did not close")
+
+        let stopped = OneTimeTransferServer(packet: Data(), token: "fixture")
+        defer { stopped.stop() }
+        _ = try await stopped.start(host: "127.0.0.1")
+        try require(stopped.canShare, "replacement share did not start")
+        stopped.stop()
+        let stop = try await exportEnd(stopped)
+        try require(stop == .stopped && !stopped.canShare, "manually stopped share did not close")
+        print("LAN export: expiry and manual stop close their respective shares")
+    }
+
+    private static func testLANExportCannotStartAfterCancellation() async throws {
+        let server = OneTimeTransferServer(packet: Data(), token: "fixture")
+        defer { server.stop() }
+        let startup = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await server.start(host: "127.0.0.1")
+        }
+        do {
+            _ = try await startup.value
+            throw SelfTestFailure.failed("cancelled startup published a port")
+        } catch is CancellationError {}
+        let end = try await exportEnd(server)
+        try require(end == .stopped && !server.canShare, "cancelled startup left a live share")
+        print("LAN export: cancelled startup leaves no live share")
+    }
+
+    private static func testLANExportRejectsNonLANHost() async throws {
+        let server = OneTimeTransferServer(packet: Data(), token: "fixture")
+        defer { server.stop() }
+        do {
+            _ = try await server.start(host: "192.0.2.1")
+            throw SelfTestFailure.failed("non-LAN interface started sharing")
+        } catch is WeaveError {}
+        try require(!server.canShare, "invalid interface left a live share")
+        print("LAN export: non-LAN interface rejected before starting")
+    }
+
+    private static func exportEnd(_ server: OneTimeTransferServer) async throws -> OneTimeTransferServer.End {
+        try await withThrowingTaskGroup(of: OneTimeTransferServer.End.self) { group in
+            group.addTask {
+                for await end in server.completion { return end }
+                throw SelfTestFailure.failed("no share outcome")
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(3))
+                throw SelfTestFailure.failed("share did not finish in time")
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw SelfTestFailure.failed("no share outcome") }
+            return result
+        }
     }
 
     private static func testSecureStore() async throws {

@@ -21,86 +21,182 @@ public struct TransferMaterial: Sendable {
 }
 
 public final class OneTimeTransferServer: @unchecked Sendable {
+    public enum End: Sendable {
+        case used, expired, stopped, interrupted
+    }
+
+    public let completion: AsyncStream<End>
+    private let completionEvents: AsyncStream<End>.Continuation
     private let packet: Data
     private let token: String
     private let queue = DispatchQueue(label: "io.weave.ios.lan.export")
+    // The listener, connections and deadlines all change on the Network callback queue.
     private var listener: NWListener?
-    private var expiryWork: DispatchWorkItem?
-    private let lock = NSLock()
+    private var starting: CheckedContinuation<UInt16, Error>?
+    private var deadline: DispatchWorkItem?
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var end: End?
     private var consumed = false
 
     public init(packet: Data, token: String) {
         self.packet = packet
         self.token = token
+        (completion, completionEvents) = AsyncStream.makeStream(of: End.self, bufferingPolicy: .bufferingNewest(1))
     }
 
-    public func start(expirySeconds: TimeInterval = 300) async throws -> UInt16 {
-        let listener = try NWListener(using: .tcp, on: .any)
+    public var canShare: Bool {
+        queue.sync { listener != nil && starting == nil && end == nil && !consumed }
+    }
+
+    public func start(host: String, expirySeconds: TimeInterval = 300) async throws -> UInt16 {
+        guard PrivateIPv4.isAllowed(host) else {
+            throw WeaveError.message("未找到可用的局域网 IPv4 地址")
+        }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(
+            host: NWEndpoint.Host(host),
+            port: .any,
+        )
+        let listener = try NWListener(using: parameters, on: .any)
         listener.newConnectionLimit = 4
-        listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
-        self.listener = listener
-        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            let startState = ListenerStartState(continuation: continuation)
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    guard let raw = listener.port?.rawValue else { return }
-                    startState.ready(raw)
-                case let .failed(error): startState.fail(error)
-                default: break
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async {
+                    self.startListener(listener, expirySeconds: expirySeconds, continuation: continuation)
                 }
             }
-            listener.start(queue: queue)
+        } onCancel: {
+            stop()
         }
-        let expiry = DispatchWorkItem { [weak self] in self?.stop() }
-        expiryWork = expiry
-        queue.asyncAfter(deadline: .now() + expirySeconds, execute: expiry)
-        return port
+    }
+
+    private func startListener(
+        _ listener: NWListener,
+        expirySeconds: TimeInterval,
+        continuation: CheckedContinuation<UInt16, Error>
+    ) {
+        guard end == nil, self.listener == nil else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        self.listener = listener
+        starting = continuation
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { connection.cancel(); return }
+            self.handle(connection)
+        }
+        listener.stateUpdateHandler = { [weak self] state in
+            guard let self, self.end == nil else { return }
+            switch state {
+            case .ready:
+                guard let starting = self.starting else { return }
+                guard let port = self.listener?.port?.rawValue else {
+                    self.finish(.interrupted, startupError: WeaveError.message("无法获取分享端口"))
+                    return
+                }
+                self.starting = nil
+                self.setDeadline(after: expirySeconds, result: .expired)
+                starting.resume(returning: port)
+            case let .failed(error):
+                self.finish(.interrupted, startupError: error)
+            case .cancelled:
+                self.finish(.interrupted, startupError: WeaveError.message("局域网分享连接已中断"))
+            default:
+                break
+            }
+        }
+        setDeadline(after: 10, result: .interrupted, startupError: WeaveError.message("局域网分享启动超时"))
+        listener.start(queue: queue)
+    }
+
+    private func setDeadline(after seconds: TimeInterval, result: End, startupError: Error? = nil) {
+        deadline?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.finish(result, startupError: startupError) }
+        deadline = work
+        queue.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     public func stop() {
-        lock.lock()
-        defer { lock.unlock() }
-        expiryWork?.cancel()
-        expiryWork = nil
+        queue.async { self.finish(.stopped) }
+    }
+
+    private func finish(_ result: End, startupError: Error? = nil) {
+        guard end == nil else { return }
+        end = result
+        deadline?.cancel()
+        deadline = nil
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
         listener?.cancel()
         listener = nil
+        for connection in connections.values { connection.cancel() }
+        connections.removeAll()
+        let pendingStart = starting
+        starting = nil
+        pendingStart?.resume(throwing: startupError ?? CancellationError())
+        completionEvents.yield(result)
+        completionEvents.finish()
     }
 
     private func handle(_ connection: NWConnection) {
+        guard end == nil, !consumed else { connection.cancel(); return }
+        connections[ObjectIdentifier(connection)] = connection
         connection.start(queue: queue)
+        receiveRequest(connection, buffer: Data())
+    }
+
+    private func close(_ connection: NWConnection) {
+        connections.removeValue(forKey: ObjectIdentifier(connection))
+        connection.cancel()
+    }
+
+    private func receiveRequest(_ connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8_192) {
-            [weak self] data, _, _, _ in
+            [weak self] data, _, isComplete, error in
             guard let self else { connection.cancel(); return }
-            let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let expected = "GET /v1/\(self.token) HTTP/1."
-            self.lock.lock()
-            let allowed = !self.consumed && request.hasPrefix(expected)
-            if allowed { self.consumed = true }
-            self.lock.unlock()
+            guard self.end == nil else { return }
+            if error != nil {
+                self.close(connection)
+                return
+            }
+            var requestData = buffer
+            if let data { requestData.append(data) }
+            guard requestData.count <= 8_192 else { self.close(connection); return }
+            guard requestData.range(of: Data("\r\n\r\n".utf8)) != nil else {
+                if isComplete {
+                    self.close(connection)
+                    return
+                }
+                self.receiveRequest(connection, buffer: requestData)
+                return
+            }
+            let request = String(data: requestData, encoding: .utf8) ?? ""
+            let requestLine = request.components(separatedBy: "\r\n").first ?? ""
+            let expected = Set([
+                "GET /v1/\(self.token) HTTP/1.0",
+                "GET /v1/\(self.token) HTTP/1.1",
+            ])
+            let allowed = !self.consumed && expected.contains(requestLine)
 
             if allowed {
-                let header = Data(
-                    """
-                    HTTP/1.1 200 OK\r
-                    Content-Type: application/vnd.weave.transfer\r
-                    Cache-Control: no-store\r
-                    Content-Length: \(self.packet.count)\r
-                    Connection: close\r
-                    \r
-                    """.utf8
-                )
-                connection.send(content: header + self.packet, completion: .contentProcessed { _ in
-                    connection.cancel()
-                    self.stop()
+                self.consumed = true
+                let header = "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: application/vnd.weave.transfer\r\n"
+                    + "Cache-Control: no-store\r\n"
+                    + "Content-Length: \(self.packet.count)\r\n"
+                    + "Connection: close\r\n\r\n"
+                connection.send(content: Data(header.utf8) + self.packet, completion: .contentProcessed { [weak self] error in
+                    guard let self else { connection.cancel(); return }
+                    self.finish(error == nil ? .used : .interrupted)
                 })
             } else {
                 let body = Data("Not Found".utf8)
                 let response = Data(
                     "HTTP/1.1 404 Not Found\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8
                 ) + body
-                connection.send(content: response, completion: .contentProcessed { _ in
-                    connection.cancel()
+                connection.send(content: response, completion: .contentProcessed { [weak self] _ in
+                    guard let self else { connection.cancel(); return }
+                    self.close(connection)
                 })
             }
         }
@@ -195,29 +291,6 @@ public enum LocalAddress {
         if name.hasPrefix("pdp_ip") { return 2 }
         if name.hasPrefix("bridge") { return 3 }
         return 4
-    }
-}
-
-private final class ListenerStartState: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<UInt16, Error>?
-
-    init(continuation: CheckedContinuation<UInt16, Error>) { self.continuation = continuation }
-
-    func ready(_ port: UInt16) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let continuation else { return }
-        self.continuation = nil
-        continuation.resume(returning: port)
-    }
-
-    func fail(_ error: Error) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let continuation else { return }
-        self.continuation = nil
-        continuation.resume(throwing: error)
     }
 }
 
