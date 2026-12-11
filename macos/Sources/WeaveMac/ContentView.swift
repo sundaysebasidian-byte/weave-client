@@ -1091,7 +1091,26 @@ private struct TransferView: View {
                             .font(.caption)
                             .foregroundStyle(Color.weaveMuted)
 
-                        if model.transferLink.isEmpty {
+                        if let exportLink = model.exportLink {
+                            let url = exportLink.string
+                            QRCodeView(value: url)
+                                .frame(width: 210, height: 210)
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                                .frame(maxWidth: .infinity)
+                            Text(url)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(Color.weaveMuted)
+                                .lineLimit(2)
+                                .textSelection(.enabled)
+                            Text("确认短码：\(exportLink.confirmationCode)")
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Color.weaveTeal)
+                            HStack {
+                                Button("复制链接") { model.copyTransferLink() }
+                                Button("立即失效", role: .destructive) { model.stopExport() }
+                            }
+                        } else {
                             Button {
                                 model.startExport()
                             } label: {
@@ -1104,24 +1123,11 @@ private struct TransferView: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(model.subscriptions.isEmpty || model.transferBusy)
-                        } else {
-                            QRCodeView(value: model.transferLink)
-                                .frame(width: 210, height: 210)
-                                .padding(12)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                                .frame(maxWidth: .infinity)
-                            Text(model.transferLink)
-                                .font(.caption2.monospaced())
+                        }
+                        if !model.exportMessage.isEmpty {
+                            Text(model.exportMessage)
+                                .font(.caption)
                                 .foregroundStyle(Color.weaveMuted)
-                                .lineLimit(2)
-                                .textSelection(.enabled)
-                            Text("确认短码：\(model.transferConfirmationCode)")
-                                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Color.weaveTeal)
-                            HStack {
-                                Button("复制链接") { model.copyTransferLink() }
-                                Button("立即失效", role: .destructive) { model.stopExport() }
-                            }
                         }
                     }
                     .padding(20)
