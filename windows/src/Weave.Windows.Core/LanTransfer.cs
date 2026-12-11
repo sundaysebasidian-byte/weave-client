@@ -206,27 +206,51 @@ public sealed class OneTimeLanTransferServer : IAsyncDisposable
 
 public static class LanTransferClient
 {
-    public static async Task<IReadOnlyList<TransferSubscription>> FetchAsync(LanTransferLink link, CancellationToken token)
+    public static Task<IReadOnlyList<TransferSubscription>> FetchAsync(LanTransferLink link, CancellationToken token) =>
+        FetchAsync(link, token, TimeSpan.FromSeconds(20));
+
+    internal static async Task<IReadOnlyList<TransferSubscription>> FetchAsync(
+        LanTransferLink link, CancellationToken token, TimeSpan phaseTimeout)
     {
         // Revalidate objects constructed by callers, not just pasted links.
         var verified = LanTransferLink.Parse(link.Encode());
         CryptographicOperations.ZeroMemory(verified.Key);
         using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = LanTransferCodec.MaxPacket };
-        using var response = await client.GetAsync($"http://{link.Host}:{link.Port}/v1/{link.Token}", HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK ||
-            response.Content.Headers.ContentType?.MediaType != "application/vnd.weave.transfer" ||
-            response.Content.Headers.ContentLength is not > 0 or > LanTransferCodec.MaxPacket)
-            throw new InvalidDataException(L.T("传输已过期、已使用或响应格式不正确"));
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        var length = (int)response.Content.Headers.ContentLength.Value;
-        var packet = new byte[length];
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        await stream.ReadExactlyAsync(packet, timeout.Token).ConfigureAwait(false);
-        if (await stream.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false) != 0) throw new InvalidDataException(L.T("传输长度不匹配"));
-        var plain = LanTransferCodec.Open(packet, link.Key);
-        try { return LanTransferCodec.Decode(plain); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = LanTransferCodec.MaxPacket };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(phaseTimeout);
+        try
+        {
+            using var response = await client.GetAsync($"http://{link.Host}:{link.Port}/v1/{link.Token}",
+                HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
+            if (response.StatusCode != HttpStatusCode.OK ||
+                response.Content.Headers.ContentType?.MediaType != "application/vnd.weave.transfer" ||
+                response.Content.Headers.ContentLength is not > 0 or > LanTransferCodec.MaxPacket)
+                throw new InvalidDataException(L.T("传输已过期、已使用或响应格式不正确"));
+
+            // The body has its own budget after the response headers have been accepted.
+            deadline.CancelAfter(phaseTimeout);
+            var packet = new byte[(int)response.Content.Headers.ContentLength.Value];
+            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            await stream.ReadExactlyAsync(packet, deadline.Token).ConfigureAwait(false);
+            if (await stream.ReadAsync(new byte[1], deadline.Token).ConfigureAwait(false) != 0)
+                throw new InvalidDataException(L.T("传输长度不匹配"));
+            deadline.Token.ThrowIfCancellationRequested();
+            var plain = LanTransferCodec.Open(packet, link.Key);
+            try { return LanTransferCodec.Decode(plain); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(L.T("局域网接收超时。请检查两台设备的连接，然后让发送端重新生成分享链接。"), error);
+        }
+        catch (Exception error) when (error is EndOfStreamException
+            or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
+            or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded })
+        {
+            token.ThrowIfCancellationRequested();
+            throw new InvalidDataException(L.T("局域网传输中断。请让发送端重新生成分享链接后重试。"), error);
+        }
     }
 }
