@@ -53,16 +53,39 @@ try
     var time = new ProbeClock();
     var preferences = new WindowsUpdatePreference(settings,time);
     Require(preferences.Enabled && preferences.CanProbeAutomatically,"absent settings defaults to enabled");
-    preferences.RecordProbe();
+    Require(preferences.ReserveProbe(manual:false),"first automatic probe is reserved");
     Require(!preferences.CanProbeAutomatically,"activation cannot duplicate prior probe");
+    Require(!new WindowsUpdatePreference(settings,time).CanProbeAutomatically,"restart cannot duplicate prior probe");
     time.Now = TimeSpan.FromHours(12).Ticks - 1;
     Require(!preferences.CanProbeAutomatically,"interval before boundary");
+    Require(!new WindowsUpdatePreference(settings,time).CanProbeAutomatically,"persisted interval before boundary");
     time.Now++;
     Require(preferences.CanProbeAutomatically,"restoration enabled exactly when due");
+    Require(new WindowsUpdatePreference(settings,time).CanProbeAutomatically,"persisted interval expires at boundary");
     preferences.SetEnabled(false);
     Require(!preferences.CanProbeAutomatically && !new WindowsUpdatePreference(settings,time).Enabled,"opt-out survives restart");
+    Require(preferences.ReserveProbe(manual:true),"manual check works with automatic checks disabled");
     preferences.SetEnabled(true);
-    Require(new WindowsUpdatePreference(settings,time).Enabled,"opt-in survives restart");
+    var relaunched = new WindowsUpdatePreference(settings,time);
+    Require(relaunched.Enabled && !relaunched.CanProbeAutomatically,"opt-in survives restart with manual check cooldown");
+    time.WallOffset = -TimeSpan.FromDays(1).Ticks;
+    Require(!preferences.CanProbeAutomatically,"in-process cooldown uses the monotonic clock");
+    var correctedClock = new WindowsUpdatePreference(settings,time);
+    Require(!correctedClock.ReserveProbe(manual:false),"backwards clock change resets cooldown without a request");
+    Require(!new WindowsUpdatePreference(settings,time).CanProbeAutomatically,"corrected timestamp survives restart");
+
+    var stamp = settings + ".last-probe";
+    File.WriteAllText(stamp,"corrupt");
+    var damaged = new WindowsUpdatePreference(settings,time);
+    Require(!damaged.ReserveProbe(manual:false),"invalid timestamp does not allow a background request");
+    Require(damaged.ReserveProbe(manual:true),"manual check repairs the timestamp");
+    Require(!new WindowsUpdatePreference(settings,time).CanProbeAutomatically,"repaired timestamp prevents duplicate check");
+
+    var blockedSettings = Path.Combine(dir.FullName,"unwritable-probe");
+    var blocked = new WindowsUpdatePreference(blockedSettings,time);
+    Directory.CreateDirectory(blockedSettings + ".last-probe");
+    Require(!blocked.ReserveProbe(manual:false),"failed durable write does not allow a background request");
+    Require(blocked.ReserveProbe(manual:true),"manual check works even when saving its timestamp fails");
     File.WriteAllText(settings,"unexpected");
     Require(!new WindowsUpdatePreference(settings,time).Enabled,"invalid setting does not enable network");
     var progress = new InlineProgress();
@@ -171,8 +194,10 @@ sealed class Redirects(string[] destinations,byte[] data) : HttpMessageHandler
 sealed class ProbeClock : TimeProvider
 {
     public long Now;
+    public long WallOffset;
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public override long GetTimestamp() => Now;
+    public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(Now + WallOffset);
 }
 sealed class InlineProgress : IProgress<int>
 {
