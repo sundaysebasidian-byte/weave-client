@@ -2,9 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.webkit.WebView
 import androidx.core.net.toUri
@@ -203,12 +200,10 @@ internal fun NetworkPrivacyCenterDialog(
                 }
             },
             confirmButton = { TextButton(onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                try {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Weave diagnostics", snapshot))
-                    summaryCopied = true
+                summaryCopied = copySensitiveText(context, "Weave diagnostics", snapshot, expireAfterCopy = false)
+                if (summaryCopied) {
                     summaryPreview = null
-                } catch (error: Exception) {
+                } else {
                     android.widget.Toast.makeText(context, l("无法写入剪贴板，请重试"), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }) { Text(l("复制")) } },

@@ -1,9 +1,6 @@
 package io.weave.client.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -254,13 +251,11 @@ internal fun RecoveryCenterDialog(
                 WeaveToolSection {
                     androidx.compose.material3.OutlinedButton(
                         onClick = {
-                            copyStatus = if (runCatching {
-                                val summary = io.weave.client.data.SupportDiagnostics.build(
-                                    BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
-                                )
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Weave diagnostics", summary))
-                            }.isSuccess) "诊断摘要已复制" else "无法访问剪贴板"
+                            val summary = io.weave.client.data.SupportDiagnostics.build(
+                                BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
+                            )
+                            val copied = copySensitiveText(context, "Weave diagnostics", summary, expireAfterCopy = false)
+                            copyStatus = if (copied) "诊断摘要已复制" else "无法访问剪贴板"
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
                     ) { Text("复制诊断摘要", textAlign = TextAlign.Center) }
