@@ -84,6 +84,46 @@ parts+=ev(tr(...labels[s.diagTab]),ready?values[s.diagTab]:tr("Not tested","未�
 return parts
 }
 const simple={connections:["Active connections","活跃连接"],logs:["Core log","核心日志"],recovery:["Recovery center","恢复中心"],about:["About","关于"]};
+const detailViews={home:["connections","logs","recovery"],settings:["recovery","about"]};
+let returningToParent=false;
+
+function routeFragment(view,detail){
+ if(detail)return `#${view}/${detail}`;
+ return view==="home"?"":`#${view}`;
+}
+function writeRoute(view,detail,replace=false){
+ const url=location.pathname+location.search+routeFragment(view,detail);
+ if(replace)history.replaceState(null,"",url);
+ else {
+  // Only a detail opened here has a known parent entry to return to.
+  const parent=detail&&!s.detail&&s.view===view?view:null;
+  history.pushState({weaveDemoParent:parent},"",url);
+ }
+}
+function showRoute(view,detail,focus=true){
+ shut();
+ if(view!==s.view)s.settingsQuery="";
+ s.view=view;
+ s.detail=detail;
+ if(detail)s.diagTab="overview";
+ render(focus);
+}
+function navigateTo(view,detail=null,replace=false){
+ if(view!==s.view||detail!==s.detail)writeRoute(view,detail,replace);
+ showRoute(view,detail);
+}
+function restoreRoute(initial=false){
+ returningToParent=false;
+ let [view,detail,extra]=location.hash.slice(1).split("/");
+ if(!nav.some(([id])=>id===view)||extra!==undefined||(detail!==undefined&&!detailViews[view]?.includes(detail))){
+  view="home";
+  detail=null;
+ }
+ detail??=null;
+ if(location.hash!==routeFragment(view,detail))writeRoute(view,detail,true);
+ if(initial||view!==s.view||detail!==s.detail)showRoute(view,detail,!initial);
+}
+
 function details(){
 let words=simple[s.detail], on=s.connection==="on", title=tr(...words), body="";
 if(s.detail==="connections")body=ev(tr("Demo connection","示例连接"),on?exitText():tr("Not connected","尚未连接"));
@@ -174,14 +214,14 @@ function stopIfExitMissing(){
  s.events.unshift(["Demo connection stopped · no exit selected","示例连接已停止 · 尚未选择出口"]);
 }
 function setMode(k){s.mode=k;stopIfExitMissing();shut();render()}
-function openDetail(k){shut();s.detail=k;s.diagTab="overview";render(true)}
 function connected(){clearTimeout(connectionTimer);s.connection="pending";render();connectionTimer=setTimeout(()=>{s.connection="on";s.events.unshift(["Demo connection established","示例连接已建立"]);render()},610)}
 function sampleAdded(exit){s.imported=true;if(exit){pickPane="subs";renderSheet();return}shut();render();bubble(tr("Example subscription added","已添加示例订阅"))}
 function runAction(raw,el){
+if(returningToParent)return;
 let [k,v,w]=raw.split(":");
 switch(k){
-case "nav":shut();s.view=v;s.detail=null;s.settingsQuery="";render(true);break;
-case "reset":clearTimeout(connectionTimer);clearTimeout(diagnosticTimer);clearTimeout(noticeTimer);shut();pickPane="subs";let lang=s.lang,langChoice=s.langChoice;s=defaults();s.lang=lang;s.langChoice=langChoice;render(true);bubble(tr("Demo reset","体验已重置"));break;
+case "nav":s.settingsQuery="";navigateTo(v);break;
+case "reset":clearTimeout(connectionTimer);clearTimeout(diagnosticTimer);clearTimeout(noticeTimer);shut();pickPane="subs";let lang=s.lang,langChoice=s.langChoice;s=defaults();s.lang=lang;s.langChoice=langChoice;writeRoute(s.view,s.detail,true);render(true);bubble(tr("Demo reset","体验已重置"));break;
 case "close":
  if(modal==="summary"||modal?.startsWith("evidence:")){
   const opener=modal;
@@ -189,7 +229,12 @@ case "close":
   focusSheetAction(opener);
  }else shut();
  break;
-case "back":s.detail=null;render(true);break;
+case "back":
+ if(history.state?.weaveDemoParent===s.view){
+  returningToParent=true;
+  history.back();
+ }else navigateTo(s.view,null,true);
+ break;
 case "actions":case "exit":case "mode":case "import":case "manual":case "migrate":case "transfer":case "appearance":case "language":case "dns":case "ip":case "strategy":case "route-info":case "sub-detail":case "summary":case "always":case "exchange":case "sample-preview":case "evidence":showModal(raw,el);break;
 case "exit-pane":pickPane=v;renderSheet();sheet.querySelector('[data-action="'+raw+'"]').focus();break;
 case "sample":sampleAdded(false);break;
@@ -201,7 +246,7 @@ case "use-rules":setMode("rule");break;
 case "power":if(s.connection==="off"){if(missingExit())showModal("exit",el);else showModal("consent",el)}else{let on=s.connection==="on";clearTimeout(connectionTimer);s.connection="off";if(on)s.events.unshift(["Demo disconnected","示例连接已断开"]);render()}break;
 case "confirm-connect":shut();connected();break;
 case "diagnostics":s.diagTab="overview";showModal("diagnostics",el);break;
-case "connections":case "logs":case "recovery":case "about":openDetail(k);break;
+case "connections":case "logs":case "recovery":case "about":navigateTo(s.view,k);break;
 case "diag-tab":{const old=sheet.querySelector(".diag-tabs")?.scrollLeft??0;s.diagTab=v;renderSheet();const tabs=sheet.querySelector(".diag-tabs");tabs.scrollLeft=old;const active=tabs.querySelector('[aria-pressed="true"]');active?.focus({preventScroll:true});active?.scrollIntoView({block:"nearest",inline:"nearest"});break}
 case "check":if(s.diag==="running")break;s.diag="running";renderSheet();diagnosticTimer=setTimeout(()=>{s.diag="ready";if(s.record)s.links.unshift(["Wi-Fi · Validated (sample)","Wi-Fi · 已验证（示例）"]);if(modal==="diagnostics")renderSheet()},500);break;
 case "record":s.record=!s.record;if(!s.record)s.links=[];renderSheet();break;
@@ -219,7 +264,9 @@ case "save-rule":for(const g of Object.keys(s.rules))s.rules[g]=s.rules[g].filte
 D.addEventListener("click",e=>{const t=e.target.closest("[data-action]");if(t){runAction(t.dataset.action,t);return}if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)shut()}});
 sheet.addEventListener("cancel",e=>{e.preventDefault();shut()});
 D.addEventListener("input",e=>{if(e.target.id==="search-settings"){s.settingsQuery=e.target.value;settingsGroups()}});
-render();
+window.addEventListener("popstate",()=>restoreRoute());
+window.addEventListener("hashchange",()=>restoreRoute());
+restoreRoute(true);
 
 // Android uses a horizontal pager and a draggable bottom dock. Preserve native vertical scroll.
 let drag=null, muteClickUntil=0;
