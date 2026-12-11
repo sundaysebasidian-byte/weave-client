@@ -186,6 +186,12 @@ quality_cases=(
   io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
+  io.weave.client.ui.update.NextReleaseFeedTest#matchesOnlyTheUploadedNextArm64Apk
+  io.weave.client.ui.update.NextReleaseFeedTest#skipsIncompleteUnrelatedAssets
+  io.weave.client.ui.update.NextReleaseFeedTest#ignoresObsoleteReleasesAndKeepsSameVersionBuilds
+  io.weave.client.ui.update.NextReleaseFeedTest#findsHighestSemverAcrossPagesWithIncompleteOrUnrelatedReleases
+  io.weave.client.ui.update.NextReleaseFeedTest#refusesToReportCurrentOrOfferAnUpdateFromATruncatedFeed
+  io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
   io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings
   io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
