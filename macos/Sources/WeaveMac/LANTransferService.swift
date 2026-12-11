@@ -151,87 +151,101 @@ private final class ListenerStartState: @unchecked Sendable {
 }
 
 enum LANTransferClient {
-    static func fetch(_ link: TransferLink) async throws -> Data {
+    static func fetch(_ link: TransferLink, timeout: DispatchTimeInterval = .seconds(90)) async throws -> Data {
         guard let port = NWEndpoint.Port(rawValue: link.port) else {
             throw WeaveMacError.message("传输端口无效")
         }
         let connection = NWConnection(host: NWEndpoint.Host(link.host), port: port, using: .tcp)
-        return try await withCheckedThrowingContinuation { continuation in
-            let state = FetchState(continuation: continuation)
-            connection.stateUpdateHandler = { connectionState in
-                switch connectionState {
-                case .ready:
-                    let request = Data(
-                        "GET /v1/\(link.token) HTTP/1.1\r\nHost: \(link.host)\r\nConnection: close\r\n\r\n".utf8
-                    )
-                    connection.send(content: request, completion: .contentProcessed { error in
-                        if let error { state.fail(error); connection.cancel(); return }
-                        receive(connection, state: state)
-                    })
-                case let .failed(error):
-                    state.fail(error)
-                default:
-                    break
-                }
-            }
-            connection.start(queue: DispatchQueue(label: "io.weave.lan.import"))
-        }
-    }
-
-    private static func receive(_ connection: NWConnection, state: FetchState) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
-            data, _, complete, error in
-            if let data {
-                guard state.append(data) else {
-                    state.fail(WeaveMacError.message("传输内容超过限制"))
-                    connection.cancel()
-                    return
-                }
-            }
-            if let error {
-                state.fail(error)
-                connection.cancel()
-            } else if complete {
-                state.finish()
-                connection.cancel()
-            } else {
-                receive(connection, state: state)
-            }
-        }
+        let request = Data("GET /v1/\(link.token) HTTP/1.1\r\nHost: \(link.host)\r\nConnection: close\r\n\r\n".utf8)
+        return try await LANTransferFetch(connection: connection).run(request: request, timeout: timeout)
     }
 }
 
-private final class FetchState: @unchecked Sendable {
-    private let lock = NSLock()
+/// Network callbacks, cancellation and the deadline all complete on the connection's queue.
+private final class LANTransferFetch: @unchecked Sendable {
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "io.weave.lan.import")
     private var data = Data()
     private var continuation: CheckedContinuation<Data, Error>?
+    private var deadline: DispatchWorkItem?
+    private var cancelled = false
 
-    init(continuation: CheckedContinuation<Data, Error>) {
-        self.continuation = continuation
+    init(connection: NWConnection) {
+        self.connection = connection
     }
 
-    func append(_ bytes: Data) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard data.count + bytes.count <= TransferLimits.maxCiphertextBytes + 4_096 else {
-            return false
+    func run(request: Data, timeout: DispatchTimeInterval) async throws -> Data {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async { self.start(request: request, timeout: timeout, continuation: continuation) }
+            }
+        } onCancel: {
+            queue.async {
+                self.cancelled = true
+                self.complete(.failure(CancellationError()))
+            }
         }
-        data.append(bytes)
-        return true
     }
 
-    func finish() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let continuation else { return }
-        self.continuation = nil
+    private func start(request: Data, timeout: DispatchTimeInterval, continuation: CheckedContinuation<Data, Error>) {
+        guard !cancelled else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        self.continuation = continuation
+        let deadline = DispatchWorkItem { [weak self] in
+            self?.complete(.failure(WeaveMacError.message("局域网导入超时，请确认发送端仍在分享后重试")))
+        }
+        self.deadline = deadline
+        queue.asyncAfter(deadline: .now() + timeout, execute: deadline)
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self, self.continuation != nil else { return }
+            switch state {
+            case .ready:
+                self.connection.send(content: request, completion: .contentProcessed { [weak self] error in
+                    guard let self, self.continuation != nil else { return }
+                    if let error { self.complete(.failure(error)) }
+                    else { self.receive() }
+                })
+            case let .failed(error):
+                self.complete(.failure(error))
+            case .cancelled:
+                self.complete(.failure(CancellationError()))
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
+            [weak self] bytes, _, isComplete, error in
+            guard let self, self.continuation != nil else { return }
+            if let error {
+                self.complete(.failure(error))
+                return
+            }
+            if let bytes {
+                guard self.data.count + bytes.count <= TransferLimits.maxCiphertextBytes + 4_096 else {
+                    self.complete(.failure(WeaveMacError.message("传输内容超过限制")))
+                    return
+                }
+                self.data.append(bytes)
+            }
+            if isComplete { self.finishResponse() }
+            else { self.receive() }
+        }
+    }
+
+    private func finishResponse() {
         guard
             let separator = data.range(of: Data("\r\n\r\n".utf8)),
             let statusEnd = data.range(of: Data("\r\n".utf8)),
             let status = String(data: data[..<statusEnd.lowerBound], encoding: .utf8),
             status.hasPrefix("HTTP/1.1 200 ")
         else {
-            continuation.resume(throwing: WeaveMacError.message("发送设备拒绝了传输或链接已失效"))
+            complete(.failure(WeaveMacError.message("发送设备拒绝了传输或链接已失效")))
             return
         }
         let header = String(data: data[..<separator.lowerBound], encoding: .utf8) ?? ""
@@ -249,19 +263,21 @@ private final class FetchState: @unchecked Sendable {
               declared <= TransferLimits.maxCiphertextBytes,
               data.count - separator.upperBound == declared
         else {
-            continuation.resume(throwing: WeaveMacError.message("发送设备返回了无效传输响应"))
+            complete(.failure(WeaveMacError.message("发送设备返回了无效传输响应")))
             return
         }
         let body = data[separator.upperBound...]
-        continuation.resume(returning: Data(body))
+        complete(.success(Data(body)))
     }
 
-    func fail(_ error: Error) {
-        lock.lock()
-        defer { lock.unlock() }
+    private func complete(_ result: Result<Data, Error>) {
         guard let continuation else { return }
         self.continuation = nil
-        continuation.resume(throwing: error)
+        deadline?.cancel()
+        deadline = nil
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        continuation.resume(with: result)
     }
 }
 
