@@ -230,7 +230,14 @@ internal fun NextUpdateUi(
             ) { Text("检查更新") }
         },
         dismissButton = {
-            TextButton(enabled = !blocked, onClick = ::dismiss) { Text("关闭") }
+            if (controller.canCancel) {
+                TextButton(
+                    modifier = Modifier.testTag("app-update-cancel"),
+                    onClick = controller::cancelCheckOrDownload,
+                ) { Text("取消") }
+            } else {
+                TextButton(enabled = !blocked, onClick = ::dismiss) { Text("关闭") }
+            }
         },
     )
 }

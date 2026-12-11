@@ -202,6 +202,7 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
   io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates
+  io.weave.client.ui.NextUpdateUiTest#cancellingDownloadPreventsHandoffAndAllowsRetry
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
   io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult
   io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult

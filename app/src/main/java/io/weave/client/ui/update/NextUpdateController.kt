@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import io.weave.client.BuildConfig
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,7 @@ internal class NextUpdateController(
     private var installedBuild = 0
     private var operation: Job? = null
     private var automaticInFlight = false
+    private var cancelRequested by mutableStateOf(false)
     private var temp: File? = null
     var ready by mutableStateOf(false); private set
     var eligible by mutableStateOf(false); private set
@@ -54,6 +56,9 @@ internal class NextUpdateController(
     var status by mutableStateOf<String?>(null); private set
     var release by mutableStateOf<NextRelease?>(null); private set
     var notice by mutableStateOf<NextRelease?>(null); private set
+
+    val canCancel: Boolean
+        get() = busy && !cancelRequested && (status == "CHECKING" || status == "DOWNLOADING")
 
     fun foreground() {
         if (busy || staged || (ready && (!eligible || !enabled))) return
@@ -100,6 +105,13 @@ internal class NextUpdateController(
     fun manual() {
         if (!ready || !eligible || busy || verifiedAction != null || installSessionId != null) return
         runOperation { check(manual = true) }
+    }
+
+    fun cancelCheckOrDownload() {
+        val running = operation ?: return
+        if (!canCancel || !running.isActive) return
+        cancelRequested = true
+        running.cancel()
     }
 
     private suspend fun check(manual: Boolean) {
@@ -162,9 +174,13 @@ internal class NextUpdateController(
             status = "DOWNLOADING"
             try {
                 temp = downloadApk(context, candidate)
+                currentCoroutineContext().ensureActive()
                 staged = true
                 status = "VERIFIED"
                 verifiedAction = action
+            } catch (cancelled: CancellationException) {
+                clearTemp()
+                throw cancelled
             } catch (_: IOException) { status = "VERIFY_FAILED" }
               catch (_: SecurityException) { status = "VERIFY_FAILED" }
         }
@@ -287,7 +303,24 @@ internal class NextUpdateController(
     private fun runOperation(block: suspend () -> Unit) {
         busy = true
         operation = scope.launch {
-            try { block() } finally { automaticInFlight = false; busy = false }
+            try {
+                block()
+            } finally {
+                if (cancelRequested) {
+                    status = when {
+                        staged && temp?.isFile != true -> {
+                            clearTemp()
+                            "RETRY_DOWNLOAD"
+                        }
+                        staged -> "VERIFIED"
+                        release != null -> "AVAILABLE"
+                        else -> null
+                    }
+                    cancelRequested = false
+                }
+                automaticInFlight = false
+                busy = false
+            }
         }
     }
 
