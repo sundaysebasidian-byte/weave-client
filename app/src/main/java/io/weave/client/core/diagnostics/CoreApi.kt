@@ -32,18 +32,20 @@ data class CoreConnection(
     val uploadBytes: Long,
     val downloadBytes: Long,
     val startedAt: String,
-    val hasMeasuredCounters: Boolean = false,
+    val hasMeasuredUpload: Boolean = false,
+    val hasMeasuredDownload: Boolean = false,
     val observedTerminal: String? = null,
     val observedRule: String = "",
 ) {
+    val hasMeasuredCounters: Boolean get() = hasMeasuredUpload && hasMeasuredDownload
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
 
 @Immutable
 data class CoreConnectionsSnapshot(
     val connections: List<CoreConnection>,
-    val uploadTotal: Long,
-    val downloadTotal: Long,
+    val uploadTotal: Long?,
+    val downloadTotal: Long?,
     val uninspected: Int = 0,
 )
 
@@ -388,13 +390,14 @@ class CoreApi(private val context: Context) {
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
                     startedAt = value.text("start").take(40),
-                    hasMeasuredCounters = isNonNegativeLong(value.opt("upload")) && isNonNegativeLong(value.opt("download")),
+                    hasMeasuredUpload = isNonNegativeLong(value.opt("upload")),
+                    hasMeasuredDownload = isNonNegativeLong(value.opt("download")),
                     observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
                     observedRule = rule.take(40),
                 )
             }
-            return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
-                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
+            return CoreConnectionsSnapshot(connections, measuredTotal(json.opt("uploadTotal")),
+                measuredTotal(json.opt("downloadTotal")), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
         }
 
         /** Same as [ID] matching the whole id, without running a regex for every row of every poll. */
@@ -405,6 +408,9 @@ class CoreApi(private val context: Context) {
             }
             return true
         }
+
+        private fun measuredTotal(value: Any?): Long? =
+            if (isNonNegativeLong(value)) (value as Number).toLong() else null
 
         private fun isNonNegativeLong(value: Any?): Boolean = when (value) {
             is Int -> value >= 0

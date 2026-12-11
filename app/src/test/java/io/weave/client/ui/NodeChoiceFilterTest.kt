@@ -13,6 +13,14 @@ class NodeChoiceFilterTest {
         ProxyNode("id2", "Last", "", "a", "http", null),
     )
 
+    @Test fun protocolSearchMatchesWhatMainExitPickerShowsAndKeepsReservedHopsHidden() {
+        val mixed = nodes.mapIndexed { index, row -> row.copy(protocol = if (index < 2) "WireGuard" else "SOCKS5") }
+        assertEquals(listOf(mixed[1]), filterNodeChoices(mixed, " WireGUARD ", listOf(NodeRef("a", "id"))))
+        assertEquals(listOf(mixed[2]), filterNodeChoices(mixed, "socks5"))
+        assertEquals(mapOf("a" to listOf(mixed[0]), "b" to listOf(mixed[1])),
+            groupMatchingCustomGroupNodes(mixed, "wireGUARD"))
+    }
+
     @Test fun unfilteredPickerReusesTheCatalog() {
         assertSame(nodes, filterNodeChoices(nodes, "  "))
     }

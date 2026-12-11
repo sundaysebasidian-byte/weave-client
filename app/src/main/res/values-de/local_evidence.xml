@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">Ein Fehler wurde erfasst. Ob das Netzwerk die Ursache war, ist unbekannt. Bei Bedarf kannst du die lokale Zusammenfassung kopieren.</string>
     <string name="local_recovery_past">Ein früherer Start war erfolgreich. Den aktuellen Status siehst du auf der Startseite.</string>
     <string name="local_recovery_empty">Es wurde kein erfolgreicher Start erfasst.</string>
+    <string name="connections_partial_empty">Diese Verbindungsstichprobe enthält keine anzeigbaren Einträge.</string>
+    <string name="connections_partial_no_match">Keine Treffer in den erfassten Verbindungen.</string>
 </resources>

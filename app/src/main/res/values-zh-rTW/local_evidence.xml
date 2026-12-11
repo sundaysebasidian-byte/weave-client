@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">已記錄一次失敗，但無法判斷網路原因。需要時可複製本機摘要。</string>
     <string name="local_recovery_past">先前曾成功啟動。請到首頁查看目前狀態。</string>
     <string name="local_recovery_empty">沒有啟動成功的記錄。</string>
+    <string name="connections_partial_empty">此次取樣沒有可顯示的連線。</string>
+    <string name="connections_partial_no_match">本次取樣的連線中沒有相符項目。</string>
 </resources>

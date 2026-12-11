@@ -151,6 +151,32 @@ class SubscriptionFocusedReadIntegrationTest {
         assertEquals(listOf(remote.id, "${remote.id}:payload"), decryptions)
     }
 
+    @Test fun fullBackupChecksEveryNodeIndexBeforeOpeningPayloadsAndKeepsExportOrder() = isolated { context ->
+        val delegate = AndroidKeystoreSecretBox()
+        val reads = mutableListOf<String>()
+        val box = object : SecretBox by delegate {
+            override fun decrypt(envelope: String, associatedData: ByteArray): ByteArray {
+                reads += associatedData.toString(Charsets.UTF_8)
+                return delegate.decrypt(envelope, associatedData)
+            }
+        }
+        val store = SubscriptionSecretStore(context, box)
+        val last = store.save("Zulu", source, payload, parsed)
+        val first = store.save("alpha", source, payload, parsed)
+        reads.clear()
+        val exported = store.exportAllForBackup()
+        assertEquals(listOf(first.id, last.id), exported.map { it.id })
+        assertTrue(exported.all { it.source == source && it.payload == payload })
+        assertEquals(setOf("${first.id}:nodes", "${last.id}:nodes"), reads.take(2).toSet())
+        assertEquals(listOf(first.id, "${first.id}:payload", last.id, "${last.id}:payload"), reads.drop(2))
+
+        assertTrue(context.crossProcessPreferences("encrypted_subscriptions_v1").edit()
+            .putString("subscription.${last.id}.node_metadata_encrypted", "invalid fixture").commit())
+        reads.clear()
+        assertThrows(IllegalStateException::class.java) { store.exportAllForBackup() }
+        assertTrue(reads.isNotEmpty() && reads.all { it.endsWith(":nodes") })
+    }
+
     @Test fun focusedReadSkipsMalformedUnrelatedTypeButNotCorruptionOnSelectedRow() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val valid = store.save("Valid", source, payload, parsed)

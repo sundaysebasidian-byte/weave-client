@@ -1,6 +1,9 @@
 package io.weave.client.subscription;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
+import java.util.Arrays;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -10,6 +13,32 @@ import java.nio.charset.StandardCharsets;
 final class LocalSubscriptionBuffer extends ByteArrayOutputStream {
     LocalSubscriptionBuffer(int initialBytes) {
         super(initialBytes);
+    }
+
+    /** Read directly into the owned buffer. Only grow after an actual next byte, never past limit.
+     * Null means an excess byte was present. The caller retains ownership of the stream. */
+    static LocalSubscriptionBuffer readBounded(InputStream input, int limit, Runnable checkActive) throws IOException {
+        LocalSubscriptionBuffer output = new LocalSubscriptionBuffer(Math.min(4096, limit));
+        while (true) {
+            checkActive.run();
+            if (output.count < output.buf.length) {
+                int n = input.read(output.buf, output.count, Math.min(8192, output.buf.length - output.count));
+                if (n < 0) return output;
+                if (n > 0) {
+                    output.count += n;
+                    continue;
+                }
+                checkActive.run();
+            }
+            int next = input.read();
+            if (next < 0) return output;
+            if (output.count == limit) return null;
+            if (output.count == output.buf.length) {
+                int additional = Math.min(limit - output.count, Math.max(output.count, 32 * 1024 - output.count));
+                output.buf = Arrays.copyOf(output.buf, output.count + additional);
+            }
+            output.buf[output.count++] = (byte) next;
+        }
     }
 
     synchronized String decodeUtf8() throws CharacterCodingException {

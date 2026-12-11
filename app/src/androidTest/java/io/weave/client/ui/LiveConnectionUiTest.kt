@@ -3,6 +3,11 @@ package io.weave.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.R
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -53,6 +58,53 @@ class LiveConnectionUiTest {
             revision.value = 2
         }
         compose.onNodeWithText("new.fixture:443").assertIsDisplayed()
+    }
+
+    @Test fun connectionScreenFiltersRealVisibleHopAndDistinguishesUnknownBytesFromMeasuredZero() {
+        val a = CoreConnection("a", -1, "Fixture", "tcp", "alpha.invalid", "Match", listOf("relay-east"), 0, 0, "")
+        val b = a.copy(id = "b", network = "udp", destination = "beta.invalid", chain = listOf("relay-west"),
+            hasMeasuredUpload = true, hasMeasuredDownload = true)
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme { ConnectionsScreen({}, { CoreConnectionsSnapshot(listOf(a, b), 0, 0) }, { false }, { false }) }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement(" EAST ")
+        compose.onNodeWithText("alpha.invalid").assertIsDisplayed()
+        compose.onNodeWithText(ConnectionTrafficLabel.format("—", "—")).assertIsDisplayed()
+        compose.onNodeWithText("beta.invalid").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextReplacement("UDP")
+        compose.onNodeWithText("beta.invalid").assertIsDisplayed()
+        compose.onNodeWithText(ConnectionTrafficLabel.format("0 B", "0 B")).assertIsDisplayed()
+        compose.onNodeWithText("alpha.invalid").assertDoesNotExist()
+    }
+
+    @Test fun partialCountersAndSampledSearchStayTruthfulAndClearable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val row = CoreConnection("id", -1, "Fixture", "tcp", "one.invalid", "", emptyList(), 0, 0, "",
+            hasMeasuredDownload = true)
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme { ConnectionsScreen({}, { CoreConnectionsSnapshot(listOf(row), 0, 0, 50) }, { false }, { false }) }
+            }
+        }
+        compose.onNodeWithText(ConnectionTrafficLabel.format("—", "0 B")).assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextReplacement("outside-sample.invalid")
+        compose.onNodeWithText(context.getString(R.string.connections_partial_no_match)).assertIsDisplayed()
+        compose.onNodeWithText("清除").performClick()
+        compose.onNodeWithText("one.invalid").assertIsDisplayed()
+    }
+
+    @Test fun sampleWithUninspectedRowsDoesNotClaimThatNoActiveConnectionsExist() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme { ConnectionsScreen({}, { CoreConnectionsSnapshot(emptyList(), 0, 0, 23) }, { false }, { false }) }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.connections_partial_empty)).assertIsDisplayed()
+        compose.onNodeWithText("当前没有活动连接").assertDoesNotExist()
+        compose.onNodeWithContentDescription("断开全部").assertIsNotEnabled()
     }
 
     @Test fun pauseRetainsRowsAndBulkCloseRequiresConfirmation() {

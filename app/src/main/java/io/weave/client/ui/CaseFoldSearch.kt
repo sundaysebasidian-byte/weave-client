@@ -12,10 +12,14 @@ package io.weave.client.ui
  * characters by code point.
  */
 internal class CaseFoldNeedle(val term: String) {
+    // A character with case cannot fold to an ASCII digit, space, or punctuation. For
+    // numeric node IDs / endpoints, platform literal search needs no case table at all.
+    private val literal = term.all { it.code in 32..126 && it !in 'a'..'z' && it !in 'A'..'Z' }
     private val folded: CharArray? =
-        if (term.any(Char::isSurrogate)) null else CharArray(term.length) { FOLD[term[it].code] }
+        if (literal || term.any(Char::isSurrogate)) null else CharArray(term.length) { FOLD[term[it].code] }
 
     fun foundIn(haystack: String): Boolean {
+        if (literal) return haystack.contains(term)
         val needle = folded ?: return haystack.contains(term, ignoreCase = true)
         val size = needle.size
         if (size == 0) return true

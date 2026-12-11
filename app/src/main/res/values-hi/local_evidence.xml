@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">एक विफलता दर्ज हुई, लेकिन नेटवर्क से जुड़ा उसका कारण पता नहीं है। ज़रूरत हो तो स्थानीय सारांश कॉपी करें।</string>
     <string name="local_recovery_past">इससे पहले एक बार सेवा सफलतापूर्वक शुरू हुई थी। मौजूदा स्थिति होम स्क्रीन पर देखें।</string>
     <string name="local_recovery_empty">सफल स्टार्टअप का कोई रिकॉर्ड नहीं है।</string>
+    <string name="connections_partial_empty">कनेक्शन के इस नमूने में दिखाने योग्य कोई प्रविष्टि नहीं है।</string>
+    <string name="connections_partial_no_match">नमूने में शामिल कनेक्शन में कोई मेल नहीं मिला।</string>
 </resources>

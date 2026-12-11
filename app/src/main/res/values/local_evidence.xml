@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">The last recorded connection failure has no known cause. You can copy the local summary.</string>
     <string name="local_recovery_past">A previous start succeeded. Check Home for current status.</string>
     <string name="local_recovery_empty">No successful startup has been recorded.</string>
+    <string name="connections_partial_empty">No displayable rows in this connection sample.</string>
+    <string name="connections_partial_no_match">No matches in the sampled connections.</string>
 </resources>

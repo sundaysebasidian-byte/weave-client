@@ -17,7 +17,7 @@ internal fun filterNodeChoices(
     val folded = CaseFoldNeedle(needle)
     return nodes.filterIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        (needle.isEmpty() || folded.foundIn(node.name)) &&
+        (needle.isEmpty() || folded.foundIn(node.name) || folded.foundIn(node.protocol)) &&
             if (byProvider == null) reserved.none { it.subscriptionId == node.subscriptionId && it.nodeId == node.id }
             else byProvider[node.subscriptionId]?.contains(node.id) != true
     }

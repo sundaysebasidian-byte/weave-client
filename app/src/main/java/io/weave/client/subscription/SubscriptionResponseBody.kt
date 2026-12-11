@@ -19,19 +19,8 @@ internal object SubscriptionResponseBody {
             else -> throw SubscriptionImportException("订阅压缩格式不受支持")
         }
         val content = decoded.use { stream ->
-            val output = LocalSubscriptionBuffer(minOf(maxBytes, 32 * 1024))
-            val buffer = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val length = stream.read(buffer)
-                if (length < 0) break
-                if (length > maxBytes - total) {
-                    throw SubscriptionImportException("订阅内容超过 ${maxBytes / 1024} KiB 限制")
-                }
-                total += length
-                output.write(buffer, 0, length)
-            }
-            output
+            LocalSubscriptionBuffer.readBounded(stream, maxBytes) {}
+                ?: throw SubscriptionImportException("订阅内容超过 ${maxBytes / 1024} KiB 限制")
         }
         return try {
             content.decodeUtf8()

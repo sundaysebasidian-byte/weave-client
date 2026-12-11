@@ -106,7 +106,16 @@ object BackupCodec {
         }
     }
 
-    fun decrypt(data: ByteArray, passphrase: CharArray): Map<String, String> {
+    fun decrypt(data: ByteArray, passphrase: CharArray): Map<String, String> =
+        decryptEntries(data, passphrase, MAX_ENTRY_BYTES, { true }) { _, text -> text }
+
+    /** Authentication finishes first. Convert one entry at a time into a private result;
+     * never publish or mutate a store in [convert] before the entire archive returns. */
+    internal fun <T> decryptEntries(
+        data: ByteArray, passphrase: CharArray, entryByteLimit: Int,
+        accepts: (String) -> Boolean, convert: (String, String) -> T,
+    ): Map<String, T> {
+        require(entryByteLimit in 1..MAX_ENTRY_BYTES)
         if (data.size > MAX_BACKUP_BYTES) throw BackupException("备份文件过大")
         if (data.size <= HEADER_BYTES + 16) throw BackupException("这不是有效的 Weave 备份")
         val buffer = ByteBuffer.wrap(data)
@@ -126,32 +135,33 @@ object BackupCodec {
             throw BackupException("密码错误或备份已损坏")
         }
         return try {
-            decodeArchive(zip)
+            decodeArchive(zip, entryByteLimit, accepts, convert)
         } finally {
             zip.fill(0)
         }
     }
 
-    private fun decodeArchive(zip: ByteArray): Map<String, String> = try {
-        val entries = linkedMapOf<String, String>()
+    private fun <T> decodeArchive(zip: ByteArray, entryByteLimit: Int,
+        accepts: (String) -> Boolean, convert: (String, String) -> T): Map<String, T> = try {
+        val entries = linkedMapOf<String, T>()
         var total = 0
         ZipInputStream(ByteArrayInputStream(zip)).use { stream ->
             val chunk = ByteArray(8192)
             while (true) {
                 val entry = stream.nextEntry ?: break
-                if (entry.isDirectory || !ENTRY_NAME.matches(entry.name) || entry.name in entries || entries.size >= MAX_ENTRIES) {
+                if (entry.isDirectory || !ENTRY_NAME.matches(entry.name) || !accepts(entry.name) || entry.name in entries || entries.size >= MAX_ENTRIES) {
                     throw BackupException("备份内容格式无效")
                 }
-                if (entry.size > minOf(MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES - total)) throw BackupException("备份内容过大")
+                if (entry.size > minOf(entryByteLimit, MAX_EXPANDED_BYTES - total)) throw BackupException("备份内容过大")
                 val output = ArchiveTextOutput()
                 while (true) {
                     val read = stream.read(chunk)
                     if (read < 0) break
-                    if (read > MAX_ENTRY_BYTES - output.size() || read > MAX_EXPANDED_BYTES - total) throw BackupException("备份内容过大")
+                    if (read > entryByteLimit - output.size() || read > MAX_EXPANDED_BYTES - total) throw BackupException("备份内容过大")
                     output.write(chunk, 0, read)
                     total += read
                 }
-                entries[entry.name] = output.decodeUtf8()
+                entries[entry.name] = convert(entry.name, output.decodeUtf8())
             }
         }
         if (entries.isEmpty()) throw BackupException("备份内容格式无效")

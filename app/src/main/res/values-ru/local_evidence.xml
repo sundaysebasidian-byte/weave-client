@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">Зарегистрирован сбой, но его сетевая причина неизвестна. При необходимости скопируйте локальную сводку.</string>
     <string name="local_recovery_past">Один из предыдущих запусков был успешным. Текущее состояние указано на главном экране.</string>
     <string name="local_recovery_empty">Успешные запуски пока не зарегистрированы.</string>
+    <string name="connections_partial_empty">В этой выборке подключений нет записей для отображения.</string>
+    <string name="connections_partial_no_match">В выборке подключений совпадений нет.</string>
 </resources>

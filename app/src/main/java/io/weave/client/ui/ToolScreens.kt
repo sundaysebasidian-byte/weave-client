@@ -119,6 +119,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @Composable
@@ -325,9 +326,9 @@ private fun ConnectedSessionScreen(
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var connections by remember { mutableStateOf<List<CoreConnection>>(emptyList()) }
-    var totals by remember { mutableStateOf(0L to 0L) }
+    var totals by remember { mutableStateOf<Pair<Long?, Long?>?>(null) }
     var error by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
+    var paused by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
@@ -427,8 +428,10 @@ private fun ConnectedSessionScreen(
     }
     val visible = filtered.orEmpty()
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
-        val count = connectionCountText(connections.size, uninspected, filtered?.size)
-        "↑ ${TrafficFormat.bytes(totals.first)} · ↓ ${TrafficFormat.bytes(totals.second)} · $count"
+        totals?.let { (upload, download) ->
+            val count = connectionCountText(connections.size, uninspected, filtered?.size)
+            "↑ ${upload?.let(TrafficFormat::bytes) ?: "—"} · ↓ ${download?.let(TrafficFormat::bytes) ?: "—"} · $count"
+        }
     }
     WeaveToolScreen(
         title = "实时连接",
@@ -440,7 +443,7 @@ private fun ConnectedSessionScreen(
             IconButton(onClick = { paused = !paused }) {
                 Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, localizedContentDescription(if (paused) "继续" else "暂停"))
             }
-            IconButton(onClick = { confirmCloseAll = true }, enabled = connections.isNotEmpty() && !closing) {
+            IconButton(onClick = { confirmCloseAll = true }, enabled = connections.isNotEmpty() && !error && !closing) {
                 Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("断开全部"))
             }
         },
@@ -504,11 +507,13 @@ private fun ConnectedSessionScreen(
                         )
                         filtered == null -> WeaveStateBlock(title = "正在读取内核连接…", loading = true)
                         connections.isNotEmpty() -> WeaveStateBlock(
-                            title = "没有匹配的连接",
+                            title = if (uninspected > 0) stringResource(R.string.connections_partial_no_match) else "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
                             actionLabel = "清除",
                             onAction = { query = "" },
                         )
+                        uninspected > 0 -> WeaveStateBlock(title = stringResource(R.string.connections_partial_empty), icon = Icons.Rounded.Info,
+                            actionLabel = "重试", onAction = ::refresh)
                         else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
                     }
                 }
@@ -517,7 +522,7 @@ private fun ConnectedSessionScreen(
                 ConnectionRow(
                     connection = connection,
                     appName = connectionAppLabel(connection, labels[connection.uid]),
-                    closeEnabled = !closing,
+                    closeEnabled = !closing && !error,
                     onClose = { closeConnections(connection.id) },
                 )
             }
@@ -528,7 +533,7 @@ private fun ConnectedSessionScreen(
             onDismissRequest = { confirmCloseAll = false },
             title = { Text("断开全部连接？") },
             text = { Text("活动连接会立即断开。") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { TextButton(enabled = !error && connections.isNotEmpty() && !closing, onClick = {
                 confirmCloseAll = false
                 closeConnections()
             }) { Text("断开全部") } },
@@ -699,9 +704,10 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
         translate = false,
     )
     Text(
-        remember(connection.uploadBytes, connection.downloadBytes) {
+        remember(connection.hasMeasuredUpload, connection.hasMeasuredDownload, connection.uploadBytes, connection.downloadBytes) {
             ConnectionTrafficLabel.format(
-                TrafficFormat.bytes(connection.uploadBytes), TrafficFormat.bytes(connection.downloadBytes),
+                if (connection.hasMeasuredUpload) TrafficFormat.bytes(connection.uploadBytes) else "—",
+                if (connection.hasMeasuredDownload) TrafficFormat.bytes(connection.downloadBytes) else "—",
             )
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -711,11 +717,12 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
     )
 }
 
+// Cache a failed lookup as blank; the row can still show the process supplied by the core.
 private fun appLabel(context: Context, uid: Int): String = runCatching {
     val manager = context.packageManager
-    val packageName = manager.getPackagesForUid(uid)?.firstOrNull() ?: return@runCatching "UID $uid"
+    val packageName = manager.getPackagesForUid(uid)?.singleOrNull() ?: return@runCatching ""
     manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
-}.getOrDefault("UID $uid")
+}.getOrDefault("")
 
 /**
  * Temporary core log viewer. Nothing is written to disk; copying always uses the redacted form.
@@ -740,11 +747,12 @@ internal fun LogsScreen(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var nextLineId by remember { mutableLongStateOf(0L) }
     var level by rememberSaveable { mutableStateOf("info") }
-    var copying by remember { mutableStateOf(false) }
+    var copyJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var followsTail by remember { mutableStateOf(true) }
-    var running by remember { mutableStateOf(true) }
+    var userPaused by rememberSaveable { mutableStateOf(false) }
     var redacted by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf(false) }
+    val running = !userPaused && !error
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
@@ -753,9 +761,8 @@ internal fun LogsScreen(
     val requestedEpoch = collectionEpoch
     val shouldCollect = running && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(collectionLevel, shouldCollect, requestedEpoch) {
-        val stillCurrent = { running && collectionEpoch == requestedEpoch }
+        val stillCurrent = { !userPaused && !error && collectionEpoch == requestedEpoch }
         if (!shouldCollect || !stillCurrent()) return@LaunchedEffect
-        error = false
         watchCoreLogCollection(
             collect = {
                 // The socket callback runs on IO. Keep the buffer bounded and apply rows on Main.
@@ -775,7 +782,7 @@ internal fun LogsScreen(
                 }
             },
             stillCurrent = stillCurrent,
-            onStopped = { error = true; running = false },
+            onStopped = { error = true },
         )
     }
     // Sequence keys keep repeated messages distinct when the bounded window rotates.
@@ -791,30 +798,39 @@ internal fun LogsScreen(
         onDismiss = onDismiss,
         secure = true,
         actions = {
-            IconButton(onClick = { collectionEpoch++; running = !running }) {
+            IconButton(onClick = {
+                collectionEpoch++
+                if (error) error = false else userPaused = !userPaused
+            }) {
                 Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
             }
             IconButton(onClick = {
+                if (copyJob != null) return@IconButton
                 val retained = lines.toList()
-                copying = true
-                scope.launch {
+                val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                     try {
                         val text = withContext(Dispatchers.Default) {
+                            val owner = coroutineContext
                             retained.joinToString("\n") { row ->
+                                owner.ensureActive()
                                 "[${row.line.level}] ${LogRedactor.redact(row.line.message)}"
                             }
                         }
                         val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
                         Toast.makeText(context, localizeWeaveText(status, language), Toast.LENGTH_SHORT).show()
                     } finally {
-                        copying = false
+                        if (copyJob === coroutineContext[kotlinx.coroutines.Job]) copyJob = null
                     }
                 }
-            }, enabled = lines.isNotEmpty() && !copying) {
+                copyJob = job
+                job.start()
+            }, enabled = lines.isNotEmpty() && copyJob == null) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
             IconButton(onClick = {
                 collectionEpoch++
+                copyJob?.cancel()
+                copyJob = null
                 lines.clear()
                 followsTail = true
             }, enabled = lines.isNotEmpty()) {
@@ -833,10 +849,12 @@ internal fun LogsScreen(
                     onClick = {
                         if (level != option) {
                             collectionEpoch++
+                            copyJob?.cancel()
+                            copyJob = null
                             lines.clear()
                             followsTail = true
                             level = option
-                            if (error) running = true
+                            error = false
                         }
                     },
                     label = { Text(option, translate = false) },
@@ -864,7 +882,7 @@ internal fun LogsScreen(
                 message = "无法读取内核日志；请确认 VPN 已连接。",
                 tone = WeaveStatusTone.CRITICAL,
                 actionLabel = "重试",
-                onAction = { collectionEpoch++; running = true },
+                onAction = { collectionEpoch++; error = false },
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         } else if (!running && lines.isNotEmpty()) {

@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">失敗が記録されていますが、ネットワーク上の原因は不明です。必要に応じて端末の診断概要をコピーできます。</string>
     <string name="local_recovery_past">以前は正常に起動しました。現在の状態はホーム画面で確認してください。</string>
     <string name="local_recovery_empty">正常な起動の記録はありません。</string>
+    <string name="connections_partial_empty">取得した接続の中に表示できる項目はありません。</string>
+    <string name="connections_partial_no_match">取得した接続の中に一致するものはありません。</string>
 </resources>

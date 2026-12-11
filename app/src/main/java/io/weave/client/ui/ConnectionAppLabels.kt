@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal fun connectionAppLabel(connection: CoreConnection, resolvedLabel: String?): String =
-    resolvedLabel ?: connection.process.ifBlank { uidLabel(connection.uid) }
+    resolvedLabel?.takeIf { it.isNotBlank() } ?: connection.process.ifBlank { uidLabel(connection.uid) }
 
 private fun uidLabel(uid: Int): String = "UID $uid"
 
@@ -28,7 +28,9 @@ internal fun filterConnectionRows(
     return connections.filterIndexed { index, connection ->
         if (index % 128 == 0) checkActive()
         if (folded.foundIn(connection.destination) || folded.foundIn(connection.rule)) return@filterIndexed true
-        val resolvedLabel = labels[connection.uid]
+        // Transport and every displayed hop are visible on the row, not just the rule.
+        if (folded.foundIn(connection.network) || connection.chain.any(folded::foundIn)) return@filterIndexed true
+        val resolvedLabel = labels[connection.uid]?.takeIf { it.isNotBlank() }
         if (resolvedLabel != null) {
             folded.foundIn(resolvedLabel) || folded.foundIn(connection.process)
         } else if (connection.process.isNotBlank()) {
