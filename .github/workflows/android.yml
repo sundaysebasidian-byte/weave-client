@@ -186,7 +186,7 @@ jobs:
           ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
       - name: Preserve device test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Android-storage-tests
           path: ${{ runner.temp }}/weave-storage-results/

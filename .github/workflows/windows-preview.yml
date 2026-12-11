@@ -23,7 +23,7 @@ jobs:
           ./windows/tests/Test-SetupBoundary.ps1
       - name: Preserve native installer boundary evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-setup-boundary-tests
           path: windows/artifacts/setup-boundary-tests/
@@ -57,7 +57,7 @@ jobs:
         run: ./windows/build.ps1 -Platform x64 -Configuration Release
       - name: Preserve core test diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-core-test-results
           path: windows/artifacts/test-results/
@@ -184,7 +184,7 @@ jobs:
         run: ./windows/tests/Test-DesktopInteraction.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/desktop-interaction
       - name: Preserve desktop interaction evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-desktop-interaction
           path: windows/artifacts/desktop-interaction/
@@ -205,7 +205,7 @@ jobs:
         run: ./windows/tests/Test-Service.ps1 -SyntheticDiagnostics
       - name: Preserve service acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-service-tests
           path: windows/artifacts/service-tests/
@@ -226,17 +226,17 @@ jobs:
         run: ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA
       - name: Preserve installer acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-installer-tests
           path: windows/artifacts/installer-tests/
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-v3-Setup-x64
           path: windows/artifacts/installer/*-Setup.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Weave-Windows-UI-preview
@@ -244,7 +244,7 @@ jobs:
             ${{ runner.temp }}/weave-desktop*.png
             ${{ runner.temp }}/weave-startup.txt
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Weave-Windows-x64-test
           path: windows/artifacts/x64/
