@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -33,7 +35,7 @@ internal class NextUpdateController(
     private val preferenceStore: () -> SharedPreferences = {
         context.getSharedPreferences("next_release_check", Context.MODE_PRIVATE)
     },
-    private val downloadApk: suspend (Context, NextRelease) -> File = NextApkTransfer::download,
+    private val downloadApk: suspend (Context, NextRelease, (Int) -> Unit) -> File = NextApkTransfer::download,
     private val installApk: suspend (Context, NextRelease, File) -> Int = NextApkTransfer::install,
     private val saveApk: suspend (Context, NextRelease, File, Uri) -> Unit = NextApkTransfer::save,
     private val fetchLatest: suspend (String, Int) -> Pair<Boolean, NextRelease?> = NextReleaseFeed::latest,
@@ -44,6 +46,8 @@ internal class NextUpdateController(
     private var automaticInFlight = false
     private var cancelRequested by mutableStateOf(false)
     private var temp: File? = null
+    private val downloadPercent = MutableStateFlow(0)
+    val downloadProgress = downloadPercent.asStateFlow()
     var ready by mutableStateOf(false); private set
     var eligible by mutableStateOf(false); private set
     var enabled by mutableStateOf(true); private set
@@ -171,9 +175,10 @@ internal class NextUpdateController(
             clearTemp()
         }
         runOperation {
+            downloadPercent.value = 0
             status = "DOWNLOADING"
             try {
-                temp = downloadApk(context, candidate)
+                temp = downloadApk(context, candidate) { downloadPercent.value = it }
                 currentCoroutineContext().ensureActive()
                 staged = true
                 status = "VERIFIED"
@@ -183,6 +188,7 @@ internal class NextUpdateController(
                 throw cancelled
             } catch (_: IOException) { status = "VERIFY_FAILED" }
               catch (_: SecurityException) { status = "VERIFY_FAILED" }
+            finally { downloadPercent.value = 0 }
         }
     }
 

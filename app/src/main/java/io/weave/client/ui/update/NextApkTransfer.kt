@@ -75,17 +75,22 @@ internal object NextApkTransfer {
         return signers?.singleOrNull()?.toByteArray()?.let { sha256().digest(it).lowerHex() }
     }
 
-    suspend fun download(context: Context, release: NextRelease): File {
+    suspend fun download(context: Context, release: NextRelease, onProgress: (Int) -> Unit): File {
         var scratch: File? = null
         try {
-            return withContext(Dispatchers.IO) { downloadArchive(context, release) { scratch = it } }
+            return withContext(Dispatchers.IO) { downloadArchive(context, release, onProgress) { scratch = it } }
         } catch (failure: Exception) {
             withContext(NonCancellable + Dispatchers.IO) { scratch?.delete() }
             throw failure
         }
     }
 
-    private suspend fun downloadArchive(context: Context, release: NextRelease, allocate: (File) -> Unit): File =
+    private suspend fun downloadArchive(
+        context: Context,
+        release: NextRelease,
+        onProgress: (Int) -> Unit,
+        allocate: (File) -> Unit,
+    ): File =
         coroutineScope {
             if (installedOfficialBuild(context)?.let { release.upgrades(BuildConfig.VERSION_NAME, it) } != true) {
                 throw NextApkFailure()
@@ -106,7 +111,7 @@ internal object NextApkTransfer {
                 val body = response.body
                 if (body.contentLength() >= 0 && body.contentLength() != release.size) throw NextApkFailure()
                 body.byteStream().use { input ->
-                    apk.outputStream().use { output -> copyAndVerify(input, output, release) }
+                    apk.outputStream().use { output -> copyAndVerify(input, output, release, onProgress) }
                 }
             }
             verifyArchive(context, release, apk)
@@ -202,10 +207,16 @@ internal object NextApkTransfer {
             }
         }
 
-    private suspend fun copyAndVerify(input: InputStream, output: OutputStream?, release: NextRelease) {
+    internal suspend fun copyAndVerify(
+        input: InputStream,
+        output: OutputStream?,
+        release: NextRelease,
+        onProgress: ((Int) -> Unit)? = null,
+    ) {
         val digest = sha256()
         val buffer = ByteArray(32 * 1024)
         var total = 0L
+        var reported = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             val count = input.read(buffer)
@@ -214,6 +225,13 @@ internal object NextApkTransfer {
             if (total > release.size || total > NextRelease.MAX_BYTES) throw NextApkFailure()
             digest.update(buffer, 0, count)
             output?.write(buffer, 0, count)
+            if (onProgress != null) {
+                val percent = (total * 100 / release.size).toInt()
+                if (percent > reported) {
+                    reported = percent
+                    onProgress(percent)
+                }
+            }
         }
         if (total != release.size || digest.digest().lowerHex() != release.digest) throw NextApkFailure()
     }
