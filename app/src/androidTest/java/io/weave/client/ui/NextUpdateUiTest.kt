@@ -33,8 +33,10 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import io.weave.client.ui.theme.WeaveTheme
 import io.weave.client.ui.update.NextUpdateController
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Rule
 import org.junit.Test
 
@@ -100,6 +102,7 @@ class NextUpdateUiTest {
         val apk = File.createTempFile("fixture-save-cancel-", ".apk", context.cacheDir)
         val release = fixtureNextRelease()
         val checks = AtomicInteger()
+        val cancelledChecks = AtomicInteger()
         val launches = AtomicInteger()
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -118,7 +121,17 @@ class NextUpdateUiTest {
                     NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
                         downloadApk = { _, _ -> apk },
                         saveApk = { _, _, _, _ -> error("Cancelled picker must not write an APK") },
-                    ) { _, _ -> true to if (checks.incrementAndGet() == 1) release else null }
+                    ) { _, _ ->
+                        when (checks.incrementAndGet()) {
+                            1 -> true to release
+                            2 -> try {
+                                awaitCancellation()
+                            } finally {
+                                cancelledChecks.incrementAndGet()
+                            }
+                            else -> true to null
+                        }
+                    }
                 }
                 val snackbar = remember { SnackbarHostState() }
                 androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
@@ -134,8 +147,85 @@ class NextUpdateUiTest {
             compose.waitUntil(8_000) { launches.get() == 1 }
             compose.onNodeWithTag("app-update-check").assertIsEnabled().performClick()
             compose.waitUntil(8_000) { checks.get() == 2 }
+            compose.onNodeWithTag("app-update-cancel").assertIsEnabled().performClick()
+            compose.waitUntil(8_000) {
+                cancelledChecks.get() == 1 &&
+                    compose.onAllNodesWithTag("app-update-install").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("app-update-install").assertIsDisplayed()
+            assertTrue(apk.isFile)
+            compose.onNodeWithTag("app-update-check").assertIsEnabled().performClick()
+            compose.waitUntil(8_000) {
+                checks.get() == 3 &&
+                    compose.onAllNodesWithTag("app-update-progress").fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithTag("app-update-install").assertDoesNotExist()
             compose.onNodeWithTag("app-update-save").assertDoesNotExist()
+        } finally {
+            apk.delete()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test fun cancellingDownloadPreventsHandoffAndAllowsRetry() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "download_cancel_update_${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val apk = File.createTempFile("fixture-download-retry-", ".apk", context.cacheDir)
+        val downloads = AtomicInteger()
+        val cancelledDownloads = AtomicInteger()
+        val handoffs = AtomicInteger()
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
+                    input: I, options: ActivityOptionsCompat?) {
+                    assertEquals(Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
+                    handoffs.incrementAndGet()
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
+                }
+            }
+        }
+        try {
+            compose.setContent {
+                val scope = rememberCoroutineScope()
+                val controller = remember {
+                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                        downloadApk = { _, _ ->
+                            if (downloads.incrementAndGet() == 1) {
+                                try {
+                                    awaitCancellation()
+                                } finally {
+                                    cancelledDownloads.incrementAndGet()
+                                }
+                            }
+                            apk
+                        },
+                        installApk = { _, _, _ -> error("Cancelled download must not install an APK") },
+                        saveApk = { _, _, _, _ -> error("Cancelled picker must not save an APK") },
+                    ) { _, _ -> true to fixtureNextRelease() }
+                }
+                val snackbar = remember { SnackbarHostState() }
+                androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner,
+                    LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
+                    WeaveTheme { NextUpdateUi(controller, true, false, snackbar, {}, {}) }
+                }
+            }
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("app-update-download").performClick()
+            compose.waitUntil(8_000) { downloads.get() == 1 }
+            compose.onNodeWithText("Cancel").assertIsEnabled().performClick()
+            compose.waitUntil(8_000) {
+                cancelledDownloads.get() == 1 &&
+                    compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(0, handoffs.get())
+            compose.onNodeWithTag("app-update-install").assertDoesNotExist()
+            compose.onNodeWithTag("app-update-save").assertIsEnabled().performClick()
+            compose.waitUntil(8_000) { handoffs.get() == 1 }
+            assertEquals(2, downloads.get())
         } finally {
             apk.delete()
             context.deleteSharedPreferences(prefsName)
