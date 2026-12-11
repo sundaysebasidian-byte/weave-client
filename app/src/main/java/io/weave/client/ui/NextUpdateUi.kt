@@ -153,6 +153,7 @@ internal fun NextUpdateUi(
     if (!visible) return
     val blocked = controller.busy || controller.verifiedAction != null || pickerOpen ||
         permissionOpen || controller.installSessionId != null
+    val downloadProgress by controller.downloadProgress.collectAsState()
     fun dismiss() {
         if (!blocked) {
             if (controller.staged) controller.discard()
@@ -171,7 +172,12 @@ internal fun NextUpdateUi(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Weave Next ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", translate = false)
-                if (!controller.ready || controller.busy || controller.installSessionId != null) {
+                if (controller.status == "DOWNLOADING") {
+                    LinearProgressIndicator(
+                        progress = { downloadProgress / 100f },
+                        modifier = Modifier.fillMaxWidth().testTag("app-update-progress"),
+                    )
+                } else if (!controller.ready || controller.busy || controller.installSessionId != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().testTag("app-update-progress"))
                 }
                 if (controller.ready && controller.eligible) {

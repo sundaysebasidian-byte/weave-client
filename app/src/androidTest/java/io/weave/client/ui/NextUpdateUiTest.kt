@@ -17,6 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,7 +72,7 @@ class NextUpdateUiTest {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
                     NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-                        downloadApk = { _, _ -> downloads.incrementAndGet(); apk },
+                        downloadApk = { _, _, _ -> downloads.incrementAndGet(); apk },
                         installApk = { _, _, _ -> sessions.incrementAndGet(); 43 },
                     ) { _, _ -> true to release }
                 }
@@ -119,7 +123,7 @@ class NextUpdateUiTest {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
                     NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-                        downloadApk = { _, _ -> apk },
+                        downloadApk = { _, _, _ -> apk },
                         saveApk = { _, _, _, _ -> error("Cancelled picker must not write an APK") },
                     ) { _, _ ->
                         when (checks.incrementAndGet()) {
@@ -190,8 +194,9 @@ class NextUpdateUiTest {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
                     NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-                        downloadApk = { _, _ ->
+                        downloadApk = { _, _, reportProgress ->
                             if (downloads.incrementAndGet() == 1) {
+                                reportProgress(40)
                                 try {
                                     awaitCancellation()
                                 } finally {
@@ -216,12 +221,16 @@ class NextUpdateUiTest {
             }
             compose.onNodeWithTag("app-update-download").performClick()
             compose.waitUntil(8_000) { downloads.get() == 1 }
+            compose.onNodeWithTag("app-update-progress").assert(SemanticsMatcher.expectValue(
+                SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.4f, 0f..1f),
+            ))
             compose.onNodeWithText("Cancel").assertIsEnabled().performClick()
             compose.waitUntil(8_000) {
                 cancelledDownloads.get() == 1 &&
                     compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(0, handoffs.get())
+            compose.onNodeWithTag("app-update-progress").assertDoesNotExist()
             compose.onNodeWithTag("app-update-install").assertDoesNotExist()
             compose.onNodeWithTag("app-update-save").assertIsEnabled().performClick()
             compose.waitUntil(8_000) { handoffs.get() == 1 }

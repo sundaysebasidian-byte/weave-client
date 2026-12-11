@@ -115,7 +115,7 @@ class NextUpdateOptOutTest {
         var installs = 0
         var saves = 0
         val controller = NextUpdateController(context, scope, { 113 }, preferenceStore = { prefs },
-            downloadApk = { _, _ -> apk },
+            downloadApk = { _, _, _ -> apk },
             installApk = { _, _, _ -> ++installs; 43 },
             saveApk = { _, _, _, _ -> ++saves; throw IOException("fixture write failure") },
         ) { _, _ -> true to release }
@@ -173,7 +173,7 @@ class NextUpdateOptOutTest {
         var installs = 0
         val downloading = CompletableDeferred<Unit>()
         val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-            downloadApk = { _, _ ->
+            downloadApk = { _, _, _ ->
                 if (++downloads == 1) throw IOException("verification failed")
                 downloading.await()
                 apk
@@ -249,7 +249,7 @@ class NextUpdateOptOutTest {
         val release = fixtureNextRelease()
         var downloads = 0
         val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-            downloadApk = { _, _ -> releases[downloads++] },
+            downloadApk = { _, _, _ -> releases[downloads++] },
             installApk = { _, _, apk -> if (!apk.isFile) throw IOException("cache eviction") else 77 },
             saveApk = { _, _, apk, _ -> if (!apk.isFile) throw IOException("cache eviction") },
         ) { _, _ -> true to release }
@@ -311,7 +311,7 @@ class NextUpdateOptOutTest {
             release.name, "sha256:" + "1".repeat(64), release.size, release.url))
         var checks = 0
         val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
-            downloadApk = { _, _ -> apk },
+            downloadApk = { _, _, _ -> apk },
         ) { _, _ ->
             when (++checks) {
                 1 -> true to release
