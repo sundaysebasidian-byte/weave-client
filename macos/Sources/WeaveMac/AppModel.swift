@@ -15,8 +15,8 @@ final class AppModel: ObservableObject {
     private let defaults: UserDefaults
     private var savedSelection: SavedConnectionSelection
 
-    @Published var transferLink = ""
-    @Published var transferConfirmationCode = ""
+    @Published private(set) var exportLink: TransferLink?
+    @Published private(set) var exportMessage = ""
     @Published var importLink = ""
     @Published var importConfirmationCode = ""
     @Published var transferMessage = ""
@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var selectionNotice: String?
 
     private var transferServer: OneTimeTransferServer?
+    private var exportStartTask: Task<Void, Never>?
     private var nodeCache: [UUID: [String]] = [:]
     private var nodeCachePayloads: [UUID: String] = [:]
     private var nodeCacheTask: Task<Void, Never>?
@@ -323,16 +324,26 @@ final class AppModel: ObservableObject {
         }.value
     }
 
-    func startExport() {
-        guard !vault.subscriptions.isEmpty, !transferBusy else {
-            transferMessage = "没有可导出的订阅"
+    func startExport(host: String? = LocalAddress.privateIPv4(), expirySeconds: TimeInterval = 300) {
+        guard !transferBusy else { return }
+        guard !vault.subscriptions.isEmpty else {
+            exportMessage = "没有可导出的订阅"
             return
         }
+        guard let host else {
+            exportMessage = "未找到可用的局域网 IPv4 地址"
+            return
+        }
+        stopExport()
+        exportMessage = ""
         transferBusy = true
-        Task {
+        let items = vault.exportItems()
+        exportStartTask = Task {
+            defer {
+                transferBusy = false
+                exportStartTask = nil
+            }
             do {
-                stopExport()
-                let items = vault.exportItems()
                 let material = try await Task.detached(priority: .userInitiated) {
                     var random = [UInt8](repeating: 0, count: 48)
                     guard SecRandomCopyBytes(
@@ -353,44 +364,55 @@ final class AppModel: ObservableObject {
                         try TransferCodec.seal(plaintext, key: key)
                     )
                 }.value
-                guard let host = LocalAddress.privateIPv4() else {
-                    throw WeaveMacError.message("未找到可用的局域网 IPv4 地址")
-                }
+                try Task.checkCancellation()
                 let server = OneTimeTransferServer(packet: material.2, token: material.1)
-                let port = try await server.start()
                 transferServer = server
-                transferLink = TransferLink(
-                    host: host,
-                    port: port,
-                    token: material.1,
-                    key: material.0
-                ).string
-                transferConfirmationCode = TransferLink(
-                    host: host,
-                    port: port,
-                    token: material.1,
-                    key: material.0
-                ).confirmationCode
-                transferMessage = "一次性链接将在 5 分钟或导入一次后失效"
+                let port = try await server.start(host: host, expirySeconds: expirySeconds)
+                try Task.checkCancellation()
+                if server.canShare {
+                    exportLink = TransferLink(host: host, port: port, token: material.1, key: material.0)
+                    exportMessage = "等待接收，可使用一次"
+                }
+                observeExport(server)
             } catch {
-                transferMessage = error.localizedDescription
+                transferServer?.stop()
+                transferServer = nil
+                if !(error is CancellationError) { exportMessage = error.localizedDescription }
             }
-            transferBusy = false
+        }
+    }
+
+    private func observeExport(_ server: OneTimeTransferServer) {
+        Task { [weak self] in
+            for await result in server.completion {
+                guard let self, self.transferServer === server else { return }
+                self.transferServer = nil
+                self.exportLink = nil
+                self.exportMessage = switch result {
+                case .used: "一次性分享已使用，可以重新生成传输码"
+                case .expired: "分享已过期，请重新生成传输码"
+                case .stopped: "已停止分享，可以重新生成传输码"
+                case .interrupted: "分享连接已中断，请重新生成传输码"
+                }
+            }
         }
     }
 
     func stopExport() {
+        if exportStartTask != nil || transferServer != nil {
+            exportMessage = "已停止分享，可以重新生成传输码"
+        }
+        exportStartTask?.cancel()
         transferServer?.stop()
         transferServer = nil
-        transferLink = ""
-        transferConfirmationCode = ""
+        exportLink = nil
     }
 
     func copyTransferLink() {
-        guard !transferLink.isEmpty else { return }
+        guard let exportLink, transferServer?.canShare == true else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(transferLink, forType: .string)
-        transferMessage = "一次性链接已复制"
+        exportMessage = NSPasteboard.general.setString(exportLink.string, forType: .string)
+            ? "一次性链接已复制" : "剪贴板不可用，请选中链接后再尝试"
     }
 
     func importFromCurrentLink() {
@@ -438,7 +460,7 @@ final class AppModel: ObservableObject {
     /// Called by the application termination hook so a normal quit cannot leave the
     /// previous system proxy transaction active until the next launch.
     func shutdown() async {
-        await core.stop()
         stopExport()
+        await core.stop()
     }
 }
