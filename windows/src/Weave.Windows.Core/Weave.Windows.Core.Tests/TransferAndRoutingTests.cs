@@ -1,4 +1,7 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Weave.Windows.Core.Tests;
 
@@ -59,6 +62,88 @@ public sealed class TransferAndRoutingTests
         await server.Completion;
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => LanTransferClient.FetchAsync(server.Link, timeout.Token));
     }
+
+    [Fact]
+    public async Task SenderDisconnectDuringTheBodyExplainsHowToRetry()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var peer = ServeTransferRequestAsync(listener, async stream =>
+        {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(TransferHeaders + "partial"), stop.Token);
+        }, stop.Token);
+
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => LanTransferClient.FetchAsync(LinkFor(listener), stop.Token));
+            const string message = "局域网传输中断。请让发送端重新生成分享链接后重试。";
+            var english = L.Translate(message, "en");
+            Assert.NotEqual(message, english);
+            Assert.Contains(error.Message, new[] { message, english });
+        }
+        finally { await peer; }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReceiverDistinguishesTransferTimeoutFromCancellation(bool sendHeaders, bool cancel)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var receive = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var peer = ServeTransferRequestAsync(listener, async stream =>
+        {
+            if (sendHeaders) await stream.WriteAsync(Encoding.ASCII.GetBytes(TransferHeaders + "partial"), stop.Token);
+            waiting.SetResult();
+            await release.Task.WaitAsync(stop.Token);
+        }, stop.Token);
+
+        var phaseTimeout = cancel ? TimeSpan.FromSeconds(3) : TimeSpan.FromMilliseconds(500);
+        var transfer = LanTransferClient.FetchAsync(LinkFor(listener), receive.Token, phaseTimeout);
+        try
+        {
+            await waiting.Task.WaitAsync(stop.Token);
+            if (cancel)
+            {
+                await receive.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transfer);
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<TimeoutException>(() => transfer);
+                const string message = "局域网接收超时。请检查两台设备的连接，然后让发送端重新生成分享链接。";
+                var english = L.Translate(message, "en");
+                Assert.NotEqual(message, english);
+                Assert.Contains(error.Message, new[] { message, english });
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            await peer;
+        }
+    }
+
+    private const string TransferHeaders = "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.weave.transfer\r\nContent-Length: 64\r\nConnection: close\r\n\r\n";
+
+    private static LanTransferLink LinkFor(TcpListener listener) =>
+        new("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, new string('a', 32), new byte[32]);
+
+    private static async Task ServeTransferRequestAsync(TcpListener listener, Func<NetworkStream, Task> reply, CancellationToken token)
+    {
+        using var client = await listener.AcceptTcpClientAsync(token);
+        await using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        while (await reader.ReadLineAsync(token) is { Length: > 0 }) { }
+        await reply(stream);
+    }
+
     [Fact]
     public void TruncatedAndTrailingPacketsAreRejected()
     {

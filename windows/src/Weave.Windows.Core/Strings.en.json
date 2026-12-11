@@ -203,6 +203,8 @@
   "请选择局域网地址": "Select a LAN address.",
   "传输已过期、已使用或响应格式不正确": "Transfer expired, already used or returned an invalid response.",
   "传输长度不匹配": "Transfer length mismatch.",
+  "局域网接收超时。请检查两台设备的连接，然后让发送端重新生成分享链接。": "The LAN transfer timed out. Check that both devices are connected, then ask the sender to create a new link.",
+  "局域网传输中断。请让发送端重新生成分享链接后重试。": "The LAN transfer ended early. Ask the sender to create a new link, then try again.",
   "没有可用订阅，请先导入 Clash/Mihomo 节点": "No subscriptions available. Import Clash/Mihomo nodes first.",
   "请先选择订阅": "Select a subscription first.",
   "所选节点已不存在，请重新选择": "Selected node no longer exists. Choose another node.",
