@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -17,46 +18,52 @@ internal class FeedFailure(val status: String) : IOException(status)
 
 internal object NextReleaseFeed {
     private const val api = "https://api.github.com/repos/${NextRelease.REPO}"
+    internal const val PAGE_SIZE = 50
+    internal const val MAX_PAGES = 20
     private val client by lazy {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(12, TimeUnit.SECONDS).build()
     }
 
     // The generic "latest" excludes prereleases and mixes Android, Windows and desktop.
-    // Matching refs is an unpaginated GitHub endpoint. Never follow a URL provided by a ref.
-    suspend fun latest(localVersion: String, localBuild: Int): Pair<Boolean, NextRelease?> {
-        val refs = JSONArray(get("$api/git/matching-refs/tags/${NextRelease.PREFIX}")!!)
-        return findLatest(refs, localVersion, localBuild) { tag ->
-            get("$api/releases/tags/$tag", missingAllowed = true)?.let(::JSONObject)
-        }
-    }
+    suspend fun latest(localVersion: String, localBuild: Int): Pair<Boolean, NextRelease?> =
+        withTimeoutOrNull(25_000L) {
+            findLatest(localVersion, localBuild) { page ->
+                JSONArray(get("$api/releases?per_page=$PAGE_SIZE&page=$page"))
+            }
+        } ?: throw FeedFailure("NETWORK")
 
     internal suspend fun findLatest(
-        refs: JSONArray,
         localVersion: String,
         localBuild: Int,
-        releasePage: suspend (String) -> JSONObject?,
+        releasePage: suspend (Int) -> JSONArray,
     ): Pair<Boolean, NextRelease?> {
         val localTag = NextRelease.PREFIX + localVersion
-        val tags = buildSet {
-            for (index in 0 until refs.length()) {
-                val ref = refs.optJSONObject(index)?.optString("ref") ?: continue
-                if (!ref.startsWith("refs/tags/")) continue
-                val tag = ref.removePrefix("refs/tags/")
-                if (NextRelease.allowedTag(tag, localVersion) && NextRelease.compareTags(tag, localTag) >= 0) {
-                    add(tag)
+        val releases = mutableMapOf<String, JSONObject>()
+        val fields = arrayOf("tag_name", "draft", "prerelease", "assets")
+        for (number in 1..MAX_PAGES) {
+            val page = releasePage(number)
+            if (page.length() > PAGE_SIZE) throw FeedFailure("INVALID_FEED")
+            for (index in 0 until page.length()) {
+                val entry = page.optJSONObject(index) ?: continue
+                val tag = entry.optString("tag_name")
+                if (!NextRelease.allowedTag(tag, localVersion) || NextRelease.compareTags(tag, localTag) < 0) continue
+                if (tag !in releases) {
+                    // Keep asset metadata without holding unrelated release notes in memory.
+                    releases[tag] = JSONObject(entry, fields)
                 }
             }
-        }.sortedWith { a, b -> NextRelease.compareTags(b, a) }
+            // Releases can be published out of version order. Inspect all pages before deciding.
+            if (page.length() < PAGE_SIZE) break
+            if (number == MAX_PAGES) throw FeedFailure("INVALID_FEED")
+        }
 
         var compatible = false
-        // Tags can be created before a public release exists. Never infer an APK from a tag.
-        for ((index, tag) in tags.withIndex()) {
-            if (index >= 8) throw FeedFailure("INVALID_FEED")
-            val page = releasePage(tag) ?: continue
-            val r = read(page, tag, localVersion) ?: continue
+        val tags = releases.keys.sortedWith { a, b -> NextRelease.compareTags(b, a) }
+        for (tag in tags) {
+            val candidate = read(releases.getValue(tag), tag, localVersion) ?: continue
             compatible = true
-            if (r.upgrades(localVersion, localBuild)) return true to r
+            if (candidate.upgrades(localVersion, localBuild)) return true to candidate
         }
         return compatible to null
     }
@@ -77,7 +84,7 @@ internal object NextReleaseFeed {
         return found
     }
 
-    private suspend fun get(url: String, missingAllowed: Boolean = false): String? =
+    private suspend fun get(url: String): String =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(Request.Builder().url(url)
                 .header("Accept", "application/vnd.github+json").header("User-Agent", "Weave-Next-Update").build())
@@ -90,7 +97,6 @@ internal object NextReleaseFeed {
                             if (NextRelease.limited(it.code, it.header("X-RateLimit-Remaining"), it.header("Retry-After"))) {
                                 throw FeedFailure("LIMITED")
                             }
-                            if (it.code == 404 && missingAllowed) return@use null
                             if (it.code != 200) throw FeedFailure("NETWORK")
                             val source = it.body.source()
                             if (source.request(1_048_577L)) throw FeedFailure("INVALID_FEED")
