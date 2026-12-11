@@ -181,7 +181,7 @@ class NextUpdateUiTest {
                     input: I, options: ActivityOptionsCompat?) {
                     assertEquals(Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
                     handoffs.incrementAndGet()
-                    dispatchResult(requestCode, ActivityResult(Activity.RESULT_CANCELED, null))
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
                 }
             }
         }
