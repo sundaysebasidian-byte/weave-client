@@ -16,7 +16,9 @@ const scriptAction=(act,nds="")=>' data-action="'+act+'" '+nds;
 const tile=(key,cl="")=>'<span class="tile '+cl+'">'+ico(key)+'</span>';
 const round=(key,label,act)=>'<button class="round" type="button" aria-label="'+esc(label)+'"'+scriptAction(act)+'>'+ico(key)+'</button>';
 function row(key,title,act,opt={}){const a=esc(title), sub=opt.sub?'<small class="sub">'+esc(opt.sub)+'</small>':"", right=opt.end?'<span class="end">'+esc(opt.end)+'</span>':"", end=opt.tail??'<span class="chev">'+ico("chev")+'</span>', badge=key?tile(key,opt.tone??"faint"):"";return '<button type="button" class="row" '+scriptAction(act,opt.attr??"")+'>'+badge+'<span class="grow">'+a+sub+'</span>'+right+end+'</button>'}
-const primary=(title,act,icon)=>'<button type="button" class="primary"'+scriptAction(act)+'>'+(icon?ico(icon):"")+esc(title)+'</button>';
+const primary=(title,act,icon,unavailable=false)=>
+ '<button type="button" class="primary"'+scriptAction(act)+(unavailable?' aria-disabled="true"':"")+'>'+
+ (icon?ico(icon):"")+esc(title)+'</button>';
 const txt=(title,act)=>'<button type="button" class="text-action"'+scriptAction(act)+'>'+esc(title)+'</button>';
 function exitText(){return s.mode==="direct"?tr("Direct","直连"):selected()?.[0]??tr("No exit selected","尚未选择出口")}
 function exitSub(){return s.mode==="direct"?tr("Not used in direct mode","直连模式下不使用出口"):selected()?tr("Example subscription","示例订阅"):tr("Choose an exit","选择出口")}
@@ -68,7 +70,7 @@ let ready=s.diag==="ready", running=s.diag==="running";
 let tabs=[["overview","Overview","概览"],["history","Link history","链路记录"],["policy","Local policy","本地策略"],["exit","IP egress","出口 IP"],["sites","Sites","站点"],["browser","Browser","浏览器"],["dns","DNS","DNS"]];
 let parts='<div role="group" aria-label="'+tr("Diagnostic sections","检测分页")+'" class="diag-tabs">'+tabs.map(([k,e,z])=>'<button class="chip '+(s.diagTab===k?'blue':'')+'" data-action="diag-tab:'+k+'" aria-pressed="'+(s.diagTab===k)+'">'+tr(e,z)+'</button>').join("")+'</div>';
 if(s.diagTab==="overview"){
-parts+='<p class="sub diag-note">'+tr("Network results below use sample data. The browser does not make any test requests.","下方结果使用示例数据，网页不会发起网络检测。")+'</p>'+primary(running?tr("Checking…","检测中…"):tr("Run full check","运行完整检测"),"check")+ '<h2 class="sectionhead">'+tr("Evidence status","检测证据")+'</h2>'+categories.map(([ic,en,zh],i)=>ev(tr(en,zh),!ready?(i===0?"0/9":tr("Not tested","未检测")):[tr("8/9 clear","8/9 正常"),"203.0.113.24",tr("Inconclusive","未能判定"),tr("3 reachable","3 个可达"),tr("Resolved","解析成功")][i],ready?[88,100,0,82,100][i]:0,ready?"evidence:"+i:null)).join("")+'<button class="outline" data-action="summary">'+tr("Preview redacted summary","预览脱敏摘要")+'</button>'
+parts+='<p class="sub diag-note">'+tr("Network results below use sample data. The browser does not make any test requests.","下方结果使用示例数据，网页不会发起网络检测。")+'</p>'+primary(running?tr("Checking…","检测中…"):tr("Run full check","运行完整检测"),"check",null,running)+ '<h2 class="sectionhead">'+tr("Evidence status","检测证据")+'</h2>'+categories.map(([ic,en,zh],i)=>ev(tr(en,zh),!ready?(i===0?"0/9":tr("Not tested","未检测")):[tr("8/9 clear","8/9 正常"),"203.0.113.24",tr("Inconclusive","未能判定"),tr("3 reachable","3 个可达"),tr("Resolved","解析成功")][i],ready?[88,100,0,82,100][i]:0,ready?"evidence:"+i:null)).join("")+'<button class="outline" data-action="summary">'+tr("Preview redacted summary","预览脱敏摘要")+'</button>'
 }else if(s.diagTab==="history"){
 parts+='<div class="panel">'+row("history",tr("Record on this device","记录在此设备"),"record",{tail:'<span class="switch '+(s.record?'on':'')+'"><i></i></span>',attr:'aria-pressed="'+s.record+'"'})+'</div>'+ (s.record&&s.links.length?'<h2 class="sectionhead">'+tr("Recent observations","最近记录")+'</h2>'+s.links.map(e=>'<p class="record">'+esc(tr(...e))+'</p>').join("")+txt(tr("Clear all history","清空记录"),"clear"):'<p class="sub">'+tr("No link observations yet","暂无链路记录")+'</p>')
 }else if(s.diagTab==="policy"){
@@ -108,7 +110,13 @@ function showModal(which,from){if(!modal)modalBack=from??D.activeElement;modal=w
 function shut(){if(sheet.open)sheet.close();modal=null;if(modalBack?.isConnected)modalBack.focus({preventScroll:true});modalBack=null}
 let pickPane="subs", pendingRule="proxy", pickedApp="Browser";
 const listChoice=(label,selected,act,key)=>row(key,label,act,{tail:selected?ico("check"):"",attr:'aria-pressed="'+selected+'"'});
+function focusSheetAction(action){
+ if(!action)return;
+ const button=[...sheet.querySelectorAll("button[data-action]")].find(el=>el.dataset.action===action);
+ button?.focus({preventScroll:true});
+}
 function renderSheet(){
+const focusedAction=sheet.contains(D.activeElement)?D.activeElement.dataset.action:null;
 let title="", body="", last=tr("Cancel","取消"), parts=modal.split(":"), key=parts[0];
 sheet.dataset.kind=key;
 if(key==="actions"){
@@ -148,6 +156,7 @@ title=tr("Example subscription","示例订阅");body=samples.map(([n,f,m],i)=>ro
 title=key==="always"?tr("Always-on VPN","始终开启 VPN"):tr("Exchange appearance","交换外观");
 body='<p class="sub">'+(key==="always"?tr("Android system setting. Not changed by this demo.","这是 Android 系统设置，网页体验不会修改。"):tr("Appearance transfers are available in the Android app.","可在 Android 应用内传输外观。"))+'</p>'
 }else if(key==="evidence"){
+last=tr("Back","返回");
 const id=Number(parts[1]);title=tr(...categories[id].slice(1));body='<p class="sub">'+tr("Simulated result","模拟结果")+'</p>'+[ev(tr("Checks passed","通过"),"8/9",88),ev(tr("Exit IPv4","出口 IPv4"),"203.0.113.24"),ev(tr("Browser scope","浏览器范围"),tr("Inconclusive","未能判定")),ev(tr("Reachability","可达性"),"3/3",100),ev(tr("DNS resolution","DNS 解析"),"24 ms",72)][id]
 }else if(key==="summary"){
 title=tr("Redacted summary","脱敏摘要");last=tr("Back","返回");
@@ -155,6 +164,7 @@ let unknown=tr("Not tested","未检测"), ready=s.diag==="ready";
 body=ev(tr("Egress address","出口地址"),ready?tr("Redacted","已隐藏"):unknown)+ev(tr("Network tests","网络检测"),ready?"3/3":unknown,ready?100:0)+ev(tr("Browser scope","浏览器范围"),ready?tr("Inconclusive","未能判定"):unknown)
 }
 sheet.innerHTML='<h2 id="sheet-title">'+title+'</h2><div class="sheetchoices">'+body+'</div><footer>'+txt(last,"close")+'</footer>';
+focusSheetAction(focusedAction);
 }
 function setMode(k){s.mode=k;shut();render()}
 function openDetail(k){shut();s.detail=k;s.diagTab="overview";render(true)}
@@ -165,7 +175,13 @@ let [k,v,w]=raw.split(":");
 switch(k){
 case "nav":shut();s.view=v;s.detail=null;s.settingsQuery="";render(true);break;
 case "reset":clearTimeout(connectionTimer);clearTimeout(diagnosticTimer);clearTimeout(noticeTimer);shut();pickPane="subs";let lang=s.lang,langChoice=s.langChoice;s=defaults();s.lang=lang;s.langChoice=langChoice;render(true);bubble(tr("Demo reset","体验已重置"));break;
-case "close":if(modal==="summary"||modal?.startsWith("evidence:"))showModal("diagnostics");else shut();break;
+case "close":
+ if(modal==="summary"||modal?.startsWith("evidence:")){
+  const opener=modal;
+  showModal("diagnostics");
+  focusSheetAction(opener);
+ }else shut();
+ break;
 case "back":s.detail=null;render(true);break;
 case "actions":case "exit":case "mode":case "import":case "manual":case "migrate":case "transfer":case "appearance":case "language":case "dns":case "ip":case "strategy":case "route-info":case "sub-detail":case "summary":case "always":case "exchange":case "sample-preview":case "evidence":showModal(raw,el);break;
 case "exit-pane":pickPane=v;renderSheet();sheet.querySelector('[data-action="'+raw+'"]').focus();break;
