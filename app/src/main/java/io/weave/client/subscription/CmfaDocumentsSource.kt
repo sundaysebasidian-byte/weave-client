@@ -9,24 +9,26 @@ import java.util.UUID
 
 /** The only access is through CMFA's public DocumentsProvider and the user's SAF URI grant. */
 internal class CmfaDocumentsSource(private val resolver: ContentResolver, private val reader: LocalSubscriptionReader = LocalSubscriptionReader()) {
-    fun catalogue(tree: Uri): List<ClientSourceRecord> {
+    fun catalogue(tree: Uri, checkActive: () -> Unit = {}): List<ClientSourceRecord> {
         require(tree.scheme == "content" && DocumentsContract.isTreeUri(tree) && ClientSourceCapabilities.isCmfaAuthority(tree.authority)) {
             "请选择 CMFA 的配置目录"
         }
         val rootId = DocumentsContract.getTreeDocumentId(tree)
-        val root = document(tree, rootId)
+        checkActive()
+        val root = document(tree, rootId, checkActive)
         require(root.mime == DocumentsContract.Document.MIME_TYPE_DIR) { "请选择 CMFA 的配置目录" }
-        return CmfaProfileCatalogue.records(rootId, root, { children(tree, it) }, { read(tree, it) })
+        return CmfaProfileCatalogue.records(rootId, root, { checkActive(); children(tree, it, checkActive) }, { read(tree, it) })
     }
     private fun read(tree: Uri, id: String): String = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
         ?.use(reader::read) ?: throw SubscriptionImportException("无法读取所选订阅文件")
-    private fun document(tree: Uri, id: String): CmfaDocument = query(DocumentsContract.buildDocumentUriUsingTree(tree, id)).single()
-    private fun children(tree: Uri, id: String): List<CmfaDocument> = query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id))
-    private fun query(uri: Uri): List<CmfaDocument> {
+    private fun document(tree: Uri, id: String, checkActive: () -> Unit): CmfaDocument = query(DocumentsContract.buildDocumentUriUsingTree(tree, id), checkActive).single()
+    private fun children(tree: Uri, id: String, checkActive: () -> Unit): List<CmfaDocument> = query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), checkActive)
+    private fun query(uri: Uri, checkActive: () -> Unit): List<CmfaDocument> {
         return resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
             val result = mutableListOf<CmfaDocument>()
             while (cursor.moveToNext()) {
+                checkActive()
                 require(result.size < 256) { "订阅文件格式无效" }
                 result += CmfaDocument(cursor.getString(0), cursor.getString(1), cursor.getString(2))
             }

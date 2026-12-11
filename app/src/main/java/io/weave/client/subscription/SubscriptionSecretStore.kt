@@ -221,9 +221,11 @@ class SubscriptionSecretStore(
 
     internal fun exportAllForBackup(): List<TransferSubscription> = locked {
         val snapshot = preferences
-        val records = readRecords(snapshot)
+        // Node display order is irrelevant to an export. Check one authenticated node
+        // index at a time, then release it before reading the next index or any payload.
+        val records = readRecords(snapshot, includeNodes = false)
         check(records.mapTo(linkedSetOf()) { it.id } == snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() &&
-            records.all { it.nodes.size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
+            records.all { readNodeMetadata(it.id, snapshot).size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
         records.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
     }
 
@@ -1049,7 +1051,7 @@ class SubscriptionSecretStore(
     private fun key(id: String, field: String) = "subscription.$id.$field"
 
     private fun normalizeName(name: String): String =
-        LocalSubscriptionNameLimit.truncate(name.trim().ifEmpty { "未命名订阅" }).trimEnd()
+        normalizedSubscriptionName(name, "未命名订阅")
 
     private companion object {
         // UI, import worker and VPN service construct different instances in the same process.

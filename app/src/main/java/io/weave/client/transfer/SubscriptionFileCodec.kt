@@ -32,11 +32,12 @@ internal object SubscriptionFileCodec {
 
     fun decrypt(bytes: ByteArray, password: CharArray): List<TransferSubscription> {
         require(bytes.size <= MAX_FILE_BYTES)
-        val entries = BackupCodec.decrypt(bytes, password)
         var total = 0
         val identities = hashSetOf<Pair<String, String>>()
-        return entries.map { (name, text) ->
-            val id = requireNotNull(entryName.matchEntire(name)).groupValues[1]
+        // Keep only decoded subscriptions alive while moving to the next entry. A full
+        // profile mistakenly selected in this dialog is rejected before expanding it.
+        return BackupCodec.decryptEntries(bytes, password, 7_100_000, entryName::matches) { name, text ->
+            val id = name.substring(4, name.length - 5)
             require(text.length in 3..7_100_000 && text.first() == '"' && text.last() == '"')
             val data = decodeQuotedPacket(text, MAX_TOTAL - total)
             try {
@@ -45,7 +46,7 @@ internal object SubscriptionFileCodec {
                     validateItem(it, identities)
                 }
             } finally { data.fill(0) }
-        }
+        }.values.toList()
     }
 
     /** The archive already owns the JSON string. Avoid a second full string and encoded byte array. */

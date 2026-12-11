@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">上次连接失败，原因未知。可复制本机摘要。</string>
     <string name="local_recovery_past">曾有一次启动成功。当前状态请到首页查看。</string>
     <string name="local_recovery_empty">没有启动成功的记录。</string>
+    <string name="connections_partial_empty">此次采样没有可显示的连接。</string>
+    <string name="connections_partial_no_match">本次采样的连接中没有匹配项。</string>
 </resources>

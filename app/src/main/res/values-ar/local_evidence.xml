@@ -41,4 +41,6 @@
     <string name="local_recovery_unknown">سُجّل إخفاق، لكن سببه على مستوى الشبكة غير معلوم. يمكنك نسخ الملخص المحلي عند الحاجة.</string>
     <string name="local_recovery_past">نجحت محاولة تشغيل سابقة. راجع الصفحة الرئيسية للاطّلاع على الحالة الحالية.</string>
     <string name="local_recovery_empty">لم يُسجّل أي تشغيل ناجح.</string>
+    <string name="connections_partial_empty">لا توجد صفوف يمكن عرضها في عينة الاتصالات هذه.</string>
+    <string name="connections_partial_no_match">لا توجد اتصالات مطابقة ضمن العينة.</string>
 </resources>

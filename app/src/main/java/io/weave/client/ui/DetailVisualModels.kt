@@ -102,11 +102,21 @@ internal class ConnectionRateHistory {
         display = null
     }
 
-    fun record(upload: Long, download: Long, nowMillis: Long): ConnectionRateDisplay? {
+    fun record(upload: Long?, download: Long?, nowMillis: Long): ConnectionRateDisplay? {
+        if (upload == null || download == null) {
+            reset()
+            return null
+        }
         val old = previous
         previous = Totals(upload, download, nowMillis)
         if (old == null) return null
         val elapsed = nowMillis - old.millis
+        // Two-second foreground polling: a long scheduling stall is a missing interval,
+        // not a live reading. Keep this window aligned with the foreground traffic archive.
+        if (elapsed !in 1..6_000) {
+            display = null
+            return null
+        }
         val up = throughputPerSecond(old.upload, upload, elapsed)
         val down = throughputPerSecond(old.download, download, elapsed)
         display = if (up == null || down == null) null else ConnectionRateDisplay(

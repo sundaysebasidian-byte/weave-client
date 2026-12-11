@@ -36,9 +36,11 @@ private fun normalizedEvidenceRule(raw: String): EvidenceRule = when (raw.lowerc
 }
 
 internal data class TrafficCount(val up: Long = 0, val down: Long = 0, val appearances: Long = 0) {
-    operator fun plus(other: TrafficCount) = TrafficCount(sum(up, other.up), sum(down, other.down), sum(appearances, other.appearances))
-    private fun sum(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
+    operator fun plus(other: TrafficCount) = TrafficCount(addTrafficCount(up, other.up), addTrafficCount(down, other.down), addTrafficCount(appearances, other.appearances))
 }
+
+// All callers supply validated non-negative counters.
+private fun addTrafficCount(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
 
 internal data class TrafficKey(val axis: EvidenceAxis, val name: String) {
     fun valid() = when (axis) {
@@ -71,22 +73,45 @@ internal class TrafficCounter {
         }
         timestamp = elapsed
         if (gap == null || gap !in 1..6_000) return emptyMap()
-        val result = mutableMapOf<TrafficKey, TrafficCount>()
+        // Up to 500 observed connections collapse into only twelve public categories. Do
+        // not allocate a new immutable count for each row and each axis on every poll.
+        var sums: LongArray? = null
+        val ruleOffset = routeKeys.size
         for (current in previous.values) {
             val old = before[current.id]
-            val delta = when {
-                old == null -> TrafficCount(appearances = 1)
-                old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
-                    current.up < old.up || current.down < old.down -> continue
-                current.up == old.up && current.down == old.down -> continue
-                else -> TrafficCount(current.up - old.up, current.down - old.down)
+            val up: Long
+            val down: Long
+            if (old == null) {
+                up = 0
+                down = 0
+            } else {
+                if (old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
+                    current.up < old.up || current.down < old.down) continue
+                up = current.up - old.up
+                down = current.down - old.down
+                if (up == 0L && down == 0L) continue
             }
-            val route = routeKeys[current.route.ordinal]
-            val rule = ruleKeys[current.rule.ordinal]
-            result[route] = result[route]?.plus(delta) ?: delta
-            result[rule] = result[rule]?.plus(delta) ?: delta
+            val counts = sums ?: LongArray((routeKeys.size + ruleKeys.size) * 3).also { sums = it }
+            collect(counts, current.route.ordinal, up, down, old == null)
+            collect(counts, ruleOffset + current.rule.ordinal, up, down, old == null)
         }
-        return result
+        val counts = sums ?: return emptyMap()
+        return buildMap {
+            for (slot in 0 until ruleOffset + ruleKeys.size) {
+                val i = slot * 3
+                if (counts[i] != 0L || counts[i + 1] != 0L || counts[i + 2] != 0L) {
+                    val key = if (slot < ruleOffset) routeKeys[slot] else ruleKeys[slot - ruleOffset]
+                    put(key, TrafficCount(counts[i], counts[i + 1], counts[i + 2]))
+                }
+            }
+        }
+    }
+
+    private fun collect(sums: LongArray, slot: Int, up: Long, down: Long, appeared: Boolean) {
+        val i = slot * 3
+        sums[i] = addTrafficCount(sums[i], up)
+        sums[i + 1] = addTrafficCount(sums[i + 1], down)
+        if (appeared) sums[i + 2]++
     }
 }
 

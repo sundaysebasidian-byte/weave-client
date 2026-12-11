@@ -256,7 +256,7 @@ internal fun ShareGrantDialog(
                                 isError = rate.toIntOrNull() !in 1..20480,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
                         }
-                        OutlinedTextField(query, { query = it.take(100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(query, { query = it.take(100) }, singleLine = true, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
                         WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                     }
                     if (advanced) items(exitPools, key = { "group.${it.id}" }) { pool ->
@@ -264,6 +264,9 @@ internal fun ShareGrantDialog(
                             supporting = "故障切换", enabled = !busy, translateTitle = false)
                     }
                     if (advanced && matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    if (advanced && term.isNotEmpty() && matching?.isEmpty() == true) item {
+                        WeaveStateBlock(title = "没有匹配的节点", actionLabel = "清除搜索", onAction = { query = "" })
+                    }
                     if (advanced) items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
                         val reference = NodeRef(candidate.subscriptionId, candidate.id)
                         val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }

@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -103,12 +107,14 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
 
     val active = group
     if (active != null) {
-        val valid = runCatching { ReviewNodeTags.normalize(draft) }
+        val valid = remember(draft) { runCatching { ReviewNodeTags.normalize(draft) } }
         val label = valid.getOrNull()
         val labels = remember(active) { active.map { it.identity?.label } }
-        val canSave = active.all { it.identity != null } && valid.isSuccess &&
+        val identitiesPresent = remember(active) { active.all { it.identity != null } }
+        val canSave = identitiesPresent && valid.isSuccess &&
             ReviewNodeTags.batchChanges(labels, label, draftEdited)
-        val canClearMixed = !draftEdited && labels.any { it != null } && labels.distinct().size > 1
+        val mixedLabels = remember(labels) { labels.any { it != labels.firstOrNull() } }
+        val canClearMixed = !draftEdited && mixedLabels
         fun cancel() { if (!busy) group = null }
         WeaveDialog(onDismissRequest = ::cancel, title = { Text("批量编辑本地标签") }, text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,6 +149,18 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
         return
     }
 
+    val result = report
+    val term = query.trim()
+    val hasLabels = remember(result) { result?.groups?.any { g -> g.any { it.identity?.label != null } } == true }
+    val groups = when {
+        result == null -> emptyList()
+        term.isEmpty() -> result.groups
+        else -> {
+            val owner = remember(result, term) { Any() }
+            val filter = remember(owner) { { check: () -> Unit -> filterExactTagGroups(result.groups, term, check) } }
+            rememberNodeProjection(result.examined, owner, filter, debounceMillis = 75)
+        }
+    }
     WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("相同节点") }, text = {
         LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Text("仅合并显示完全相同的配置；原订阅、收藏和路由不变。") }
@@ -150,20 +168,26 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
             receipt?.let { written ->
                 item { TextButton(enabled = !busy && !reading, onClick = { mutate(written.group, written.label, true) }) { Text("撤回标签改动") } }
             }
-            val result = report
-            if (result == null) item { Text(if (failed) "无法读取节点" else "正在读取") }
-            else {
-                if (result.groups.any { entries -> entries.any { it.identity?.label != null } } || query.isNotEmpty()) item {
+            if (result == null) item {
+                Column {
+                    Text(if (failed) "无法读取节点" else "正在读取")
+                    if (failed) TextButton(enabled = !busy && !reading, onClick = {
+                        if (!reading) { reading = true; scope.launch { reload() } }
+                    }) { Text("重试") }
+                }
+            } else {
+                if (hasLabels || query.isNotEmpty()) item {
                     OutlinedTextField(query, { query = it.take(64) }, label = { Text("按标签查找") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth())
+                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
+                        } }, modifier = Modifier.fillMaxWidth())
                 }
                 if (result.truncated || result.skipped > 0) item { Text("部分节点未比较") }
                 if (result.groups.isEmpty()) item { Text("未找到跨订阅相同节点") }
-                val groups = result.groups.filter { entries ->
-                    query.isBlank() || entries.any { it.identity?.label?.contains(query.trim(), ignoreCase = true) == true }
-                }
-                if (groups.isEmpty() && query.isNotBlank()) item { Text("没有匹配的标签") }
-                items(groups) { origins ->
+                if (groups == null) item { Text("正在读取") }
+                else if (groups.isEmpty() && term.isNotEmpty() && result.groups.isNotEmpty())
+                    item { Text("没有匹配的标签") }
+                items(groups.orEmpty(), contentType = { "exact-group" }) { origins ->
                     Column {
                         val tags = remember(origins) { origins.mapNotNull { it.identity?.label }.distinct().sorted() }
                         TextButton(enabled = !reading && !busy, onClick = { details = origins }) {

@@ -822,6 +822,9 @@ private fun CustomGroupEditor(
             if (groupedNodes == null) item {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
+            if (term.isNotEmpty() && groupedNodes?.isEmpty() == true) item {
+                WeaveStateBlock(title = "没有匹配的节点", actionLabel = "清除搜索", onAction = { query = "" })
+            }
             groupedNodes?.forEach { (subscriptionId, subscriptionNodes) ->
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
                 items(subscriptionNodes, key = { "${it.subscriptionId}/${it.id}" }, contentType = { "node" }) { node ->
@@ -891,6 +894,10 @@ private fun CustomGroupEditor(
                     val listState = rememberLazyListState()
                     LazyColumn(Modifier.heightIn(max = 360.dp).weaveScrollRefreshRate(listState), state = listState) {
                         if (entryCandidates == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        if (entryCandidates?.isEmpty() == true) item {
+                            WeaveStateBlock(title = "没有匹配的节点", actionLabel = "清除搜索".takeIf { needle.isNotEmpty() },
+                                onAction = { entryQuery = "" })
+                        }
                         items(entryCandidates.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                             val ref = NodeRef(node.subscriptionId, node.id)
                             Row(

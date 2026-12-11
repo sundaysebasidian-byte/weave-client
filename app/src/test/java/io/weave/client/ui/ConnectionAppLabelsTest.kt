@@ -85,7 +85,7 @@ class ConnectionAppLabelsTest {
         val labels = mapOf(31 to "Library Reader", 7 to "")
         assertEquals("Library Reader", connectionAppLabel(resolved, labels[31]))
         assertEquals("Fixture process", connectionAppLabel(processOnly, null))
-        assertEquals("", connectionAppLabel(destination, labels[7]))
+        assertEquals("UID 7", connectionAppLabel(destination, labels[7]))
         assertSame(rows, filterConnectionRows(rows, "  ", labels))
         assertEquals(listOf(resolved), filterConnectionRows(rows, " Library Reader ", labels))
         assertEquals(listOf(resolved), filterConnectionRows(rows, "READER.WORKER", labels))
@@ -111,13 +111,31 @@ class ConnectionAppLabelsTest {
 
     @Test
     fun uidFallbackKeepsSignedDecimalAndUnicodeCaseInsensitiveMatches() {
-        val rows = listOf(0, -1, Int.MIN_VALUE, Int.MAX_VALUE, 918).map { row("$it", it, process = "\u00a0") }
+        val rows = listOf(0, -1, Int.MIN_VALUE, Int.MAX_VALUE, 918).map { row("$it", it, process = "\u00a0").copy(network = "") }
         val queries = listOf("UID ", "uıd", "uİ", "d -", "18", "-", ":", "1 8", "Ｕ", "https", "é") +
             (0..127).map { it.toChar().toString() }
         for (query in queries) {
             val expected = rows.filter { ("UID ${it.uid}").contains(query.trim(), ignoreCase = true) }
             assertEquals(query, expected, filterConnectionRows(rows, query, emptyMap()))
         }
+    }
+
+    @Test fun transportAndVisibleHopsAreSearchableWithoutResolvingNames() {
+        val rows = listOf(row("a", 88).copy(network = "udp", chain = listOf("Fixture hop")),
+            row("b", 89).copy(network = "tcp", chain = listOf("other relay")))
+        val labels = object : Map<Int, String> by emptyMap() {}
+        assertEquals(listOf(rows[0]), filterConnectionRows(rows, "UDP", labels))
+        assertEquals(listOf(rows[1]), filterConnectionRows(rows, "rELaY", labels))
+    }
+
+    @Test fun blankPackageLabelKeepsTheVisibleCoreProcessOrSearchableUidFallback() {
+        val named = row("a", 7, process = "reader.worker")
+        val anonymous = row("b", 8)
+        val labels = mapOf(7 to " ", 8 to "")
+        assertEquals("reader.worker", connectionAppLabel(named, labels[7]))
+        assertEquals("UID 8", connectionAppLabel(anonymous, labels[8]))
+        assertEquals(listOf(named), filterConnectionRows(listOf(named, anonymous), "worker", labels))
+        assertEquals(listOf(anonymous), filterConnectionRows(listOf(named, anonymous), "UID 8", labels))
     }
 
     @Test fun replacedLargeConnectionQueryStopsBeforeScanningTheWholeSnapshot() {

@@ -12,6 +12,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -36,8 +37,8 @@ import kotlinx.coroutines.withContext
     var state by remember(archive) { mutableStateOf<TrafficHistory?>(null) }
     var busy by remember(archive) { mutableStateOf(true) }
     var error by remember(archive) { mutableStateOf(false) }
-    var viewDays by remember { mutableIntStateOf(7) }
-    var axis by remember { mutableStateOf<EvidenceAxis?>(null) }
+    var viewDays by rememberSaveable { mutableIntStateOf(7) }
+    var axis by rememberSaveable { mutableStateOf<EvidenceAxis?>(null) }
     var copied by remember { mutableStateOf(false) }
     suspend fun load(retention: Int? = null) {
         try {

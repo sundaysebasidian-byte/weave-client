@@ -19,29 +19,8 @@ class LocalSubscriptionReader(
     }
 
     private fun read(input: InputStream, checkActive: () -> Unit): String {
-        val output = LocalSubscriptionBuffer(minOf(maxBytes, 32 * 1024))
-        val buffer = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            checkActive()
-            // Read only one byte past the limit to distinguish exact EOF from overflow.
-            val remaining = maxBytes - total
-            val requested = if (remaining >= buffer.size) buffer.size else remaining + 1
-            var read = input.read(buffer, 0, requested)
-            if (read < 0) break
-            if (read == 0) {
-                checkActive()
-                val next = input.read()
-                if (next < 0) break
-                buffer[0] = next.toByte()
-                read = 1
-            }
-            if (read > maxBytes - total) {
-                throw SubscriptionImportException("订阅内容超过 ${maxBytes / 1024} KiB 限制")
-            }
-            output.write(buffer, 0, read)
-            total += read
-        }
+        val output = LocalSubscriptionBuffer.readBounded(input, maxBytes, checkActive)
+            ?: throw SubscriptionImportException("订阅内容超过 ${maxBytes / 1024} KiB 限制")
         checkActive()
         val text = try {
             output.decodeLocalUtf8()
