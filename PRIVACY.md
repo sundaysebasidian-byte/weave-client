@@ -58,8 +58,8 @@ server.
 
 ## Weave Next app updates
 
-Official Android ARM64 builds of Weave Next check the public GitHub release channel
-when opened, at most once per 24 hours by default. Turn this off in **Settings →
+Official Android ARM64 builds of Weave Next check the repository's public GitHub
+Releases list when opened, at most once per 24 hours by default. Turn this off in **Settings →
 About → App updates**. You can still check manually. The setting and check time
 are stored on the device. Requests to GitHub and its release asset host reveal
 the request’s network exit IP and ordinary HTTP metadata, not subscriptions,
