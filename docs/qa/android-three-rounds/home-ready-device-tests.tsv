@@ -1,4 +1,0 @@
-number	test_suite	method	result
-1	io.weave.client.ui.HomeReadinessProbeTest	heldProfileLockShowsLoadingInsteadOfHome	passed
-2	io.weave.client.ui.HomeReadinessProbeTest	observeFirstUsableHomeOnlyAfterTheRealProfileAndSubscriptionsLoad	passed
-3	io.weave.client.ui.StartupRecoveryIntegrationTest	retryOpensTheRetainedProfileAfterStorageIsRepaired	passed

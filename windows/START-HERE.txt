@@ -15,13 +15,12 @@ Windows may show a reputation warning because this build is unsigned.
 This package uses official Mihomo v1.19.30 (not Android's patched core).
 Source: https://github.com/MetaCubeX/mihomo/tree/v1.19.30
 Core archive SHA256: 8b81fe2c5cd04ca6deb61eec6075150b44cc5ad13ab867750642e2422f7c1278
-Weave source: https://github.com/sundaysebasidian-byte/weave-client/tree/codex/product-hardening
+Weave source: https://github.com/sundaysebasidian-byte/weave-client
 
 No subscription is included. Import your own trusted configuration.
 Connected means the authenticated core, configured providers and TUN adapter are ready; it is not proof of internet reachability,
 DNS protection or successful IPv6 routing. Windows 10/11 real-device testing is pending.
 Disconnect before quitting. No automatic update or public release is performed.
-Installer version: Windows 0.5.0 RC2. Uninstalling preserves encrypted user subscriptions.
 Closing the window keeps Weave in the tray. Right-click the tray icon to disconnect and quit.
 Network changes and resume trigger a bounded connectivity check, not a silent switch to DIRECT.
 Language: Settings > Personalization > Language. Chinese and English switch immediately without restarting the proxy.

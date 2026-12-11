@@ -1,7 +1,7 @@
 name: Windows preview
 on:
   push:
-    branches: ['main', 'codex/windows-test-package', 'codex/windows-v1-preview']
+    branches: [main]
     paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
   pull_request:
     paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
