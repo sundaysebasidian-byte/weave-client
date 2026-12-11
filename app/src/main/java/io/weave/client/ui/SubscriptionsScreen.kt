@@ -99,6 +99,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubscriptionsScreen(
     subscriptions: List<Subscription>,
@@ -155,6 +156,27 @@ internal fun SubscriptionsScreen(
         null
     }
     val listState = rememberSmoothLazyListState()
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Pulling down refreshes every remote subscription, the same action as the header button.
+    // Without remote sources there is nothing to fetch, so the pull springs back on its own.
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshState.running,
+        onRefresh = { if (hasRemote && !refreshState.running) onRefresh() },
+        state = pullState,
+        modifier = Modifier.fillMaxSize().testTag("subscription-pull-refresh"),
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = refreshState.running,
+                containerColor = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusBarTop),
+            )
+        },
+    ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -294,9 +316,7 @@ internal fun SubscriptionsScreen(
                 }
             }
         }
-        entranceItem("subscriptions", "security-note", 7) {
-            SecurityNote()
-        }
+    }
     }
 }
 
@@ -930,7 +950,7 @@ private fun AttentionChip(text: String, modifier: Modifier = Modifier, textTag: 
         Text(
             text,
             color = ochre,
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             modifier = if (textTag != null) Modifier.testTag(textTag) else Modifier,
         )
@@ -1120,24 +1140,3 @@ private fun relativeTime(then: Long, now: Long, language: io.weave.client.domain
     return localizeWeaveText(text, language)
 }
 
-@Composable
-private fun SecurityNote() {
-    Row(
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Icon(
-            Icons.Rounded.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(9.dp))
-        Text(
-            text = "订阅地址仅在本机加密保存",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-        )
-    }
-}

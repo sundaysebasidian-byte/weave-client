@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
@@ -104,7 +103,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -222,7 +220,7 @@ internal fun SettingsScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     val uriHandler = LocalUriHandler.current
-    val linkContext = LocalContext.current
+    val linkNotice = LocalDialogNotice.current
     val focusManager = LocalFocusManager.current
     val lookExchangeLabel = stringResource(R.string.look_exchange)
     val catConnectionSummary = stringResource(R.string.settings_cat_connection)
@@ -445,7 +443,7 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val aboutSection = remember(githubDescription, cannotOpenLink, onOpenAppUpdates, onShowVpnDisclosure, uriHandler, linkContext) {
+    val aboutSection = remember(githubDescription, cannotOpenLink, onOpenAppUpdates, onShowVpnDisclosure, uriHandler, linkNotice) {
         SettingsSection(
             key = "about",
             title = "关于",
@@ -467,7 +465,7 @@ internal fun SettingsScreen(
                     try {
                         uriHandler.openUri("https://github.com/sundaysebasidian-byte/weave-client")
                     } catch (_: IllegalArgumentException) {
-                        Toast.makeText(linkContext, cannotOpenLink, Toast.LENGTH_SHORT).show()
+                        linkNotice.show(cannotOpenLink)
                     }
                 },
             ),

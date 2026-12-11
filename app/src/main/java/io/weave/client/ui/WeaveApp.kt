@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -131,7 +134,13 @@ internal fun WeaveNavigationDock(
     onSelect: (Destination) -> Unit,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
-) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+) = BoxWithConstraints(
+    Modifier
+        .fillMaxWidth()
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = WeaveUiTokens.dockMaxWidth)
+        .fillMaxWidth(),
+) {
     if (destinations.isEmpty()) return@BoxWithConstraints
     val labels = destinations.map { localizedContentDescription(it.label) }
     // Every tab keeps its own label. A label that is too long for its slot is shortened on its own
@@ -838,6 +847,13 @@ fun WeaveApp(
                         scaleX = scale
                         scaleY = scale
                     },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = WeaveUiTokens.contentMaxWidth)
+                    .fillMaxWidth(),
             ) {
             androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides entranceEnabled) {
             destinationState.SaveableStateProvider(shown.name) {
@@ -982,6 +998,7 @@ fun WeaveApp(
                     lanNodesProvider = { viewModel.nodes.collectAsStateWithLifecycle().value },
                     lanGroupsProvider = { viewModel.customGroups.collectAsStateWithLifecycle().value },
                 )
+            }
             }
             }
             }
