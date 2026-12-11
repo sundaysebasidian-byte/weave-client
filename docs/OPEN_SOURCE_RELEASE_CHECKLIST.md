@@ -31,6 +31,7 @@ an unsigned developer preview.
 - [ ] Publish SHA-256, native symbols, R8 mapping, SBOM, and provenance attestation.
 - [ ] Make the GitHub release immutable after all assets are attached.
 - [ ] For the Android Weave Next channel use `weave-next-v<version>` consistently for tags and `Weave-Next-<version>-build<versionCode>-arm64-v8a.apk` for the sole matching ARM64 asset. Ensure public metadata includes its size and SHA-256 digest, and mark release candidates as prereleases. Match the documented Weave Next package and production signer. Never replace a legacy asset or mark a prerelease as stable.
+- [ ] Run `tools/verify-android-artifact.py` from the checkout used to build the APK. Pass `--application-id io.weave.client.next` for Weave Next and the confirmed public signing certificate fingerprint for stable builds. The audit verifies the ARM64 library against `core-lock.properties`, then reproduces the packaged hash using the locked Android NDK.
 - [ ] On a disposable Android ARM64 target, verify the published feed, opt-out and manual check separately from a signed in-place upgrade. Exercise rejection of wrong package, signer, build and modified bytes. For a successful upgrade, cold-start and compare local profile data before and after. Do not count a synthetic feed or debug APK as publication or production-signature evidence.
 
 ## Runtime validation
