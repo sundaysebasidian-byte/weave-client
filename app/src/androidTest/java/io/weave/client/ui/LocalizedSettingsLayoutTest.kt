@@ -13,7 +13,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -110,8 +111,14 @@ class LocalizedSettingsLayoutTest {
         compose.onNodeWithText(chooser).assertIsDisplayed()
         for (tab in Destination.entries) {
             val label = localizeStagedWeaveText(tab.label, renderer)
-            compose.onNodeWithText(label).assertDoesNotExist()
-            compose.onNode(hasTestTag("navigation-tab-${tab.name}") and hasContentDescription(label))
+            // Every tab keeps its own label; a label too long for its slot ends in an ellipsis on
+            // one line instead of hiding all labels or breaking mid-word.
+            val labelResults = mutableListOf<TextLayoutResult>()
+            compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("navigation-tab-${tab.name}")), useUnmergedTree = true)
+                .assertExists()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(labelResults)) }
+            assertTrue("${tab.name}: label must stay on one line", labelResults.single().lineCount == 1)
+            compose.onNode(hasTestTag("navigation-tab-${tab.name}") and hasText(label))
                 .performClick()
                 .assertIsSelected()
         }

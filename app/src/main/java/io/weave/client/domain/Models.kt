@@ -171,14 +171,24 @@ enum class WeavePalette(
     /** True for palettes that deliberately force a dark canvas instead of following the system. */
     val forceDark: Boolean = false,
 ) {
+    /** Light or dark minimal mode, whichever the system display setting asks for. */
+    MINIMAL_SYSTEM("跟随系统外观", "随手机的深浅色设置，在浅色模式与深色模式之间自动切换", WeaveAppearanceGroup.MINIMAL),
     MINIMAL_LIGHT("浅色模式", "清晰留白与冷暖中性灰，适合日常使用", WeaveAppearanceGroup.MINIMAL),
     MINIMAL_WHITE_GREEN("白绿", "纯净白底、柔和青绿与清晰深色文字", WeaveAppearanceGroup.MINIMAL),
-    MINIMAL_DARK("深色模式", "墨蓝黑画布、柔白文字与克制青绿高光", WeaveAppearanceGroup.MINIMAL, forceDark = true),
+    MINIMAL_DARK("深色模式", "石墨画布、珍珠白控件与柔和的层次光", WeaveAppearanceGroup.MINIMAL, forceDark = true),
     MINIMAL_PAPER("素纸", "黑白留白、平整卡片，无玻璃高光与投影", WeaveAppearanceGroup.MINIMAL),
     IMPRESSION_SUNRISE("日出·印象", "雾蓝、海玻璃与一笔暖橙", WeaveAppearanceGroup.ART),
     WATER_LILIES("睡莲", "青绿、薰衣草与水面灰蓝", WeaveAppearanceGroup.ART),
     POPPY_FIELD("罂粟田", "鼠尾草、奶油纸与柔珊瑚", WeaveAppearanceGroup.ART),
     TWILIGHT_GARDEN("暮色花园", "靛紫、雾青与黄昏粉棕", WeaveAppearanceGroup.ART),
+    ;
+
+    /** The palette actually drawn: the system choice becomes light or dark minimal mode. */
+    fun resolve(systemDark: Boolean): WeavePalette = when {
+        this != MINIMAL_SYSTEM -> this
+        systemDark -> MINIMAL_DARK
+        else -> MINIMAL_LIGHT
+    }
 }
 
 @Immutable
@@ -194,7 +204,7 @@ data class NetworkPreferences(
     // Mainland direct is the compatibility-first default. Users who need an all-proxy profile
     // can disable it explicitly in Settings.
     val domesticDirect: Boolean = true,
-    val weavePalette: WeavePalette = WeavePalette.MINIMAL_LIGHT,
+    val weavePalette: WeavePalette = WeavePalette.MINIMAL_SYSTEM,
     /** 0 disables scheduled refresh of HTTPS subscriptions. */
     val subscriptionAutoUpdateHours: Int = 0,
     val subscriptionAutoUpdateUnmeteredOnly: Boolean = true,

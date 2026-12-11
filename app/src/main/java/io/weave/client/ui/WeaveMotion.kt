@@ -83,6 +83,14 @@ internal object WeaveMotion {
     /** Spring back after a gesture lets go: settles fast with a hint of follow-through. */
     fun <T> settle(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
 
+    /** A tab tap that slides to the next page: quick off the mark, then a long soft landing, no overshoot. */
+    fun <T> pageSlide(): FiniteAnimationSpec<T> = tween(PAGE_SLIDE_MS, easing = PageEasing)
+    /** A tab tap to a farther page: the dock pill glides over while the new page fades in. */
+    fun <T> pageJump(): FiniteAnimationSpec<T> = tween(PAGE_JUMP_MS, easing = PageEasing)
+    const val PAGE_SLIDE_MS = 300
+    const val PAGE_JUMP_MS = 240
+    private val PageEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
     /** Content swap for a status headline: the new state fades in while the old one leaves fast. */
     val statusEnter: EnterTransition = fadeIn(tween(STANDARD_MS, easing = LinearOutSlowInEasing))
     val statusExit: ExitTransition = fadeOut(tween(QUICK_MS))

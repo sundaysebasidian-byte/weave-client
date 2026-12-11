@@ -275,13 +275,15 @@ internal fun WeaveSegmentedTabs(
     val segment = RoundedCornerShape(14.dp)
     // Graphite: the chosen segment is a raised key sitting in a recessed track.
     val graphite = isGraphite()
+    val raisedTone = Graphite.raised
+    val sunkenTone = Graphite.sunken
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .then(
                 if (graphite) {
-                    Modifier.graphiteSunken(track)
+                    Modifier.graphiteSunken(track, sunkenTone)
                 } else {
                     Modifier.clip(track).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                 },
@@ -299,7 +301,7 @@ internal fun WeaveSegmentedTabs(
                     .heightIn(min = WeaveUiTokens.minTouchTarget)
                     .then(
                         when {
-                            selected && graphite -> Modifier.graphiteRaised(segment)
+                            selected && graphite -> Modifier.graphiteRaised(segment, raisedTone)
                             selected -> Modifier
                                 .clip(segment)
                                 .background(MaterialTheme.colorScheme.surface)

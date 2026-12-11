@@ -440,8 +440,9 @@ class RuntimeSettingsStore(context: Context) {
             setWeavePalette(WeavePalette.MINIMAL_DARK)
             return WeavePalette.MINIMAL_DARK
         }
+        // Never choosing an appearance means following the system, like other modern apps.
         return WeavePalette.entries.firstOrNull { it.name == stored }
-            ?: WeavePalette.MINIMAL_LIGHT
+            ?: WeavePalette.MINIMAL_SYSTEM
     }
 
     private fun readCustomDnsEndpoint(preferences: SharedPreferences, strict: Boolean): String {

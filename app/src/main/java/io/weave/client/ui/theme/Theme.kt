@@ -36,7 +36,8 @@ private fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens =
         coral = Color(0xFF555555), canvas = Color.White, paper = Color(0xFFFAFAFA),
         muted = Color(0xFF606060), good = Color(0xFF353535),
     )
-    WeavePalette.MINIMAL_LIGHT -> PaletteTokens(
+    // The system choice is resolved before tokens are read; it only needs a branch to be exhaustive.
+    WeavePalette.MINIMAL_LIGHT, WeavePalette.MINIMAL_SYSTEM -> PaletteTokens(
         ink = Color(0xFF1D252D), accent = Color(0xFF3F596F), lavender = Color(0xFFE8EDF1),
         coral = Color(0xFF9B6254), canvas = Color(0xFFF4F6F8), paper = Color(0xFFFBFCFD),
         muted = Color(0xFF5D6873), good = Color(0xFF3D6F63),
@@ -270,8 +271,8 @@ private fun materialColors(
 }
 
 /**
- * Eight sizes: 52 status, 36 page title, 26 metric, 22 card total, 15 list, 13 action, 12 caption
- * and 11 label. Only the status and page titles use the serif face; everything a user compares or
+ * Seven sizes: 52 status, 36 page title, 26 metric, 22 card total, 15 list, 13 action, and 12 for
+ * captions and labels, the smallest text the app shows. Only the status and page titles use the serif face; everything a user compares or
  * scans stays in the sans face with tabular figures where it holds numbers.
  */
 private val WeaveTypography = Typography(
@@ -344,8 +345,20 @@ private val WeaveTypography = Typography(
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         lineHeight = 16.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
     ),
 )
 
@@ -359,10 +372,53 @@ private val WeaveShapes = Shapes(
 
 val LocalWeavePalette = staticCompositionLocalOf { WeavePalette.MINIMAL_LIGHT }
 
+/**
+ * The surface tones of the dark finish: cards lit from above, controls raised on recessed tracks.
+ * Null on light canvases. Minimal dark mode uses its tuned graphite; art palettes in system dark
+ * mode get the same finish in tones taken from their own canvas, so their hues are kept.
+ */
+@androidx.compose.runtime.Immutable
+data class GraphiteTones(
+    /** A control lifted off a card: selected segment, dock pill, icon tile. */
+    val raised: Color,
+    /** A track pressed into a card: segmented control, unchecked switch. */
+    val sunken: Color,
+    /** Dialogs float one step above cards. */
+    val floating: Color,
+    val thumbOff: Color,
+)
+
+val LocalGraphiteTones = staticCompositionLocalOf<GraphiteTones?> { null }
+
+internal val MinimalGraphiteTones = GraphiteTones(
+    raised = Color(0xFF25272C),
+    sunken = Color(0xFF0F1013),
+    floating = Color(0xFF1B1C20),
+    thumbOff = Color(0xFF82888F),
+)
+
+private fun graphiteTones(palette: WeavePalette, dark: Boolean, scheme: androidx.compose.material3.ColorScheme): GraphiteTones? = when {
+    !dark || palette == WeavePalette.MINIMAL_PAPER -> null
+    palette == WeavePalette.MINIMAL_DARK -> MinimalGraphiteTones
+    else -> GraphiteTones(
+        raised = mix(scheme.surface, Color.White, 0.07f),
+        sunken = mix(scheme.background, Color.Black, 0.18f),
+        floating = mix(scheme.surface, Color.White, 0.025f),
+        thumbOff = mix(scheme.onSurfaceVariant, scheme.surface, 0.28f),
+    )
+}
+
 @Composable
 fun WeaveTheme(
     palette: WeavePalette = WeavePalette.MINIMAL_LIGHT,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) = WeaveResolvedTheme(palette.resolve(darkTheme), darkTheme, content)
+
+@Composable
+private fun WeaveResolvedTheme(
+    palette: WeavePalette,
+    darkTheme: Boolean,
     content: @Composable () -> Unit,
 ) {
     // Minimal mode is an explicit user choice. Art themes retain the system dark-mode behavior
@@ -409,7 +465,10 @@ fun WeaveTheme(
             ),
         )
     }
-    CompositionLocalProvider(LocalWeavePalette provides palette) {
+    val graphite = androidx.compose.runtime.remember(palette, resolvedDarkTheme, colorScheme) {
+        graphiteTones(palette, resolvedDarkTheme, colorScheme)
+    }
+    CompositionLocalProvider(LocalWeavePalette provides palette, LocalGraphiteTones provides graphite) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = WeaveTypography,

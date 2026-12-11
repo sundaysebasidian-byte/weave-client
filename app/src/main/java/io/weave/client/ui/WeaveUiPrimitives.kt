@@ -264,7 +264,8 @@ internal fun LiquidGlassPanel(
             )
         }
     }
-    val minimalDark = palette == WeavePalette.MINIMAL_DARK
+    // Every dark canvas (minimal dark, and art palettes while the system is dark) gets the lit rim.
+    val minimalDark = isGraphite()
     // Graphite cards get a rim that catches light on the top edge and fades along the sides; a flat
     // grey outline looked dusty and a uniform white one drew a box around every card.
     val edgeBrush = if (minimalDark) remember { graphiteRim(top = 0.12f, bottom = 0.04f) } else null

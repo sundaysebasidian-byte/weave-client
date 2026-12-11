@@ -1331,6 +1331,8 @@ private fun ThemeSetting(entry: ThemeEntry) {
 
 /** Paper and ink of each palette, the two colors its swatch splits between. */
 private fun swatchPair(palette: WeavePalette): Pair<Color, Color> = when (palette) {
+    // Half light canvas, half graphite: the swatch shows both modes it switches between.
+    WeavePalette.MINIMAL_SYSTEM -> Color(0xFFF4F6F8) to Color(0xFF0C0D10)
     WeavePalette.MINIMAL_LIGHT -> Color(0xFFF4F6F8) to Color(0xFF2F4858)
     WeavePalette.MINIMAL_DARK -> Color(0xFF0C0D10) to Color(0xFFE4E8ED)
     WeavePalette.MINIMAL_WHITE_GREEN -> Color.White to Color(0xFF2C6E16)
@@ -1381,6 +1383,7 @@ private fun SettingsCategoryHeader(section: SettingsSection) {
 private fun SettingsShortcuts(entries: List<LinkEntry>) {
     val density = LocalDensity.current
     val graphite = isGraphite()
+    val raisedTone = Graphite.raised
     val tileShape = RoundedCornerShape(12.dp)
     val tileColor = MaterialTheme.colorScheme.surfaceContainerHigh
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
@@ -1393,7 +1396,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>) {
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 58.dp)
-                                .then(if (graphite) Modifier.graphiteRaised(tileShape) else Modifier.clip(tileShape).background(tileColor))
+                                .then(if (graphite) Modifier.graphiteRaised(tileShape, raisedTone) else Modifier.clip(tileShape).background(tileColor))
                                 .clickable(role = Role.Button, onClick = entry.onClick)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1780,6 +1783,7 @@ private fun PaletteSwatch(palette: WeavePalette) {
 
 private val PaletteSwatchColors: Map<WeavePalette, List<Color>> = mapOf(
     WeavePalette.MINIMAL_PAPER to listOf(Color(0xFF171717), Color(0xFFF0F0F0), Color.White),
+    WeavePalette.MINIMAL_SYSTEM to listOf(Color(0xFFF4F6F8), Color(0xFF8E959E), Color(0xFF0C0D10)),
     WeavePalette.MINIMAL_LIGHT to listOf(Color(0xFF1D252D), Color(0xFFDCE7EE), Color(0xFFF4F6F8)),
     WeavePalette.MINIMAL_DARK to listOf(Color(0xFFECEEF1), Color(0xFF3A3D44), Color(0xFF0C0D10)),
     WeavePalette.MINIMAL_WHITE_GREEN to listOf(Color(0xFF151813), Color(0xFF2C6E16), Color.White),

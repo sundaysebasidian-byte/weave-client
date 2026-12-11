@@ -80,7 +80,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,19 +134,9 @@ internal fun WeaveNavigationDock(
 ) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     if (destinations.isEmpty()) return@BoxWithConstraints
     val labels = destinations.map { localizedContentDescription(it.label) }
-    val labelStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.sp)
-    val measurer = rememberTextMeasurer()
-    val labelWidth = (maxWidth - DockHorizontalMargin * 2 - DockPadding * 2 -
-        DockGap * (destinations.size - 1)) / destinations.size
-    val showLabels = with(androidx.compose.ui.platform.LocalDensity.current) {
-        val availablePixels = labelWidth.roundToPx()
-        remember(availablePixels, labels, measurer, labelStyle) {
-            labels.all {
-                measurer.measure(it, labelStyle.copy(fontWeight = FontWeight.SemiBold), softWrap = false, maxLines = 1)
-                    .size.width <= availablePixels
-            }
-        }
-    }
+    // Every tab keeps its own label. A label that is too long for its slot is shortened on its own
+    // instead of hiding the labels of the other tabs.
+    val labelStyle = MaterialTheme.typography.labelMedium
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
     // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
@@ -155,7 +144,7 @@ internal fun WeaveNavigationDock(
     val graphite = isGraphite()
     val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
     val indicatorTop = if (graphite) {
-        Color(0xFF303238)
+        androidx.compose.ui.graphics.lerp(indicatorFill, Color.White, 0.05f)
     } else {
         androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
     }
@@ -317,7 +306,7 @@ internal fun WeaveNavigationDock(
                 ) {
                     Icon(
                         item.icon,
-                        contentDescription = labels[index].takeUnless { showLabels },
+                        contentDescription = null,
                         tint = content,
                         modifier = Modifier
                             .size(21.dp)
@@ -327,18 +316,17 @@ internal fun WeaveNavigationDock(
                                 translationY = iconLift * density
                             },
                     )
-                    if (showLabels) {
-                        Spacer(Modifier.height(1.dp))
-                        Text(
-                            labels[index],
-                            color = content,
-                            style = labelStyle,
-                            fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            translate = false,
-                        )
-                    }
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        labels[index],
+                        color = content,
+                        style = labelStyle,
+                        fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        translate = false,
+                    )
                 }
             }
         }
@@ -603,13 +591,16 @@ fun WeaveApp(
     val visibleDestinations = Destination.entries.toList()
     // The four pages sit side by side and follow the finger. The dock and the saved destination
     // stay the single source of truth: a settled swipe updates the destination, and a tap or a dock
-    // swipe moves the pager. Jumps of more than one page snap next to the target first so the
-    // pages in between are never composed.
+    // swipe moves the pager. A tap on the next tab slides one page; a tap on a farther tab never
+    // passes through the pages in between: the pager jumps straight to the target while the dock
+    // pill glides over and the new page fades in.
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(
         initialPage = visibleDestinations.indexOf(destination).coerceAtLeast(0),
     ) { visibleDestinations.size }
     val pagerGate = remember { PagerNavigationGate() }
     val scrubScope = rememberCoroutineScope()
+    val tabMotion = remember { TabJumpMotion() }
+    val tabNavigation = remember { TabNavigationJob() }
     val dashboardScroll = remember(viewModel) { DashboardScrollGate(viewModel::setDashboardScrolling) }
     DisposableEffect(dashboardScroll) { onDispose { dashboardScroll.reset() } }
     val pageHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -625,21 +616,39 @@ fun WeaveApp(
     }
     LaunchedEffect(pagerState, dashboardScroll) {
         // Native dashboard polling also pauses while a page is in motion.
-        androidx.compose.runtime.snapshotFlow { pagerState.isScrollInProgress }.collect { moving ->
+        androidx.compose.runtime.snapshotFlow { pagerState.isScrollInProgress || tabMotion.active }.collect { moving ->
             dashboardScroll.set(DashboardMotion.PAGER, moving)
         }
     }
+    // Taps move the pages first and publish the new destination once they land, so the work that
+    // follows a destination change (dashboard polling, app list loading, recomposing the shell)
+    // never competes with the transition's frames.
+    fun navigateTo(target: Destination) {
+        val index = visibleDestinations.indexOf(target)
+        if (index < 0) return
+        tabNavigation.replace(
+            scrubScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                var arrived = false
+                pagerGate.beginTabAnimation()
+                try {
+                    pagerState.navigateToPage(index, tabMotion)
+                    arrived = true
+                } finally {
+                    pagerGate.endTabAnimation()
+                    if (arrived) destination = target
+                }
+            },
+        )
+    }
     LaunchedEffect(destination) {
+        // Destinations set from elsewhere (back, guides, external requests) move the pager too.
         val target = visibleDestinations.indexOf(destination)
         if (target < 0) return@LaunchedEffect
         if (pagerState.currentPage == target && pagerState.currentPageOffsetFraction == 0f) return@LaunchedEffect
+        tabNavigation.cancel()
         pagerGate.beginTabAnimation()
         try {
-            val from = pagerState.currentPage
-            if (kotlin.math.abs(target - from) > 1) {
-                pagerState.scrollToPage(if (target > from) target - 1 else target + 1)
-            }
-            pagerState.settleTo(target)
+            pagerState.navigateToPage(target, tabMotion)
         } finally {
             pagerGate.endTabAnimation()
         }
@@ -736,7 +745,8 @@ fun WeaveApp(
             .recordWeaveTouches(),
     ) {
         MonetAtmosphere(
-            palette = networkPreferences.weavePalette,
+            // The palette in effect, so following the system shows the light or dark backdrop.
+            palette = io.weave.client.ui.theme.LocalWeavePalette.current,
             modifier = Modifier.fillMaxSize(),
         )
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
@@ -746,20 +756,24 @@ fun WeaveApp(
             contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
             bottomBar = {
+                val highlightedTab = pagerState.targetPage
                 WeaveNavigationDock(
                     destinations = visibleDestinations,
-                    selected = destination,
-                    highlighted = pagerState.targetPage,
-                    indicatorPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                    selected = visibleDestinations.getOrElse(highlightedTab) { destination },
+                    highlighted = highlightedTab,
+                    indicatorPosition = {
+                        tabMotion.pill ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    },
                     onSelect = { target ->
-                        if (target == Destination.SETTINGS && destination == Destination.SETTINGS) {
+                        if (target == Destination.SETTINGS && destination == Destination.SETTINGS && !tabNavigation.running) {
                             settingsReselectRevision++
                         }
-                        destination = target
+                        navigateTo(target)
                     },
                     onScrub = { position ->
                         // The pages follow the finger directly; no animation is started per tab.
                         if (!pagerGate.scrubbing) {
+                            tabNavigation.cancel()
                             pagerGate.beginScrub()
                             dashboardScroll.set(DashboardMotion.DOCK, true)
                             scrubScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -793,11 +807,24 @@ fun WeaveApp(
         ) { innerPadding ->
             androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(pagerState).testTag("navigation-content"),
-                beyondViewportPageCount = 0,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weaveScrollRefreshRate(pagerState)
+                    .graphicsLayer {
+                        // The page a farther tab jumped to arrives with a short fade and a small slide
+                        // from the side it came from. Read in the draw phase only.
+                        val arriving = tabMotion.arrival
+                        alpha = arriving
+                        translationX = tabMotion.direction * (1f - arriving) * TabJumpShift.toPx()
+                    }
+                    .testTag("navigation-content"),
+                // The neighbours stay composed so a swipe or a tap on the next tab never has to build
+                // a whole page on its first frame.
+                beyondViewportPageCount = 1,
                 key = { page -> visibleDestinations[page].name },
             ) { page ->
             val shown = visibleDestinations[page]
+            val entranceEnabled by remember(page) { derivedStateOf { page == pagerState.targetPage } }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -812,7 +839,7 @@ fun WeaveApp(
                         scaleY = scale
                     },
             ) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides (page == pagerState.targetPage)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides entranceEnabled) {
             destinationState.SaveableStateProvider(shown.name) {
             when (shown) {
             Destination.HOME -> {
@@ -1751,25 +1778,113 @@ private fun DashboardEffects(
     }
 }
 
-/** True while the pager is being moved by the app, so its intermediate stops are not taken as the user's choice. */
 /**
  * Animates to [page] without letting a stray tap stop it halfway: a touch on the content during the
  * settle would otherwise leave the pager on whatever page was passing underneath.
  */
-private suspend fun androidx.compose.foundation.pager.PagerState.settleTo(page: Int) {
+private suspend fun androidx.compose.foundation.pager.PagerState.settleTo(
+    page: Int,
+    animationSpec: androidx.compose.animation.core.AnimationSpec<Float> = WeaveMotion.settle(),
+) {
     val layout = layoutInfo
     val span = (layout.pageSize + layout.pageSpacing).toFloat()
     val distance = (page - currentPage - currentPageOffsetFraction) * span
     if (span > 0f && kotlin.math.abs(distance) >= 1f) {
         scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
             var moved = 0f
-            androidx.compose.animation.core.animate(0f, distance, animationSpec = WeaveMotion.settle()) { value, _ ->
+            androidx.compose.animation.core.animate(0f, distance, animationSpec = animationSpec) { value, _ ->
                 moved += scrollBy(value - moved)
             }
         }
     }
     if (currentPage != page || currentPageOffsetFraction != 0f) scrollToPage(page)
 }
+
+/**
+ * Moves to [page] the way a tab tap should: the next page slides in, a farther page is reached
+ * directly. The pages in between are never composed or shown, which is what made long jumps stall.
+ */
+private suspend fun androidx.compose.foundation.pager.PagerState.navigateToPage(page: Int, motion: TabJumpMotion) {
+    val from = currentPage + currentPageOffsetFraction
+    if (TabJumpPolicy.slides(from, page)) {
+        settleTo(page, WeaveMotion.pageSlide())
+        return
+    }
+    val token = motion.begin(from = from, to = page)
+    try {
+        kotlinx.coroutines.coroutineScope {
+            val pill = launch {
+                androidx.compose.animation.core.animate(from, page.toFloat(), animationSpec = WeaveMotion.pageJump()) { value, _ ->
+                    motion.pill = value
+                }
+            }
+            scrollToPage(page)
+            // Let the arriving page compose and lay out while it is still transparent, so the fade
+            // never starts on the frame that builds it.
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.animation.core.animate(0f, 1f, animationSpec = WeaveMotion.pageJump()) { value, _ ->
+                motion.arrival = value
+            }
+            pill.join()
+        }
+    } finally {
+        motion.end(token)
+    }
+}
+
+internal object TabJumpPolicy {
+    /** Neighbours (or a page already partly in view) slide; anything farther jumps. */
+    fun slides(from: Float, to: Int): Boolean = kotlin.math.abs(to - from) <= 1.001f
+}
+
+/** Draw-phase state of a tab jump: where the dock pill is and how far the new page has arrived. */
+internal class TabJumpMotion {
+    var pill: Float? by mutableStateOf<Float?>(null)
+    var arrival: Float by mutableStateOf(1f)
+    var direction: Float by mutableStateOf(0f)
+        private set
+    var active: Boolean by mutableStateOf(false)
+        private set
+    private var owner: Long = 0L
+
+    /** Starts a jump and returns its token; a cancelled jump that finishes late cannot reset a newer one. */
+    fun begin(from: Float, to: Int): Long {
+        owner++
+        pill = from
+        direction = kotlin.math.sign(to - from)
+        arrival = 0f
+        active = true
+        return owner
+    }
+
+    fun end(token: Long) {
+        if (token != owner) return
+        pill = null
+        arrival = 1f
+        direction = 0f
+        active = false
+    }
+}
+
+/** Only the latest tap drives the pager; a newer tap or a dock swipe cancels the one in flight. */
+internal class TabNavigationJob {
+    private var job: kotlinx.coroutines.Job? = null
+
+    val running: Boolean get() = job?.isActive == true
+
+    fun replace(next: kotlinx.coroutines.Job) {
+        val previous = job
+        job = next
+        if (previous !== next) previous?.cancel()
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
+
+private val TabJumpShift = 28.dp
 
 internal class PagerNavigationGate {
     private var tabAnimations: Int = 0
