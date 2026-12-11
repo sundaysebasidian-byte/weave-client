@@ -60,14 +60,14 @@ final class SubscriptionVault: ObservableObject {
     }
 
     func update(
-        id: UUID,
+        original: MacSubscription,
         name: String,
         source: String,
         payload: String,
     ) async throws {
         try requireWritable()
-        guard let original = subscriptions.first(where: { $0.id == id }) else {
-            throw WeaveMacError.message("订阅不存在")
+        guard subscriptions.first(where: { $0.id == original.id }) == original else {
+            throw WeaveMacError.message("订阅已被修改或移除，请返回订阅列表后重试")
         }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
@@ -78,12 +78,12 @@ final class SubscriptionVault: ObservableObject {
             return (try document.sanitized(), document.names.count)
         }.value
         try Task.checkCancellation()
-        guard let index = subscriptions.firstIndex(where: { $0.id == id }), subscriptions[index] == original else {
-            throw WeaveMacError.message("校验期间订阅已被修改或移除，请重新编辑")
+        guard let index = subscriptions.firstIndex(where: { $0.id == original.id }), subscriptions[index] == original else {
+            throw WeaveMacError.message("校验期间订阅已被修改或移除，请返回订阅列表后重试")
         }
         var updated = subscriptions
         updated[index] = MacSubscription(
-            id: id,
+            id: original.id,
             name: String(trimmedName.prefix(80)),
             source: String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8_192)),
             payload: prepared.0,

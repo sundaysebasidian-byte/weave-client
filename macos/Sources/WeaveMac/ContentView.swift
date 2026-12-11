@@ -873,7 +873,8 @@ private struct SubscriptionEditorSheet: View {
                 Spacer()
                 Button("保存") {
                     Task {
-                        let saved = await model.updateSubscription(id: subscription.id, name: name, source: source, payload: payload)
+                        let saved = await model.updateSubscription(
+                            original: subscription, name: name, source: source, payload: payload)
                         message = model.directImportMessage
                         if saved { dismiss() }
                     }

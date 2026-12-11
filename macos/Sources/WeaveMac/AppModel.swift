@@ -226,7 +226,7 @@ final class AppModel: ObservableObject {
     }
 
     func updateSubscription(
-        id: UUID,
+        original: MacSubscription,
         name: String,
         source: String,
         payload: String,
@@ -235,7 +235,7 @@ final class AppModel: ObservableObject {
         directImportBusy = true
         defer { directImportBusy = false }
         do {
-            try await vault.update(id: id, name: name, source: source, payload: payload)
+            try await vault.update(original: original, name: name, source: source, payload: payload)
             directImportMessage = core.state.isActive ? "订阅已更新，重新连接后生效；当前连接保持不变" : "订阅已更新"
             return true
         } catch {
@@ -279,10 +279,8 @@ final class AppModel: ObservableObject {
         directImportBusy = true
         defer { directImportBusy = false }
         do {
-            guard vault.subscriptions.first(where: { $0.id == pending.id }) == pending.original else {
-                throw WeaveMacError.message("预览期间订阅已被修改，已保留当前版本；请重新刷新")
-            }
-            try await vault.update(id: pending.id, name: pending.original.name, source: pending.source, payload: pending.payload)
+            try await vault.update(
+                original: pending.original, name: pending.original.name, source: pending.source, payload: pending.payload)
             pendingSubscriptionUpdate = nil
             directImportMessage = core.state.isActive ? "更新已保存，重新连接后生效；当前连接保持不变" : "更新已保存"
         } catch {
