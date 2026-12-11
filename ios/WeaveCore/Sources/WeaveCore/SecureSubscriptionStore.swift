@@ -138,20 +138,25 @@ public actor SecureSubscriptionStore {
 
     private func loadIfNeeded() throws {
         guard !loaded else { return }
-        defer { loaded = true }
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            subscriptions = []
+        let encrypted: Data
+        do {
+            encrypted = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            loaded = true
             return
+        } catch let error as CocoaError where error.code == .fileReadNoPermission {
+            throw WeaveError.message("暂时无法读取本机订阅库，请解锁设备后重试")
+        } catch {
+            throw WeaveError.message("无法读取本机订阅库，请稍后重试")
         }
-        let encrypted = try Data(contentsOf: fileURL)
-        guard !encrypted.isEmpty else { subscriptions = []; return }
         do {
             let box = try AES.GCM.SealedBox(combined: encrypted)
             let plaintext = try AES.GCM.open(box, using: key)
             subscriptions = try JSONDecoder().decode([WeaveSubscription].self, from: plaintext)
         } catch {
-            throw WeaveError.message("无法解密本机订阅库；原文件未被覆盖")
+            throw WeaveError.message("无法解密本机订阅库，已保留原文件")
         }
+        loaded = true
     }
 
     private func persist() throws {

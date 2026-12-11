@@ -17,8 +17,11 @@ struct WeaveCoreSelfTest {
         try await testLANExportCannotStartAfterCancellation()
         try await testLANExportRejectsNonLANHost()
         try await testSecureStore()
+        try await testVaultPreservesBytesAfterRejectedRead()
+        try await testTruncatedVaultCannotBeReplaced()
+        try await testVaultRetriesAfterReadFailure()
         try testRuntimeCompiler()
-        print("WeaveCoreSelfTest: 10 checks passed")
+        print("WeaveCoreSelfTest: 13 checks passed")
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -189,6 +192,81 @@ struct WeaveCoreSelfTest {
         let reopened = try SecureSubscriptionStore(directory: directory, keyData: key)
         let reopenedItems = try await reopened.all()
         try require(reopenedItems.first?.name == "private", "vault persistence")
+    }
+
+    private static func testVaultPreservesBytesAfterRejectedRead() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("weave-ios-unreadable-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = Data(repeating: 9, count: 32)
+        let owner = try SecureSubscriptionStore(directory: directory, keyData: key)
+        try await owner.replaceAll(with: [transferFixture("original")])
+        let file = directory.appendingPathComponent("subscriptions.enc")
+        let encrypted = try Data(contentsOf: file)
+        let wrongKeyStore = try SecureSubscriptionStore(directory: directory, keyData: Data(repeating: 7, count: 32))
+        do {
+            _ = try await wrongKeyStore.all()
+            throw SelfTestFailure.failed("vault opened with the wrong key")
+        } catch is WeaveError {}
+        do {
+            try await wrongKeyStore.replaceAll(with: [transferFixture("incoming")])
+            throw SelfTestFailure.failed("LAN import overwrote the vault after a rejected read")
+        } catch is WeaveError {}
+        let preserved = try Data(contentsOf: file)
+        try require(preserved == encrypted, "rejected writes changed the encrypted vault")
+        let reopenedOwner = try SecureSubscriptionStore(directory: directory, keyData: key)
+        let reopened = try await reopenedOwner.all()
+        try require(reopened.map(\.name) == ["original"], "the original key could no longer recover the vault")
+        print("Vault: a rejected load never opens the store for writes")
+    }
+
+    private static func testTruncatedVaultCannotBeReplaced() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("weave-ios-truncated-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try SecureSubscriptionStore(directory: directory, keyData: Data(repeating: 9, count: 32))
+        let file = directory.appendingPathComponent("subscriptions.enc")
+        try Data().write(to: file)
+        do {
+            try await store.replaceAll(with: [transferFixture("incoming")])
+            throw SelfTestFailure.failed("an empty existing vault was treated as a new installation")
+        } catch is WeaveError {}
+        let preserved = try Data(contentsOf: file)
+        try require(preserved.isEmpty, "the truncated vault was overwritten")
+        print("Vault: an existing zero-byte file is rejected")
+    }
+
+    private static func testVaultRetriesAfterReadFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("weave-ios-recovery-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = Data(repeating: 9, count: 32)
+        let writer = try SecureSubscriptionStore(directory: directory, keyData: key)
+        try await writer.replaceAll(with: [transferFixture("original")])
+        let originals = try await writer.all()
+        let file = directory.appendingPathComponent("subscriptions.enc")
+        let encrypted = try Data(contentsOf: file)
+        try Data(encrypted.prefix(1)).write(to: file)
+        let store = try SecureSubscriptionStore(directory: directory, keyData: key)
+        do {
+            _ = try await store.all()
+            throw SelfTestFailure.failed("unreadable vault was accepted")
+        } catch is WeaveError {}
+        try encrypted.write(to: file, options: .atomic)
+        try await store.replaceAll(with: [transferFixture("incoming")])
+        let reopened = try SecureSubscriptionStore(directory: directory, keyData: key)
+        let merged = try await reopened.all()
+        try require(merged.map(\.name) == ["original", "incoming"], "retry lost previously encrypted subscriptions")
+        try require(merged.first?.id == originals.first?.id, "retry changed the original subscription's identity")
+        print("Vault: a later successful read preserves the existing records on import")
+    }
+
+    private static func transferFixture(_ name: String) -> TransferSubscription {
+        TransferSubscription(
+            name: name,
+            source: "https://example.com/sub",
+            payload: "proxies:\n  - { name: Fixture, type: trojan, server: example.com, port: 443, password: synthetic }"
+        )
     }
 
     private static func testRuntimeCompiler() throws {
