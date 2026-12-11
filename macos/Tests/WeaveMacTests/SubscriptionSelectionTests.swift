@@ -38,7 +38,7 @@ struct SubscriptionSelectionTests {
         try await settle(model)
         model.selectNode("Alpha")
         let original = fixture.vault.subscriptions[0]
-        try await fixture.vault.update(id: original.id, name: original.name, source: original.source, payload: payload("Replacement"))
+        try await fixture.vault.update(original: original, name: original.name, source: original.source, payload: payload("Replacement"))
         try await settle(model)
         #expect(model.selectedNodeName == "Alpha")
         #expect(model.selectionIssue != nil)
@@ -67,11 +67,56 @@ struct SubscriptionSelectionTests {
         let model = fixture.model()
         let original = fixture.vault.subscriptions[0]
         try await model.stageSubscriptionUpdate(original, imported: imported("Downloaded"))
-        try await fixture.vault.update(id: original.id, name: "Edited", source: original.source, payload: payload("Manual"))
+        try await fixture.vault.update(original: original, name: "Edited", source: original.source, payload: payload("Manual"))
         await model.applyPendingSubscriptionUpdate()
         #expect(fixture.vault.subscriptions[0].name == "Edited")
         #expect(ClashNodeNames.parse(fixture.vault.subscriptions[0].payload) == ["Manual"])
         #expect(model.directImportMessage.contains("已被修改"))
+        try await settle(model)
+    }
+
+    @Test func staleEditorCannotOverwriteANewerSavedVersion() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let opened = fixture.vault.subscriptions[0]
+        let savedFirst = await model.updateSubscription(
+            original: opened, name: "First save", source: opened.source, payload: payload("First")
+        )
+        try #require(savedFirst)
+        let latest = fixture.vault.subscriptions[0]
+        let file = fixture.directory.appendingPathComponent("subscriptions.enc")
+        let savedBytes = try Data(contentsOf: file)
+
+        let savedStale = await model.updateSubscription(
+            original: opened, name: "Stale save", source: opened.source, payload: payload("Stale")
+        )
+        #expect(!savedStale)
+        #expect(model.directImportMessage.contains("已被修改"))
+        #expect(fixture.vault.subscriptions[0] == latest)
+        #expect(try Data(contentsOf: file) == savedBytes)
+
+        let savedReopened = await model.updateSubscription(
+            original: latest, name: "Reopened", source: latest.source, payload: payload("Reopened")
+        )
+        #expect(savedReopened)
+        #expect(fixture.vault.subscriptions[0].name == "Reopened")
+        try await settle(model)
+    }
+
+    @Test func editorCannotRecreateASubscriptionRemovedAfterOpening() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let opened = fixture.vault.subscriptions[0]
+        fixture.vault.remove(opened)
+
+        let saved = await model.updateSubscription(
+            original: opened, name: "Removed", source: opened.source, payload: payload("Removed")
+        )
+        #expect(!saved)
+        #expect(model.directImportMessage.contains("移除"))
+        #expect(fixture.vault.subscriptions.map(\.name) == ["Beta"])
         try await settle(model)
     }
 
