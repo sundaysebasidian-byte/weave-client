@@ -166,7 +166,14 @@ body=ev(tr("Egress address","出口地址"),ready?tr("Redacted","已隐藏"):unk
 sheet.innerHTML='<h2 id="sheet-title">'+title+'</h2><div class="sheetchoices">'+body+'</div><footer>'+txt(last,"close")+'</footer>';
 focusSheetAction(focusedAction);
 }
-function setMode(k){s.mode=k;shut();render()}
+function missingExit(){return s.mode!=="direct"&&!selected()}
+function stopIfExitMissing(){
+ if(!missingExit()||s.connection==="off")return;
+ clearTimeout(connectionTimer);
+ s.connection="off";
+ s.events.unshift(["Demo connection stopped · no exit selected","示例连接已停止 · 尚未选择出口"]);
+}
+function setMode(k){s.mode=k;stopIfExitMissing();shut();render()}
 function openDetail(k){shut();s.detail=k;s.diagTab="overview";render(true)}
 function connected(){clearTimeout(connectionTimer);s.connection="pending";render();connectionTimer=setTimeout(()=>{s.connection="on";s.events.unshift(["Demo connection established","示例连接已建立"]);render()},610)}
 function sampleAdded(exit){s.imported=true;if(exit){pickPane="subs";renderSheet();return}shut();render();bubble(tr("Example subscription added","已添加示例订阅"))}
@@ -187,11 +194,11 @@ case "actions":case "exit":case "mode":case "import":case "manual":case "migrate
 case "exit-pane":pickPane=v;renderSheet();sheet.querySelector('[data-action="'+raw+'"]').focus();break;
 case "sample":sampleAdded(false);break;
 case "sample-exit":sampleAdded(true);break;
-case "remove-sample":s.imported=false;s.node=null;shut();render();break;
+case "remove-sample":s.imported=false;s.node=null;stopIfExitMissing();shut();render();break;
 case "node":s.node=Number(v);if(s.mode==="direct")s.mode="rule";shut();render();break;
 case "set-mode":setMode(v);break;
 case "use-rules":setMode("rule");break;
-case "power":if(s.connection==="off"){if(s.mode!=="direct"&&!selected())showModal("exit",el);else showModal("consent",el)}else{let on=s.connection==="on";clearTimeout(connectionTimer);s.connection="off";if(on)s.events.unshift(["Demo disconnected","示例连接已断开"]);render()}break;
+case "power":if(s.connection==="off"){if(missingExit())showModal("exit",el);else showModal("consent",el)}else{let on=s.connection==="on";clearTimeout(connectionTimer);s.connection="off";if(on)s.events.unshift(["Demo disconnected","示例连接已断开"]);render()}break;
 case "confirm-connect":shut();connected();break;
 case "diagnostics":s.diagTab="overview";showModal("diagnostics",el);break;
 case "connections":case "logs":case "recovery":case "about":openDetail(k);break;
@@ -206,7 +213,7 @@ case "setting":s[v]=Number(w);shut();render();break;
 case "rule":pendingRule=v??"proxy";pickedApp="Browser";showModal("rule",el);break;
 case "rule-kind":pendingRule=v;renderSheet();sheet.querySelector('[data-action="'+raw+'"]').focus();break;
 case "rule-app":pickedApp=appNames[Number(v)];renderSheet();sheet.querySelector('[data-action="'+raw+'"]').focus();break;
-case "save-rule":for(const g of Object.keys(s.rules))s.rules[g]=s.rules[g].filter(a=>a!==pickedApp);s.rules[pendingRule].push(pickedApp);s.mode="rule";shut();render();break;
+case "save-rule":for(const g of Object.keys(s.rules))s.rules[g]=s.rules[g].filter(a=>a!==pickedApp);s.rules[pendingRule].push(pickedApp);setMode("rule");break;
 }
 }
 D.addEventListener("click",e=>{const t=e.target.closest("[data-action]");if(t){runAction(t.dataset.action,t);return}if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)shut()}});
