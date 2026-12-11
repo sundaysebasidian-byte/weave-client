@@ -104,7 +104,7 @@ private fun PrivacyObservatoryDialog(
                     Text(
                         "生成时间：${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(report.generatedAtEpochMillis))}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 item {
@@ -152,7 +152,7 @@ private fun PrivacyObservatoryDialog(
                     Text(
                         "已确认仅表示本机连接或系统状态；已配置表示保存的设置。实际防护效果仍需独立核验。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 16.sp,
                     )
                 }
@@ -244,7 +244,7 @@ internal fun RecoveryCenterDialog(
                     Text(
                         "恢复中心不保存订阅 URL、节点凭据或明文配置；解除安全模式后需要你主动重新连接。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 16.sp,
                     )
                 }
@@ -260,7 +260,7 @@ internal fun RecoveryCenterDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
                     ) { Text("复制诊断摘要", textAlign = TextAlign.Center) }
                     Text("仅包含版本、系统 API、恢复状态和错误代码；不包含原始日志、地址或订阅数据。",
-                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 copyStatus?.let { status ->
                     WeaveNotice(
@@ -402,7 +402,7 @@ private fun PolicyPackRow(
                     Text(
                         "v${pack.version} · ${pack.ruleCount} 条 · $integrityLabel",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 WeaveSwitch(checked = pack.active, enabled = enabled, onCheckedChange = { onToggle(pack.id, it) })
@@ -420,7 +420,7 @@ private fun PolicyPackRow(
                 Text(
                     pack.sha256.take(16) + "…",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     modifier = Modifier.weight(1f),
                     translate = false,

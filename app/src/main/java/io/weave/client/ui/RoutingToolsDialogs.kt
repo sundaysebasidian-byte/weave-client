@@ -223,7 +223,7 @@ internal fun LocalRouteRulesDialog(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("#${position + 1}", fontSize = 11.sp, translate = false, modifier = Modifier.padding(end = 8.dp))
+                            Text("#${position + 1}", style = MaterialTheme.typography.bodySmall, translate = false, modifier = Modifier.padding(end = 8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     rule.value,
@@ -241,7 +241,7 @@ internal fun LocalRouteRulesDialog(
                                 Text(
                                     "${copy(rule.type.label)} · $output", translate = false,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                             var confirmDelete by remember(rule.id) { mutableStateOf(false) }

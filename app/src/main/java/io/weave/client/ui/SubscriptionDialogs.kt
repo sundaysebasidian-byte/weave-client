@@ -374,6 +374,7 @@ internal fun LanTransferDialog(
     }
     val statusText = state.error ?: scannerError ?: state.message
     val statusIsError = state.error != null || scannerError != null
+    val transferNotice = rememberDialogNotice()
 
     WeaveDialog(
         onDismissRequest = onDismiss,
@@ -385,272 +386,274 @@ internal fun LanTransferDialog(
                 ))
         },
         text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .testTag("lan-transfer-list"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "mode", contentType = "lan-transfer-mode") {
-                    WeaveSegmentedTabs(
-                        options = listOf("导出", "导入"),
-                        selectedIndex = mode.ordinal,
-                        onSelect = { mode = LanTransferMode.entries[it] },
-                        enabled = !state.running,
-                        testTags = listOf("lan-transfer-tab-export", "lan-transfer-tab-import"),
-                    )
-                }
-                if (mode == LanTransferMode.EXPORT && !exporting) {
-                    item(key = "export-heading", contentType = "lan-transfer-heading") {
-                        AdaptiveHeadingAction(
-                            heading = { headingModifier ->
-                                Column(modifier = headingModifier) {
-                                    Text("导出到另一台设备", fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "只分享勾选的订阅，未勾选的不会包含在二维码或链接中。",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                    )
-                                }
-                            },
-                            action = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    WeaveCountBadge(
-                                        "已选 ${selectedIds.size}/${subscriptions.size}",
-                                        active = selectedIds.isNotEmpty(),
-                                        modifier = Modifier.testTag("lan-transfer-selected-count"),
-                                    )
-                                    TextButton(
-                                        onClick = { selectedIds = if (allSelected) emptySet() else availableIds },
-                                        enabled = !state.running && availableIds.isNotEmpty(),
-                                    ) { Text(if (allSelected) "全不选" else "全选") }
-                                }
-                            },
+            DialogNoticeHost(transferNotice) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .testTag("lan-transfer-list"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "mode", contentType = "lan-transfer-mode") {
+                        WeaveSegmentedTabs(
+                            options = listOf("导出", "导入"),
+                            selectedIndex = mode.ordinal,
+                            onSelect = { mode = LanTransferMode.entries[it] },
+                            enabled = !state.running,
+                            testTags = listOf("lan-transfer-tab-export", "lan-transfer-tab-import"),
                         )
                     }
-                    if (subscriptions.isEmpty()) {
-                        item(key = "export-empty", contentType = "lan-transfer-empty") {
-                            WeaveStateBlock(title = "还没有订阅", icon = Icons.Rounded.Dns)
-                        }
-                    }
-                    items(
-                        items = subscriptions,
-                        key = { it.id },
-                        contentType = { "lan-transfer-subscription" },
-                    ) { subscription ->
-                        val checked = subscription.id in selectedIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = WeaveUiTokens.minTouchTarget)
-                                .weaveSelectionSurface(false)
-                                .toggleable(
-                                    value = checked,
-                                    enabled = !state.running,
-                                    role = Role.Checkbox,
-                                    onValueChange = { value ->
-                                        selectedIds = if (value) selectedIds + subscription.id else selectedIds - subscription.id
-                                    },
-                                )
-                                .padding(end = 10.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                enabled = !state.running,
-                                onCheckedChange = null,
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                    if (mode == LanTransferMode.EXPORT && !exporting) {
+                        item(key = "export-heading", contentType = "lan-transfer-heading") {
+                            AdaptiveHeadingAction(
+                                heading = { headingModifier ->
+                                    Column(modifier = headingModifier) {
+                                        Text("导出到另一台设备", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "只分享勾选的订阅，未勾选的不会包含在二维码或链接中。",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                        )
+                                    }
+                                },
+                                action = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        WeaveCountBadge(
+                                            "已选 ${selectedIds.size}/${subscriptions.size}",
+                                            active = selectedIds.isNotEmpty(),
+                                            modifier = Modifier.testTag("lan-transfer-selected-count"),
+                                        )
+                                        TextButton(
+                                            onClick = { selectedIds = if (allSelected) emptySet() else availableIds },
+                                            enabled = !state.running && availableIds.isNotEmpty(),
+                                        ) { Text(if (allSelected) "全不选" else "全选") }
+                                    }
+                                },
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    subscription.name,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    translate = false,
-                                )
-                                Text(
-                                    "${subscription.nodeCount} 个节点",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                )
+                        }
+                        if (subscriptions.isEmpty()) {
+                            item(key = "export-empty", contentType = "lan-transfer-empty") {
+                                WeaveStateBlock(title = "还没有订阅", icon = Icons.Rounded.Dns)
                             }
                         }
-                    }
-                    item(key = "export-action", contentType = "lan-transfer-action") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(
-                                onClick = { onStartExport(selectedIds) },
-                                enabled = selectedIds.isNotEmpty() && !state.running,
+                        items(
+                            items = subscriptions,
+                            key = { it.id },
+                            contentType = { "lan-transfer-subscription" },
+                        ) { subscription ->
+                            val checked = subscription.id in selectedIds
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = WeaveUiTokens.minTouchTarget)
-                                    .testTag("lan-transfer-export"),
+                                    .weaveSelectionSurface(false)
+                                    .toggleable(
+                                        value = checked,
+                                        enabled = !state.running,
+                                        role = Role.Checkbox,
+                                        onValueChange = { value ->
+                                            selectedIds = if (value) selectedIds + subscription.id else selectedIds - subscription.id
+                                        },
+                                    )
+                                    .padding(end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("导出所选 ${selectedIds.size} 个订阅")
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = !state.running,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        subscription.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        translate = false,
+                                    )
+                                    Text(
+                                        "${subscription.nodeCount} 个节点",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                             }
+                        }
+                        item(key = "export-action", contentType = "lan-transfer-action") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { onStartExport(selectedIds) },
+                                    enabled = selectedIds.isNotEmpty() && !state.running,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = WeaveUiTokens.minTouchTarget)
+                                        .testTag("lan-transfer-export"),
+                                ) {
+                                    Icon(Icons.Rounded.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("导出所选 ${selectedIds.size} 个订阅")
+                                }
+                                Text(
+                                    "选择要同步的订阅；同一订阅会先经过安全审计，再原位更新，不会重复堆叠副本。",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+                    }
+                    if (mode == LanTransferMode.EXPORT && exporting) {
+                        item(key = "export-active", contentType = "lan-transfer-active") {
+                            LanExportActiveSection(
+                                state = state,
+                                qrBitmap = qrBitmap,
+                                onCopy = {
+                                    if (!copySensitiveText(context, "Weave 一次性局域网链接", state.exportLink)) {
+                                        transferNotice.show(localizeWeaveText("无法写入剪贴板，请重试", copyLanguage))
+                                    }
+                                },
+                                onStopExport = onStopExport,
+                            )
+                        }
+                    }
+                    if (mode == LanTransferMode.IMPORT) {
+                        val draft = visibleDraft()
+                        val effectiveImportLink = draft.link
+                        // The sender's code must be typed out-of-band. Never reuse this device's own
+                        // export code, even while this device is still sharing in the other tab.
+                        val effectiveConfirmationCode = draft.confirmationCode
+                        item(key = "import-heading", contentType = "lan-transfer-heading") {
+                            Text("从另一台设备导入", fontWeight = FontWeight.SemiBold)
+                        }
+                        item(key = "import-link", contentType = "lan-transfer-field") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = effectiveImportLink,
+                                    onValueChange = { importDraft = visibleDraft().editLink(it) },
+                                    label = { Text("weave://lan/…") },
+                                    singleLine = true,
+                                    enabled = !state.running,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().testTag("lan-transfer-link"),
+                                )
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = {
+                                        scannerError = null
+                                        launchCamera()
+                                    },
+                                    enabled = !state.running,
+                                    modifier = Modifier.heightIn(min = WeaveUiTokens.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("扫描二维码")
+                                }
+                            }
+                        }
+                        if (state.pendingLink.isNotBlank() && effectiveImportLink == state.pendingLink) {
+                            item(key = "import-pending", contentType = "lan-transfer-notice") {
+                                WeaveNotice(
+                                    icon = Icons.Rounded.QrCodeScanner,
+                                    message = "二维码已读入，请核对短码后再次点击导入",
+                                    tone = WeaveStatusTone.PROGRESS,
+                                )
+                            }
+                        }
+                        item(key = "import-code", contentType = "lan-transfer-field") {
+                            OutlinedTextField(
+                                value = effectiveConfirmationCode,
+                                onValueChange = { importDraft = visibleDraft().editCode(it) },
+                                label = {
+                                    Text("确认短码", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("lan-transfer-code-label"))
+                                },
+                                singleLine = true,
+                                enabled = !state.running,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                                ),
+                                textStyle = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(letterSpacing = 3.sp),
+                                supportingText = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("发送设备显示的 6 位确认短码", style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp,
+                                            modifier = Modifier.testTag("lan-transfer-code-guidance"))
+                                        Text("${effectiveConfirmationCode.length}/6", translate = false)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("lan-transfer-code-input"),
+                            )
+                        }
+                        item(key = "import-action", contentType = "lan-transfer-action") {
+                            Button(
+                                onClick = {
+                                    val current = visibleDraft()
+                                    if (current.canImport && !state.running) {
+                                        onImport(current.link, current.confirmationCode, current.lastScanRevision)
+                                    }
+                                },
+                                enabled = draft.canImport && !state.running,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = WeaveUiTokens.minTouchTarget)
+                                    .testTag("lan-transfer-import"),
+                            ) {
+                                Text("从链接导入")
+                            }
+                        }
+                    }
+                    if (fileDialog != null && !exporting) {
+                        item(key = "subscription-file") {
+                            val sending = mode == LanTransferMode.EXPORT
+                            OutlinedButton(
+                                onClick = { fileSelection = if (sending) selectedIds.toSet() else emptySet() },
+                                enabled = !state.running && (!sending || selectedIds.isNotEmpty()),
+                                modifier = Modifier.fillMaxWidth().testTag("subscription-file"),
+                            ) { Text(if (sending) "保存为加密订阅文件" else "从加密订阅文件导入") }
+                        }
+                    }
+                    statusText?.let { status ->
+                        item(key = "status", contentType = "lan-transfer-notice") {
+                            WeaveNotice(
+                                icon = if (statusIsError) Icons.Rounded.Warning else Icons.Rounded.Info,
+                                message = status,
+                                tone = if (statusIsError) WeaveStatusTone.CRITICAL else WeaveStatusTone.NEUTRAL,
+                            )
+                        }
+                    }
+                    if (state.running) {
+                        item(key = "running", contentType = "lan-transfer-progress") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        }
+                    }
+                    item(key = "security-note", contentType = "lan-transfer-note") {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp).size(14.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                "选择要同步的订阅；同一订阅会先经过安全审计，再原位更新，不会重复堆叠副本。",
+                                "二维码和链接只传输端到端加密密文；成功导入一次或 5 分钟后自动失效。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 lineHeight = 16.sp,
                             )
                         }
-                    }
-                }
-                if (mode == LanTransferMode.EXPORT && exporting) {
-                    item(key = "export-active", contentType = "lan-transfer-active") {
-                        LanExportActiveSection(
-                            state = state,
-                            qrBitmap = qrBitmap,
-                            onCopy = {
-                                if (!copySensitiveText(context, "Weave 一次性局域网链接", state.exportLink)) {
-                                    android.widget.Toast.makeText(context, localizeWeaveText("无法写入剪贴板，请重试", copyLanguage), android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onStopExport = onStopExport,
-                        )
-                    }
-                }
-                if (mode == LanTransferMode.IMPORT) {
-                    val draft = visibleDraft()
-                    val effectiveImportLink = draft.link
-                    // The sender's code must be typed out-of-band. Never reuse this device's own
-                    // export code, even while this device is still sharing in the other tab.
-                    val effectiveConfirmationCode = draft.confirmationCode
-                    item(key = "import-heading", contentType = "lan-transfer-heading") {
-                        Text("从另一台设备导入", fontWeight = FontWeight.SemiBold)
-                    }
-                    item(key = "import-link", contentType = "lan-transfer-field") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
-                                value = effectiveImportLink,
-                                onValueChange = { importDraft = visibleDraft().editLink(it) },
-                                label = { Text("weave://lan/…") },
-                                singleLine = true,
-                                enabled = !state.running,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                ),
-                                modifier = Modifier.fillMaxWidth().testTag("lan-transfer-link"),
-                            )
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    scannerError = null
-                                    launchCamera()
-                                },
-                                enabled = !state.running,
-                                modifier = Modifier.heightIn(min = WeaveUiTokens.minTouchTarget),
-                            ) {
-                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("扫描二维码")
-                            }
-                        }
-                    }
-                    if (state.pendingLink.isNotBlank() && effectiveImportLink == state.pendingLink) {
-                        item(key = "import-pending", contentType = "lan-transfer-notice") {
-                            WeaveNotice(
-                                icon = Icons.Rounded.QrCodeScanner,
-                                message = "二维码已读入，请核对短码后再次点击导入",
-                                tone = WeaveStatusTone.PROGRESS,
-                            )
-                        }
-                    }
-                    item(key = "import-code", contentType = "lan-transfer-field") {
-                        OutlinedTextField(
-                            value = effectiveConfirmationCode,
-                            onValueChange = { importDraft = visibleDraft().editCode(it) },
-                            label = {
-                                Text("确认短码", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("lan-transfer-code-label"))
-                            },
-                            singleLine = true,
-                            enabled = !state.running,
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                            ),
-                            textStyle = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(letterSpacing = 3.sp),
-                            supportingText = {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("发送设备显示的 6 位确认短码", fontSize = 11.sp, lineHeight = 16.sp,
-                                        modifier = Modifier.testTag("lan-transfer-code-guidance"))
-                                    Text("${effectiveConfirmationCode.length}/6", translate = false)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("lan-transfer-code-input"),
-                        )
-                    }
-                    item(key = "import-action", contentType = "lan-transfer-action") {
-                        Button(
-                            onClick = {
-                                val current = visibleDraft()
-                                if (current.canImport && !state.running) {
-                                    onImport(current.link, current.confirmationCode, current.lastScanRevision)
-                                }
-                            },
-                            enabled = draft.canImport && !state.running,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = WeaveUiTokens.minTouchTarget)
-                                .testTag("lan-transfer-import"),
-                        ) {
-                            Text("从链接导入")
-                        }
-                    }
-                }
-                if (fileDialog != null && !exporting) {
-                    item(key = "subscription-file") {
-                        val sending = mode == LanTransferMode.EXPORT
-                        OutlinedButton(
-                            onClick = { fileSelection = if (sending) selectedIds.toSet() else emptySet() },
-                            enabled = !state.running && (!sending || selectedIds.isNotEmpty()),
-                            modifier = Modifier.fillMaxWidth().testTag("subscription-file"),
-                        ) { Text(if (sending) "保存为加密订阅文件" else "从加密订阅文件导入") }
-                    }
-                }
-                statusText?.let { status ->
-                    item(key = "status", contentType = "lan-transfer-notice") {
-                        WeaveNotice(
-                            icon = if (statusIsError) Icons.Rounded.Warning else Icons.Rounded.Info,
-                            message = status,
-                            tone = if (statusIsError) WeaveStatusTone.CRITICAL else WeaveStatusTone.NEUTRAL,
-                        )
-                    }
-                }
-                if (state.running) {
-                    item(key = "running", contentType = "lan-transfer-progress") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                    }
-                }
-                item(key = "security-note", contentType = "lan-transfer-note") {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp).size(14.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "二维码和链接只传输端到端加密密文；成功导入一次或 5 分钟后自动失效。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                        )
                     }
                 }
             }
@@ -712,7 +715,7 @@ private fun LanExportActiveSection(
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Text("确认短码", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            Text("确认短码", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Text(
                 state.confirmationCode.let { code -> if (code.length == 6) code.chunked(3).joinToString(" ") else code },
                 fontSize = 26.sp,
@@ -728,8 +731,7 @@ private fun LanExportActiveSection(
             state.exportLink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             translate = false,
@@ -952,7 +954,7 @@ internal fun SubscriptionManagerDialog(
                                 val language = LocalWeaveLanguage.current
                                 Text(
                                     "${localizeWeaveText("导入计数", language)} · ${localizeWeaveText("主文件", language)} ${counts.root} · ${localizeWeaveText("集合节点", language)} ${counts.providers} (${counts.collections}) · ${localizeWeaveText("最终导入", language)} ${counts.imported}",
-                                    translate = false, fontSize = 11.sp,
+                                    translate = false, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -1090,14 +1092,14 @@ internal fun SubscriptionManagerDialog(
                                         Text(
                                             "${audit.summary} · ${audit.oldNodeCount} → ${audit.newNodeCount} 节点",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             lineHeight = 16.sp,
                                         )
                                         audit.findings.take(3).forEach { finding ->
                                             Text(
                                                 "· ${finding.title}：${finding.detail}",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.sp,
+                                                style = MaterialTheme.typography.bodySmall,
                                                 lineHeight = 16.sp,
                                             )
                                         }
@@ -1133,14 +1135,14 @@ internal fun SubscriptionManagerDialog(
                             Text(
                                 stringResource(R.string.subscription_probe_loss),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 lineHeight = 16.sp,
                             )
                             health.error?.let {
                                 Text(
                                     it,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     lineHeight = 16.sp,
                                 )
                             }
@@ -1176,7 +1178,7 @@ internal fun SubscriptionManagerDialog(
                                         staged = LocalStagedWeaveLocale.current,
                                         released = LocalReleasedAppCopy.current,
                                     ),
-                                    translate = false, fontSize = 11.sp,
+                                    translate = false, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -1190,7 +1192,7 @@ internal fun SubscriptionManagerDialog(
                                 Text(
                                     stringResource(R.string.subscription_probe_blank),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     lineHeight = 16.sp,
                                 )
                                 qualityRows.forEach { row ->
@@ -1202,7 +1204,7 @@ internal fun SubscriptionManagerDialog(
                                 Text(
                                     "连接 VPN 后可检测当前运行配置中的节点",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                             if (shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
@@ -1356,7 +1358,6 @@ private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow
                 Text(
                     row.stabilityScore?.let { "$it · ${row.stabilityLabel}" } ?: "未完成",
                     color = scoreColor,
-                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                 )
@@ -1375,8 +1376,7 @@ private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow
                     append(row.jitterMs?.toString() ?: "—")
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
+                style = MaterialTheme.typography.bodySmall,
                 translate = false,
             )
             Text(
@@ -1387,7 +1387,7 @@ private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow
                     staged = LocalStagedWeaveLocale.current,
                     released = LocalReleasedAppCopy.current,
                 ),
-                translate = false, fontSize = 10.sp,
+                translate = false, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

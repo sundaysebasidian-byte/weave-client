@@ -79,7 +79,7 @@ private fun DiagnosticMeasurementTime(epochMillis: Long) {
     }
     Text(
         resolveAppOwnedCopy("检测时间", language, staged = null, released = packaged) + " · " + time,
-        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -190,13 +190,16 @@ internal fun NetworkPrivacyCenterDialog(
     }
 
     summaryPreview?.let { snapshot ->
+        val summaryNotice = rememberDialogNotice()
         WeaveDialog(
             onDismissRequest = { summaryPreview = null },
             title = { Text(l("脱敏检测摘要")) },
             text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { Text(l("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。")) }
-                    item { Text(snapshot, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 11.sp) }
+                DialogNoticeHost(summaryNotice) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text(l("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。")) }
+                        item { Text(snapshot, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = {
@@ -204,7 +207,7 @@ internal fun NetworkPrivacyCenterDialog(
                 if (summaryCopied) {
                     summaryPreview = null
                 } else {
-                    android.widget.Toast.makeText(context, l("无法写入剪贴板，请重试"), android.widget.Toast.LENGTH_SHORT).show()
+                    summaryNotice.show(l("无法写入剪贴板，请重试"))
                 }
             }) { Text(l("复制")) } },
             dismissButton = { TextButton(onClick = { summaryPreview = null }) { Text(l("取消")) } },
@@ -391,7 +394,7 @@ internal fun NetworkPrivacyCenterDialog(
                         item { DiagnosticsSectionTitle(l("IP 出口质量"), Icons.Rounded.Language) }
                         item {
                             Text(stringResource(R.string.privacy_route_retest),
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (ipQualityState.running) {
                             item {
@@ -440,7 +443,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 Text(
                                     l("完成 ${ipReport.completedProbes}/${ipReport.totalProbes} 项 · ${ipReport.elapsedMillis} ms"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                         } else if (!ipQualityState.running) {
@@ -448,7 +451,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 Text(
                                     stringResource(R.string.net_run_exit),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     lineHeight = 17.sp,
                                 )
                             }
@@ -502,7 +505,7 @@ internal fun NetworkPrivacyCenterDialog(
                             Text(
                                 stringResource(R.string.net_route_scope),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 lineHeight = 17.sp,
                             )
                         }
@@ -542,7 +545,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 Text(
                                     l("可达 ${endpointReport.availableCount}/${endpointReport.results.size} 项 · ${endpointReport.elapsedMillis} ms"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                             if (endpointReport.unlockResults.isNotEmpty()) {
@@ -550,7 +553,7 @@ internal fun NetworkPrivacyCenterDialog(
                                     Text(
                                         l("解锁入口 ${endpointReport.unlockEntryCount}/${endpointReport.unlockResults.size}"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
                             }
@@ -559,7 +562,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 Text(
                                     stringResource(R.string.privacy_site_prompt),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     lineHeight = 17.sp,
                                 )
                             }
@@ -874,7 +877,7 @@ private fun ExternalPrivacyLinks(
             Text(
                 description,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodySmall,
                 lineHeight = 16.sp,
                 translate = false,
             )
@@ -910,7 +913,7 @@ private fun DiagnosticsSectionTitle(title: String, icon: androidx.compose.ui.gra
 private fun DiagnosticProgress(label: String) {
     // The primary button already communicates that a run is active. Keep section placeholders
     // static so the evidence card does not repeatedly allocate/animate progress indicators.
-    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -929,7 +932,6 @@ private fun NetworkObservationRow(observation: PrivacyObservation) {
         title = observation.title,
         detail = observation.detail,
         titleSize = 12.sp,
-        detailSize = 11.sp,
     )
 }
 
@@ -954,13 +956,13 @@ private fun NetworkIpIdentityCard(report: IpQualityReport) {
             Text(
                 "ASN  ${metadata?.asn ?: "—"} · ${metadata?.organization ?: metadata?.isp ?: localizeWeaveText("未知运营商", language)}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 translate = false,
             )
             metadata?.edgeLocation?.let {
-                Text("${localizeWeaveText("边缘节点  $it", language)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text("${localizeWeaveText("边缘节点  $it", language)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -995,7 +997,7 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
         )
         Text(
             stringResource(R.string.net_latency_scope),
-            fontSize = 10.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -1009,7 +1011,7 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
         Text(
             latency.latencyMs?.let { "P50 $it ms" } ?: localizeWeaveText("失败", language),
             color = if (latency.latencyMs != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
             translate = false,
         )
     }
@@ -1018,7 +1020,7 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     }
     Text(
         "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { "$it ms" } ?: "—"}",
-        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, translate = false,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false,
     )
     Text(
         probeResultText(
@@ -1028,7 +1030,7 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
             staged = LocalStagedWeaveLocale.current,
             released = LocalReleasedAppCopy.current,
         ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
     )
 }
 
@@ -1047,7 +1049,6 @@ private fun NetworkIpCheckRow(check: IpQualityCheck) {
         title = check.title,
         detail = check.detail,
         titleSize = 12.sp,
-        detailSize = 11.sp,
     )
 }
 
@@ -1081,11 +1082,11 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(endpoint.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, translate = false)
-            Text(endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, translate = false)
+            Text(endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Surface(color = color.copy(alpha = 0.08f), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) {
-                Text(localizeWeaveText(label, language), color = color, fontSize = 10.sp,
+                Text(localizeWeaveText(label, language), color = color, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp), translate = false)
             }
             Text(
@@ -1098,7 +1099,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
                     if (isEmpty()) append(if (result == null) "—" else localizeWeaveText("未响应", language))
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
+                style = MaterialTheme.typography.bodySmall,
                 translate = false,
             )
         }
@@ -1107,11 +1108,11 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         result.detail.isNotBlank() && result.statusCode?.let { it in 300..399 } != true
     ) {
         Text(localizeWeaveText(result.detail, language), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp, lineHeight = 16.sp, translate = false)
+            style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, translate = false)
     }
     if (result?.statusCode?.let { it in 300..399 } == true) {
         Text(stringResource(R.string.privacy_redirect), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp, lineHeight = 16.sp)
+            style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp)
     }
     }
     }
@@ -1127,21 +1128,21 @@ private fun BrowserCandidatesSummary(result: BrowserPrivacyResult, language: io.
             result.candidates.isEmpty() -> Text(
                 stringResource(R.string.privacy_no_candidates),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodySmall,
                 lineHeight = 17.sp,
             )
             else -> {
                 result.candidates.take(8).forEach { candidate ->
                     Text(
                         "${candidate.type.ifBlank { "unknown" }} · ${candidate.protocol.ifBlank { "—" }} · ${candidate.address.ifBlank { "mDNS / hidden" }}",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 if (result.candidates.size > 8) {
-                    Text(l("仅展示前 8 个候选；完整结果只在本机内存中使用。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    Text(l("仅展示前 8 个候选；完整结果只在本机内存中使用。"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        result.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+        result.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }

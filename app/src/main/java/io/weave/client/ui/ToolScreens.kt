@@ -13,7 +13,6 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
@@ -154,7 +153,7 @@ internal fun ExternalImportDialog(
                 if (value is ExternalImport.Remote) {
                     LiquidGlassPanel(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
-                            Text("来源", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("来源", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(value.host, fontWeight = FontWeight.SemiBold, translate = false)
                         }
                     }
@@ -693,7 +692,7 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
     Text(
         remember(connection.rule, connection.chain) { ConnectionRowLabel.format(connection.rule, connection.chain) },
         color = MaterialTheme.colorScheme.secondary,
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.bodySmall,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         translate = false,
@@ -705,7 +704,6 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
             )
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 11.sp,
         style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
         translate = false,
     )
@@ -791,6 +789,7 @@ internal fun LogsScreen(
         onDismiss = onDismiss,
         secure = true,
         actions = {
+            val notice = LocalDialogNotice.current
             IconButton(onClick = { collectionEpoch++; running = !running }) {
                 Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
             }
@@ -805,7 +804,7 @@ internal fun LogsScreen(
                             }
                         }
                         val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
-                        Toast.makeText(context, localizeWeaveText(status, language), Toast.LENGTH_SHORT).show()
+                        notice.show(localizeWeaveText(status, language))
                     } finally {
                         copying = false
                     }
@@ -893,8 +892,7 @@ internal fun LogsScreen(
                 Text(
                     label,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = when (line.level) {
                         "error" -> MaterialTheme.colorScheme.error
                         "warning" -> MaterialTheme.colorScheme.tertiary
