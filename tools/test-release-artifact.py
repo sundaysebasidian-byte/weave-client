@@ -45,4 +45,38 @@ class ReleaseArtifactPolicyTest(unittest.TestCase):
         for content in ('', f'{valid}\n{valid}', f'{key}=invalid'):
             with self.subTest(content=content), self.assertRaises(ValueError):
                 check.locked_value(content, key, r'[0-9a-f]{64}')
+
+    def release(self, version='0.4.21', build=143, prerelease=False):
+        name = f'Weave-Next-{version}-build{build}'
+        return {'draft': False, 'prerelease': prerelease, 'tag_name': f'weave-next-v{version}', 'assets': [
+            {'name': name + suffix, 'state': 'uploaded', 'size': 1337, 'digest': 'sha256:' + 'a' * 64}
+            for suffix in ('-arm64-v8a.apk', '-ARM64-Corresponding-Source.zip', '-ARM64-Notices.zip')
+        ]}
+
+    def test_public_next_release_matches_tag_channel_and_assets(self):
+        self.assertEqual([], check.published_release_violations(self.release(), 'stable', '0.4.21', 143, 1337, 'a' * 64))
+        candidate = self.release('0.4.22-rc1', 144, prerelease=True)
+        self.assertEqual([], check.published_release_violations(candidate, 'candidate', '0.4.22-rc1', 144, 1337, 'a' * 64))
+
+    def test_public_release_rejects_wrong_tag_visibility_and_channel(self):
+        for changes in ({'draft': True}, {'prerelease': True}, {'tag_name': 'windows-v0.4.21'}, {'assets': None}):
+            with self.subTest(changes=changes):
+                self.assertTrue(check.published_release_violations(self.release() | changes, 'stable', '0.4.21', 143, 1337, 'a' * 64))
+
+    def test_public_release_rejects_mismatched_apk_or_missing_source_material(self):
+        release = self.release()
+        release['assets'][0]['digest'] = 'sha256:' + 'b' * 64
+        release['assets'][1]['state'] = 'new'
+        release['assets'].pop()
+        errors = check.published_release_violations(release, 'stable', '0.4.21', 143, 1337, 'a' * 64)
+        self.assertEqual(3, len(errors))
+        self.assertIn('GitHub APK size or digest does not match the audited file', errors)
+        self.assertTrue(any('Corresponding-Source.zip' in message for message in errors))
+        self.assertTrue(any('Notices.zip' in message for message in errors))
+
+    def test_public_release_rejects_multiple_builds_with_the_same_version(self):
+        release = self.release()
+        release['assets'].append(self.release(build=144)['assets'][0])
+        errors = check.published_release_violations(release, 'stable', '0.4.21', 143, 1337, 'a' * 64)
+        self.assertEqual(['GitHub release has more than one matching Weave Next ARM64 APK'], errors)
 if __name__=='__main__':unittest.main()
