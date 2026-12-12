@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import android.view.WindowManager.LayoutParams
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
@@ -549,13 +551,20 @@ internal fun SettingsScreen(
     LaunchedEffect(dragging, searching) {
         if (searching && dragging) focusManager.clearFocus()
     }
-    LaunchedEffect(searchTerm) {
-        if (searching) hubListState.scrollToItem(0)
-    }
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val compactSearch = searching || imeInset > 0.dp
-    val shortSearch = imeInset > 0.dp && LocalConfiguration.current.screenHeightDp < 460
+    val configuration = LocalConfiguration.current
+    val shortLandscape = configuration.screenHeightDp < 460 &&
+        configuration.screenWidthDp > configuration.screenHeightDp
+    val shortSearch = imeInset > 0.dp && configuration.screenHeightDp < 460
+    // In 568 × 320 landscape, the status bar and IME leave just 82dp. Keep the field in
+    // its original composition while lifting the first matching row alongside it.
+    val splitSearch = shortSearch && shortLandscape && configuration.screenWidthDp >= 440
+    val firstMatch = if (splitSearch) shown.firstOrNull()?.entries?.firstOrNull() else null
+    LaunchedEffect(searchTerm, splitSearch) {
+        if (searching || splitSearch) hubListState.scrollToItem(0)
+    }
     val bottomPadding = contentPadding.calculateBottomPadding()
     val listPadding = PaddingValues(
         top = statusInset + WeaveUiTokens.screenTop,
@@ -603,6 +612,7 @@ internal fun SettingsScreen(
             }
             return@AnimatedContent
         }
+        if (shortLandscape) PreventSettingsImePan()
         LazyColumn(
             state = hubListState,
             modifier = Modifier
@@ -652,7 +662,18 @@ internal fun SettingsScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                     }
-                    SettingsSearchField(query = query, onQueryChange = { query = boundedSearchInput(it, 60) }, onSearch = submitSearch)
+                    SettingsSearchRow(
+                        query = query,
+                        onQueryChange = { query = boundedSearchInput(it, 60) },
+                        onSearch = submitSearch,
+                        inlineResult = if (firstMatch == null) null else {
+                            {
+                                SettingsGroup {
+                                    SettingEntries(listOf(firstMatch), forceShowToggleSubtitles = true, beforeAction = clearSearchFocus)
+                                }
+                            }
+                        },
+                    )
                 }
             }
             if (!searching) {
@@ -661,13 +682,15 @@ internal fun SettingsScreen(
                 }
             }
             // Results respond to each keystroke without waiting for the page entrance animation.
-            shown.forEach { section ->
+            shown.forEachIndexed { index, section ->
+                val entries = if (index == 0 && firstMatch != null) section.entries.drop(1) else section.entries
+                if (entries.isEmpty()) return@forEachIndexed
                 item(key = section.key, contentType = "settings-group") {
                     SettingsGroup(title = section.title.takeUnless { shortSearch }) {
                         // A tapped result closes the keyboard first, so the dialog it opens is not
                         // squeezed above the keyboard and the keyboard does not pop back afterwards.
                         SettingEntries(
-                            section.entries,
+                            entries,
                             forceShowToggleSubtitles = searching,
                             beforeAction = if (searching) clearSearchFocus else null,
                         )
@@ -1151,6 +1174,43 @@ private fun ColumnScope.SettingEntries(
                 ),
             )
         }
+    }
+}
+
+/**
+ * Edge-to-edge already receives the keyboard inset. Android's default adjustPan can also
+ * move the entire window up, clipping the field above the status bar. Limit this override
+ * to the short settings hub and restore the original adjustment when leaving the page.
+ */
+@Composable
+@Suppress("DEPRECATION")
+private fun PreventSettingsImePan() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val previous = window.attributes.softInputMode
+        val resize = (previous and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (previous != resize) window.attributes = window.attributes.apply { softInputMode = resize }
+        onDispose {
+            if (previous != resize && window.attributes.softInputMode == resize) {
+                window.attributes = window.attributes.apply { softInputMode = previous }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSearchRow(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    inlineResult: (@Composable () -> Unit)?,
+) {
+    // Top-align the field even when a translated result wraps onto several lines.
+    Row(Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(0.46f).padding(top = if (inlineResult != null) 4.dp else 0.dp)) {
+            SettingsSearchField(query, onQueryChange, onSearch)
+        }
+        if (inlineResult != null) Box(Modifier.weight(0.54f)) { inlineResult() }
     }
 }
 

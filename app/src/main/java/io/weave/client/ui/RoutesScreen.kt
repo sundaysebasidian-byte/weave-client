@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.AppRoute
+import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
@@ -111,6 +112,7 @@ internal fun RoutesScreen(
     domesticDirect: Boolean = true,
     onModeSelected: (RoutingMode) -> Unit = {},
     defaultTarget: RouteTarget? = null,
+    defaultExitNodes: List<ProxyNode> = emptyList(),
     onDefaultTarget: (() -> Unit)? = null,
     onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
 ) {
@@ -173,7 +175,8 @@ internal fun RoutesScreen(
                         label.isBlank() -> copy("尚未选择出口")
                         defaultTarget?.kind == RouteKind.AUTO || defaultTarget?.kind == RouteKind.DIRECT ||
                             label == INVALID_EXIT_LABEL -> copy(label)
-                        else -> label
+                        // Routes describes the saved default, never a transient live exit.
+                        else -> rememberFixedExitDisplayName(defaultTarget, defaultExitNodes) ?: label
                     }
                     WeaveActionRow(
                         title = "默认出口",

@@ -4,7 +4,16 @@ import android.graphics.Bitmap
 import android.content.res.Configuration
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -52,6 +61,43 @@ import java.util.Locale
 /** Renders the production Settings screen with default preferences; nothing is persisted. */
 class SettingsScreenUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun landscapeSearchFitsAboveKeyboardWith82DpOfUsableHeight() {
+        var query by mutableStateOf("dns")
+        var opened = false
+        compose.setContent {
+            // R4: 1136 × 640 at 2x; horizontal cutout 97px; IME starts at 220px, status ends at 56px.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalWeaveLanguage provides WeaveLanguage.ENGLISH,
+                    LocalDensity provides Density(constraints.maxWidth / 519f, fontScale = 1f),
+                ) {
+                    WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                        Box(Modifier.fillMaxWidth().height(82.dp).testTag("ime-safe").padding(top = 4.dp)) {
+                            SettingsSearchRow(query, { query = it }, onSearch = {}, inlineResult = {
+                                Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                                    LinkSetting(Icons.Rounded.Dns, "DNS", "Automatic") { opened = true }
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        val safe = compose.onNodeWithTag("ime-safe").fetchSemanticsNode().boundsInRoot
+        val field = compose.onNodeWithTag("settings-search").assertIsDisplayed()
+        val clear = compose.onNodeWithContentDescription("Clear search").assertIsDisplayed()
+        val dns = compose.onNodeWithText("DNS").assertIsDisplayed()
+        for (node in listOf(field, clear, dns)) {
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("Clipped control: $bounds in $safe", bounds.top >= safe.top && bounds.bottom <= safe.bottom &&
+                bounds.height >= safe.width * 48f / 519f - 1f)
+        }
+        assertTrue(field.fetchSemanticsNode().boundsInRoot.right <= dns.fetchSemanticsNode().boundsInRoot.left)
+        dns.performClick()
+        clear.performClick()
+        compose.runOnIdle { assertTrue(opened); assertEquals("", query) }
+    }
 
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
         val palettes = mutableListOf<WeavePalette>()

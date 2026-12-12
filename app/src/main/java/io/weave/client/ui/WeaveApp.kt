@@ -936,6 +936,9 @@ fun WeaveApp(
                     domesticDirect = networkPreferences.domesticDirect,
                     onModeSelected = viewModel::selectMode,
                     defaultTarget = defaultTarget,
+                    defaultExitNodes = if (defaultTarget?.kind == RouteKind.FIXED && routingMode != RoutingMode.DIRECT) {
+                        viewModel.nodes.collectAsStateWithLifecycle().value
+                    } else emptyList(),
                     onDefaultTarget = { openDefaultRoutePicker() },
                 )
             }

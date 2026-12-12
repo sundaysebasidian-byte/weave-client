@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
 import io.weave.client.domain.AppRoute
+import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
@@ -123,6 +124,33 @@ class RoutesScreenUiTest {
         list.performScrollToKey("routes:direct")
         compose.onNodeWithTag("routes-group-direct").performClick()
         compose.runOnIdle { assertEquals(1, opened); assertEquals(1, added) }
+    }
+
+    @Test fun savedDefaultExitUsesThePickerHintWithoutChangingTheSelection() {
+        val saved = RouteTarget(RouteKind.FIXED, "Tokyo-01", "provider", "second")
+        val nodes = mutableStateOf(listOf(
+            ProxyNode("second", "🇨🇦 Tokyo-01", "", "other", "test", null),
+            ProxyNode("first", "🇯🇵 Tokyo-01", "", "provider", "test", null),
+            ProxyNode("second", "🇺🇸 Tokyo-01", "", "provider", "test", null),
+        ))
+        var opened = 0
+        compose.setContent {
+            FixtureShell(WeaveLanguage.ENGLISH) {
+                RoutesScreen({}, emptyList(), {}, {}, {}, PaddingValues(0.dp),
+                    defaultTarget = saved, defaultExitNodes = nodes.value, onDefaultTarget = { opened++ })
+            }
+        }
+        compose.onNodeWithTag("routes-list").performScrollToKey("default-exit")
+        val row = compose.onNodeWithTag("routes-default-exit")
+        row.assertTextContains("US · Tokyo-01")
+        compose.runOnIdle { nodes.value = nodes.value.map { it.copy(name = "Tokyo-01") } }
+        row.assertTextContains("#2 · Tokyo-01").performClick()
+        compose.runOnIdle {
+            assertEquals(1, opened)
+            assertEquals(RouteTarget(RouteKind.FIXED, "Tokyo-01", "provider", "second"), saved)
+            nodes.value = emptyList()
+        }
+        row.assertTextContains("Tokyo-01")
     }
 
     @Test fun groupsRoutesAndOffersTheWayBackFromGlobalMode() {

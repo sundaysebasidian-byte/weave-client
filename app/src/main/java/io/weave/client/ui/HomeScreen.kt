@@ -132,13 +132,10 @@ internal fun HomeScreen(
     nodes: List<ProxyNode> = emptyList(),
 ) {
     val scrollState = rememberScrollState()
-    val fixedName = state.defaultRouteTarget?.takeIf { it.kind == RouteKind.FIXED }?.let { target ->
-        val live = state.activeNode?.name?.takeIf { state.connectionState == ConnectionState.CONNECTED }
-        val project = remember(nodes, target, live) {
-            { check: () -> Unit -> fixedExitDisplayName(target, nodes, live, check) }
-        }
-        rememberNodeProjection(nodes.size, project, project)
-    }
+    val fixedName = rememberFixedExitDisplayName(
+        state.defaultRouteTarget, nodes,
+        liveName = state.activeNode?.name?.takeIf { state.connectionState == ConnectionState.CONNECTED },
+    )
     // Traffic counters should not invalidate the status block, the weave or the capsule.
     val overviewState = remember(
         state.connectionState, state.coreAvailable, state.networkPathStatus,
