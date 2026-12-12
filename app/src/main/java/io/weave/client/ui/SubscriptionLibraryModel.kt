@@ -36,14 +36,14 @@ internal fun projectSubscriptions(
     subscriptions: List<Subscription>, term: String, source: SubscriptionSourceFilter,
     checkActive: () -> Unit,
 ): SubscriptionProjection {
-    val terms = WeaveSearchTerms(term)
-    val matches = if (terms.empty && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
+    val terms = if (term.isEmpty()) null else WeaveSearchTerms(term).takeUnless { it.empty }
+    val matches = if (terms == null && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
     var nodes = 0L
     var timed = false
     subscriptions.forEachIndexed { index, row ->
         if (index % 128 == 0) checkActive()
         if ((source == SubscriptionSourceFilter.ALL || row.remote == (source == SubscriptionSourceFilter.REMOTE)) &&
-            terms.matchesOne(row.name)) {
+            (terms == null || terms.matchesOne(row.name))) {
             matches?.add(row)
             nodes += row.nodeCount.toLong()
             timed = timed || row.hasTimeLabel()

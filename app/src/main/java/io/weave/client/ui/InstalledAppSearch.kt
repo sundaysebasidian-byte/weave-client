@@ -28,8 +28,8 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
     fun matching(term: String, checkActive: () -> Unit): List<InstalledApp> {
         if (apps.size <= 512 || term.isEmpty()) return matchingInstalledApps(apps, term, checkActive)
         val prior = prefix
-        val result = if (prior != null && term.startsWith(prior.first)) {
-            if (prior.first == term) prior.second else matchingInstalledApps(prior.second, term, checkActive)
+        val result = if (prior != null && term.startsWith(prior.first, ignoreCase = true)) {
+            if (prior.first.length == term.length) prior.second else matchingInstalledApps(prior.second, term, checkActive)
         } else fullSearch(term, checkActive)
         checkActive()
         if (result.size <= apps.size / 4 && !term.last().isHighSurrogate()) prefix = term to result
@@ -52,10 +52,12 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
             checkActive()
             folded = result
         }
+        // Unicode labels cannot be lowercased ahead of time; fold the ASCII query once instead.
+        val fallback = CaseFoldNeedle(term)
         return apps.filterIndexed { i, app ->
             if (i % 128 == 0) checkActive()
-            (keys[i * 2]?.contains(needle) ?: app.label.contains(term, ignoreCase = true)) ||
-                (keys[i * 2 + 1]?.contains(needle) ?: app.packageName.contains(term, ignoreCase = true))
+            (keys[i * 2]?.contains(needle) ?: fallback.foundIn(app.label)) ||
+                (keys[i * 2 + 1]?.contains(needle) ?: fallback.foundIn(app.packageName))
         }
     }
 }

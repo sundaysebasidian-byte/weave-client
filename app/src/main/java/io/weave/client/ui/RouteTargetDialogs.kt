@@ -133,7 +133,7 @@ internal fun AppPickerDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it.take(100) },
+                    onValueChange = { query = boundedSearchInput(it, 100) },
                     label = { Text(stringResource(R.string.app_picker_search), translate = false) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -518,7 +518,7 @@ private fun ConditionalTargetDialog(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 OutlinedTextField(
                                     value = nodeSearch,
-                                    onValueChange = { nodeSearch = it.take(100) },
+                                    onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
                                     label = { Text("搜索节点") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),

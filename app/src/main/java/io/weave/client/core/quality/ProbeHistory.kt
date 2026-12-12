@@ -59,11 +59,12 @@ internal class ProbeHistory(private val dir: File) {
             keys[node.name] = if (node.name in keys && keys[node.name] != node.id) null else node.id
         }
         val digest = MessageDigest.getInstance("SHA-256")
-        val entries = measurements.mapNotNull { row ->
+        // Newest first: stop decoding measurements once the distinct daily limit is reached.
+        val entries = measurements.asReversed().asSequence().mapNotNull { row ->
             val id = keys[row.name] ?: return@mapNotNull null
             Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs).takeIf { valid(it, knownKey = true) }
-        }
-        if (entries.isEmpty()) return
+        }.iterator()
+        if (!entries.hasNext()) return
         val file = File(dir, "day-$measuredDay")
         // A full batch of distinct new observations supersedes the old day entirely.
         val older = sequence {
@@ -71,9 +72,17 @@ internal class ProbeHistory(private val dir: File) {
             read(file) { prior.add(it) }
             yieldAll(prior.asReversed())
         }
-        val rows = (entries.asReversed().asSequence() + older)
+        val rows = (entries.asSequence() + older)
             .distinctBy { it.time to it.key }.take(MAX_ROWS).toList().asReversed()
-        write(file, rows.joinToString("\n") { "${it.time} ${it.key} ${it.attempts} ${it.successes} ${it.median ?: "-"}" })
+        // The typical timestamp, 32-character key and counters fit in ~64 chars per line.
+        write(file, buildString(rows.size * 64) {
+            for (row in rows) {
+                if (isNotEmpty()) append('\n')
+                append(row.time).append(' ').append(row.key).append(' ')
+                append(row.attempts).append(' ').append(row.successes).append(' ')
+                if (row.median == null) append('-') else append(row.median)
+            }
+        })
     }
 
     @Synchronized fun daily(today: Long, now: Long, subscriptionId: String, nodeId: String): List<Daily>? {
@@ -107,26 +116,33 @@ internal class ProbeHistory(private val dir: File) {
     private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256")): String =
         digest.digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
 
-    private fun valid(row: Run, knownKey: Boolean = false) = row.time >= 0 && (knownKey || keyPattern.matches(row.key)) && row.attempts in 1..100 &&
-        row.successes in 0..row.attempts && (row.median == null) == (row.successes == 0) &&
+    private fun valid(row: Run, knownKey: Boolean) =
+        row.time >= 0 && (knownKey || row.key.all { it in '0'..'9' || it in 'a'..'f' }) &&
+        row.attempts in 1..100 && row.successes in 0..row.attempts &&
+        (row.median == null) == (row.successes == 0) &&
         (row.median == null || row.median in 1..10_000)
 
     private inline fun read(file: File, key: String? = null, accept: (Run) -> Unit) {
         if (!file.isFile) return
         file.useLines { lines ->
             for (line in lines.take(MAX_ROWS)) {
-                if (key != null) {
-                    val start = line.indexOf(' ') + 1
-                    if (start == 0 || line.getOrNull(start + key.length) != ' ' ||
-                        !line.regionMatches(start, key, 0, key.length)) continue
-                }
-                val fields = line.split(' ', limit = 6)
-                if (fields.size != 5) continue
-                val time = fields[0].toLongOrNull() ?: continue
-                val attempts = fields[2].toIntOrNull() ?: continue
-                val successes = fields[3].toIntOrNull() ?: continue
-                val median = if (fields[4] == "-") null else fields[4].toIntOrNull() ?: continue
-                val row = Run(time, fields[1], attempts, successes, median)
+                val timeEnd = line.indexOf(' ')
+                if (timeEnd <= 0) continue
+                val keyStart = timeEnd + 1
+                // Enforce the same exact key width before matching or accepting archived text.
+                val keyEnd = keyStart + KEY_LENGTH
+                if (line.getOrNull(keyEnd) != ' ' ||
+                    (key != null && !line.regionMatches(keyStart, key, 0, KEY_LENGTH))) continue
+                val attemptsEnd = line.indexOf(' ', keyEnd + 1)
+                if (attemptsEnd < 0) continue
+                val successesEnd = line.indexOf(' ', attemptsEnd + 1)
+                if (successesEnd < 0) continue
+                val time = line.substring(0, timeEnd).toLongOrNull() ?: continue
+                val attempts = line.substring(keyEnd + 1, attemptsEnd).toIntOrNull() ?: continue
+                val successes = line.substring(attemptsEnd + 1, successesEnd).toIntOrNull() ?: continue
+                val delay = line.substring(successesEnd + 1)
+                val median = if (delay == "-") null else delay.toIntOrNull() ?: continue
+                val row = Run(time, key ?: line.substring(keyStart, keyEnd), attempts, successes, median)
                 // A filtered key already matched the full, locally generated hash and delimiter.
                 if (valid(row, knownKey = key != null)) accept(row)
             }
@@ -150,6 +166,6 @@ internal class ProbeHistory(private val dir: File) {
 
     private companion object {
         private const val MAX_ROWS = 8_192
-        private val keyPattern = Regex("[0-9a-f]{32}")
+        private const val KEY_LENGTH = 32
     }
 }

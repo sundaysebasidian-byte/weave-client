@@ -14,6 +14,17 @@ internal data class SubscriptionBatchProgress(
     val reviewCount: Int = 0,
 )
 
+/** The batch fills each slot once, before publishing it. An earlier receipt can never see a later slot. */
+private class ResultPrefix(
+    private val rows: Array<SubscriptionRefreshResult?>,
+    override val size: Int,
+) : AbstractList<SubscriptionRefreshResult>(), RandomAccess {
+    override fun get(index: Int): SubscriptionRefreshResult {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index, size=$size")
+        return checkNotNull(rows[index])
+    }
+}
+
 /** A small, fakeable refresh seam. It never decrypts sources or retains exception text. */
 internal object SubscriptionRefreshBatch {
     fun selectTargets(
@@ -42,6 +53,7 @@ internal object SubscriptionRefreshBatch {
         onProgress: (current: Subscription?, progress: SubscriptionBatchProgress) -> Unit,
     ): SubscriptionBatchProgress {
         var progress = SubscriptionBatchProgress()
+        val receipts = arrayOfNulls<SubscriptionRefreshResult>(targets.size)
         for (subscription in targets) {
             currentCoroutineContext().ensureActive()
             onProgress(subscription, progress)
@@ -59,11 +71,10 @@ internal object SubscriptionRefreshBatch {
                 false
             }
             val outcome = SubscriptionRefreshResult(subscription.id, subscription.name, succeeded, reviewRequired)
-            // The next start and final return can share this immutable result snapshot.
-            val results = buildList(progress.results.size + 1) {
-                addAll(progress.results)
-                add(outcome)
-            }
+            // Fixed bounds preserve every published snapshot without copying all earlier receipts.
+            val index = progress.results.size
+            receipts[index] = outcome
+            val results = ResultPrefix(receipts, index + 1)
             progress = SubscriptionBatchProgress(
                 results = results,
                 completed = progress.completed + if (outcome.succeeded) 1 else 0,

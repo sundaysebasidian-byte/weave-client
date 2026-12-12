@@ -1,5 +1,6 @@
 package io.weave.client.apps
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
@@ -14,6 +15,9 @@ internal class PickerIconCache<K, V : Any>(
             size > maxEntries
     }
 
+    // Both maps share the short entries lock; worker reads and waits must stay outside it.
+    private val inFlight = HashMap<K, CompletableDeferred<V?>>()
+
     /** First paint of a recycled row can use a warm icon without scheduling a coroutine. */
     fun cachedImage(key: K): V? = decoded(synchronized(entries) { entries[key] })
 
@@ -26,7 +30,25 @@ internal class PickerIconCache<K, V : Any>(
             return decoded(cached)
         }
         return withContext(dispatcher) {
-            read(key).also { value -> synchronized(entries) { entries[key] = value ?: Missing } }
+            var owner = false
+            val request = synchronized(entries) {
+                // A queued row may have warmed while waiting for a worker.
+                entries[key]?.let { return@withContext decoded(it) }
+                inFlight.getOrPut(key) {
+                    owner = true
+                    CompletableDeferred()
+                }
+            }
+            if (!owner) return@withContext request.await()
+
+            val result = runCatching { read(key) }
+            synchronized(entries) {
+                inFlight.remove(key)
+                result.onSuccess { entries[key] = it ?: Missing }
+            }
+            // Retire the request before waking waiters, including an immediate retry after failure.
+            result.fold(request::complete, request::completeExceptionally)
+            result.getOrThrow()
         }
     }
 
