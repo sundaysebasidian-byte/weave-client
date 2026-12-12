@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
@@ -52,6 +53,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -276,6 +281,7 @@ internal fun LocalRouteRulesDialog(
 
 private enum class RouteLensTransport { TCP, UDP }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun RouteLensDialog(
     routes: List<AppRoute>,
@@ -293,96 +299,129 @@ internal fun RouteLensDialog(
     var port by remember { mutableStateOf("443") }
     var protocol by remember { mutableStateOf(RouteLensTransport.TCP) }
     // An explanation belongs to one query and one version of the rules being explained.
-    var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules) {
+    var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules, usableGroups) {
         mutableStateOf<RouteLensSubmission?>(null)
     }
     val error = (submission as? RouteLensSubmission.Invalid)?.message
     val result = (submission as? RouteLensSubmission.Explained)?.result
 
+    val listState = rememberLazyListState()
+    var showLive by remember { mutableStateOf(false) }
+    // Opening the offline form never mounts the live recorder. Back returns to the same draft.
+    if (showLive) {
+        WeaveDialog(
+            onDismissRequest = { showLive = false },
+            title = { Text(stringResource(R.string.route_live_history), translate = false) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()).testTag("route-lens-live")) {
+                    ConnectionTracePanel(routes, mode, defaultTarget) { route ->
+                        packageName = route.packageName
+                        appName = route.appName
+                        submission = null
+                        showLive = false
+                        listState.requestScrollToItem(0)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLive = false }, modifier = Modifier.testTag("route-lens-back")) {
+                    Text("返回")
+                }
+            },
+        )
+        return
+    }
     WeaveDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("路由解释", fontWeight = FontWeight.Bold)
-                Text(
-                    "只模拟本机规则，不执行网络请求",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-        },
+        title = { Text("路由解释", fontWeight = FontWeight.Bold) },
         text = {
+            val focus = LocalFocusManager.current
             LazyColumn(
+                state = listState,
                 modifier = Modifier.heightIn(max = 560.dp).testTag("route-lens-content"),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                item { ConnectionTracePanel(routes, mode, defaultTarget) { route ->
-                    packageName = route.packageName
-                    appName = route.appName
-                } }
-                item {
-                    OutlinedTextField(
-                        value = ip,
-                        onValueChange = { ip = it.take(45) },
-                        label = { Text("IP（可选，用于 CIDR 规则）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("route-lens-ip"),
+                error?.let { message ->
+                    item(key = "lens-error", contentType = "lens-error") {
+                        WeaveNotice(
+                            icon = Icons.Rounded.Warning, message = message, tone = WeaveStatusTone.CRITICAL,
+                            modifier = Modifier.testTag("route-lens-error")
+                                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+                result?.let { explanation ->
+                    // Local simulation result only (RouteLens.evaluate); the checks below are its
+                    // own evidence list, rendered by LensCheckRow / WeaveEvidenceRow.
+                    item(key = "lens-result", contentType = "lens-result") {
+                        WeaveToolSection(
+                            icon = Icons.Rounded.Route,
+                            title = stringResource(R.string.route_simulated_result),
+                            translateTitle = false,
+                            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        ) {
+                            Text(
+                                "${explanation.query.domain}:${explanation.query.port} · ${explanation.query.protocol}",
+                                modifier = Modifier.testTag("route-lens-result"),
+                                fontWeight = FontWeight.Bold,
+                                translate = false,
+                            )
+                            Text(
+                                "${explanation.matchedRule} → ${explanation.target}",
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                }
+                item(key = "lens-intro") {
+                    Text(
+                        "只模拟本机规则，不执行网络请求",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
                     )
                 }
-                item {
-                    OutlinedTextField(
-                        value = appName,
-                        onValueChange = { appName = it.take(80) },
-                        label = { Text("应用名称（可选）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = packageName,
-                        onValueChange = { packageName = it.take(160) },
-                        label = { Text("应用包名（用于匹配规则）") },
-                        placeholder = { Text("com.example.app") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item {
+                item(key = "lens-domain") {
                     OutlinedTextField(
                         value = domain,
                         onValueChange = { domain = it.take(253) },
                         label = { Text("域名") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("route-lens-domain"),
                     )
                 }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = port,
-                            onValueChange = { port = capRouteLensPortDraft(it) },
-                            label = { Text("端口") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Column {
-                            Text("协议", style = MaterialTheme.typography.labelMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RouteLensTransport.entries.forEach { option ->
-                                    androidx.compose.material3.FilterChip(
-                                        selected = protocol == option,
-                                        onClick = { protocol = option },
-                                        label = { Text(option.name, translate = false) },
-                                    )
+                item(key = "lens-transport") {
+                    AdaptiveHeadingAction(
+                        heading = { modifier ->
+                            OutlinedTextField(
+                                value = port,
+                                onValueChange = { port = capRouteLensPortDraft(it) },
+                                label = { Text("端口") },
+                                singleLine = true,
+                                modifier = modifier.testTag("route-lens-port"),
+                            )
+                        },
+                        action = {
+                            Column(Modifier.padding(start = 8.dp)) {
+                                Text("协议", style = MaterialTheme.typography.labelMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    RouteLensTransport.entries.forEach { option ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = protocol == option,
+                                            onClick = { protocol = option },
+                                            label = { Text(option.name, translate = false) },
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    }
+                        },
+                    )
                 }
-                item {
+                item(key = "lens-run") {
                     Button(
                         onClick = {
+                            focus.clearFocus()
                             submission = submitRouteLens(domain, port) { parsedPort ->
                                 RouteLens.evaluate(
                                     query = RouteLensQuery(
@@ -401,44 +440,61 @@ internal fun RouteLensDialog(
                                     usableGroups = usableGroups,
                                 )
                             }
+                            // The next layout prepends the answer or validation error. Repeated
+                            // submissions must reveal it even when the result itself is unchanged.
+                            listState.requestScrollToItem(0)
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
+                            .testTag("route-lens-run"),
                     ) {
                         Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("解释这条连接", textAlign = TextAlign.Center)
                     }
                 }
-                error?.let { message ->
-                    item(key = "lens-error", contentType = "lens-error") {
-                        WeaveNotice(icon = Icons.Rounded.Warning, message = message, tone = WeaveStatusTone.CRITICAL)
-                    }
+                item(key = "lens-ip") {
+                    OutlinedTextField(
+                        value = ip,
+                        onValueChange = { ip = it.take(45) },
+                        label = { Text("IP（可选，用于 CIDR 规则）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("route-lens-ip"),
+                    )
+                }
+                item(key = "lens-appName") {
+                    OutlinedTextField(
+                        value = appName,
+                        onValueChange = { appName = it.take(80) },
+                        label = { Text("应用名称（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item(key = "lens-packageName") {
+                    OutlinedTextField(
+                        value = packageName,
+                        onValueChange = { packageName = it.take(160) },
+                        label = { Text("应用包名（用于匹配规则）") },
+                        placeholder = { Text("com.example.app") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 result?.let { explanation ->
-                    // Local simulation result only (RouteLens.evaluate); the checks below are its
-                    // own evidence list, rendered by LensCheckRow / WeaveEvidenceRow.
-                    item(key = "lens-result", contentType = "lens-result") {
-                        WeaveToolSection(icon = Icons.Rounded.Route, title = "路由解释") {
-                            Text(
-                                "${explanation.query.domain}:${explanation.query.port} · ${explanation.query.protocol}",
-                                modifier = Modifier.testTag("route-lens-result"),
-                                fontWeight = FontWeight.Bold,
-                                translate = false,
-                            )
-                            Text(
-                                "${explanation.matchedRule} → ${explanation.target}",
-                                color = MaterialTheme.colorScheme.secondary,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                            )
-                        }
-                    }
                     items(
                         items = explanation.checks,
                         contentType = { "route-lens-check" },
                     ) { check ->
                         LensCheckRow(check)
                     }
+                }
+                item(key = "lens-live-entry") {
+                    WeaveActionRow(
+                        icon = Icons.Rounded.Route,
+                        title = stringResource(R.string.route_live_history),
+                        onClick = { focus.clearFocus(); showLive = true },
+                        modifier = Modifier.testTag("route-lens-open-live"),
+                    )
                 }
             }
         },

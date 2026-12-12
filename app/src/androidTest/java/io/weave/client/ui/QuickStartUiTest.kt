@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
+import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.WeaveTheme
@@ -30,6 +31,7 @@ class QuickStartUiTest {
     private val language = mutableStateOf(WeaveLanguage.ENGLISH)
     private val width = mutableStateOf(360)
     private val scale = mutableStateOf(1f)
+    private val imported = mutableListOf<SubscriptionSourceKind>()
     private var primary = 0
     private var next = 0
     private var back = 0
@@ -47,12 +49,27 @@ class QuickStartUiTest {
             WeaveTheme(palette = palette.value) {
                 QuickStartDialog(step.value, hasNodes.value, hasProxy.value, connected.value,
                     connecting.value, reduced.value, false, { reduced.value = it },
-                    { primary++ }, { next++ }, { back++ }, { dismissed++ }, directMode = direct.value)
+                    { primary++ }, { next++ }, { back++ }, { dismissed++ }, directMode = direct.value,
+                    onImportSource = { imported += it })
             }
         }
     }
     private fun primary() = compose.onNodeWithTag("quick-start-primary")
     private fun start() = compose.setContent { Harness() }
+
+    @Test fun narrowGuideTilesOpenOnlyTheChosenImportMethod() {
+        width.value = 320
+        scale.value = 1.5f
+        start()
+        val methods = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.QR_CODE, SubscriptionSourceKind.LOCAL_FILE)
+        methods.forEach { source ->
+            compose.onNodeWithTag("subscription-add-${source.name}").performScrollTo().assertIsDisplayed().performClick()
+        }
+        compose.runOnIdle {
+            assertEquals(methods, imported)
+            assertEquals(0, primary)
+        }
+    }
 
     @Test fun openingAndTurningPagesDoNotPerformActions() {
         start()

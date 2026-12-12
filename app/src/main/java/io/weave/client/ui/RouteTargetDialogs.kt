@@ -40,7 +40,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
@@ -349,33 +351,64 @@ private fun ConditionalTargetDialog(
     val healthByName = remember(selectedHealth?.nodes) {
         NodeHealthIndex(selectedHealth?.nodes.orEmpty())
     }
+    val nameHints = subscriptionId?.let { rememberPickerNameHints(nodes, it) }
     val orderedNodes = if (subscriptionId == null) emptyList() else rememberFilteredPickerNodes(
         rememberRankedPickerNodes(nodes, healthByName, favorites, favoritesOnly, subscriptionId), nodeSearch,
     )
     val overviewScroll = key(section) { rememberLazyListState() }
     val detailScroll = key(subscriptionId) { rememberLazyListState() }
     val returnToOverview = { selectedSubscriptionId = null }
+    val compact = useCompactDialogChrome()
+    val sectionTabs: @Composable () -> Unit = {
+        WeaveSegmentedTabs(
+            options = sections.map(ExitSection::label),
+            selectedIndex = sections.indexOf(section),
+            onSelect = { selectedSection = sections[it] },
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    val directOption: @Composable () -> Unit = {
+        TargetOptionRow(
+            icon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+            title = "直连",
+            subtitle = directSubtitle,
+            selected = selectedTarget?.kind == RouteKind.DIRECT,
+            onClick = { onSelect(RouteTarget(RouteKind.DIRECT, "直连")) },
+        )
+    }
 
     WeaveDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnBackPress = subscriptionId == null),
         title = {
             Column {
-                Text(title, fontWeight = FontWeight.Bold, translate = translateTitle)
-                if (selectedSubscription != null) {
-                    MaterialText(
-                        selectedSubscription.name,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (compact && selectedSubscription != null) {
+                        IconButton(onClick = returnToOverview) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, localizedContentDescription("更换订阅"))
+                        }
+                    }
+                    Text(
+                        title,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                        translate = translateTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                } else if (sections.size > 1) {
-                    WeaveSegmentedTabs(
-                        options = sections.map(ExitSection::label),
-                        selectedIndex = sections.indexOf(section),
-                        onSelect = { selectedSection = sections[it] },
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                    if (compact) {
+                        if (onDelete != null) {
+                            IconButton(onClick = onDelete) {
+                                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("删除规则"),
+                                    tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, localizedContentDescription("取消"))
+                        }
+                    }
                 }
+                if (!compact && selectedSubscription == null && sections.size > 1) sectionTabs()
             }
         },
         text = {
@@ -385,15 +418,18 @@ private fun ConditionalTargetDialog(
                     state = if (subscriptionId == null) overviewScroll else detailScroll,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp),
+                        .heightIn(max = 460.dp)
+                        .testTag("exit-picker-list"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     if (selectedSubscription == null) {
+                        if (compact && sections.size > 1) item { sectionTabs() }
                         when (section) {
                             ExitSection.SUBSCRIPTIONS -> {
                                 item { TargetSectionLabel("选择订阅") }
-                                if (subscriptions.isEmpty()) {
+                                if (subscriptions.none { it.hasRuntimePayload }) {
                                     item { Text(if (proxyOnly) "还没有订阅" else "没有可用订阅，请先导入或选择直连") }
+                                    if (!proxyOnly) item { directOption() }
                                 }
                                 items(
                                     items = subscriptions,
@@ -439,17 +475,7 @@ private fun ConditionalTargetDialog(
                                 }
                             }
                             ExitSection.LOCAL -> {
-                                item {
-                                    TargetOptionRow(
-                                        icon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                                        title = "直连",
-                                        subtitle = directSubtitle,
-                                        selected = selectedTarget?.kind == RouteKind.DIRECT,
-                                        onClick = {
-                                            onSelect(RouteTarget(RouteKind.DIRECT, "直连"))
-                                        },
-                                    )
-                                }
+                                item { directOption() }
                                 if (allowBlock) {
                                     item {
                                         TargetOptionRow(
@@ -466,6 +492,17 @@ private fun ConditionalTargetDialog(
                             }
                         }
                     } else {
+                        // Long provider names belong to the scrollable content, not fixed chrome.
+                        item {
+                            MaterialText(
+                                selectedSubscription.name,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
                         item {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 OutlinedTextField(
@@ -567,13 +604,13 @@ private fun ConditionalTargetDialog(
                                 }
                             }
                         }
-                        if (orderedNodes == null) {
+                        if (orderedNodes == null || nameHints == null) {
                             item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
                         } else if (orderedNodes.isEmpty() && (nodeSearch.isNotBlank() || favoritesOnly)) {
                             item { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
                         }
                         items(
-                            items = orderedNodes.orEmpty(),
+                            items = if (nameHints == null) emptyList() else orderedNodes.orEmpty(),
                             key = { "node.${it.id}" },
                             contentType = { "target-node" },
                         ) { node ->
@@ -581,6 +618,7 @@ private fun ConditionalTargetDialog(
                                 favorite = "${node.subscriptionId}/${node.id}" in favorites,
                                 onFavorite = { onFavorite(node) },
                                 node = node,
+                                displayName = pickerDisplayName(node, nameHints.orEmpty()),
                                 health = healthByName[node.name],
                                 checked = selectedHealth?.checkedAtMillis != null,
                                 selected = selectedTarget?.kind == RouteKind.FIXED &&
@@ -604,7 +642,7 @@ private fun ConditionalTargetDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TargetDialogFooter {
+            if (!compact) TargetDialogFooter {
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
                         Icon(
@@ -644,6 +682,7 @@ internal fun SelectableNodeOptionRow(
     checked: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
+    displayName: String = NodeDisplayName.core(node.name),
 ) {
     Row(
         modifier = Modifier
@@ -669,7 +708,7 @@ internal fun SelectableNodeOptionRow(
                 // User-supplied names may be long; wrap a little instead of cutting them to one
                 // line, then ellipsize as a last resort.
                 Text(
-                    NodeDisplayName.core(node.name),
+                    displayName,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 19.sp,
                     maxLines = 3,

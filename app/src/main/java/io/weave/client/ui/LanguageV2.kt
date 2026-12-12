@@ -826,8 +826,20 @@ internal fun translateV2Patterns(
                     "second" to match.groupValues.getOrElse(2) { "" },
                 )
             }
-            return translation.resolve(language)
-                .replace("%d", match.groupValues[1])
+            val template = translation.resolve(language)
+            // In “showing N of M subscriptions” the noun agrees with M.
+            val localized = if (language == WeaveLanguage.ENGLISH) {
+                if (match.groupValues.last() != "1") template.replace("(s)", "s")
+                else when (template) {
+                    "%d compatible clients detected" -> "%d compatible client detected"
+                    "%d entries" -> "%d entry"
+                    "Each group can have up to %d nodes" -> "Each group can have up to %d node"
+                    "You can add up to %d rule sets" -> "You can add up to %d rule set"
+                    "You can save up to %d groups" -> "You can save up to %d group"
+                    else -> template.replace("(s)", "")
+                }
+            } else template
+            return localized.replace("%d", match.groupValues[1])
                 .replace("%t", match.groupValues.getOrElse(2) { "" })
         }
     }

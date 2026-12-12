@@ -6,7 +6,8 @@ import io.weave.client.domain.RouteKind
 internal data class RouteScreenGroups(
     val proxied: List<AppRoute>, val direct: List<AppRoute>, val blocked: List<AppRoute>,
 ) {
-    val isEmpty get() = proxied.isEmpty() && direct.isEmpty() && blocked.isEmpty()
+    val size get() = proxied.size + direct.size + blocked.size
+    val isEmpty get() = size == 0
 }
 
 internal fun groupRoutes(routes: List<AppRoute>, query: String = "", checkActive: () -> Unit = {}): RouteScreenGroups {

@@ -19,12 +19,15 @@ class RouteScreenGroupsTest {
             override fun get(index: Int): AppRoute = routes[index].also { reads++ }
         }
         val groups = groupRoutes(tracked)
+        assertEquals(500, groups.size)
         assertEquals(500, reads)
         assertEquals(routes.filter { it.target.kind == RouteKind.DIRECT }, groups.direct)
         assertEquals(routes.filter { it.target.kind == RouteKind.BLOCK }, groups.blocked)
         assertEquals(groups, groupRoutes(routes, " "))
         assertEquals(groupRoutes(routes.filter { it.appName.contains("Fixture 42") }), groupRoutes(routes, "  FIXTURE 42 "))
         assertEquals(groupRoutes(routes, "fixture.42"), groupRoutes(routes, "fixture 42"))
+        assertEquals(11, groupRoutes(routes, "fixture.42").size)
+        assertEquals(0, groupRoutes(routes, "missing").size)
         assertTrue(groupRoutes(routes, "missing").isEmpty)
     }
     @Test fun combinedLabelAndPackageStillSelectsOnlyTheMatchingRule() {

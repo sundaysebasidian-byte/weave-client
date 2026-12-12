@@ -301,6 +301,8 @@ enum class SubscriptionSourceKind(val label: String) {
     REMOTE("HTTPS 远程订阅"),
     LOCAL_FILE("本地文件"),
     QR_CODE("二维码"),
+    INLINE("手动输入"),
+    UNKNOWN("来源未知"),
 }
 
 /**

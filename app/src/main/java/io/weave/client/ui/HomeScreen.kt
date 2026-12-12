@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,6 +93,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -164,7 +166,9 @@ internal fun HomeScreen(
     ConnectionHaptics(state.connectionState)
     val connected = state.connectionState == ConnectionState.CONNECTED
     val fontScale = LocalDensity.current.fontScale
-    val capsuleSpace = WeaveUiTokens.capsuleHeight * maxOf(1f, fontScale) + 28.dp
+    var capsuleHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val capsuleSpace = if (capsuleHeightPx > 0) with(LocalDensity.current) { capsuleHeightPx.toDp() } + 16.dp
+        else WeaveUiTokens.capsuleHeight * maxOf(1f, fontScale) + 28.dp
     val light = rememberHomeLight()
     val lightScope = rememberCoroutineScope()
     val liveTone = weaveLiveTone()
@@ -176,16 +180,18 @@ internal fun HomeScreen(
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
     ) {
-        val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.screenTop
-        val viewport = if (constraints.hasBoundedHeight) maxHeight - topPadding - capsuleSpace else 0.dp
+        val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val viewport = if (constraints.hasBoundedHeight) maxHeight - statusHeight - WeaveUiTokens.screenTop - capsuleSpace else 0.dp
         ConnectionAura(state = state.connectionState, modifier = Modifier.matchParentSize())
         LightWaves(light = light, state = state.connectionState, modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = statusHeight)
+                .clipToBounds()
                 .weaveScrollRefreshRate(scrollState)
                 .verticalScroll(scrollState)
-                .padding(top = topPadding, bottom = capsuleSpace),
+                .padding(top = WeaveUiTokens.screenTop, bottom = capsuleSpace),
         ) {
             // The weave takes whatever height the page has left, so the screen never ends in a gap.
             HomeStage(
@@ -195,6 +201,14 @@ internal fun HomeScreen(
                         Box(Modifier.weaveEntrance("home/header", 0)) { HomeHeader(onMoreClick = onMoreClick) }
                         Spacer(Modifier.height(28.dp))
                         Box(Modifier.weaveEntrance("home/status", 1)) { StatusBlock(state = overviewState, exit = exitState) }
+                        if (exitReadiness(exitState) == ExitReadiness.MISSING && exitState.hasUsableSubscription == true) {
+                            Text(
+                                "未选择时自动使用第一个可用订阅",
+                                modifier = Modifier.padding(horizontal = 24.dp).testTag("home-automatic-exit"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 },
                 weave = {
@@ -255,6 +269,7 @@ internal fun HomeScreen(
                 onImport = onImport,
                 onModeSelected = onModeSelected,
                 modifier = Modifier
+                    .onSizeChanged { capsuleHeightPx = it.height }
                     .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
                     .padding(bottom = 12.dp)
                     .onGloballyPositioned {
@@ -428,7 +443,7 @@ private fun exitSummary(state: DashboardState, copy: (String) -> String): String
         ExitReadiness.MISSING -> copy("尚未选择出口")
         ExitReadiness.NOT_USED -> return mode
         else -> node?.let { NodeDisplayName.core(it.name) }
-            ?: state.defaultRouteTarget?.label?.let(copy)
+            ?: state.defaultRouteTarget?.exitLabel(copy)
             ?: copy("自动选择")
     }
     return "$name · $mode"
@@ -581,8 +596,6 @@ internal fun ConnectionCapsule(
 ) {
     val scheme = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
-    val stacked = fontScale >= 1.6f
-    val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50)
     val modeAction: @Composable () -> Unit = { ModeChip(selected = state.routingMode, onModeSelected = onModeSelected) }
     val primaryAction: @Composable () -> Unit = {
         PrimaryAction(
@@ -590,41 +603,45 @@ internal fun ConnectionCapsule(
             connected = state.connectionState == ConnectionState.CONNECTED,
         )
     }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = WeaveUiTokens.capsuleHeight * maxOf(1f, fontScale))
-            .testTag("home-capsule"),
-        shape = shape,
-        color = scheme.surface,
-        shadowElevation = 10.dp,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant),
-    ) {
-        val padding = Modifier.padding(8.dp)
-        if (stacked) {
-            Column(padding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.fillMaxWidth())
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Reserve the two discs, mode icon, separator and padding; scale only the text budget.
+        val stacked = maxWidth < 184.dp + 134.dp * fontScale
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = WeaveUiTokens.capsuleHeight)
+                .testTag("home-capsule"),
+            shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50),
+            color = scheme.surface,
+            shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant),
+        ) {
+            val padding = Modifier.padding(8.dp)
+            if (stacked) {
+                Column(padding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.fillMaxWidth())
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        modeAction()
+                        primaryAction()
+                    }
+                }
+            } else {
+                Row(padding, verticalAlignment = Alignment.CenterVertically) {
+                    ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.weight(1f))
                     modeAction()
+                    Box(
+                        Modifier
+                            .padding(start = 6.dp, end = 4.dp)
+                            .width(0.5.dp)
+                            .height(28.dp)
+                            .background(scheme.outlineVariant),
+                    )
                     primaryAction()
                 }
-            }
-        } else {
-            Row(padding, verticalAlignment = Alignment.CenterVertically) {
-                ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.weight(1f))
-                modeAction()
-                Box(
-                    Modifier
-                        .padding(start = 6.dp, end = 4.dp)
-                        .width(0.5.dp)
-                        .height(28.dp)
-                        .background(scheme.outlineVariant),
-                )
-                primaryAction()
             }
         }
     }
@@ -639,19 +656,16 @@ private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Mo
     val target = state.defaultRouteTarget
     val node = state.activeNode?.takeIf { connected }
     val needsChoice = readiness == ExitReadiness.MISSING || readiness == ExitReadiness.INVALID
-    val emptyLibrary = readiness == ExitReadiness.MISSING && state.hasUsableSubscription == false
     val title = when {
-        emptyLibrary -> copy("选择出口")
-        readiness == ExitReadiness.MISSING -> copy("尚未选择出口")
+        readiness == ExitReadiness.MISSING -> copy("选择出口")
         readiness == ExitReadiness.NOT_USED -> copy(RoutingMode.DIRECT.label)
         node != null -> NodeDisplayName.core(node.name)
-        else -> target?.label?.let(copy) ?: copy("自动选择")
+        else -> target?.exitLabel(copy) ?: copy("自动选择")
     }
     val latency = node?.latencyMs?.takeIf { it in 1..10_000 }
     // Facts only: how the exit was chosen, the protocol and measured latency.
     val meta = when (readiness) {
-        ExitReadiness.MISSING -> if (emptyLibrary) ""
-        else copy("未选择时自动使用第一个可用订阅")
+        ExitReadiness.MISSING -> "" // The full fallback rule lives below the status, outside the narrow control.
         ExitReadiness.INVALID -> copy(HeroDetail.EXIT_INVALID.source)
         ExitReadiness.NOT_USED -> copy("直连模式下不使用出口")
         ExitReadiness.READY -> listOfNotNull(
@@ -698,7 +712,7 @@ private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Mo
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = if (emptyLibrary) 2 else 1,
+                maxLines = if (needsChoice) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 translate = false,
             )
@@ -956,6 +970,7 @@ private fun routeKindLabel(kind: RouteKind): String = when (kind) {
 
 @Composable
 private fun PrivacyCheckEntry(onClick: () -> Unit) {
+    val rtl = LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
@@ -982,6 +997,7 @@ private fun PrivacyCheckEntry(onClick: () -> Unit) {
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
         }
     }

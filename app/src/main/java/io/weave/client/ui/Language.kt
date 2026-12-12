@@ -183,26 +183,21 @@ private fun translateCommonPatterns(
     nonAscii: Boolean = true,
 ): String? {
     fun localize(value: String): String = localizeWeaveText(value, language, locale)
-    if (!nonAscii) {
-        translatePattern("^(.*) \\[(S0[1-6])\\]$", text)?.let { (pattern, match) ->
-            val message = localize(match.groupValues[1])
-            val code = match.groupValues[2]
-            return locale?.format("legacy:$pattern#compose", "message" to message, "code" to code) ?: "$message [$code]"
+    if (nonAscii) {
+        translateV2Patterns(text, language, locale)?.let { return it }
+        if (text.startsWith("安全拦截 · ")) {
+            val securityBlock = localize("安全拦截")
+            val details = text.substringAfter(" · ")
+            return locale?.format("security-block-details", "securityBlock" to securityBlock, "details" to details)
+                ?: "$securityBlock · $details"
         }
-        return null
-    }
-    translateV2Patterns(text, language, locale)?.let { return it }
-    if (text.startsWith("安全拦截 · ")) {
-        val securityBlock = localize("安全拦截")
-        val details = text.substringAfter(" · ")
-        return locale?.format("security-block-details", "securityBlock" to securityBlock, "details" to details)
-            ?: "$securityBlock · $details"
     }
     translatePattern("^(.*) \\[(S0[1-6])\\]$", text)?.let { (pattern, match) ->
         val message = localize(match.groupValues[1])
         val code = match.groupValues[2]
         return locale?.format("legacy:$pattern#compose", "message" to message, "code" to code) ?: "$message [$code]"
     }
+    if (!nonAscii) return null
     translatePattern("^有 (\\d+) 项本地配置需要注意；未知项必须外部复核$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
         return when (language) {
@@ -430,6 +425,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^已连接 · (\\d+) 个订阅$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "Connected · 1 subscription"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "已連線 · $count 個訂閱"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "Connected · $count subscriptions"
@@ -615,6 +611,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^共 (\\d+) 个节点$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "1 node total"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "共 $count 個節點"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "$count nodes total"
@@ -637,6 +634,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^(\\d+) 个节点$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "1 node"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "$count 個節點"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "$count nodes"
@@ -648,6 +646,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^导出所选 (\\d+) 个订阅$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "Export 1 selected subscription"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "匯出所選 $count 個訂閱"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "Export $count selected subscriptions"
@@ -659,6 +658,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^从 (\\d+) 个节点中自动选择$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "Choose automatically from 1 node"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "從 $count 個節點中自動選擇"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "Choose automatically from $count nodes"
@@ -692,6 +692,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^(\\d+) 个节点 · 本地加密保存$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "1 node · encrypted locally"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "$count 個節點 · 本機加密保存"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "$count nodes · encrypted locally"
@@ -1074,6 +1075,15 @@ private fun translateCommonPatterns(
     // Client source import counts; the number is always the real list or preview size.
     translatePattern("^(预览所选|确认导入|将导入|已导入) (\\d+) 个订阅$", text)?.let { (pattern, match) ->
         val count = match.groupValues[2]
+        if (locale == null && language == WeaveLanguage.ENGLISH) {
+            val noun = if (count == "1") "subscription" else "subscriptions"
+            return when (match.groupValues[1]) {
+                "预览所选" -> "Preview $count selected $noun"
+                "确认导入" -> "Import $count $noun"
+                "将导入" -> "$count $noun to import"
+                else -> "$count $noun imported"
+            }
+        }
         return when (match.groupValues[1]) {
             "预览所选" -> when (language) {
                 WeaveLanguage.TRADITIONAL_CHINESE -> "預覽所選 $count 個訂閱"
@@ -1145,6 +1155,7 @@ private fun translateCommonPatterns(
     translatePattern("^将永久删除「(.+)」、加密订阅地址和 (\\d+) 个节点。$", text)?.let { (pattern, match) ->
         val name = match.groupValues[1]
         val count = match.groupValues[2]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "This permanently deletes “$name”, the encrypted subscription URL and 1 node."
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "將永久刪除「$name」、加密訂閱地址和 $count 個節點。"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "name" to name, "count" to count) ?: "This permanently deletes “$name”, the encrypted subscription URL and $count nodes."
@@ -1180,6 +1191,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^已刷新 (\\d+) 个远程订阅$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "Refreshed 1 remote subscription"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "已重新整理 $count 個遠端訂閱"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "Refreshed $count remote subscriptions"
@@ -1203,6 +1215,7 @@ private fun translateCommonPatterns(
     }
     translatePattern("^已安全同步 (\\d+) 个订阅；同源订阅已原位更新$", text)?.let { (pattern, match) ->
         val count = match.groupValues[1]
+        if (locale == null && language == WeaveLanguage.ENGLISH && count == "1") return "Safely synced 1 subscription; matching sources were updated in place"
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "已安全同步 $count 個訂閱；同源訂閱已原位更新"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "count" to count) ?: "Safely synced $count subscriptions; matching sources were updated in place"

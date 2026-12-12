@@ -14,6 +14,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -41,7 +43,9 @@ import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -355,7 +359,7 @@ internal fun Modifier.recordWeaveTouches(): Modifier = composed {
 /**
  * A compact title that settles over the top of a scrolled page: a translucent band behind the
  * status bar with the page name, fading in as the large title scrolls away. It is drawn over the
- * list, so it costs no layout and takes no touches.
+ * list. Its hit area must follow the exact same inset and band as the drawing, even mid-fade.
  */
 @Composable
 internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.foundation.lazy.LazyListState): Modifier {
@@ -382,8 +386,20 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
     }
     val surface = scheme.surface
     val hairline = scheme.outlineVariant
-    return drawWithCache {
-        val band = 50.dp.toPx()
+    val bandHeight = 50.dp
+    return pointerInput(topInset, progress) {
+        val statusHeight = topInset.toPx()
+        val barHeight = statusHeight + bandHeight.toPx()
+        awaitEachGesture {
+            // Stop underlying buttons before their click detectors receive the down. Don't
+            // consume move events: scrolling the list from the band must remain possible.
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.position.y < statusHeight || (progress.value > 0f && down.position.y < barHeight)) {
+                down.consume()
+            }
+        }
+    }.drawWithCache {
+        val band = bandHeight.toPx()
         val barHeight = topInset.toPx() + band
         val layout = measurer.measure(
             label,
@@ -395,7 +411,7 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
         val glass = Brush.verticalGradient(0f to surface.copy(alpha = 0.95f), 1f to surface.copy(alpha = 0.82f), endY = barHeight)
         val lift = 6.dp.toPx()
         onDrawWithContent {
-            drawContent()
+            clipRect(top = topInset.toPx()) { this@onDrawWithContent.drawContent() }
             val p = progress.value
             if (p <= 0f) return@onDrawWithContent
             drawRect(glass, size = androidx.compose.ui.geometry.Size(size.width, barHeight), alpha = p)

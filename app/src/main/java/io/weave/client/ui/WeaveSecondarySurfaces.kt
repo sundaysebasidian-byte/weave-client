@@ -219,6 +219,7 @@ internal fun WeaveActionRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
+    translateSupporting: Boolean = true,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -245,6 +246,7 @@ internal fun WeaveActionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
+                    translate = translateSupporting,
                 )
             }
         }
@@ -695,3 +697,8 @@ internal fun WeaveCountBadge(
         )
     }
 }
+
+/** The rounded chevron has no auto-mirrored variant in the bundled icon set. */
+@Composable
+internal fun Modifier.mirrorInRtl(): Modifier =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl) graphicsLayer { scaleX = -1f } else this

@@ -891,7 +891,7 @@ private fun ExternalPrivacyLinks(
         links.forEach { (label, url) ->
             TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
                 Text(label, modifier = Modifier.weight(1f), translate = false)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = null)
             }
         }
     }

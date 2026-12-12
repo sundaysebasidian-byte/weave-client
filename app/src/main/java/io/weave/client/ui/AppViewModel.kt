@@ -12,6 +12,7 @@ import io.weave.client.data.AppRouteStore
 import io.weave.client.data.RecoveryVault
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.data.RoutingPreset
+import io.weave.client.data.quickRoutingPreset
 import io.weave.client.data.RoutingPresetSlot
 import io.weave.client.data.RoutingPresetSnapshot
 import io.weave.client.data.StaleProfileEditor
@@ -331,6 +332,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
 
     private val mutableImportState = MutableStateFlow(SubscriptionImportState())
     val importState = mutableImportState.asStateFlow()
+    internal val importDraft = SubscriptionImportDraft()
     private val mutableClientImportState = MutableStateFlow(ClientImportState())
     val clientImportState = mutableClientImportState.asStateFlow()
 
@@ -821,9 +823,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
         )
     }
 
-    fun applyRoutingPreset(domesticDirect: Boolean) {
-        val mode = if (domesticDirect) RoutingMode.RULE else RoutingMode.GLOBAL
-        saveRouting(mode, domesticDirect, "正在安全应用新的运行模式")
+    fun applyRoutingPreset(mainland: Boolean) {
+        val preset = quickRoutingPreset(mainland)
+        saveRouting(preset.mode, preset.domesticDirect, "正在安全应用新的运行模式")
     }
 
     internal suspend fun routingPresetSnapshot(): RoutingPresetSnapshot = withContext(Dispatchers.IO) {
@@ -2280,6 +2282,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     }
 
     override fun onCleared() {
+        importDraft.close()
         if (appUpdateOwner.isInitialized()) appUpdates.close()
         cancelForegroundDiagnostics()
         lanTransferServer.stop()

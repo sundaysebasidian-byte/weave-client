@@ -2,6 +2,7 @@ package io.weave.client.ui
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -40,6 +41,26 @@ class StagedComposeLocaleTest {
         assertTrue(ruleError, "5" in ruleError && "CIDR" in ruleError)
         val update = localizeStagedWeaveText("0.4.0-rc6 · Build 112 可用", korean)
         assertTrue(update, "0.4.0-rc6" in update && "112" in update && update != "0.4.0-rc6 · Build 112 available")
+    }
+
+    @Test fun subscriptionMetadataSwitchesCatalogsWithoutChangingUserText() {
+        val rawName = "自动"
+        val summaries = mutableSetOf<String>()
+        for (tag in listOf("ar", "es", "ko", "ru", "hi")) {
+            val locale = StagedComposeLocale(tag, read(tag, "text"))
+            fun render(text: String) = localizeStagedWeaveText(text, locale)
+            val summary = render("2 个节点") + " · " + render("3 分钟前更新")
+            assertTrue(tag, summaries.add(summary))
+            assertTrue(tag, !summary.contains("节点") && !summary.contains("更新"))
+            for (kind in io.weave.client.domain.SubscriptionSourceKind.entries) {
+                val label = render(kind.label)
+                assertNotEquals(kind.label, label)
+                assertTrue(render("来源：$label").contains(label))
+            }
+            assertEquals(rawName, resolveAppOwnedCopy(
+                rawName, io.weave.client.domain.WeaveLanguage.ENGLISH, locale, null, translate = false,
+            ))
+        }
     }
 
     @Test fun allDynamicFormatsLoadAndConsumeEachNamedSlot() {

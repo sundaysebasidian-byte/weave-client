@@ -14,6 +14,14 @@ private const val PACKED_RANKING_LIMIT = 16384
 internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>)
 
 @Composable
+internal fun rememberPickerNameHints(nodes: List<ProxyNode>, subscriptionId: String): Map<String, String>? {
+    val project = remember(nodes, subscriptionId) {
+        { checkActive: () -> Unit -> pickerNameHints(nodes, subscriptionId, checkActive) }
+    }
+    return rememberNodeProjection(nodes.size, project, project)
+}
+
+@Composable
 internal fun rememberRankedPickerNodes(
     nodes: List<ProxyNode>,
     health: NodeHealthIndex,

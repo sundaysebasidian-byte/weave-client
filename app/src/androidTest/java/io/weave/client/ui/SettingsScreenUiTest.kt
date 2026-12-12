@@ -43,6 +43,7 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -204,6 +205,11 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-category-connection-advanced").performClick()
         compose.onNodeWithText("DNS").assertIsDisplayed()
         compose.onNodeWithText("直连应用绕过 VPN").performScrollTo().assertIsDisplayed()
+        val backBounds = compose.onNodeWithTag("settings-category-back").fetchSemanticsNode().boundsInRoot
+        val titleBounds = compose.onNodeWithTag("settings-category-title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val listBounds = compose.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot
+        assertTrue("Title overlaps back", backBounds.right <= titleBounds.left || titleBounds.right <= backBounds.left)
+        assertTrue("List overlaps header", maxOf(titleBounds.bottom, backBounds.bottom) <= listBounds.top)
         capture("settings-category-dark")
         // The visible Back action stays reachable while scrolled.
         compose.onNodeWithTag("settings-category-back").assertIsDisplayed().performClick()

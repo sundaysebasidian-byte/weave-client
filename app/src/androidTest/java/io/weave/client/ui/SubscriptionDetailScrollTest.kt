@@ -35,6 +35,22 @@ import org.junit.runner.RunWith
 class SubscriptionDetailScrollTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun distinctProviderNodesWithMatchingCoreLabelsGetStableHints() {
+        val nodes = listOf(
+            ProxyNode("id-jp", "🇯🇵 Tokyo-01", "", "fixture", "http", null),
+            ProxyNode("id-us", "🇺🇸 Tokyo-01", "", "fixture", "http", null),
+        )
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", 2), nodes,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        for (label in listOf("JP · Tokyo-01", "US · Tokyo-01")) {
+            compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText(label))
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+    }
+
     @Test fun cancellingDeleteReturnsToTheSameNodeInTheDetailList() {
         val nodes = (1..50).map { ProxyNode("id-$it", "end-fixture-$it", "", "fixture", "http", null) }
         compose.setContent { WeaveTheme {

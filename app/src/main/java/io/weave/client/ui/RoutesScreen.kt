@@ -3,6 +3,8 @@ package io.weave.client.ui
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import io.weave.client.R
 import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
@@ -131,11 +133,6 @@ internal fun RoutesScreen(
     var blockedOpen by rememberSaveable { mutableStateOf(false) }
     val showDirect = directOpen || searching
     val showBlocked = blockedOpen || searching
-    // App rules only apply in rule mode; elsewhere they stay visible but recede.
-    val rulesApply = routingMode == RoutingMode.RULE
-    val listAlpha = androidx.compose.animation.core.animateFloatAsState(
-        if (rulesApply) 1f else 0.45f, WeaveMotion.standard(), label = "routes-dim",
-    )
     val listState = rememberSmoothLazyListState()
     LazyColumn(
         state = listState,
@@ -159,36 +156,50 @@ internal fun RoutesScreen(
                 onAdd = onAdd,
             )
         }
+        if (routingMode != RoutingMode.RULE) {
+            entranceItem("routes", "mode-notice", 1) {
+                ModeNotice(routingMode = routingMode, onBackToRules = { onModeSelected(RoutingMode.RULE) })
+            }
+        }
         if (!searching && onDefaultTarget != null) {
-            entranceItem("routes", "default-exit", 1) {
+            entranceItem("routes", "default-exit", 2) {
                 RouteGroupPanel {
-                    val language = LocalWeaveLanguage.current
+                    val copy = rememberAppOwnedCopy()
                     val label = defaultTarget?.label.orEmpty()
                     val supporting = when {
-                        routingMode == RoutingMode.DIRECT -> localizeWeaveText("直连模式下不使用出口", language)
-                        label.isBlank() -> localizeWeaveText("尚未选择出口", language)
+                        routingMode == RoutingMode.DIRECT -> copy("直连模式下不使用出口")
+                        label.isBlank() -> copy("尚未选择出口")
                         defaultTarget?.kind == RouteKind.AUTO || defaultTarget?.kind == RouteKind.DIRECT ||
-                            label == "出口已失效，请重新选择" -> localizeWeaveText(label, language)
+                            label == INVALID_EXIT_LABEL -> copy(label)
                         else -> label
                     }
-                    WeaveChoiceRow(
+                    WeaveActionRow(
                         title = "默认出口",
                         supporting = supporting,
                         translateSupporting = false,
-                        selected = false,
                         icon = Icons.Rounded.Route,
-                        role = Role.Button,
                         onClick = onDefaultTarget,
                         modifier = Modifier.testTag("routes-default-exit"),
                     )
                 }
             }
         }
-        entranceItem("routes", "counts", 2) {
-            RouteCounts(visible?.proxied?.size, visible?.direct?.size, visible?.blocked?.size)
+        entranceItem("routes", "counts", 3) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
+                if (searching && visible != null) {
+                    Text(
+                        stringResource(R.string.route_filter_counts, visible.size, routes.size),
+                        modifier = Modifier.padding(bottom = 6.dp).testTag("routes-filter-counts"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        translate = false,
+                    )
+                }
+                RouteCounts(visible?.proxied?.size, visible?.direct?.size, visible?.blocked?.size)
+            }
         }
         if (routes.isNotEmpty() || searching) {
-            entranceItem("routes", "route-search", 3) {
+            entranceItem("routes", "route-search", 4) {
                 OutlinedTextField(
                     value = routeQuery,
                     onValueChange = { routeQuery = boundedSearchInput(it, 100) },
@@ -204,11 +215,6 @@ internal fun RoutesScreen(
                         }
                     },
                 )
-            }
-        }
-        if (!rulesApply) {
-            entranceItem("routes", "mode-notice", 4) {
-                ModeNotice(routingMode = routingMode, onBackToRules = { onModeSelected(RoutingMode.RULE) })
             }
         }
         if (visible == null) {
@@ -245,7 +251,6 @@ internal fun RoutesScreen(
                 RoutePanelPiece(
                     first = index == 0,
                     last = index == proxied.lastIndex,
-                    panelAlpha = listAlpha,
                     modifier = EntranceRowSlots.ROUTES.key(index)?.let { Modifier.weaveEntrance(it, 7) } ?: Modifier,
                 ) {
                     AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
@@ -257,7 +262,6 @@ internal fun RoutesScreen(
                 RoutePanelPiece(
                     first = true,
                     last = !showDirect && searching && blocked.isEmpty(),
-                    panelAlpha = listAlpha,
                     topSpacing = 12.dp,
                 ) {
                     CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = !searching && direct.isNotEmpty(),
@@ -272,7 +276,7 @@ internal fun RoutesScreen(
                     key = { _, route -> routeItemKey(route.packageName) },
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == direct.lastIndex && searching && blocked.isEmpty(), panelAlpha = listAlpha) {
+                    RoutePanelPiece(first = false, last = index == direct.lastIndex && searching && blocked.isEmpty()) {
                         AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                     }
                 }
@@ -283,7 +287,6 @@ internal fun RoutesScreen(
                 RoutePanelPiece(
                     first = searching && direct.isEmpty(),
                     last = !showBlocked || blocked.isEmpty(),
-                    panelAlpha = listAlpha,
                     topSpacing = if (searching && direct.isEmpty()) 12.dp else 0.dp,
                 ) {
                     CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = !searching && blocked.isNotEmpty(),
@@ -298,7 +301,7 @@ internal fun RoutesScreen(
                     key = { _, route -> routeItemKey(route.packageName) },
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == blocked.lastIndex, panelAlpha = listAlpha) {
+                    RoutePanelPiece(first = false, last = index == blocked.lastIndex) {
                         AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                     }
                 }
@@ -360,7 +363,6 @@ private fun RoutesHeader(
                 Text(
                     "分流",
                     style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
                     modifier = Modifier.semantics { heading() },
                 )
                 PresetPill(routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset)
@@ -407,47 +409,37 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
         routingMode == RoutingMode.GLOBAL -> "全部代理"
         else -> routingMode.label
     }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // Reading order of the two presets; a horizontal swipe on the pill flips between them.
-    val presetIndex = when {
-        mainland -> 0
-        routingMode == RoutingMode.GLOBAL -> 1
-        else -> -1
-    }
+    // Horizontal drags belong to the pager. Only an explicit menu selection writes a preset.
     Box {
         Row(
             modifier = Modifier
                 .padding(bottom = 4.dp)
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
-                .clip(RoundedCornerShape(50))
-                .weaveSwipe(threshold = 28.dp) { step ->
-                    val target = if (presetIndex < 0) (if (step > 0) 1 else 0) else presetIndex + step
-                    if (target in 0..1 && target != presetIndex) {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-                        onPreset(target == 0)
-                    }
-                }
+                .clip(RoundedCornerShape(17.dp))
                 .clickable(role = Role.Button) { open = true }
                 .testTag("routes-preset"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(50))
+                    .heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(17.dp))
                     .background(scheme.primaryContainer)
-                    .padding(start = 14.dp, end = 10.dp),
+                    .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = label,
+                    modifier = Modifier.weight(1f, fill = false),
                     transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
                     label = "routes-preset-label",
                 ) { shown ->
-                    Text(shown, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer, maxLines = 1)
+                    Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                        color = scheme.onPrimaryContainer, modifier = Modifier.testTag("routes-preset-label"))
                 }
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = scheme.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp).testTag("routes-preset-indicator"))
             }
         }
         androidx.compose.material3.DropdownMenu(
@@ -481,10 +473,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
 private fun RouteCounts(proxied: Int?, direct: Int?, blocked: Int?) {
     val divider = MaterialTheme.colorScheme.outlineVariant
     Row(
-        modifier = Modifier
-            .padding(start = 24.dp, end = 24.dp, top = 20.dp)
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
     ) {
         RouteCount(proxied, "代理", RouteDot.PROXY, Modifier.weight(1f))
         Box(Modifier.padding(horizontal = 14.dp).width(0.5.dp).fillMaxHeight().background(divider))
@@ -516,30 +505,26 @@ private fun RouteCount(value: Int?, label: String, dot: RouteDot, modifier: Modi
 /** Rule mode is off: say so once and offer the way back. */
 @Composable
 private fun ModeNotice(routingMode: RoutingMode, onBackToRules: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
     RouteGroupPanel(modifier = Modifier.padding(top = 20.dp)) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = WeaveUiTokens.rowMinHeight)
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(WeaveUiTokens.iconTileRadius))
-                    .background(scheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(ModeIcons.getValue(routingMode), null, tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(ModeIcons.getValue(routingMode), null, tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (routingMode == RoutingMode.GLOBAL) "全局模式下分流不生效" else "直连模式下分流不生效",
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
-            Spacer(Modifier.width(12.dp))
             Text(
-                if (routingMode == RoutingMode.GLOBAL) "全局模式下分流不生效" else "直连模式下分流不生效",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
+                stringResource(R.string.route_edit_for_later),
+                modifier = Modifier.padding(top = 4.dp).testTag("routes-edit-for-later"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                translate = false,
             )
-            TextButton(onClick = onBackToRules, modifier = Modifier.testTag("routes-back-to-rules")) {
+            TextButton(onClick = onBackToRules,
+                modifier = Modifier.align(Alignment.End).testTag("routes-back-to-rules")) {
                 Text("切回规则", fontWeight = FontWeight.SemiBold)
             }
         }
@@ -563,7 +548,6 @@ private fun RouteGroupPanel(modifier: Modifier = Modifier, content: @Composable 
 private fun RoutePanelPiece(
     first: Boolean,
     last: Boolean,
-    panelAlpha: androidx.compose.runtime.State<Float>,
     topSpacing: Dp = 0.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -576,7 +560,6 @@ private fun RoutePanelPiece(
         modifier
             .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = topSpacing)
             .fillMaxWidth()
-            .graphicsLayer { alpha = panelAlpha.value }
             .clip(shape)
             .background(scheme.surface)
             .drawWithCache {
