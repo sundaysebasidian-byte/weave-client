@@ -790,9 +790,9 @@ private val COUNT_TEMPLATES = listOf(
     CountTemplate("^(\\d+) 天前更新$", SupplementalTranslation("Updated %d d ago", "%d 天前更新", "%d 日前に更新", "Mis à jour il y a %d j", "Vor %d T. aktualisiert")),
     CountTemplate("^(\\d+) 小时$", SupplementalTranslation("%d h", "%d 小時", "%d 時間", "%d h", "%d Std.")),
     CountTemplate("^(\\d+) 条$", SupplementalTranslation("%d entries", "%d 條", "%d 件", "%d entrées", "%d Einträge")),
-    CountTemplate("^(\\d+) 个订阅$", SupplementalTranslation("%d subscription(s)", "%d 個訂閱", "購読 %d 件", "%d abonnement(s)", "%d Abonnement(s)")),
+    CountTemplate("^(\\d+) 个订阅$", SupplementalTranslation("%d subscription(s)", "%d 個訂閱", "購読 %d 件", "%d abonnements", "%d Abonnements")),
     // Two numbers: `%d` is the first capture and `%t` the second.
-    CountTemplate("^显示 (\\d+) / (\\d+) 个订阅$", SupplementalTranslation("Showing %d of %t subscription(s)", "顯示 %d / %t 個訂閱", "購読 %t 件中 %d 件を表示", "%d sur %t abonnement(s) affiché(s)", "%d von %t Abonnement(s) angezeigt")),
+    CountTemplate("^显示 (\\d+) / (\\d+) 个订阅$", SupplementalTranslation("Showing %d of %t subscription(s)", "顯示 %d / %t 個訂閱", "購読 %t 件中 %d 件を表示", "Affichage : %d sur %t abonnements", "%d von %t Abonnements angezeigt")),
     CountTemplate("^另有 (\\d+) 个$", SupplementalTranslation("+%d more", "另有 %d 個", "ほか %d 件", "+%d autres", "+%d weitere")),
     CountTemplate("^(\\d+) 条应用分流$", SupplementalTranslation("%d app route(s)", "%d 條應用分流", "アプリのルート %d 件", "%d route(s) d’app", "%d App-Route(n)")),
     CountTemplate("^(\\d+) 条本地规则$", SupplementalTranslation("%d local rule(s)", "%d 條本機規則", "ローカルルール %d 件", "%d règle(s) locale(s)", "%d lokale Regel(n)")),
@@ -828,8 +828,23 @@ internal fun translateV2Patterns(
             }
             val template = translation.resolve(language)
             // In “showing N of M subscriptions” the noun agrees with M.
-            val localized = if (language == WeaveLanguage.ENGLISH) {
-                if (match.groupValues.last() != "1") template.replace("(s)", "s")
+            val count = match.groupValues.last()
+            val localized = if (language == WeaveLanguage.FRENCH && frenchSingular(count)) {
+                when (template) {
+                    "%d abonnements" -> "%d abonnement"
+                    "Affichage : %d sur %t abonnements" -> "Affichage : %d sur %t abonnement"
+                    "%d clients compatibles détectés" -> "%d client compatible détecté"
+                    else -> template
+                }
+            } else if (language == WeaveLanguage.GERMAN && count == "1") {
+                when (template) {
+                    "%d Abonnements" -> "%d Abonnement"
+                    "%d von %t Abonnements angezeigt" -> "%d von %t Abonnement angezeigt"
+                    "%d kompatible Clients erkannt" -> "%d kompatibler Client erkannt"
+                    else -> template
+                }
+            } else if (language == WeaveLanguage.ENGLISH) {
+                if (count != "1") template.replace("(s)", "s")
                 else when (template) {
                     "%d compatible clients detected" -> "%d compatible client detected"
                     "%d entries" -> "%d entry"
