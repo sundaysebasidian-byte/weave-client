@@ -1188,7 +1188,10 @@ private fun PreventSettingsImePan() {
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window) {
         val previous = window.attributes.softInputMode
-        val resize = (previous and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        // PAN and RESIZE together cover all defined adjustment bits (including NOTHING).
+        // Preserve the keyboard visibility state and every unrelated window flag.
+        val adjustmentBits = LayoutParams.SOFT_INPUT_ADJUST_PAN or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        val resize = (previous and adjustmentBits.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (previous != resize) window.attributes = window.attributes.apply { softInputMode = resize }
         onDispose {
             if (previous != resize && window.attributes.softInputMode == resize) {
