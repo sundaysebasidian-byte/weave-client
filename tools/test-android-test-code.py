@@ -22,10 +22,23 @@ class CodeVerificationTests(unittest.TestCase):
             self.assertEqual(300, kwargs["timeout"])
             kwargs["stdout"].write("Success\n")
             return subprocess.CompletedProcess(args, 0)
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, WEAVE_ISOLATED_EMULATOR="1"):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, WEAVE_ISOLATED_EMULATOR="1", WEAVE_HOSTED_SLOW_TIMING="0"):
             with patch.object(verification.subprocess, "run", side_effect=run) as invoked:
                 self.assertTrue(verification.verify("adb", 5049, "emulator-5598", Path(directory), "io.weave.client.next", "io.weave.client.next.test"))
                 self.assertEqual(["io.weave.client.next", "io.weave.client.next.test"], [call.args[0][-1] for call in invoked.call_args_list])
+
+    def test_only_hosted_slow_mode_has_a_bounded_six_minute_timeout(self):
+        def run(args, **kwargs):
+            self.assertEqual(360, kwargs["timeout"])
+            raise subprocess.TimeoutExpired(args, 360)
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, WEAVE_ISOLATED_EMULATOR="1", WEAVE_HOSTED_SLOW_TIMING="1"
+        ), patch.object(verification.subprocess, "run", side_effect=run) as invoked:
+            self.assertFalse(verification.verify("adb", 5049, "emulator-5598", Path(directory), "io.weave.client.next", "io.weave.client.next.test"))
+            self.assertEqual(1, invoked.call_count)
+            receipt = json.loads((Path(directory) / "code-verification.json").read_text())
+            self.assertEqual({"error": "timeout", "timeout_seconds": 360, "verified": False}, receipt["io.weave.client.next"])
 
     def test_failure_or_timeout_stops_before_next_package(self):
         for mode in ("no-success", "nonzero", "timeout"):
