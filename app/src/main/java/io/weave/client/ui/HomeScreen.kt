@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NodeDisplayName
+import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RoutingMode
 import io.weave.client.ui.LocalWeaveLanguage
@@ -128,8 +129,16 @@ internal fun HomeScreen(
     contentPadding: PaddingValues,
     snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onImport: () -> Unit = onDefaultRouteClick,
+    nodes: List<ProxyNode> = emptyList(),
 ) {
     val scrollState = rememberScrollState()
+    val fixedName = state.defaultRouteTarget?.takeIf { it.kind == RouteKind.FIXED }?.let { target ->
+        val live = state.activeNode?.name?.takeIf { state.connectionState == ConnectionState.CONNECTED }
+        val project = remember(nodes, target, live) {
+            { check: () -> Unit -> fixedExitDisplayName(target, nodes, live, check) }
+        }
+        rememberNodeProjection(nodes.size, project, project)
+    }
     // Traffic counters should not invalidate the status block, the weave or the capsule.
     val overviewState = remember(
         state.connectionState, state.coreAvailable, state.networkPathStatus,
@@ -200,7 +209,7 @@ internal fun HomeScreen(
                     Column {
                         Box(Modifier.weaveEntrance("home/header", 0)) { HomeHeader(onMoreClick = onMoreClick) }
                         Spacer(Modifier.height(28.dp))
-                        Box(Modifier.weaveEntrance("home/status", 1)) { StatusBlock(state = overviewState, exit = exitState) }
+                        Box(Modifier.weaveEntrance("home/status", 1)) { StatusBlock(overviewState, exitState, fixedName) }
                         if (exitReadiness(exitState) == ExitReadiness.MISSING && exitState.hasUsableSubscription == true) {
                             Text(
                                 "未选择时自动使用第一个可用订阅",
@@ -264,6 +273,7 @@ internal fun HomeScreen(
             ConnectionCapsule(
                 state = overviewState,
                 exit = exitState,
+                fixedName = fixedName,
                 onConnect = onConnect,
                 onChooseExit = onDefaultRouteClick,
                 onImport = onImport,
@@ -369,7 +379,7 @@ private fun HomeHeader(onMoreClick: () -> Unit) {
  * solely for an exit the app has verified; see [HeroGlyph].
  */
 @Composable
-internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
+internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName: String? = null) {
     val hero = heroModel(state)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -425,7 +435,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
             Modifier
         }
         MaterialText(
-            text = exitSummary(exit, rememberAppOwnedCopy()),
+            text = exitSummary(exit, fixedName, rememberAppOwnedCopy()),
             modifier = exitModifier,
             color = muted,
             style = exitStyle,
@@ -436,13 +446,13 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState) {
 }
 
 /** The exit and the routing mode in one summary. */
-private fun exitSummary(state: DashboardState, copy: (String) -> String): String {
+private fun exitSummary(state: DashboardState, fixedName: String?, copy: (String) -> String): String {
     val mode = copy(state.routingMode.label)
     val node = state.activeNode?.takeIf { state.connectionState == ConnectionState.CONNECTED }
     val name = when (exitReadiness(state)) {
         ExitReadiness.MISSING -> copy("尚未选择出口")
         ExitReadiness.NOT_USED -> return mode
-        else -> node?.let { NodeDisplayName.core(it.name) }
+        else -> fixedName ?: node?.let { NodeDisplayName.core(it.name) }
             ?: state.defaultRouteTarget?.exitLabel(copy)
             ?: copy("自动选择")
     }
@@ -593,6 +603,7 @@ internal fun ConnectionCapsule(
     onImport: () -> Unit,
     onModeSelected: (RoutingMode) -> Unit,
     modifier: Modifier = Modifier,
+    fixedName: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
@@ -619,7 +630,7 @@ internal fun ConnectionCapsule(
             val padding = Modifier.padding(8.dp)
             if (stacked) {
                 Column(padding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.fillMaxWidth())
+                    ExitSummary(exit, fixedName, onClick = onChooseExit, modifier = Modifier.fillMaxWidth())
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -631,7 +642,7 @@ internal fun ConnectionCapsule(
                 }
             } else {
                 Row(padding, verticalAlignment = Alignment.CenterVertically) {
-                    ExitSummary(exit, onClick = onChooseExit, modifier = Modifier.weight(1f))
+                    ExitSummary(exit, fixedName, onClick = onChooseExit, modifier = Modifier.weight(1f))
                     modeAction()
                     Box(
                         Modifier
@@ -648,7 +659,7 @@ internal fun ConnectionCapsule(
 }
 
 @Composable
-private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val copy = rememberAppOwnedCopy()
     val scheme = MaterialTheme.colorScheme
     val readiness = exitReadiness(state)
@@ -659,6 +670,7 @@ private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Mo
     val title = when {
         readiness == ExitReadiness.MISSING -> copy("选择出口")
         readiness == ExitReadiness.NOT_USED -> copy(RoutingMode.DIRECT.label)
+        fixedName != null -> fixedName
         node != null -> NodeDisplayName.core(node.name)
         else -> target?.exitLabel(copy) ?: copy("自动选择")
     }
@@ -709,13 +721,23 @@ private fun ExitSummary(state: DashboardState, onClick: () -> Unit, modifier: Mo
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = if (needsChoice) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-                translate = false,
-            )
+            if (readiness == ExitReadiness.MISSING) {
+                // This is an action, not a provider name. Lay it out against the full weighted
+                // slot, wrapping at word boundaries without an ellipsis or a two-line ceiling.
+                MaterialText(
+                    text = title,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            } else {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = if (needsChoice) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    translate = false,
+                )
+            }
             if (meta.isNotBlank()) {
                 // Only the measured latency takes the accent; the protocol and exit kind stay quiet.
                 val latencyText = latency?.let { "$it ms" }

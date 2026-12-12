@@ -48,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -307,6 +309,12 @@ internal fun RouteLensDialog(
 
     val listState = rememberLazyListState()
     var showLive by remember { mutableStateOf(false) }
+    // Run after composition, not while the previous list is still being measured. A repeat
+    // submission of identical data also needs to reveal the answer.
+    var reveal by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reveal) {
+        if (reveal != 0) listState.scrollToItem(0)
+    }
     // Opening the offline form never mounts the live recorder. Back returns to the same draft.
     if (showLive) {
         WeaveDialog(
@@ -319,7 +327,7 @@ internal fun RouteLensDialog(
                         appName = route.appName
                         submission = null
                         showLive = false
-                        listState.requestScrollToItem(0)
+                        reveal++
                     }
                 }
             },
@@ -341,19 +349,16 @@ internal fun RouteLensDialog(
                 modifier = Modifier.heightIn(max = 560.dp).testTag("route-lens-content"),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                error?.let { message ->
-                    item(key = "lens-error", contentType = "lens-error") {
+                // A stable first key prevents LazyColumn from moving the viewport back to the
+                // previous first item when an answer arrives or a draft edit invalidates it.
+                item(key = "lens-feedback") {
+                    if (error != null) {
                         WeaveNotice(
-                            icon = Icons.Rounded.Warning, message = message, tone = WeaveStatusTone.CRITICAL,
+                            icon = Icons.Rounded.Warning, message = error, tone = WeaveStatusTone.CRITICAL,
                             modifier = Modifier.testTag("route-lens-error")
                                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                         )
-                    }
-                }
-                result?.let { explanation ->
-                    // Local simulation result only (RouteLens.evaluate); the checks below are its
-                    // own evidence list, rendered by LensCheckRow / WeaveEvidenceRow.
-                    item(key = "lens-result", contentType = "lens-result") {
+                    } else if (result != null) {
                         WeaveToolSection(
                             icon = Icons.Rounded.Route,
                             title = stringResource(R.string.route_simulated_result),
@@ -361,26 +366,25 @@ internal fun RouteLensDialog(
                             modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                         ) {
                             Text(
-                                "${explanation.query.domain}:${explanation.query.port} · ${explanation.query.protocol}",
+                                "${result.query.domain}:${result.query.port} · ${result.query.protocol}",
                                 modifier = Modifier.testTag("route-lens-result"),
                                 fontWeight = FontWeight.Bold,
                                 translate = false,
                             )
                             Text(
-                                "${explanation.matchedRule} → ${explanation.target}",
+                                "${result.matchedRule} → ${result.target}",
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
                             )
                         }
+                    } else {
+                        Text(
+                            "只模拟本机规则，不执行网络请求",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
                     }
-                }
-                item(key = "lens-intro") {
-                    Text(
-                        "只模拟本机规则，不执行网络请求",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
                 }
                 item(key = "lens-domain") {
                     OutlinedTextField(
@@ -440,9 +444,7 @@ internal fun RouteLensDialog(
                                     usableGroups = usableGroups,
                                 )
                             }
-                            // The next layout prepends the answer or validation error. Repeated
-                            // submissions must reveal it even when the result itself is unchanged.
-                            listState.requestScrollToItem(0)
+                            reveal++
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
                             .testTag("route-lens-run"),

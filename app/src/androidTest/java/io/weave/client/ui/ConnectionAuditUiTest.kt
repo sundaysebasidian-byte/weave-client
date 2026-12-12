@@ -93,7 +93,8 @@ class ConnectionAuditUiTest {
         val restore = StateRestorationTester(compose)
         restore.setContent {
             shortWindow {
-                DefaultRouteTargetDialog(emptySet(), {}, {}, null, listOf(provider), nodes,
+                DefaultRouteTargetDialog(emptySet(), {}, {},
+                    RouteTarget(RouteKind.FIXED, "Tokyo-01", provider.id, "jp"), listOf(provider), nodes,
                     SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
             }
         }
@@ -103,6 +104,7 @@ class ConnectionAuditUiTest {
         compose.onNodeWithContentDescription(en("更换订阅")).assertIsDisplayed()
         restore.emulateSavedInstanceStateRestore()
         assertTrue(list.fetchSemanticsNode().boundsInRoot.height > 0f)
+        compose.onNodeWithTag("picker-current-exit").assertTextContains("JP · Tokyo-01", substring = true)
         for (label in listOf("JP · Tokyo-01", "US · Tokyo-01")) {
             list.performScrollToNode(hasText(label))
             compose.onNodeWithText(label).assertIsDisplayed()
@@ -177,6 +179,28 @@ class ConnectionAuditUiTest {
         assertTrue(exit().top < button().bottom && button().top < exit().bottom)
     }
 
+    @Test fun selectedFixedExitRemainsDistinguishableInTheHeaderAndCapsule() {
+        val selected = RouteTarget(RouteKind.FIXED, "Tokyo-01", "provider", "second")
+        val nodes = mutableStateOf(listOf(
+            ProxyNode("first", "🇯🇵 Tokyo-01", "", "provider", "test", null),
+            ProxyNode("second", "🇺🇸 Tokyo-01", "", "provider", "test", null),
+        ))
+        compose.setContent {
+            FixtureShell(WeaveLanguage.ENGLISH) {
+                HomeScreen({}, DashboardState(defaultRouteTarget = selected), onConnect = {}, onModeSelected = {},
+                    onDefaultRouteClick = {}, onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp),
+                    nodes = nodes.value)
+            }
+        }
+        fun checkLabel(text: String) {
+            compose.onNodeWithTag("home-exit-choice").assertTextContains(text)
+            compose.onNodeWithText("$text · ", substring = true).assertExists()
+        }
+        checkLabel("US · Tokyo-01")
+        compose.runOnIdle { nodes.value = nodes.value.map { it.copy(name = "Tokyo-01") } }
+        checkLabel("#2 · Tokyo-01")
+    }
+
     @Test fun missingExitHintIsCompleteAndImportedNodeIsNotTranslated() {
         val state = mutableStateOf(DashboardState(coreAvailable = true, hasUsableSubscription = true))
         compose.setContent {
@@ -190,7 +214,16 @@ class ConnectionAuditUiTest {
         val hint = compose.onNodeWithTag("home-automatic-exit").performScrollTo().assertIsDisplayed()
         assertFalse(layout(hint).hasVisualOverflow)
         val chooser = compose.onNodeWithText(en("选择出口"), useUnmergedTree = true)
-        assertFalse(layout(chooser).hasVisualOverflow)
+        val choice = layout(chooser.assertIsDisplayed())
+        assertFalse(
+            "Choose exit overflow: size=${choice.size}, bounds=${choice.layoutInput.constraints}, " +
+                "lines=${choice.lineCount}, width=${choice.didOverflowWidth}, height=${choice.didOverflowHeight}",
+            choice.hasVisualOverflow,
+        )
+        for (word in Regex("""\S+""").findAll(choice.layoutInput.text.text)) {
+            assertEquals("Split action word: ${word.value}",
+                choice.getLineForOffset(word.range.first), choice.getLineForOffset(word.range.last))
+        }
         compose.runOnIdle {
             state.value = state.value.copy(defaultRouteTarget = RouteTarget(RouteKind.FIXED, "直连", "provider", "node"))
         }

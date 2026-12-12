@@ -114,7 +114,9 @@ class RouteLensResultOwnershipTest {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(label, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-            assertFalse("$label overflows", layouts.single().hasVisualOverflow)
+            val layout = layouts.single()
+            assertFalse("$label overflows at ${layout.size}, width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}",
+                layout.hasVisualOverflow)
         }
     }
 }

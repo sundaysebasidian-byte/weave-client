@@ -48,6 +48,33 @@ class ExitPresentationTest {
         }
     }
 
+    @Test fun selectedFixedExitMatchesPickerEvenWhenNamesAndProtocolsAreIdentical() {
+        val target = RouteTarget(RouteKind.FIXED, "Tokyo-01", "A", "two")
+        for ((names, expected) in listOf(
+            listOf("🇯🇵 Tokyo-01", "🇺🇸 Tokyo-01") to "US · Tokyo-01",
+            listOf("Tokyo-01", "Tokyo-01") to "#2 · Tokyo-01",
+            listOf("🇯🇵 Tokyo-01", "🇯🇵 Tokyo-01") to "JP #2 · Tokyo-01",
+        )) {
+            val nodes = listOf(node("one", names[0]), node("one", names[0], "B"), node("two", names[1]))
+            assertEquals(expected, target.selectedPickerLabel(pickerNameHints(nodes, "A")))
+            assertEquals(expected, fixedExitDisplayName(target, nodes, null))
+            assertEquals(expected, fixedExitDisplayName(target, nodes, names[1]))
+        }
+        assertEquals(RouteTarget(RouteKind.FIXED, "Tokyo-01", "A", "two"), target)
+    }
+
+    @Test fun staleMissingAndDifferentLiveExitsNeverBorrowTheSavedSelectionHint() {
+        val target = RouteTarget(RouteKind.FIXED, "Tokyo-01", "A", "two")
+        val nodes = listOf(node("one", "🇯🇵 Tokyo-01"), node("two", "🇺🇸 Tokyo-01"))
+        assertEquals("JP · Tokyo-01", fixedExitDisplayName(target, nodes, nodes.first().name))
+        assertEquals(null, fixedExitDisplayName(target, nodes, "unknown"))
+        assertEquals(null, fixedExitDisplayName(target, nodes.takeLast(1), null))
+        assertEquals(null, fixedExitDisplayName(target.copy(subscriptionId = "B"), nodes, null))
+        assertEquals(null, fixedExitDisplayName(target.copy(nodeId = "missing"), nodes, null))
+        assertEquals(null, fixedExitDisplayName(target.copy(label = INVALID_EXIT_LABEL), nodes, null))
+        assertEquals(null, fixedExitDisplayName(target.copy(kind = RouteKind.GROUP), nodes, null))
+    }
+
     @Test fun largeCatalogCanBeCancelledDuringProjection() {
         val nodes = List(10_000) { node("id-$it", "🇯🇵 Tokyo-$it") }
         var checks = 0

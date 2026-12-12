@@ -386,7 +386,7 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
     }
     val surface = scheme.surface
     val hairline = scheme.outlineVariant
-    val bandHeight = 50.dp
+    val bandHeight = WeaveUiTokens.compactTitleHeight
     return pointerInput(topInset, progress) {
         val statusHeight = topInset.toPx()
         val barHeight = statusHeight + bandHeight.toPx()

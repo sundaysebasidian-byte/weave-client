@@ -57,3 +57,36 @@ internal fun pickerDisplayName(node: ProxyNode, hints: Map<String, String>): Str
     val label = NodeDisplayName.core(node.name)
     return hints[node.id]?.let { "$it · $label" } ?: label
 }
+
+/** The selection is still keyed by provider and node ID; never persist this decorated label. */
+internal fun RouteTarget.selectedPickerLabel(hints: Map<String, String>): String? {
+    if (kind != RouteKind.FIXED || label == INVALID_EXIT_LABEL) return null
+    return hints[nodeId ?: return null]?.let { "$it · $label" }
+}
+
+/**
+ * Runtime samples have a synthetic ID and no subscription ID. Resolve against the current
+ * selection, not the first node whose shortened name matches. Don't relabel a different live exit.
+ */
+internal fun fixedExitDisplayName(
+    target: RouteTarget,
+    nodes: List<ProxyNode>,
+    liveName: String?,
+    checkActive: () -> Unit = {},
+): String? {
+    val provider = target.subscriptionId ?: return null
+    if (target.kind != RouteKind.FIXED || target.nodeId == null || target.label == INVALID_EXIT_LABEL) return null
+    val matches = ArrayList<ProxyNode>()
+    nodes.forEachIndexed { index, node ->
+        if (index % 128 == 0) checkActive()
+        if (node.subscriptionId == provider && NodeDisplayName.core(node.name) == target.label) matches.add(node)
+    }
+    if (matches.size < 2) return null
+    val selected = matches.firstOrNull { it.id == target.nodeId } ?: return null
+    val hints = pickerNameHints(matches, provider, checkActive)
+    if (liveName != null && liveName != selected.name) {
+        val live = matches.singleOrNull { it.name == liveName } ?: return null
+        return pickerDisplayName(live, hints)
+    }
+    return target.selectedPickerLabel(hints)
+}

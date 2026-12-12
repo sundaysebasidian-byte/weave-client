@@ -143,7 +143,9 @@ internal fun RoutesScreen(
             .padding(bottom = contentPadding.calculateBottomPadding())
             .testTag("routes-list"),
         contentPadding = PaddingValues(
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.screenTop,
+            // Key and accessibility jumps place a row at the leading content inset. Keep that
+            // edge below the compact title, not inside its protected touch area.
+            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.compactTitleHeight,
             bottom = 24.dp,
         ),
     ) {

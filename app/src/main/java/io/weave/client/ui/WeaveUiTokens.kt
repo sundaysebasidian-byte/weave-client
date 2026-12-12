@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 internal object WeaveUiTokens {
     val screenHorizontal: Dp = 20.dp
     val screenTop: Dp = 16.dp
+    val compactTitleHeight: Dp = 50.dp
     val screenBottom: Dp = 22.dp
     val sectionGap: Dp = 16.dp
     val panelRadius: Dp = 26.dp

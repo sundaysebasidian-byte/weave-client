@@ -898,6 +898,9 @@ fun WeaveApp(
                 HomeScreen(
                     onScrolling = { scrolling -> dashboardScroll.set(DashboardMotion.HOME_LIST, scrolling) },
                     state = dashboard,
+                    nodes = if (dashboard.defaultRouteTarget?.kind == RouteKind.FIXED) {
+                        viewModel.nodes.collectAsStateWithLifecycle().value
+                    } else emptyList(),
                     trafficHistory = trafficHistory,
                     onConnect = { requestConnect() },
                     onModeSelected = viewModel::selectMode,

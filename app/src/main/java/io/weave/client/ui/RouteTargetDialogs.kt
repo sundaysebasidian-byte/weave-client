@@ -502,6 +502,17 @@ private fun ConditionalTargetDialog(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
+                            selectedTarget?.takeIf { it.subscriptionId == selectedSubscription.id }
+                                ?.selectedPickerLabel(nameHints.orEmpty())?.let { selectedLabel ->
+                                    val current = localizedContentDescription("当前选择")
+                                    MaterialText(
+                                        "$current: $selectedLabel",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("picker-current-exit").padding(bottom = 8.dp),
+                                    )
+                                }
                         }
                         item {
                             Column(modifier = Modifier.fillMaxWidth()) {

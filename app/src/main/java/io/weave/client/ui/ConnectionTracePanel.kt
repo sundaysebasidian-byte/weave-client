@@ -5,7 +5,8 @@ import io.weave.client.R
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +35,6 @@ import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     defaultTarget: RouteTarget?, onSelect: (AppRoute) -> Unit) {
@@ -110,15 +110,16 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
         Text(l("应用连接记录"), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.trace_scope),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.testTag("trace-actions")) {
-            TextButton(enabled = bound, onClick = {
+        // Never squeeze one translation into the remainder of another button's line.
+        Column(Modifier.fillMaxWidth().testTag("trace-actions")) {
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = bound, onClick = {
                 traceRequests.invalidate()
                 val next = !capturing
                 val sent = if (next) CoreClient.startTrace() else CoreClient.stopTrace()
                 traceError = !sent
                 if (sent) { capturing = next; records = emptyList() }
-            }) { Text(l(if (capturing) "停止记录" else "开始记录")) }
-            TextButton(enabled = capturing, onClick = {
+            }) { Text(l(if (capturing) "停止记录" else "开始记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = capturing, onClick = {
                 val request = traceRequests.begin()
                 scope.launch {
                     val snapshot = CoreClient.traceSnapshot()
@@ -128,13 +129,13 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
                     }
                 }
             }) {
-                Text(l("刷新记录"))
+                Text(l("刷新记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             }
-            TextButton(enabled = bound, onClick = {
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = bound, onClick = {
                 traceRequests.invalidate()
                 traceError = !CoreClient.clearTrace()
                 if (!traceError) records = emptyList()
-            }) { Text(l("清除记录")) }
+            }) { Text(l("清除记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
         }
         if (traceError) Text(l("无法读取内核连接；请确认 VPN 已连接。"), fontSize = 12.sp)
         records.take(12).forEach { entry ->

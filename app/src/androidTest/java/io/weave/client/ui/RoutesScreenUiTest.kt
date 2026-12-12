@@ -9,6 +9,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -212,13 +214,24 @@ class RoutesScreenUiTest {
         compose.onNodeWithTag("routes-group-direct").performSemanticsAction(SemanticsActions.Expand)
         val anchor = original[256]
         list.performScrollToKey(routeItemKey(anchor.packageName))
-        compose.onNodeWithText(anchor.appName).assertIsDisplayed()
+        val row = compose.onNodeWithText(anchor.appName).assertIsDisplayed()
+        val top = row.fetchSemanticsNode().boundsInRoot.top
+        val listTop = list.fetchSemanticsNode().boundsInRoot.top
+        // The preceding row is drawn behind the compact title, but a physical tap on the
+        // title must not activate it. A tap on the keyed row below must still work.
+        list.performTouchInput {
+            val band = WeaveUiTokens.compactTitleHeight.toPx()
+            assertTrue("anchor under compact title", top - listTop >= band - 1f)
+            click(Offset(center.x, top - listTop - band / 2f))
+        }
+        compose.runOnIdle { assertTrue(clicked.isEmpty()) }
 
         compose.runOnIdle {
             val inserted = original.first().copy(packageName = "fixture.inserted", appName = "Inserted")
             current.value = listOf(inserted, original[1], original[0]) + original.drop(2)
         }
-        compose.onNodeWithText(anchor.appName).assertIsDisplayed().performClick()
+        assertEquals("anchor moved", top, row.fetchSemanticsNode().boundsInRoot.top, 1f)
+        row.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf(anchor.packageName), clicked) }
 
         list.performScrollToKey("routes:direct")
