@@ -13,6 +13,7 @@ ARM64，Android 8.0+。0.4.0-rc5 起改用新包名 Weave Next，可与旧版并
 
 | 版本 | 日期 | 构建 | 主要变化 |
 |---|---|---|---|
+| [0.4.25](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.25) | 2026-12-12 | 147 | 界面交互、横屏大字和导入保留 |
 | [0.4.24](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.24) | 2026-12-12 | 146 | 跟随系统外观、跳页直达与下拉刷新 |
 | [0.4.23](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.23) | 2026-12-11 | 145 | 下载进度与取消 |
 | [0.4.22](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.22) | 2026-12-11 | 144 | 更新发现与诊断恢复 |
