@@ -255,7 +255,7 @@ internal fun BrowserPrivacyLabDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(localized(label), modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                        Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = null)
                     }
                 }
             }

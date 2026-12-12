@@ -54,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,15 +83,32 @@ internal fun VpnDisclosureDialog(
     onAcceptAndContinue: () -> Unit,
 ) {
     val connecting = mode == VpnDisclosureMode.CONNECT && !accepted
+    val compact = useCompactDialogChrome()
+    val confirm: @Composable () -> Unit = {
+        TextButton(onClick = if (connecting) onAcceptAndContinue else onDismiss) {
+            Text(if (connecting) "理解并继续" else "关闭")
+        }
+    }
+    val cancel: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss) { Text("暂不连接") }
+    }
     WeaveDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Security, contentDescription = null) },
-        title = { Text("VPN 数据路径说明") },
+        icon = if (compact) null else { { Icon(Icons.Rounded.Security, contentDescription = null) } },
+        title = if (compact) null else { { Text("VPN 数据路径说明") } },
         text = {
             Column(
                 Modifier.testTag("vpn-disclosure-body").verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (compact) {
+                    Text(
+                        "VPN 数据路径说明",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
                 Text(
                     "Weave 会建立本地 VPN 接口，以便把设备流量交给你选择的规则和代理节点。",
                     lineHeight = 20.sp,
@@ -109,16 +128,17 @@ internal fun VpnDisclosureDialog(
                         lineHeight = 18.sp,
                     )
                 }
+                if (compact) {
+                    // One scroll container owns the whole disclosure, including the decisions.
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        if (connecting) cancel()
+                        confirm()
+                    }
+                }
             }
         },
-        confirmButton = {
-            TextButton(onClick = if (connecting) onAcceptAndContinue else onDismiss) {
-                Text(if (connecting) "理解并继续" else "关闭")
-            }
-        },
-        dismissButton = if (!connecting) null else {
-            { TextButton(onClick = onDismiss) { Text("暂不连接") } }
-        },
+        confirmButton = { if (!compact) confirm() },
+        dismissButton = if (!connecting || compact) null else cancel,
     )
 }
 
@@ -305,7 +325,7 @@ private fun ExternalIpTestLinks() {
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(label, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = null)
             }
         }
     }

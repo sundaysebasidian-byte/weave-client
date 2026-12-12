@@ -63,9 +63,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -74,7 +72,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -91,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.ui.theme.LocalWeavePalette
 import kotlin.math.PI
 import kotlin.math.sin
@@ -137,6 +135,7 @@ internal fun QuickStartDialog(
     onBack: () -> Unit,
     onDismiss: () -> Unit,
     directMode: Boolean = false,
+    onImportSource: (SubscriptionSourceKind) -> Unit = { onPrimaryAction() },
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val state = GuideState(hasNodes, hasProxyTarget, connected, connecting, connectionError, reducedMotion, directMode)
@@ -221,6 +220,7 @@ internal fun QuickStartDialog(
                             state = state,
                             onReducedMotionChange = { if (settled) onReducedMotionChange(it) },
                             onPrimaryAction = { if (settled) onPrimaryAction() },
+                            onImportSource = { if (settled) onImportSource(it) },
                             onNext = { if (settled) onNext() },
                             onDismiss = { if (settled) onDismiss() },
                         )
@@ -277,6 +277,7 @@ private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> 
 private fun StepPage(
     step: QuickStartStep,
     state: GuideState,
+    onImportSource: (SubscriptionSourceKind) -> Unit,
     onReducedMotionChange: (Boolean) -> Unit,
     onPrimaryAction: () -> Unit,
     onNext: () -> Unit,
@@ -299,7 +300,7 @@ private fun StepPage(
             )
             Spacer(Modifier.height(24.dp))
             when (step) {
-                QuickStartStep.IMPORT -> ImportBody(state)
+                QuickStartStep.IMPORT -> ImportBody(state, onImportSource)
                 QuickStartStep.NODE -> NodeBody(state)
                 QuickStartStep.CONNECT -> ConnectBody(state)
             }
@@ -339,7 +340,7 @@ private fun StepHeading(step: QuickStartStep, title: String, description: String
 }
 
 @Composable
-private fun ImportBody(state: GuideState) {
+private fun ImportBody(state: GuideState, onImportSource: (SubscriptionSourceKind) -> Unit) {
     StepHeading(
         step = QuickStartStep.IMPORT,
         title = if (state.hasNodes) "订阅已准备好" else "导入你的订阅",
@@ -350,20 +351,7 @@ private fun ImportBody(state: GuideState) {
         GuideNotice(icon = Icons.Rounded.CheckCircle, title = "已有可用节点", tone = NoticeTone.Positive)
         Spacer(Modifier.height(WeaveUiTokens.sectionGap))
     }
-    GuidePanel {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("链接" to Glyph.LINK, "二维码" to Glyph.QR, "文件" to Glyph.FILE).forEach { (label, glyph) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                        GlyphIcon(glyph, MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-    }
+    AddMethodTiles(onAddFrom = onImportSource, modifier = Modifier)
 }
 
 @Composable
@@ -670,60 +658,6 @@ private fun DrawScope.drawCheck(center: Offset, radius: Float, color: Color, wid
         lineTo(center.x + radius * 0.46f, center.y - radius * 0.30f)
     }
     drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-private enum class Glyph { LINK, QR, FILE }
-
-/** Small hand-drawn glyphs for ways to import; the core icon set has none that fit. */
-@Composable
-private fun GlyphIcon(glyph: Glyph, tint: Color) {
-    Canvas(modifier = Modifier.size(WeaveUiTokens.iconSize)) {
-        val u = size.minDimension / 20f
-        val stroke = Stroke(width = 1.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (glyph) {
-            Glyph.LINK -> rotate(-45f, Offset(size.width / 2f, size.height / 2f)) {
-                drawRoundRect(
-                    tint, Offset(1.5f * u, 7f * u), Size(10f * u, 6f * u),
-                    CornerRadius(3f * u), style = stroke,
-                )
-                drawRoundRect(
-                    tint, Offset(8.5f * u, 7f * u), Size(10f * u, 6f * u),
-                    CornerRadius(3f * u), style = stroke,
-                )
-            }
-
-            Glyph.QR -> {
-                val finder = Size(6.5f * u, 6.5f * u)
-                val dot = Size(2.3f * u, 2.3f * u)
-                listOf(1.5f to 1.5f, 12f to 1.5f, 1.5f to 12f).forEach { (x, y) ->
-                    drawRoundRect(tint, Offset(x * u, y * u), finder, CornerRadius(1.2f * u), style = stroke)
-                    drawRect(tint, Offset((x + 2.1f) * u, (y + 2.1f) * u), dot)
-                }
-                drawRect(tint, Offset(12.5f * u, 12.5f * u), Size(2.5f * u, 2.5f * u))
-                drawRect(tint, Offset(16f * u, 16f * u), Size(2.5f * u, 2.5f * u))
-            }
-
-            Glyph.FILE -> {
-                val page = Path().apply {
-                    moveTo(4.5f * u, 2f * u)
-                    lineTo(11f * u, 2f * u)
-                    lineTo(16f * u, 7f * u)
-                    lineTo(16f * u, 17.5f * u)
-                    lineTo(4.5f * u, 17.5f * u)
-                    close()
-                }
-                val fold = Path().apply {
-                    moveTo(11f * u, 2f * u)
-                    lineTo(11f * u, 7f * u)
-                    lineTo(16f * u, 7f * u)
-                }
-                drawPath(page, tint, style = stroke)
-                drawPath(fold, tint, style = stroke)
-                drawLine(tint, Offset(7.5f * u, 11.5f * u), Offset(13f * u, 11.5f * u), 1.6f * u, StrokeCap.Round)
-                drawLine(tint, Offset(7.5f * u, 14.5f * u), Offset(11f * u, 14.5f * u), 1.6f * u, StrokeCap.Round)
-            }
-        }
-    }
 }
 
 // endregion

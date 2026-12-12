@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.RouteKind
+import io.weave.client.domain.RouteTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -12,6 +14,27 @@ import kotlinx.coroutines.withContext
 private const val PACKED_RANKING_LIMIT = 16384
 
 internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>)
+
+@Composable
+internal fun rememberFixedExitDisplayName(
+    target: RouteTarget?,
+    nodes: List<ProxyNode>,
+    liveName: String? = null,
+): String? {
+    if (target == null || target.kind != RouteKind.FIXED) return null
+    val project = remember(nodes, target, liveName) {
+        { check: () -> Unit -> fixedExitDisplayName(target, nodes, liveName, check) }
+    }
+    return rememberNodeProjection(nodes.size, project, project)
+}
+
+@Composable
+internal fun rememberPickerNameHints(nodes: List<ProxyNode>, subscriptionId: String): Map<String, String>? {
+    val project = remember(nodes, subscriptionId) {
+        { checkActive: () -> Unit -> pickerNameHints(nodes, subscriptionId, checkActive) }
+    }
+    return rememberNodeProjection(nodes.size, project, project)
+}
 
 @Composable
 internal fun rememberRankedPickerNodes(

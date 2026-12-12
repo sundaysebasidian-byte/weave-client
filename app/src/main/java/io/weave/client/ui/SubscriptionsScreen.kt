@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -93,7 +95,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.Subscription
-import io.weave.client.domain.WeaveLanguage
+import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +116,7 @@ internal fun SubscriptionsScreen(
     onRefreshSubscription: ((String) -> Unit)? = null,
     onRetryFailed: () -> Unit = onRefresh,
     nowMillis: Long? = null,
-    onAddFrom: (io.weave.client.domain.SubscriptionSourceKind) -> Unit = { onAdd() },
+    onAddFrom: (SubscriptionSourceKind) -> Unit = { onAdd() },
     onCancelRefresh: (() -> Unit)? = null,
     onCreateManual: (() -> Unit)? = null,
     onManageManual: (() -> Unit)? = null,
@@ -122,7 +124,7 @@ internal fun SubscriptionsScreen(
     val focusManager = LocalFocusManager.current
     var showExactReview by remember { mutableStateOf(false) }
     if (showExactReview) ExactNodeReviewDialog { showExactReview = false }
-    val language = LocalWeaveLanguage.current
+    val copy = rememberAppOwnedCopy()
     val empty = subscriptions.isEmpty()
     // Search and source filter survive recreation; the chip is stored by name so the saved state
     // stays a plain string.
@@ -156,28 +158,8 @@ internal fun SubscriptionsScreen(
         null
     }
     val listState = rememberSmoothLazyListState()
-    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // Pulling down refreshes every remote subscription, the same action as the header button.
-    // Without remote sources there is nothing to fetch, so the pull springs back on its own.
-    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-        isRefreshing = refreshState.running,
-        onRefresh = { if (hasRemote && !refreshState.running) onRefresh() },
-        state = pullState,
-        modifier = Modifier.fillMaxSize().testTag("subscription-pull-refresh"),
-        indicator = {
-            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                state = pullState,
-                isRefreshing = refreshState.running,
-                containerColor = MaterialTheme.colorScheme.surface,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = statusBarTop),
-            )
-        },
-    ) {
-    LazyColumn(
+    SubscriptionPullRefresh(hasRemote, refreshState, onRefresh) {
+        LazyColumn(
         state = listState,
         modifier = Modifier
             .weaveScrollRefreshRate(listState)
@@ -229,7 +211,7 @@ internal fun SubscriptionsScreen(
                         text = if (projection == null) "—" else listOf(
                             if (filtering) "显示 ${visible.size} / ${subscriptions.size} 个订阅" else "${subscriptions.size} 个订阅",
                             "共 $visibleNodes 个节点",
-                        ).joinToString(" · ") { localizeWeaveText(it, language) },
+                        ).joinToString(" · ", transform = copy),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -320,6 +302,43 @@ internal fun SubscriptionsScreen(
     }
 }
 
+/** Do not attach nested scroll, animate, or show an indicator when no source can refresh. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SubscriptionPullRefresh(
+    hasRemote: Boolean,
+    refreshState: SubscriptionRefreshState,
+    onRefresh: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!hasRemote) {
+        content()
+        return
+    }
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Pulling down refreshes every remote subscription, the same action as the header button.
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshState.running,
+        onRefresh = { if (!refreshState.running) onRefresh() },
+        state = pullState,
+        modifier = Modifier.fillMaxSize().testTag("subscription-pull-refresh"),
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = refreshState.running,
+                containerColor = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusBarTop),
+            )
+        },
+    ) {
+        content()
+    }
+}
+
 /**
  * The serif title with one primary add button beside it; refreshing every remote source sits
  * above as a quiet outlined button. With no subscriptions the empty state carries every import
@@ -368,11 +387,12 @@ private fun SubscriptionsHeader(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
+        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
+            LocalDensity.current.fontScale < 320
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "订阅",
-                style = MaterialTheme.typography.displaySmall,
-                maxLines = 1,
+                style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
@@ -398,44 +418,70 @@ private fun SubscriptionsHeader(
     }
 }
 
-/** Link, QR code and file as three equal tiles; each opens the import flow at that source. */
+/** The guide and the subscription library expose the same three real actions. */
 @Composable
-private fun AddMethodTiles(onAddFrom: (io.weave.client.domain.SubscriptionSourceKind) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        listOf(
-            Triple(io.weave.client.domain.SubscriptionSourceKind.REMOTE, "链接", AddMethodIcons.link),
-            Triple(io.weave.client.domain.SubscriptionSourceKind.QR_CODE, "二维码", AddMethodIcons.qr),
-            Triple(io.weave.client.domain.SubscriptionSourceKind.LOCAL_FILE, "文件", AddMethodIcons.file),
-        ).forEach { (kind, label, icon) ->
-            val interaction = remember { MutableInteractionSource() }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 84.dp)
-                    .pressScale(interaction, pressedScale = 0.96f)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(scheme.surface)
-                    .border(0.5.dp, scheme.outlineVariant, RoundedCornerShape(19.dp))
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                        role = Role.Button,
-                    ) { onAddFrom(kind) }
-                    .padding(14.dp)
-                    .testTag("subscription-add-${kind.name}"),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.height(18.dp))
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+internal fun AddMethodTiles(
+    onAddFrom: (SubscriptionSourceKind) -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth / LocalDensity.current.fontScale < 270.dp
+        val methods = listOf(
+            Triple(SubscriptionSourceKind.REMOTE, "链接", AddMethodIcons.link),
+            Triple(SubscriptionSourceKind.QR_CODE, "二维码", AddMethodIcons.qr),
+            Triple(SubscriptionSourceKind.LOCAL_FILE, "文件", AddMethodIcons.file),
+        )
+        if (compact) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                methods.forEach { (kind, label, icon) ->
+                    AddMethodTile(Modifier.fillMaxWidth(), kind, label, icon, true, onAddFrom)
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                methods.forEach { (kind, label, icon) ->
+                    AddMethodTile(Modifier.weight(1f), kind, label, icon, false, onAddFrom)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AddMethodTile(
+    modifier: Modifier,
+    kind: SubscriptionSourceKind,
+    label: String,
+    icon: ImageVector,
+    compact: Boolean,
+    onAddFrom: (SubscriptionSourceKind) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(19.dp)
+    val tile = modifier
+        .heightIn(min = if (compact) WeaveUiTokens.minTouchTarget else 84.dp)
+        .pressScale(interaction, pressedScale = 0.96f)
+        .clip(shape)
+        .background(scheme.surface)
+        .border(0.5.dp, scheme.outlineVariant, shape)
+        .clickable(
+            interactionSource = interaction,
+            indication = androidx.compose.foundation.LocalIndication.current,
+            role = Role.Button,
+        ) { onAddFrom(kind) }
+        .testTag("subscription-add-${kind.name}")
+        .padding(14.dp)
+    val content: @Composable () -> Unit = {
+        Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (compact) {
+        Row(tile, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            content()
+        }
+    } else {
+        Column(tile, verticalArrangement = Arrangement.spacedBy(18.dp)) { content() }
     }
 }
 
@@ -472,7 +518,7 @@ private fun RefreshStatus(
     onRetryFailed: () -> Unit,
     onCancelRefresh: (() -> Unit)?,
 ) {
-    val language = LocalWeaveLanguage.current
+    val copy = rememberAppOwnedCopy()
     val modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)
     val names = remember(refreshState.running, refreshState.results) {
         SubscriptionRefreshNoticeNames.collect(
@@ -506,11 +552,11 @@ private fun RefreshStatus(
                     Text(
                         text = if (refreshState.total > 0) {
                             listOf(
-                                localizeWeaveText("正在刷新", language),
-                                refreshState.currentName ?: localizeWeaveText("远程订阅", language),
+                                copy("正在刷新"),
+                                refreshState.currentName ?: copy("远程订阅"),
                             ).joinToString(" ") + " · ${processed}/${refreshState.total}"
                         } else {
-                            localizeWeaveText(refreshState.message ?: "正在刷新", language)
+                            copy(refreshState.message ?: "正在刷新")
                         },
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -538,10 +584,10 @@ private fun RefreshStatus(
         // Per-source failures: name the providers (never URLs) and retry only those.
         failedNames.isNotEmpty() -> FailedRefreshNotice(
             message = listOfNotNull(
-                refreshState.message?.let { localizeWeaveText(it, language) },
-                localizeWeaveText("以下订阅更新失败", language) + ": " + failedNameList(failedNames, language),
+                refreshState.message?.let { copy(it) },
+                copy("以下订阅更新失败") + ": " + failedNameList(failedNames, copy),
                 reviewNames.takeIf { it.isNotEmpty() }?.let {
-                    localizeWeaveText("以下订阅需确认更新", language) + ": " + failedNameList(it, language)
+                    copy("以下订阅需确认更新") + ": " + failedNameList(it, copy)
                 },
             ).joinToString("\n"),
             onRetryFailed = onRetryFailed,
@@ -549,7 +595,7 @@ private fun RefreshStatus(
         )
         reviewNames.isNotEmpty() -> WeaveNotice(
             icon = Icons.Rounded.Info,
-            message = localizeWeaveText("以下订阅需确认更新", language) + ": " + failedNameList(reviewNames, language),
+            message = copy("以下订阅需确认更新") + ": " + failedNameList(reviewNames, copy),
             tone = WeaveStatusTone.NEUTRAL,
             modifier = modifier,
         )
@@ -689,6 +735,7 @@ private fun ImportOptionRow(
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
+            modifier = Modifier.mirrorInRtl(),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -709,6 +756,7 @@ private fun SubscriptionCard(
     val quota = subscription.quota
     val hasBar = quota != null && quota.totalBytes > 0
     val fraction = if (hasBar) quota?.usedFraction ?: 0f else 0f
+    val copy = rememberAppOwnedCopy()
     val language = LocalWeaveLanguage.current
     val now = nowMillis
     // Expiry is evaluated on its own so a provider that declares no traffic limit still shows it.
@@ -758,8 +806,8 @@ private fun SubscriptionCard(
                     )
                     Text(
                         listOfNotNull(
-                            localizeWeaveText("${subscription.nodeCount} 个节点", language),
-                            subscription.updatedAtMillis?.let { relativeTime(it, now, language) },
+                            copy("${subscription.nodeCount} 个节点"),
+                            subscription.updatedAtMillis?.let { copy(relativeTime(it, now)) },
                         ).joinToString(" · "),
                         color = scheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
@@ -804,8 +852,8 @@ private fun SubscriptionCard(
                     }
                 }
                 if (onRefresh != null) {
-                    val updateLabel = localizeWeaveText("更新订阅", language) + " " + subscription.name
-                    val busyLabel = localizeWeaveText("正在刷新", language)
+                    val updateLabel = copy("更新订阅") + " " + subscription.name
+                    val busyLabel = copy("正在刷新")
                     IconButton(
                         onClick = onRefresh,
                         enabled = refreshEnabled,
@@ -865,7 +913,7 @@ private fun SubscriptionCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("subscription-usage-${subscription.id}")
-                                .semantics { contentDescription = localizeWeaveText("已用", language) + " " + used + if (total != null) " / $total" else "" },
+                                .semantics { contentDescription = copy("已用") + " " + used + if (total != null) " / $total" else "" },
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -989,11 +1037,11 @@ private fun rememberListClock(fixedMillis: Long?, hasTimeLabels: Boolean): LongS
 }
 
 /** Provider names only, capped so a bulk failure cannot flood the notice. */
-private fun failedNameList(names: List<String>, language: WeaveLanguage): String {
+private fun failedNameList(names: List<String>, copy: (String) -> String): String {
     val distinct = names.distinct()
     val shown = distinct.take(MAX_FAILED_NAMES).joinToString(", ")
     val rest = distinct.size - MAX_FAILED_NAMES
-    return if (rest > 0) shown + " · " + localizeWeaveText("另有 $rest 个", language) else shown
+    return if (rest > 0) shown + " · " + copy("另有 $rest 个") else shown
 }
 
 @Composable
@@ -1004,14 +1052,14 @@ private fun SubscriptionFindControls(
     onSourceChange: (SubscriptionSourceFilter) -> Unit,
     onSearchDone: () -> Unit,
 ) {
-    val language = LocalWeaveLanguage.current
+    val copy = rememberAppOwnedCopy()
     val clearButton: (@Composable () -> Unit)? = if (query.isNotEmpty()) {
         {
             IconButton(
                 onClick = { onQueryChange("") },
                 modifier = Modifier.testTag("subscription-search-clear"),
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = localizeWeaveText("清除搜索", language))
+                Icon(Icons.Rounded.Close, contentDescription = copy("清除搜索"))
             }
         }
     } else {
@@ -1091,7 +1139,7 @@ private fun FailedRefreshNotice(
     onRetryFailed: () -> Unit,
     modifier: Modifier,
 ) {
-    val language = LocalWeaveLanguage.current
+    val copy = rememberAppOwnedCopy()
     val accent = weaveToneColor(WeaveStatusTone.CRITICAL)
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -1122,21 +1170,20 @@ private fun FailedRefreshNotice(
                     onClick = onRetryFailed,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-retry-failed"),
                 ) {
-                    Text(localizeWeaveText("仅重试失败项", language), fontWeight = FontWeight.SemiBold, translate = false)
+                    Text(copy("仅重试失败项"), fontWeight = FontWeight.SemiBold, translate = false)
                 }
             }
         }
     }
 }
 
-private fun relativeTime(then: Long, now: Long, language: io.weave.client.domain.WeaveLanguage): String {
+private fun relativeTime(then: Long, now: Long): String {
     val minutes = ((now - then) / 60_000).coerceAtLeast(0)
-    val text = when {
+    return when {
         minutes < 1 -> "刚刚更新"
         minutes < 60 -> "$minutes 分钟前更新"
         minutes < 60 * 24 -> "${minutes / 60} 小时前更新"
         else -> "${minutes / (60 * 24)} 天前更新"
     }
-    return localizeWeaveText(text, language)
 }
 

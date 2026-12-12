@@ -107,12 +107,39 @@ class SubscriptionsScreenUiTest {
         compose.onNodeWithText("需确认更新").assertIsDisplayed()
         compose.onNodeWithTag("subscription-retry-a").assertDoesNotExist()
 
-        SubscriptionSourceKind.entries.forEach { kind ->
+        val actions = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.LOCAL_FILE, SubscriptionSourceKind.QR_CODE)
+        actions.forEach { kind ->
             compose.onNodeWithTag("subscription-list").performScrollToNode(hasTestTag("subscription-add-${kind.name}"))
             compose.onNodeWithTag("subscription-add-${kind.name}").performClick()
         }
-        assertEquals(SubscriptionSourceKind.entries.toList(), added)
+        assertEquals(actions, added)
         capture("subscriptions-add")
+    }
+
+    @Test fun localOnlyLibraryHasNoRefreshGestureAndRelocalizesWithoutMutatingNames() {
+        val catalog = mutableStateOf(listOf(
+            Subscription("local", "自动", 1, updatedAtMillis = now - 60_000, remote = false),
+        ))
+        val language = mutableStateOf(WeaveLanguage.GERMAN)
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides language.value) {
+                WeaveTheme {
+                    SubscriptionsScreen(
+                        subscriptions = catalog.value, migrationClients = emptyList(), onAdd = {},
+                        onMigrate = {}, onTransfer = {}, refreshState = SubscriptionRefreshState(),
+                        onRefresh = {}, onSubscriptionClick = {}, contentPadding = PaddingValues(0.dp),
+                        nowMillis = now,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("subscription-pull-refresh").assertDoesNotExist()
+        compose.onNodeWithTag("subscription-card-local").assertTextContains("自动")
+        compose.runOnIdle { language.value = WeaveLanguage.ENGLISH }
+        compose.onNodeWithTag("subscription-card-local")
+            .assertTextContains("自动").assertTextContains("1 node · Updated 1 min ago")
+        compose.runOnIdle { catalog.value = catalog.value + subscriptions.first() }
+        compose.onNodeWithTag("subscription-pull-refresh").assertIsDisplayed()
     }
     @Test fun largeLibraryRetainsItsUnfilteredAnchorAndRemovesSupersededChoices() {
         val old = Subscription("old", "Previously visible", 2, remote = true)

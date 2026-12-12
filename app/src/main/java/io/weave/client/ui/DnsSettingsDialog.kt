@@ -268,7 +268,7 @@ internal fun DnsSettingsDialog(
                             }
                         }
                         if (!customProfile) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = localizedContentDescription("选择协议"))
+                            Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = localizedContentDescription("选择协议"))
                         }
                     }
                     WeaveDivider()
@@ -287,7 +287,7 @@ internal fun DnsSettingsDialog(
                                 fontSize = 12.sp,
                             )
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = localizedContentDescription("选择解析策略"))
+                        Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = localizedContentDescription("选择解析策略"))
                     }
                     WeaveDivider()
                     Row(

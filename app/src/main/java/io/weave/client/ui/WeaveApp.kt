@@ -13,6 +13,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,6 +85,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import io.weave.client.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -142,9 +154,9 @@ internal fun WeaveNavigationDock(
 ) {
     if (destinations.isEmpty()) return@Box
     val labels = destinations.map { localizedContentDescription(it.label) }
-    // Every tab keeps its own label. A label that is too long for its slot is shortened on its own
-    // instead of hiding the labels of the other tabs.
     val labelStyle = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val margin = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else DockHorizontalMargin
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
     // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
@@ -167,7 +179,7 @@ internal fun WeaveNavigationDock(
     var scrub by remember { mutableStateOf<Float?>(null) }
     LiquidGlassPanel(
         modifier = Modifier
-            .padding(horizontal = DockHorizontalMargin)
+            .padding(horizontal = margin)
             .padding(
                 bottom = WindowInsets.navigationBars.asPaddingValues()
                     .calculateBottomPadding() + 8.dp,
@@ -325,16 +337,34 @@ internal fun WeaveNavigationDock(
                             },
                     )
                     Spacer(Modifier.height(1.dp))
-                    Text(
-                        labels[index],
-                        color = content,
-                        style = labelStyle,
-                        fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        translate = false,
-                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val full = labels[index]
+                        // Measure the heavier selected state so choosing a tab never changes its name.
+                        val width = remember(measurer, full, labelStyle) {
+                            measurer.measure(full, labelStyle.copy(fontWeight = FontWeight.SemiBold),
+                                softWrap = false).size.width
+                        }
+                        val label = if (width <= constraints.maxWidth) full else stringResource(
+                            when (item) {
+                                Destination.HOME -> R.string.compact_tab_home
+                                Destination.ROUTES -> R.string.compact_tab_routes
+                                Destination.SUBSCRIPTIONS -> R.string.compact_tab_subscriptions
+                                Destination.SETTINGS -> R.string.compact_tab_settings
+                            },
+                        )
+                        MaterialText(
+                            label,
+                            // Keep the full destination name for accessibility and automation.
+                            modifier = Modifier.semantics { text = AnnotatedString(full) },
+                            color = content,
+                            style = labelStyle,
+                            fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -434,9 +464,8 @@ fun WeaveApp(
     val destinationState = rememberSaveableStateHolder()
     val appUpdates = viewModel.appUpdates
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
+    val importDraft = viewModel.importDraft
     var shortcutVpnRequest by remember { mutableStateOf<ExternalRequest?>(null) }
-    var importStartWith by remember { mutableStateOf<io.weave.client.domain.SubscriptionSourceKind?>(null) }
     var showProxyMigration by remember { mutableStateOf(false) }
     var showConnectionActions by remember { mutableStateOf(false) }
     var showLanTransferDialog by remember { mutableStateOf(false) }
@@ -453,10 +482,17 @@ fun WeaveApp(
         appPickerEpoch = viewModel.groupProfileEpoch.value
     }
     var editingRoute by remember { mutableStateOf<AppRouteSelection?>(null) }
-    var defaultRoutePickerEpoch by remember { mutableStateOf<String?>(null) }
+    var routePickerSaving by remember { mutableStateOf(false) }
+    // A rotation can restore an open picker, never replay a submitted change. Keep the original
+    // profile revision so a replacement profile still rejects stale selections.
+    var defaultRoutePickerEpoch by rememberSaveable(
+        saver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<String?>, String>(
+            save = { if (routePickerSaving) null else it.value },
+            restore = { mutableStateOf<String?>(it) },
+        ),
+    ) { mutableStateOf<String?>(null) }
     val showAppPicker = appPickerEpoch != null
     val showDefaultRoutePicker = defaultRoutePickerEpoch != null
-    var routePickerSaving by remember { mutableStateOf(false) }
     var routePickerError by remember { mutableStateOf<String?>(null) }
     fun openDefaultRoutePicker() {
         if (!routePickerSaving) defaultRoutePickerEpoch = viewModel.groupProfileEpoch.value
@@ -538,8 +574,7 @@ fun WeaveApp(
 
     /** Same consent path as the connect button: the VPN disclosure precedes the system prompt. */
     fun openImport() {
-        importStartWith = null
-        showImportDialog = true
+        importDraft.open()
     }
 
     fun requestConnect(allowDisconnect: Boolean = true) {
@@ -581,8 +616,7 @@ fun WeaveApp(
             }
             ExternalRequest.OpenImport -> {
                 destination = Destination.SUBSCRIPTIONS
-                importStartWith = null
-                showImportDialog = true
+                openImport()
             }
             ExternalRequest.ChooseExit -> {
                 destination = Destination.HOME
@@ -662,7 +696,7 @@ fun WeaveApp(
         }
     }
 
-    val sensitiveSurfaceVisible = showManualBatch || manualNodeAction != null || showImportDialog ||
+    val sensitiveSurfaceVisible = showManualBatch || manualNodeAction != null || importDraft.visible ||
         externalImport != null ||
         showProxyMigration ||
         showLanTransferDialog ||
@@ -688,7 +722,7 @@ fun WeaveApp(
     }
 
     // No native dashboard queries underneath dialogs, during scrolling or outside RESUMED.
-    val dashboardObscured = showImportDialog || showProxyMigration || showConnectionActions || showLanTransferDialog ||
+    val dashboardObscured = importDraft.visible || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
         showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRuleSets ||
@@ -737,8 +771,9 @@ fun WeaveApp(
         snackbar = snackbar,
         onImportCompleted = { owner ->
             if (owner == null) {
-                showImportDialog = false
-                importStartWith = null
+                // QuickStart restores only the step, not in-flight actions, on recreation.
+                if (importDraft.fromGuide) quickStart = quickStart.beginAction(QuickStartAction.IMPORT)
+                importDraft.close()
             }
             if (ExternalImportPreviewOwner.owns(externalImport?.id, owner)) externalImport = null
             quickStart = quickStart.imported { QuickStartPolicy.hasUsableNode(viewModel.subscriptions.value, viewModel.nodes.value) }
@@ -759,7 +794,7 @@ fun WeaveApp(
         )
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
@@ -863,6 +898,9 @@ fun WeaveApp(
                 HomeScreen(
                     onScrolling = { scrolling -> dashboardScroll.set(DashboardMotion.HOME_LIST, scrolling) },
                     state = dashboard,
+                    nodes = if (dashboard.defaultRouteTarget?.kind == RouteKind.FIXED) {
+                        viewModel.nodes.collectAsStateWithLifecycle().value
+                    } else emptyList(),
                     trafficHistory = trafficHistory,
                     onConnect = { requestConnect() },
                     onModeSelected = viewModel::selectMode,
@@ -898,6 +936,9 @@ fun WeaveApp(
                     domesticDirect = networkPreferences.domesticDirect,
                     onModeSelected = viewModel::selectMode,
                     defaultTarget = defaultTarget,
+                    defaultExitNodes = if (defaultTarget?.kind == RouteKind.FIXED && routingMode != RoutingMode.DIRECT) {
+                        viewModel.nodes.collectAsStateWithLifecycle().value
+                    } else emptyList(),
                     onDefaultTarget = { openDefaultRoutePicker() },
                 )
             }
@@ -912,7 +953,7 @@ fun WeaveApp(
                     onAdd = ::openImport,
                     onCreateManual = { manualNodeAction = "" },
                     onManageManual = { showManualBatch = true },
-                    onAddFrom = { kind -> importStartWith = kind; showImportDialog = true },
+                    onAddFrom = { kind -> importDraft.open(kind) },
                     onMigrate = { showProxyMigration = true },
                     onTransfer = { showLanTransferDialog = true },
                     refreshState = subscriptionRefreshState,
@@ -1037,9 +1078,18 @@ fun WeaveApp(
                 resumed = resumeRevision > quickStartConnectResume,
             )
         }
-        val childVisible = showImportDialog || showDefaultRoutePicker || disclosureMode != null
+        val childVisible = importDraft.visible || showDefaultRoutePicker || disclosureMode != null
         if (!childVisible) {
+            fun startGuideImport(source: io.weave.client.domain.SubscriptionSourceKind? = null) {
+                if (!quickStart.visible || quickStart.step != QuickStartStep.IMPORT ||
+                    quickStart.action != QuickStartAction.NONE) return
+                quickStart = quickStart.beginAction(QuickStartAction.IMPORT)
+                viewModel.resetImportState()
+                destination = Destination.SUBSCRIPTIONS
+                importDraft.open(source, guide = true)
+            }
             QuickStartDialog(
+                onImportSource = { startGuideImport(it) },
                 step = quickStart.step, hasNodes = usableNodes.isNotEmpty(), hasProxyTarget = hasProxyTarget,
                 connected = guideDashboard.connectionState == ConnectionState.CONNECTED,
                 connecting = guideDashboard.connectionState == ConnectionState.CONNECTING ||
@@ -1061,13 +1111,7 @@ fun WeaveApp(
                 onPrimaryAction = {
                     if (quickStart.visible && quickStart.step == renderedGuideStep && quickStart.action == QuickStartAction.NONE) {
                         when (quickStart.step) {
-                            QuickStartStep.IMPORT -> {
-                                quickStart = quickStart.beginAction(QuickStartAction.IMPORT)
-                                viewModel.resetImportState()
-                                destination = Destination.SUBSCRIPTIONS
-                                importStartWith = null
-                                showImportDialog = true
-                            }
+                            QuickStartStep.IMPORT -> startGuideImport()
                             QuickStartStep.NODE -> if (usableNodes.isNotEmpty()) {
                                 quickStart = quickStart.beginAction(QuickStartAction.NODE)
                                 openDefaultRoutePicker()
@@ -1333,14 +1377,13 @@ fun WeaveApp(
         )
     }
 
-    if (showImportDialog) {
+    if (importDraft.visible) {
         val importState by viewModel.importState.collectAsStateWithLifecycle()
         ImportSubscriptionDialog(
             state = importState,
             onDismiss = {
                 if (!importState.running) {
-                    showImportDialog = false
-                    importStartWith = null
+                    importDraft.close()
                     quickStart = quickStart.cancelAction()
                     viewModel.resetImportState()
                 }
@@ -1349,15 +1392,8 @@ fun WeaveApp(
             onImportFile = viewModel::importSubscriptionFile,
             onImportQrImage = viewModel::importSubscriptionQrImage,
             onScanQr = viewModel::importSubscriptionQr,
-            startWith = importStartWith,
-            consumeStartWith = { source ->
-                if (importStartWith == source) {
-                    importStartWith = null
-                    true
-                } else {
-                    false
-                }
-            },
+            draft = importDraft,
+            onClearError = { if (importState.error != null) viewModel.resetImportState(importState) },
         )
     }
 

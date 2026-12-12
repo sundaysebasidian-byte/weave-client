@@ -312,14 +312,7 @@ class SubscriptionRepository(
         withContext(Dispatchers.IO) {
             val (record, source, counts) = store.readEditor(subscriptionId)
                 ?: throw SubscriptionImportException("订阅不存在")
-            val kind = when {
-                source.startsWith("https://", ignoreCase = true) ->
-                    SubscriptionSourceKind.REMOTE
-                source == LOCAL_IMPORT_SOURCE ->
-                    SubscriptionSourceKind.LOCAL_FILE
-                else ->
-                    SubscriptionSourceKind.QR_CODE
-            }
+            val kind = subscriptionOrigin(source)
             EditableSubscription(
                 id = record.id,
                 name = record.name,
@@ -686,9 +679,6 @@ class SubscriptionRepository(
     )
 
     private companion object {
-        const val LOCAL_IMPORT_SOURCE = "local://user-selected-file"
-        const val QR_IMPORT_SOURCE = "qr://locally-scanned-payload"
-        const val INLINE_IMPORT_SOURCE = "inline://pasted-payload"
         const val REVIEW_LIFETIME_NANOS = 300_000_000_000L
         const val MAX_INLINE_BYTES = 5 * 1024 * 1024
     }

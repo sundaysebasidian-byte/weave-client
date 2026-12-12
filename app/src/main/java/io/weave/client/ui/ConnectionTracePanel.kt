@@ -5,7 +5,10 @@ import io.weave.client.R
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.domain.AppRoute
+import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.Dispatchers
@@ -35,8 +39,7 @@ import kotlinx.coroutines.withContext
 internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     defaultTarget: RouteTarget?, onSelect: (AppRoute) -> Unit) {
     val context = LocalContext.current
-    val language = LocalWeaveLanguage.current
-    fun l(value: String) = localizeWeaveText(value, language)
+    val l = rememberAppOwnedCopy()
     var capturing by remember { mutableStateOf(false) }
     var records by remember { mutableStateOf(emptyList<AppConnectionTrace.Entry>()) }
     val needsRouteLabels = records.isNotEmpty()
@@ -77,7 +80,7 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     DisposableEffect(Unit) {
         onDispose {
             traceRequests.invalidate()
-            CoreClient.stopTrace()
+            if (capturing) CoreClient.stopTrace()
         }
     }
     Column {
@@ -107,15 +110,16 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
         Text(l("应用连接记录"), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.trace_scope),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row {
-            TextButton(enabled = bound, onClick = {
+        // Never squeeze one translation into the remainder of another button's line.
+        Column(Modifier.fillMaxWidth().testTag("trace-actions")) {
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = bound, onClick = {
                 traceRequests.invalidate()
                 val next = !capturing
                 val sent = if (next) CoreClient.startTrace() else CoreClient.stopTrace()
                 traceError = !sent
                 if (sent) { capturing = next; records = emptyList() }
-            }) { Text(l(if (capturing) "停止记录" else "开始记录")) }
-            TextButton(enabled = capturing, onClick = {
+            }) { Text(l(if (capturing) "停止记录" else "开始记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = capturing, onClick = {
                 val request = traceRequests.begin()
                 scope.launch {
                     val snapshot = CoreClient.traceSnapshot()
@@ -125,23 +129,28 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
                     }
                 }
             }) {
-                Text(l("刷新记录"))
+                Text(l("刷新记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             }
-            TextButton(enabled = bound, onClick = {
+            TextButton(modifier = Modifier.fillMaxWidth(), enabled = bound, onClick = {
                 traceRequests.invalidate()
                 traceError = !CoreClient.clearTrace()
                 if (!traceError) records = emptyList()
-            }) { Text(l("清除记录")) }
+            }) { Text(l("清除记录"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
         }
         if (traceError) Text(l("无法读取内核连接；请确认 VPN 已连接。"), fontSize = 12.sp)
         records.take(12).forEach { entry ->
             val protocol = if (entry.protocol == 6) "TCP" else if (entry.protocol == 17) "UDP" else entry.protocol.toString()
             val route = routesByUid[entry.uid]
-            val label = if (mode == RoutingMode.DIRECT) l("直连") else
-                (if (mode == RoutingMode.RULE) route?.target else null)?.label
-                    ?: defaultTarget?.label ?: l("未指定应用")
+            val target = if (mode == RoutingMode.RULE) route?.target ?: defaultTarget else defaultTarget
+            val label = when {
+                mode == RoutingMode.DIRECT -> l("直连")
+                target == null -> l("未指定应用")
+                target.label == INVALID_EXIT_LABEL -> l(target.label)
+                target.kind == RouteKind.FIXED || target.kind == RouteKind.GROUP -> target.label
+                else -> l(target.label)
+            }
             TextButton(enabled = route != null, onClick = { route?.let(onSelect) }) {
-                Text("${route?.appName ?: "UID ${entry.uid}"} · $protocol :${entry.port}\n${l("配置出口")} · ${l(label)}", fontSize = 12.sp)
+                Text("${route?.appName ?: "UID ${entry.uid}"} · $protocol :${entry.port}\n${l("配置出口")} · $label", fontSize = 12.sp)
             }
         }
         if (capturing && !traceError && records.isEmpty()) Text(l("记录已开启；访问目标应用后返回并刷新"), fontSize = 12.sp)

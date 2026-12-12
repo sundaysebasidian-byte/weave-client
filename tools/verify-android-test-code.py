@@ -17,15 +17,18 @@ def verify(adb, port, serial, results, product_id, test_id):
         raise ValueError("Unexpected debug/test APK identities")
     results.mkdir(parents=True, exist_ok=True)
     status = {}
+    # Cold verification finished just after five minutes on the hosted x86 guest.
+    # Keep the same verifier and strict Success receipt, with a bounded hosted margin.
+    timeout = 360 if os.environ.get("WEAVE_HOSTED_SLOW_TIMING") == "1" else 300
     for package in (product_id, test_id):
         path = results / (package + "-verification.txt")
         args = [adb, "-P", str(port), "-s", serial, "shell", "cmd", "package", "compile", "-m", "verify", "-f", package]
         with path.open("w") as log:
             try:
-                result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, text=True, timeout=300)
+                result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, text=True, timeout=timeout)
                 status[package] = {"exit_code": result.returncode}
             except subprocess.TimeoutExpired:
-                status[package] = {"error": "timeout"}
+                status[package] = {"error": "timeout", "timeout_seconds": timeout}
         success = status[package].get("exit_code") == 0 and "Success" in path.read_text().splitlines()
         status[package]["verified"] = success
         (results / "code-verification.json").write_text(json.dumps(status, indent=2) + "\n")

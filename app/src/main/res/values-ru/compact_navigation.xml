@@ -1,0 +1,6 @@
+<resources>
+    <string name="compact_tab_home">Связь</string>
+    <string name="compact_tab_routes">Пути</string>
+    <string name="compact_tab_subscriptions">Подп.</string>
+    <string name="compact_tab_settings">Настр.</string>
+</resources>

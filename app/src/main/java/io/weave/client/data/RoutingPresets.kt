@@ -53,6 +53,11 @@ internal data class RoutingPresetOverride(
     )
 }
 
+/** Global is a mode, not an instruction to overwrite the user's rule-mode preference. */
+internal fun quickRoutingPreset(mainland: Boolean): RoutingPresetOverride =
+    if (mainland) RoutingPresetOverride(mode = RoutingMode.RULE, domesticDirect = true)
+    else RoutingPresetOverride(mode = RoutingMode.GLOBAL)
+
 internal data class RoutingPresetSnapshot(
     val active: RoutingPreset,
     val slots: Map<RoutingPresetSlot, RoutingPreset>,

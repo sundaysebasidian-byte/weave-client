@@ -11,6 +11,20 @@ import org.junit.Test
 class RoutingPresetsTest {
     private val base = RoutingPreset(RoutingMode.RULE, true, AutomaticStrategy.LOWEST_LATENCY, StrategyScope.PER_SUBSCRIPTION)
 
+    @Test fun globalQuickChoiceNeverOverwritesTheLastRulePreference() {
+        val global = quickRoutingPreset(mainland = false)
+        assertEquals(null, global.domesticDirect)
+        for (enabled in listOf(false, true)) {
+            val initial = base.copy(domesticDirect = enabled)
+            val saved = global.resolve(initial)
+            assertEquals(initial.copy(mode = RoutingMode.GLOBAL), saved)
+            // The return button and Home dial both only change the mode, even after a reload.
+            val reloaded = RoutingPreset.decode(saved.encode())
+            assertEquals(initial, RoutingPresetOverride(mode = RoutingMode.RULE).resolve(reloaded))
+            assertEquals(base, quickRoutingPreset(mainland = true).resolve(reloaded))
+        }
+    }
+
     @Test fun sparseOverrideInheritsUncheckedFieldsAndPreservesExplicitFalse() {
         val next = RoutingPresetOverride(domesticDirect = false, strategy = AutomaticStrategy.FAILOVER).resolve(base)
         assertEquals(base.copy(domesticDirect = false, strategy = AutomaticStrategy.FAILOVER), next)

@@ -34,9 +34,9 @@ internal fun ConnectionActionsDialog(
                     modifier = Modifier.testTag("connection-actions-exit"))
                 WeaveActionRow(Icons.Rounded.Security, "网络与隐私检测", onDiagnostics,
                     modifier = Modifier.testTag("connection-actions-diagnostics"))
-                WeaveActionRow(Icons.Rounded.SyncAlt, "活跃连接", onConnections,
+                WeaveActionRow(Icons.Rounded.SyncAlt, "实时连接", onConnections,
                     enabled = state == ConnectionState.CONNECTED,
-                    supporting = if (state != ConnectionState.CONNECTED) "连接后可查看当前活跃连接。" else null,
+                    supporting = if (state != ConnectionState.CONNECTED) "连接后可查看实时连接。" else null,
                     modifier = Modifier.testTag("connection-actions-records"))
                 WeaveActionRow(Icons.Rounded.Tune, "内核日志", onLogs)
                 WeaveActionRow(Icons.Rounded.RestartAlt, "恢复中心", onRecovery)

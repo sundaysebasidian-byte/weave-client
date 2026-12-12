@@ -23,8 +23,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+
+/** Keep fixed headers and footers from consuming the body on short or large-type windows. */
+@Composable
+internal fun useCompactDialogChrome(): Boolean {
+    val height = LocalConfiguration.current.screenHeightDp
+    return height < 480 || (height < 640 && LocalDensity.current.fontScale >= 1.5f)
+}
 
 /** App content only. Keep Material's modal window, focus management, bounded body and wrapping
  * action row; native permission, document and install activities never go through this surface. */

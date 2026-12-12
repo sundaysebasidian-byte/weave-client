@@ -20,6 +20,10 @@ import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -73,6 +77,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,21 +147,28 @@ internal fun ImportSubscriptionDialog(
     onImportFile: (name: String, uri: Uri) -> Unit,
     onImportQrImage: (name: String, uri: Uri) -> Unit,
     onScanQr: (name: String, value: String) -> Unit,
-    startWith: SubscriptionSourceKind? = null,
-    consumeStartWith: (SubscriptionSourceKind) -> Boolean = { false },
+    draft: SubscriptionImportDraft = remember { SubscriptionImportDraft() },
+    onClearError: () -> Unit = {},
 ) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var scannerError by remember { mutableStateOf<String?>(null) }
+    val name = draft.name
+    val url = draft.text
+    val widePunctuation = remember(url) { hasWideLinkPunctuation(url) }
+    fun selectInput(text: Boolean) {
+        draft.cameraDenied = false
+        draft.pickerUnavailable = false
+        draft.textSubmission = text
+        onClearError()
+    }
     val context = LocalContext.current
     var showScanner by remember { mutableStateOf(false) }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) showScanner = true
-        else scannerError = "需要相机权限才能扫描二维码"
+        else draft.cameraDenied = true
     }
     fun launchCamera() {
+        selectInput(text = false)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -174,25 +187,28 @@ internal fun ImportSubscriptionDialog(
     ) { uri ->
         uri?.let { onImportQrImage(name, it) }
     }
-    var pickerUnavailable by remember { mutableStateOf(false) }
     fun launchDocumentPicker(open: () -> Unit) {
-        scannerError = null
-        pickerUnavailable = false
+        selectInput(text = false)
         try {
             open()
         } catch (_: ActivityNotFoundException) {
-            pickerUnavailable = true
+            draft.pickerUnavailable = true
         } catch (_: SecurityException) {
-            pickerUnavailable = true
+            draft.pickerUnavailable = true
         }
     }
     fun chooseFile() = launchDocumentPicker { filePicker.launch(SUBSCRIPTION_FILE_TYPES) }
-    val warning = if (pickerUnavailable) stringResource(R.string.subscription_file_picker_unavailable)
-        else state.error ?: scannerError
+    val inputError = state.error.takeIf { draft.textSubmission }
+    val actionError = when {
+        draft.cameraDenied -> "需要相机权限才能扫描二维码"
+        draft.pickerUnavailable -> stringResource(R.string.subscription_file_picker_unavailable)
+        else -> state.error.takeUnless { draft.textSubmission }
+    }
     // Only an explicit, unconsumed tile tap can open a source outside the dialog.
     val currentRunning by rememberUpdatedState(state.running)
+    val startWith = draft.startWith
     LaunchedEffect(startWith) {
-        dispatchSubscriptionSource(startWith, currentRunning, consumeStartWith, ::launchCamera, ::chooseFile)
+        dispatchSubscriptionSource(startWith, currentRunning, draft::consume, ::launchCamera, ::chooseFile)
     }
     if (showScanner) {
         LiveQrScanner(onDismiss = { showScanner = false }, onResult = { value ->
@@ -204,9 +220,18 @@ internal fun ImportSubscriptionDialog(
     WeaveDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加订阅", fontWeight = FontWeight.Bold) },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         text = {
+            val scroll = rememberScrollState()
+            LaunchedEffect(actionError) {
+                if (actionError != null) {
+                    // Wait for the warning to be measured before revealing it in a short viewport.
+                    androidx.compose.runtime.withFrameNanos { }
+                    scroll.scrollTo(scroll.maxValue)
+                }
+            }
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -214,43 +239,48 @@ internal fun ImportSubscriptionDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
-                    label = { Text("名称（可选）") },
-                    singleLine = true,
-                    enabled = !state.running,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("订阅链接或节点文本") },
-                    singleLine = true,
-                    enabled = !state.running,
-                    isError = warning != null,
-                    supportingText = warning?.let { error ->
-                        {
-                            Text(
-                                error,
-                                modifier = if (pickerUnavailable) Modifier.testTag("subscription-file-picker-unavailable") else Modifier,
-                                color = MaterialTheme.colorScheme.error,
-                                translate = !pickerUnavailable,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Keep even internal field and selection state out of the Activity's Bundle.
+                CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            draft.name = LocalSubscriptionNameLimit.truncate(it)
+                            if (inputError != null) onClearError()
+                        },
+                        label = { Text("名称（可选）") },
+                        singleLine = true,
+                        enabled = !state.running,
+                        modifier = Modifier.fillMaxWidth().testTag("subscription-import-name"),
+                    )
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = {
+                            draft.text = it
+                            if (inputError != null) onClearError()
+                        },
+                        label = { Text("订阅链接或节点文本") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        minLines = 1,
+                        maxLines = 6,
+                        enabled = !state.running,
+                        isError = inputError != null,
+                        supportingText = if (inputError == null && !widePunctuation) null else {
+                            {
+                                Column {
+                                    if (widePunctuation) Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。")
+                                    if (inputError != null) Text(inputError, modifier = Modifier.testTag("subscription-input-error"))
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("subscription-import-text"),
+                    )
+                }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextButton(
-                        onClick = {
-                            scannerError = null
-                            pickerUnavailable = false
-                            launchCamera()
-                        },
+                        onClick = ::launchCamera,
                         enabled = !state.running,
                     ) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
@@ -268,11 +298,21 @@ internal fun ImportSubscriptionDialog(
                         Text("识别图片")
                     }
                 }
+                if (actionError != null) {
+                    Text(
+                        actionError,
+                        modifier = Modifier
+                            .testTag(if (draft.pickerUnavailable) "subscription-file-picker-unavailable" else "subscription-action-error")
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                        translate = !draft.pickerUnavailable,
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { pickerUnavailable = false; onImport(name, url) },
+                onClick = { selectInput(text = true); onImport(name, url) },
                 enabled = url.isNotBlank() && !state.running,
             ) {
                 if (state.running) {
@@ -827,6 +867,7 @@ internal fun SubscriptionManagerDialog(
     onEditManualNode: (() -> Unit)? = null,
 ) {
     val editor = state.editor
+    val copy = rememberAppOwnedCopy()
     val committedName = editor?.name ?: subscription.name
     val detailListState = androidx.compose.runtime.key(subscription.id) { rememberLazyListState() }
     var editCadence by remember(subscription.id) { mutableStateOf(false) }
@@ -842,8 +883,23 @@ internal fun SubscriptionManagerDialog(
     val healthByName = remember(health.nodes) {
         NodeHealthIndex(health.nodes)
     }
+    val nameHints = rememberPickerNameHints(nodes, subscription.id)
     val orderedNodes = rememberFilteredPickerNodes(rememberRankedPickerNodes(nodes, healthByName), nodeQuery)
     val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
+    // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
+    val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
+        val project = remember(nodes, nameHints) {
+            { checkActive: () -> Unit ->
+                buildMap {
+                    nodes.forEachIndexed { index, node ->
+                        if (index % 128 == 0) checkActive()
+                        if (node.id in nameHints) put(node.name, pickerDisplayName(node, nameHints))
+                    }
+                }
+            }
+        }
+        rememberNodeProjection(nodes.size, project, project)
+    } else null
     var pickerUnavailable by remember(subscription.id) { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -940,7 +996,13 @@ internal fun SubscriptionManagerDialog(
                             }
                         } else {
                             Text(
-                                if (subscription.manualNode) "手动 SOCKS5 节点" else "来源：${editor?.sourceKind?.label ?: "无法读取"}",
+                                when {
+                                    subscription.manualNode -> copy("手动 SOCKS5 节点")
+                                    editor == null || editor.sourceKind == SubscriptionSourceKind.UNKNOWN -> copy("来源未知")
+                                    else -> copy("来源：${copy(editor.sourceKind.label)}")
+                                },
+                                translate = false,
+                                modifier = Modifier.testTag("subscription-source"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
@@ -951,9 +1013,8 @@ internal fun SubscriptionManagerDialog(
                                 Text("此订阅的更新周期")
                             }
                             editor?.importCounts?.let { counts ->
-                                val language = LocalWeaveLanguage.current
                                 Text(
-                                    "${localizeWeaveText("导入计数", language)} · ${localizeWeaveText("主文件", language)} ${counts.root} · ${localizeWeaveText("集合节点", language)} ${counts.providers} (${counts.collections}) · ${localizeWeaveText("最终导入", language)} ${counts.imported}",
+                                    "${copy("导入计数")} · ${copy("主文件")} ${counts.root} · ${copy("集合节点")} ${counts.providers} (${counts.collections}) · ${copy("最终导入")} ${counts.imported}",
                                     translate = false, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -981,6 +1042,10 @@ internal fun SubscriptionManagerDialog(
                                 OutlinedTextField(
                                     value = sourceUrl,
                                     onValueChange = { sourceUrl = it.take(4096) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                                    supportingText = if (hasWideLinkPunctuation(sourceUrl)) {
+                                        { Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。") }
+                                    } else null,
                                     label = {
                                         Text(
                                             if (editor?.sourceKind ==
@@ -1149,13 +1214,12 @@ internal fun SubscriptionManagerDialog(
                             if (health.checkedAtMillis != null && health.nodes.isNotEmpty()) {
                                 val summary = remember(health.nodes) { SubscriptionProbeSummary.fromNodes(health.nodes) }
                                 val available = summary.availableNodes
-                                val language = LocalWeaveLanguage.current
                                 // The same three measured values as before, as compact tiles.
                                 // A missing value stays "—"; no tile is invented for DNS/TLS.
                                 WeaveMetricGrid(
                                     metrics = listOf(
                                         WeaveMetric(
-                                            label = localizeWeaveText("可用", language),
+                                            label = copy("可用"),
                                             value = "$available/${health.nodes.size}",
                                             tone = when {
                                                 available == 0 -> WeaveStatusTone.CRITICAL
@@ -1164,7 +1228,7 @@ internal fun SubscriptionManagerDialog(
                                             },
                                         ),
                                         WeaveMetric(
-                                            label = localizeWeaveText("中位延迟", language),
+                                            label = copy("中位延迟"),
                                             value = summary.medianLatencyMs?.let { "$it ms" } ?: "—",
                                         ),
                                         WeaveMetric(label = "P95", value = summary.worstP95Ms?.let { "$it ms" } ?: "—"),
@@ -1196,7 +1260,7 @@ internal fun SubscriptionManagerDialog(
                                     lineHeight = 16.sp,
                                 )
                                 qualityRows.forEach { row ->
-                                    QualityMatrixEntry(row)
+                                    QualityMatrixEntry(row, qualityNames?.get(row.name) ?: NodeDisplayName.core(row.name))
                                 }
                             }
                             ManualScenarioPanel(subscription, nodes, health)
@@ -1225,7 +1289,7 @@ internal fun SubscriptionManagerDialog(
                     }
                 }
                 if (!state.loading) {
-                    if (orderedNodes == null) {
+                    if (orderedNodes == null || nameHints == null) {
                         item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
                     } else if (orderedNodes.isEmpty()) {
                         item(key = "empty", contentType = "subscription-empty") {
@@ -1244,6 +1308,7 @@ internal fun SubscriptionManagerDialog(
                         ) { node ->
                             SubscriptionNodeRow(
                                 node = node,
+                                displayName = pickerDisplayName(node, nameHints),
                                 health = healthByName[node.name],
                                 checked = health.checkedAtMillis != null,
                                 onHistory = { historyNode = node },
@@ -1282,6 +1347,7 @@ internal fun SubscriptionManagerDialog(
 @Composable
 private fun SubscriptionNodeRow(
     node: ProxyNode,
+    displayName: String,
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
     onHistory: () -> Unit,
@@ -1296,7 +1362,7 @@ private fun SubscriptionNodeRow(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    NodeDisplayName.core(node.name),
+                    displayName,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 19.sp,
                     maxLines = 3,
@@ -1318,7 +1384,8 @@ private fun SubscriptionNodeRow(
 }
 
 @Composable
-private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow) {
+private fun QualityMatrixEntry(row: QualityMatrixRow, displayName: String) {
+    val copy = rememberAppOwnedCopy()
     val scoreColor = when {
         row.stabilityScore == null -> MaterialTheme.colorScheme.onSurfaceVariant
         row.stabilityScore >= 85 -> MaterialTheme.colorScheme.secondary
@@ -1337,7 +1404,7 @@ private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow
             // The stability label is a trailing node status too; it now sits under the full-width
             // name rather than competing with it for the Row.
             Text(
-                NodeDisplayName.core(row.name),
+                displayName,
                 translate = false,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -1366,12 +1433,12 @@ private fun QualityMatrixEntry(row: io.weave.client.core.engine.QualityMatrixRow
                 buildString {
                     append(row.protocol)
                     append(" · ")
-                    append(localizeWeaveText("中位", LocalWeaveLanguage.current))
+                    append(copy("中位"))
                     append(" ${row.medianLatencyMs ?: "—"} ms")
                     append(" · ")
                     append(row.p95LatencyMs?.let { "P95 ${it}ms" } ?: "P95—")
                     append(" · ")
-                    append(localizeWeaveText("抖动", LocalWeaveLanguage.current))
+                    append(copy("抖动"))
                     append(" ")
                     append(row.jitterMs?.toString() ?: "—")
                 },

@@ -1,0 +1,6 @@
+<resources>
+    <string name="route_filter_counts">التطابقات: %1$d من %2$d</string>
+    <string name="route_edit_for_later">يمكنك التعديل الآن. تسري التغييرات في وضع القواعد.</string>
+    <string name="route_live_history">النشاط المباشر</string>
+    <string name="route_simulated_result">نتيجة المحاكاة</string>
+</resources>

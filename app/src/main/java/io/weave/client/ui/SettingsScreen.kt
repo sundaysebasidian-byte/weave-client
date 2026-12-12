@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import android.view.WindowManager.LayoutParams
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
@@ -7,7 +9,9 @@ import io.weave.client.R
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
@@ -422,7 +426,7 @@ internal fun SettingsScreen(
             icon = Icons.Rounded.Speed,
             summary = catDiagnosticsSummary,
             entries = listOf(
-                LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active"), onClick = onOpenConnections),
+                LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
                 LinkEntry(Icons.Rounded.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
                 LinkEntry(Icons.Rounded.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
                 LinkEntry(Icons.Rounded.Settings, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
@@ -543,15 +547,27 @@ internal fun SettingsScreen(
     }
     val searchListState = if (searching) rememberSmoothLazyListState() else null
     val hubListState = searchListState ?: mainListState
-    LaunchedEffect(hubListState, searching) {
-        if (!searching) return@LaunchedEffect
-        snapshotFlow { hubListState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) focusManager.clearFocus()
-        }
+    val dragging by hubListState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging, searching) {
+        if (searching && dragging) focusManager.clearFocus()
+    }
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val compactSearch = searching || imeInset > 0.dp
+    val configuration = LocalConfiguration.current
+    val shortLandscape = configuration.screenHeightDp < 460 &&
+        configuration.screenWidthDp > configuration.screenHeightDp
+    val shortSearch = imeInset > 0.dp && configuration.screenHeightDp < 460
+    // In 568 × 320 landscape, the status bar and IME leave just 82dp. Keep the field in
+    // its original composition while lifting the first matching row alongside it.
+    val splitSearch = shortSearch && shortLandscape && configuration.screenWidthDp >= 440
+    val firstMatch = if (splitSearch) shown.firstOrNull()?.entries?.firstOrNull() else null
+    LaunchedEffect(searchTerm, splitSearch) {
+        if (searching || splitSearch) hubListState.scrollToItem(0)
     }
     val bottomPadding = contentPadding.calculateBottomPadding()
     val listPadding = PaddingValues(
-        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.screenTop,
+        top = statusInset + WeaveUiTokens.screenTop,
         bottom = 24.dp,
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -577,76 +593,54 @@ internal fun SettingsScreen(
         val page = pages.firstOrNull { it.key == pageKey }
         if (page != null) {
             val pageState = rememberSmoothLazyListState()
-            Box(Modifier.fillMaxSize().padding(bottom = bottomPadding)) {
+            // Keep navigation and title in a single row outside the scrollable viewport.
+            Column(Modifier.fillMaxSize().padding(top = statusInset, bottom = bottomPadding)) {
+                SettingsCategoryHeader(page) { openCategory = null }
                 LazyColumn(
                     state = pageState,
                     modifier = Modifier
                         .weaveScrollRefreshRate(pageState)
-                        .weaveCompactTitle(page.title, pageState)
                         .testTag("settings-list")
-                        .fillMaxSize(),
-                    contentPadding = listPadding,
-                    verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 ) {
-                    item(key = "category-${page.key}", contentType = "settings-category-header") {
-                        SettingsCategoryHeader(page)
-                    }
                     item(key = "category-${page.key}-rows", contentType = "settings-group") {
                         SettingsGroup { SettingEntries(page.entries) }
-                    }
-                }
-                IconButton(
-                    onClick = { openCategory = null },
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(
-                            top = listPadding.calculateTopPadding() + 4.dp,
-                            start = WeaveUiTokens.screenHorizontal - 4.dp,
-                        )
-                        .size(WeaveUiTokens.minTouchTarget)
-                        .testTag("settings-category-back"),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = localizedContentDescription("返回"),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
                 }
             }
             return@AnimatedContent
         }
+        if (shortLandscape) PreventSettingsImePan()
         LazyColumn(
             state = hubListState,
             modifier = Modifier
                 .weaveScrollRefreshRate(hubListState)
-                .weaveCompactTitle("设置", hubListState)
+                .then(if (compactSearch) Modifier else Modifier.weaveCompactTitle("设置", hubListState))
+                .padding(
+                    top = if (compactSearch) statusInset else 0.dp,
+                    bottom = maxOf(imeInset, bottomPadding),
+                )
                 .testTag("settings-list")
-                .fillMaxSize()
-                .padding(bottom = bottomPadding),
-            contentPadding = listPadding,
-            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.sectionGap),
+                .fillMaxSize(),
+            contentPadding = if (compactSearch) PaddingValues(top = 4.dp, bottom = 12.dp) else listPadding,
+            verticalArrangement = Arrangement.spacedBy(if (compactSearch) 6.dp else WeaveUiTokens.sectionGap),
         ) {
             entranceItem("settings", "header", 0, contentType = "settings-header") {
-                Column(modifier = Modifier.padding(top = 20.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "设置",
-                            style = MaterialTheme.typography.displaySmall,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
-                        if (!searching) {
+                Column(modifier = Modifier.padding(top = if (compactSearch) 0.dp else 20.dp)) {
+                    if (!compactSearch) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "设置",
+                                style = MaterialTheme.typography.displaySmall,
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                            )
                             IconButton(
                                 onClick = {
                                     focusManager.clearFocus()
@@ -666,9 +660,20 @@ internal fun SettingsScreen(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Spacer(Modifier.height(12.dp))
-                    SettingsSearchField(query = query, onQueryChange = { query = boundedSearchInput(it, 60) }, onSearch = submitSearch)
+                    SettingsSearchRow(
+                        query = query,
+                        onQueryChange = { query = boundedSearchInput(it, 60) },
+                        onSearch = submitSearch,
+                        inlineResult = if (firstMatch == null) null else {
+                            {
+                                SettingsGroup {
+                                    SettingEntries(listOf(firstMatch), forceShowToggleSubtitles = true, beforeAction = clearSearchFocus)
+                                }
+                            }
+                        },
+                    )
                 }
             }
             if (!searching) {
@@ -677,13 +682,15 @@ internal fun SettingsScreen(
                 }
             }
             // Results respond to each keystroke without waiting for the page entrance animation.
-            shown.forEach { section ->
+            shown.forEachIndexed { index, section ->
+                val entries = if (index == 0 && firstMatch != null) section.entries.drop(1) else section.entries
+                if (entries.isEmpty()) return@forEachIndexed
                 item(key = section.key, contentType = "settings-group") {
-                    SettingsGroup(title = section.title) {
+                    SettingsGroup(title = section.title.takeUnless { shortSearch }) {
                         // A tapped result closes the keyboard first, so the dialog it opens is not
                         // squeezed above the keyboard and the keyboard does not pop back afterwards.
                         SettingEntries(
-                            section.entries,
+                            entries,
                             forceShowToggleSubtitles = searching,
                             beforeAction = if (searching) clearSearchFocus else null,
                         )
@@ -1170,6 +1177,46 @@ private fun ColumnScope.SettingEntries(
     }
 }
 
+/**
+ * Edge-to-edge already receives the keyboard inset. Android's default adjustPan can also
+ * move the entire window up, clipping the field above the status bar. Limit this override
+ * to the short settings hub and restore the original adjustment when leaving the page.
+ */
+@Composable
+@Suppress("DEPRECATION")
+private fun PreventSettingsImePan() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val previous = window.attributes.softInputMode
+        // PAN and RESIZE together cover all defined adjustment bits (including NOTHING).
+        // Preserve the keyboard visibility state and every unrelated window flag.
+        val adjustmentBits = LayoutParams.SOFT_INPUT_ADJUST_PAN or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        val resize = (previous and adjustmentBits.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (previous != resize) window.attributes = window.attributes.apply { softInputMode = resize }
+        onDispose {
+            if (previous != resize && window.attributes.softInputMode == resize) {
+                window.attributes = window.attributes.apply { softInputMode = previous }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSearchRow(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    inlineResult: (@Composable () -> Unit)?,
+) {
+    // Top-align the field even when a translated result wraps onto several lines.
+    Row(Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(0.46f).padding(top = if (inlineResult != null) 4.dp else 0.dp)) {
+            SettingsSearchField(query, onQueryChange, onSearch)
+        }
+        if (inlineResult != null) Box(Modifier.weight(0.54f)) { inlineResult() }
+    }
+}
+
 /** A filled search field; matches narrow every group as you type. */
 @Composable
 private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
@@ -1359,21 +1406,39 @@ private fun SettingsGroup(
     }
 }
 
-/** Leave room for the navigation action, which stays available after the title scrolls away. */
 @Composable
-private fun SettingsCategoryHeader(section: SettingsSection) {
-    Text(
-        section.title,
-        style = MaterialTheme.typography.displaySmall,
-        maxLines = 2,
-        modifier = Modifier
-            .padding(
-                start = 24.dp,
-                top = WeaveUiTokens.minTouchTarget + 8.dp,
-                end = WeaveUiTokens.screenHorizontal,
-            )
-            .semantics { heading() },
-    )
+private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .padding(start = 12.dp, end = WeaveUiTokens.screenHorizontal),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(WeaveUiTokens.minTouchTarget).testTag("settings-category-back"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = localizedContentDescription("返回"),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            section.title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() }.testTag("settings-category-title"),
+        )
+    }
 }
 
 /** Compact direct links on the hub; search and the connection page still expose every entry. */
@@ -1459,10 +1524,6 @@ private fun SettingsCategoryRow(section: SettingsSection, onClick: () -> Unit) {
         SettingRowIcon(icon)
         Spacer(Modifier.width(SettingsRowIconGap))
         Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        if (active) {
-            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            Spacer(Modifier.width(8.dp))
-        }
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,

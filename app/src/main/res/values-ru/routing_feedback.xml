@@ -1,0 +1,6 @@
+<resources>
+    <string name="route_filter_counts">Совпадения: %1$d из %2$d</string>
+    <string name="route_edit_for_later">Можно редактировать сейчас. Изменения вступят в силу в режиме правил.</string>
+    <string name="route_live_history">Текущая активность</string>
+    <string name="route_simulated_result">Результат моделирования</string>
+</resources>
