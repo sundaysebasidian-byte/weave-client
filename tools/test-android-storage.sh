@@ -149,8 +149,11 @@ routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointS
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-expected_routing_tests=37
+# Includes the multiline-draft and stale-error regression in SubscriptionPickerUnavailableTest.
+expected_routing_tests=38
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
+  printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
+  grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
   show_instrumentation_failures "$results/routing-instrumentation.txt"
   exit 1
 }
