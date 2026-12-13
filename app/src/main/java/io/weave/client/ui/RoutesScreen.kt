@@ -209,6 +209,7 @@ internal fun RoutesScreen(
                     value = routeQuery,
                     onValueChange = { routeQuery = boundedSearchInput(it, 100) },
                     label = { Text("搜索应用或包名") },
+                    shape = RoundedCornerShape(18.dp),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
@@ -367,7 +368,7 @@ private fun RoutesHeader(
             content = {
                 Text(
                     "分流",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.semantics { heading() },
                 )
                 PresetPill(routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset)

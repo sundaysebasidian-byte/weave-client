@@ -638,7 +638,7 @@ internal fun SettingsScreen(
                         ) {
                             Text(
                                 "设置",
-                                style = MaterialTheme.typography.displaySmall,
+                                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                                 modifier = Modifier.weight(1f).semantics { heading() },
                             )
                             IconButton(
@@ -1447,8 +1447,9 @@ private fun SettingsShortcuts(entries: List<LinkEntry>) {
     val density = LocalDensity.current
     val graphite = isGraphite()
     val raisedTone = Graphite.raised
-    val tileShape = RoundedCornerShape(12.dp)
-    val tileColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val tileShape = RoundedCornerShape(16.dp)
+    val scheme = MaterialTheme.colorScheme
+    val tileColor = androidx.compose.ui.graphics.lerp(scheme.surface, scheme.primaryContainer, 0.52f)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
         val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.25f) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1465,7 +1466,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>) {
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(entry.icon, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Icon(entry.icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(entry.title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             }

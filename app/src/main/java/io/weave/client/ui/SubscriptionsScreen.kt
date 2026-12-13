@@ -392,7 +392,7 @@ private fun SubscriptionsHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "订阅",
-                style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
+                style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
@@ -1075,6 +1075,7 @@ private fun SubscriptionFindControls(
             value = query,
             onValueChange = onQueryChange,
             label = { Text("搜索订阅名称") },
+            shape = RoundedCornerShape(18.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = clearButton,
             singleLine = true,
