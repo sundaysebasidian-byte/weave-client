@@ -761,8 +761,7 @@ private fun SubscriptionCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val showSourceIcon = onPreview == null || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
-        LocalDensity.current.fontScale >= 360
+    val showSourceIcon = onPreview == null || libraryWidthAtFontScale() >= 360.dp
     val quota = subscription.quota
     val hasBar = quota != null && quota.totalBytes > 0
     val fraction = quota?.usedFraction ?: 0f

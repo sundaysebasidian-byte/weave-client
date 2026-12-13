@@ -2,8 +2,6 @@ package io.weave.client.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
@@ -145,7 +143,7 @@ internal fun RoutesScreen(
     val showDirect = directOpen || searching || focused == RouteDot.DIRECT
     val showBlocked = blockedOpen || searching || focused == RouteDot.BLOCK
     val listState = rememberSmoothLazyListState()
-    val stackCounts = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 250
+    val stackCounts = libraryWidthAtFontScale() < 250.dp
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
     fun clearSelection() {
         focusManager.clearFocus()

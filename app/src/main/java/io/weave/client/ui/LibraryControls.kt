@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
@@ -40,6 +41,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun libraryWidthAtFontScale(): Dp {
+    val pixels = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { minOf(pixels.toDp(), WeaveUiTokens.contentMaxWidth) / fontScale }
+}
 
 @Composable
 internal fun LibrarySearchField(
