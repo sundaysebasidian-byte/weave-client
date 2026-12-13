@@ -1,54 +1,16 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
-
-/** The two folded strokes share the weight of the wordmark. */
-@Composable
-internal fun WeaveMonogram() {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val accent = when (LocalWeavePalette.current) {
-        WeavePalette.MINIMAL_LIGHT -> Color(0xFF217F84)
-        WeavePalette.MINIMAL_DARK -> Color(0xFF92DBCF)
-        else -> MaterialTheme.colorScheme.secondary
-    }
-    Box(Modifier.size(26.dp, 22.dp).drawWithCache {
-        val unit = size.width / 26f
-        fun fold(start: Float) = Path().apply {
-            moveTo(start * unit, 4f * unit)
-            lineTo((start + 5.2f) * unit, 16.8f * unit)
-            cubicTo((start + 5.95f) * unit, 18.75f * unit, (start + 8.1f) * unit, 18.75f * unit,
-                (start + 8.9f) * unit, 16.8f * unit)
-            lineTo((start + 14.2f) * unit, 4f * unit)
-        }
-        val left = fold(2.4f)
-        val right = fold(9.4f)
-        val stroke = Stroke(3.6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val ribbon = Brush.horizontalGradient(
-            0.36f to accent, 0.52f to ink, 0.74f to accent,
-        )
-        onDrawBehind {
-            drawPath(left, ink, style = stroke)
-            drawPath(right, ribbon, style = stroke)
-        }
-    })
-}
 
 /** Static light on the trailing edge of the header. No dependency on the tunnel or traffic. */
 @Composable

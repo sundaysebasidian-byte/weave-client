@@ -1,6 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import io.weave.client.R
 
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -349,7 +351,7 @@ private fun HomeHeader(onMoreClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (LocalDensity.current.fontScale <= 1.5f) {
-            WeaveMonogram()
+            Icon(painterResource(R.drawable.ic_weave_mark), contentDescription = null)
             Spacer(Modifier.width(7.dp))
         }
         Text(
