@@ -29,6 +29,16 @@ class SubscriptionAuditTest {
         assertNull(draft.startWith)
     }
 
+    @Test fun remoteFormStaysFocusedOnTheLinkOnlyUntilItCloses() {
+        val draft = SubscriptionImportDraft()
+        draft.open(SubscriptionSourceKind.REMOTE, guide = true)
+        assertTrue(draft.consume(SubscriptionSourceKind.REMOTE))
+        assertTrue(draft.linkOnly)
+        draft.close()
+        draft.open()
+        assertFalse(draft.linkOnly)
+    }
+
     @Test fun wideSyntaxIsFlaggedButNamesAndOpaqueQueryStringsAreNotAltered() {
         assertTrue(hasWideLinkPunctuation("https：／／example.invalid"))
         assertTrue(hasWideLinkPunctuation("\n  ss://fixture＠example.invalid：8080"))

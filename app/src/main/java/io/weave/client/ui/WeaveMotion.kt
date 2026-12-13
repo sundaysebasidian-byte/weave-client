@@ -87,7 +87,7 @@ internal object WeaveMotion {
     fun <T> pageSlide(): FiniteAnimationSpec<T> = tween(PAGE_SLIDE_MS, easing = PageEasing)
     /** A tab tap to a farther page: the dock pill glides over while the new page fades in. */
     fun <T> pageJump(): FiniteAnimationSpec<T> = tween(PAGE_JUMP_MS, easing = PageEasing)
-    const val PAGE_SLIDE_MS = 300
+    const val PAGE_SLIDE_MS = 260
     const val PAGE_JUMP_MS = 240
     private val PageEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
@@ -126,8 +126,7 @@ internal fun Modifier.pressScale(interactionSource: InteractionSource, pressedSc
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        // Critically damped: a press confirms the touch without a decorative bounce.
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(if (pressed) 85 else 150),
         label = "press-scale",
     )
     return graphicsLayer {

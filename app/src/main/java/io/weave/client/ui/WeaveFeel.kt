@@ -207,6 +207,7 @@ internal fun RollingText(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     softWrap: Boolean = false,
+    centered: Boolean = false,
 ) {
     // An invisible copy of the whole reading sizes the slot and carries its semantics and text
     // layout, so accessibility and measurement see one ordinary line of text. A reading that has
@@ -215,10 +216,14 @@ internal fun RollingText(
     val plain = wrapped || androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val direction = remember { RollingReadingDirection() }
     val rising = remember(text, plain) { direction.update(text, rolling = !plain) }
-    androidx.compose.foundation.layout.Box(modifier) {
+    androidx.compose.foundation.layout.Box(
+        modifier,
+        contentAlignment = if (centered) androidx.compose.ui.Alignment.Center else androidx.compose.ui.Alignment.TopStart,
+    ) {
         androidx.compose.material3.Text(
             text,
             style = style,
+            textAlign = if (centered) androidx.compose.ui.text.style.TextAlign.Center else null,
             color = color,
             softWrap = softWrap,
             maxLines = if (softWrap) Int.MAX_VALUE else 1,

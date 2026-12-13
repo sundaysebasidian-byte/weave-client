@@ -63,7 +63,9 @@ class QuickStartUiTest {
         start()
         val methods = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.QR_CODE, SubscriptionSourceKind.LOCAL_FILE)
         methods.forEach { source ->
-            compose.onNodeWithTag("subscription-add-${source.name}").performScrollTo().assertIsDisplayed().performClick()
+            val button = if (source == SubscriptionSourceKind.REMOTE) primary()
+                else compose.onNodeWithTag("subscription-add-${source.name}")
+            button.performScrollTo().assertIsDisplayed().performClick()
         }
         compose.runOnIdle {
             assertEquals(methods, imported)

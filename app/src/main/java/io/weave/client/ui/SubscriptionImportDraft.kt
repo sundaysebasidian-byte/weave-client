@@ -11,6 +11,8 @@ internal class SubscriptionImportDraft {
         private set
     var startWith by mutableStateOf<SubscriptionSourceKind?>(null)
         private set
+    var linkOnly by mutableStateOf(false)
+        private set
     var name by mutableStateOf("")
     var text by mutableStateOf("")
     var fromGuide = false
@@ -21,6 +23,7 @@ internal class SubscriptionImportDraft {
 
     fun open(source: SubscriptionSourceKind? = null, guide: Boolean = false) {
         if (visible) return
+        linkOnly = source == SubscriptionSourceKind.REMOTE
         startWith = source
         fromGuide = guide
         visible = true
@@ -34,6 +37,7 @@ internal class SubscriptionImportDraft {
 
     fun close() {
         visible = false
+        linkOnly = false
         startWith = null
         fromGuide = false
         name = ""

@@ -100,7 +100,7 @@ class ConnectionAuditUiTest {
         }
         val list = compose.onNodeWithTag("exit-picker-list")
         list.performScrollToNode(hasText(provider.name))
-        compose.onNodeWithText(provider.name).performClick()
+        compose.onNodeWithText(provider.name).assertIsDisplayed()
         compose.onNodeWithContentDescription(en("更换订阅")).assertIsDisplayed()
         restore.emulateSavedInstanceStateRestore()
         assertTrue(list.fetchSemanticsNode().boundsInRoot.height > 0f)
@@ -162,7 +162,7 @@ class ConnectionAuditUiTest {
         }
     }
 
-    @Test fun capsuleStacksWhenTextNeedsRoomButReturnsToOneRowOnRegularPhones() {
+    @Test fun selectorsStackAtLargeScaleAndStayAboveThePrimaryAction() {
         val narrow = mutableStateOf(true)
         val dashboard = DashboardState(coreAvailable = true, hasUsableSubscription = true)
         compose.setContent {
@@ -174,12 +174,15 @@ class ConnectionAuditUiTest {
         }
         fun exit() = compose.onNodeWithTag("home-exit-choice").fetchSemanticsNode().boundsInRoot
         fun button() = compose.onNodeWithTag("home-primary-action").fetchSemanticsNode().boundsInRoot
-        assertTrue(exit().bottom <= button().top)
+        fun mode() = compose.onNodeWithTag("home-mode-chip").fetchSemanticsNode().boundsInRoot
+        assertTrue(exit().bottom <= mode().top && mode().bottom <= button().top)
         compose.runOnIdle { narrow.value = false }
-        assertTrue(exit().top < button().bottom && button().top < exit().bottom)
+        assertTrue(exit().top < mode().bottom && mode().top < exit().bottom)
+        assertTrue(maxOf(exit().bottom, mode().bottom) <= button().top)
+        assertTrue(button().width >= exit().width + mode().width)
     }
 
-    @Test fun selectedFixedExitRemainsDistinguishableInTheHeaderAndCapsule() {
+    @Test fun selectedFixedExitIsDistinguishableWithoutRepeatingItInTheHeader() {
         val selected = RouteTarget(RouteKind.FIXED, "Tokyo-01", "provider", "second")
         val nodes = mutableStateOf(listOf(
             ProxyNode("first", "🇯🇵 Tokyo-01", "", "provider", "test", null),
@@ -194,7 +197,7 @@ class ConnectionAuditUiTest {
         }
         fun checkLabel(text: String) {
             compose.onNodeWithTag("home-exit-choice").assertTextContains(text)
-            compose.onNodeWithText("$text · ", substring = true).assertExists()
+            compose.onNodeWithText("$text · ", substring = true).assertDoesNotExist()
         }
         checkLabel("US · Tokyo-01")
         compose.runOnIdle { nodes.value = nodes.value.map { it.copy(name = "Tokyo-01") } }
@@ -211,9 +214,9 @@ class ConnectionAuditUiTest {
                 }
             }
         }
-        val hint = compose.onNodeWithTag("home-automatic-exit").performScrollTo().assertIsDisplayed()
+        val hint = compose.onNodeWithTag("home-automatic-exit", useUnmergedTree = true).assertIsDisplayed()
         assertFalse(layout(hint).hasVisualOverflow)
-        val chooser = compose.onNodeWithText(en("选择出口"), useUnmergedTree = true)
+        val chooser = compose.onNodeWithText(en("自动选择"), useUnmergedTree = true)
         val choice = layout(chooser.assertIsDisplayed())
         assertFalse(
             "Choose exit overflow: size=${choice.size}, bounds=${choice.layoutInput.constraints}, " +

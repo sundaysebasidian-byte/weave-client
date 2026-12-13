@@ -1,12 +1,9 @@
 package io.weave.client.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,15 +13,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,13 +24,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
@@ -69,12 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +72,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.R
 import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.NodeDisplayName
@@ -307,6 +296,7 @@ private enum class ExitSection(val label: String) {
     SUBSCRIPTIONS("订阅"), GROUPS("策略组"), LOCAL("本地策略"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConditionalTargetDialog(
     pickerKey: String,
@@ -329,7 +319,10 @@ private fun ConditionalTargetDialog(
     customGroups: List<io.weave.client.routing.CustomProxyGroup> = emptyList(),
     translateTitle: Boolean = true,
 ) {
-    var selectedSubscriptionId by rememberSaveable(pickerKey) { mutableStateOf<String?>(null) }
+    // Null after returning to the overview is an explicit choice and must survive rotation.
+    var selectedSubscriptionId by rememberSaveable(pickerKey) {
+        mutableStateOf(if (pickerKey == "default") initialExitSubscription(subscriptions, selectedTarget)?.id else null)
+    }
     var nodeSearch by rememberSaveable(selectedSubscriptionId) { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     val sections = remember(customGroups.isNotEmpty(), proxyOnly) {
@@ -377,48 +370,46 @@ private fun ConditionalTargetDialog(
         )
     }
 
-    WeaveDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = subscriptionId == null),
-        title = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (compact && selectedSubscription != null) {
-                        IconButton(onClick = returnToOverview) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, localizedContentDescription("更换订阅"))
-                        }
-                    }
-                    Text(
-                        title,
-                        modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold,
-                        translate = translateTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (compact) {
-                        if (onDelete != null) {
-                            IconButton(onClick = onDelete) {
-                                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("删除规则"),
-                                    tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, localizedContentDescription("取消"))
-                        }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = subscriptionId == null),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null,
+    ) {
+        BackHandler(enabled = subscriptionId != null, onBack = returnToOverview)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
+                .padding(top = 8.dp, bottom = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedSubscription != null) {
+                    IconButton(onClick = returnToOverview) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, localizedContentDescription("更换订阅"))
                     }
                 }
-                if (!compact && selectedSubscription == null && sections.size > 1) sectionTabs()
+                Text(
+                    title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold, translate = translateTitle,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("删除规则"),
+                            tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, localizedContentDescription("取消"))
+                }
             }
-        },
-        text = {
-            BackHandler(enabled = subscriptionId != null, onBack = returnToOverview)
+            if (!compact && selectedSubscription == null && sections.size > 1) sectionTabs()
             key(subscriptionId, section) {
                 LazyColumn(
                     state = if (subscriptionId == null) overviewScroll else detailScroll,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
+                        .weight(1f, fill = false)
                         .testTag("exit-picker-list"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -515,30 +506,29 @@ private fun ConditionalTargetDialog(
                                 }
                         }
                         item {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 OutlinedTextField(
                                     value = nodeSearch,
                                     onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
                                     label = { Text("搜索节点") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.weight(1f),
                                 )
-                                androidx.compose.material3.FilterChip(
-                                    selected = favoritesOnly,
-                                    onClick = { favoritesOnly = !favoritesOnly },
-                                    label = { Text("只看收藏") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (favoritesOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
+                                androidx.compose.material3.IconToggleButton(
+                                    checked = favoritesOnly,
+                                    onCheckedChange = { favoritesOnly = it },
+                                ) {
+                                    Icon(
+                                        if (favoritesOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        localizedContentDescription("只看收藏"),
+                                    )
+                                }
                             }
                         }
-                        item { TargetSectionLabel("出口") }
                         if (!selectedSubscription.manualNode) item {
                             TargetOptionRow(
                                 icon = Icons.Rounded.AutoAwesome,
@@ -650,31 +640,8 @@ private fun ConditionalTargetDialog(
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            if (!compact) TargetDialogFooter {
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("删除规则", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                if (selectedSubscription != null) {
-                    TextButton(onClick = returnToOverview) {
-                        Text("更换订阅")
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -897,21 +864,6 @@ internal fun AdaptiveHeadingAction(
                 Box(modifier = Modifier.widthIn(max = actionMaxWidth)) { action() }
             }
         }
-    }
-}
-
-/**
- * Dialog footer buttons. They flow onto further lines when the translated labels or the font scale
- * do not fit on one, instead of overflowing the dialog or shrinking a label to a sliver.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TargetDialogFooter(content: @Composable () -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-    ) {
-        content()
     }
 }
 

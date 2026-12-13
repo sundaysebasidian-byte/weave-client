@@ -100,7 +100,7 @@ class HomeHeroGeometryTest {
     }
 
     @Test
-    fun modeControlHasNoCaptionAndKeepsItsThreeLabels() {
+    fun modeSheetExplainsEachRoutingChoice() {
         val mode = mutableStateOf(RoutingMode.RULE)
         compose.setContent {
             val base = HomeFixtures.byName("disconnected-ready")
@@ -109,7 +109,7 @@ class HomeHeroGeometryTest {
                 language = WeaveLanguage.ENGLISH,
             )
         }
-        // The capsule shows the selected mode; the dial it opens carries all three.
+        // The capsule shows the selected mode; the sheet it opens carries all three.
         compose.onNodeWithTag("home-mode-chip").performClick()
         RoutingMode.entries.forEach { selected ->
             compose.runOnIdle { mode.value = selected }
@@ -122,8 +122,8 @@ class HomeHeroGeometryTest {
             listOf(
                 "应用与域名规则优先，其余流量走默认出口",
                 "应用分流暂停，流量统一走默认出口",
-                "全局直连已选择，代理不会接管流量",
-            ).forEach { caption -> compose.onNodeWithTextAbsent(label(caption)) }
+                "不使用任何代理节点",
+            ).forEach { caption -> compose.onNodeWithText(label(caption)).assertIsDisplayed() }
         }
     }
 
@@ -132,11 +132,11 @@ class HomeHeroGeometryTest {
         compose.setContent {
             HomeFixtureContent(HomeFixtures.byName("connected-unverified"), WeaveLanguage.ENGLISH)
         }
-        compose.onNodeWithText(label("已连接")).assertIsDisplayed()
+        compose.onNodeWithText(label("隧道已建立")).assertIsDisplayed()
         compose.onNodeWithText(label("连通性未检测")).assertIsDisplayed()
-        compose.onNodeWithContentDescription(label("断开")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(label("断开连接")).assertIsDisplayed()
         // The old hero repeated the state as a pill and explained itself in a sentence.
-        compose.onNodeWithTextAbsent(label("隧道已建立"))
+        compose.onNodeWithTextAbsent(label("已连接"))
         compose.onNodeWithTextAbsent(label("连接状态"))
         compose.onNodeWithTextAbsent(label("内核已安装"))
         compose.onNodeWithTextAbsent(label("隧道状态不等于出口可达；可在网络与隐私检测中验证。"))
@@ -149,12 +149,12 @@ class HomeHeroGeometryTest {
     fun onlyAVerifiedExitGetsTheCheckMark() {
         val case = mutableStateOf(HomeFixtures.byName("connected-unverified"))
         compose.setContent { HomeFixtureContent(case.value, WeaveLanguage.SIMPLIFIED_CHINESE) }
-        compose.onNodeWithTag("home-hero-glyph-link").assertIsDisplayed()
+        compose.onNodeWithTag("home-hero-glyph-link", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTagAbsent("home-hero-glyph-check")
 
         compose.runOnIdle { case.value = HomeFixtures.byName("connected-verified") }
         compose.waitForIdle()
-        compose.onNodeWithTag("home-hero-glyph-check").assertIsDisplayed()
+        compose.onNodeWithTag("home-hero-glyph-check", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("出口已验证").assertIsDisplayed()
         compose.onNodeWithTagAbsent("home-hero-glyph-link")
 
@@ -177,7 +177,7 @@ class HomeHeroGeometryTest {
         }
         compose.waitForIdle()
         val heightDp = compose.onNodeWithTag("home-hero").fetchSemanticsNode().size.height / density
-        // Eyebrow, one serif display line and one exit line measured 133dp on API 36. The band flags
+        // Reserve a stable frame for headline and status. The band flags
         // a headline that starts wrapping or a slot that stops reserving its largest variant.
         assertTrue("status block is ${heightDp}dp tall", heightDp in 126f..140f)
     }
@@ -209,7 +209,7 @@ class HomeHeroGeometryTest {
             compose.waitForIdle()
         }
 
-        heroAction("断开").assertIsEnabled().performClick()
+        heroAction("断开连接").assertIsEnabled().performClick()
         assertEquals(1, connects)
         show("error-no-message")
         heroAction("重试连接").assertIsEnabled().performClick()
@@ -320,5 +320,5 @@ private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onNodeWithTex
 }
 
 private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onNodeWithTagAbsent(tag: String) {
-    onNode(hasTestTag(tag)).assertDoesNotExist()
+    onNode(hasTestTag(tag), useUnmergedTree = true).assertDoesNotExist()
 }

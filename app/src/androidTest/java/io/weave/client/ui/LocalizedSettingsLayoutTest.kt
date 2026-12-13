@@ -78,13 +78,12 @@ class LocalizedSettingsLayoutTest {
         val active = mutableStateOf(Destination.HOME)
         val renderer = locale.copy.renderer
         val mode = localizeStagedWeaveText(RoutingMode.RULE.label, renderer)
-        val exit = localizeStagedWeaveText("尚未选择出口", renderer)
         val dashboard = DashboardState(routingMode = RoutingMode.RULE, hasUsableSubscription = false)
         compose.setContent {
             FixtureShell(language = WeaveLanguage.ENGLISH, fontScale = 2f) {
                 CompositionLocalProvider(LocalReleasedAppCopy provides locale.copy) {
                     Column(Modifier.requiredWidth(320.dp)) {
-                        StatusBlock(dashboard, dashboard)
+                        StatusBlock(dashboard) {}
                         ConnectionCapsule(dashboard, dashboard, {}, {}, {}, {})
                         WeaveNavigationDock(
                             destinations = Destination.entries,
@@ -99,7 +98,7 @@ class LocalizedSettingsLayoutTest {
                 }
             }
         }
-        val summary = compose.onNodeWithText("$exit · $mode", useUnmergedTree = true)
+        val summary = compose.onNodeWithText(mode, useUnmergedTree = true)
         val summaryResults = mutableListOf<TextLayoutResult>()
         summary.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(summaryResults)) }
         val summaryLayout = summaryResults.single()

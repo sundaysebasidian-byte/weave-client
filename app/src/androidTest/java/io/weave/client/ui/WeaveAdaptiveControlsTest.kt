@@ -48,7 +48,7 @@ class WeaveAdaptiveControlsTest {
         }
     }
 
-    @Test fun wheelHasTapEquivalentAndMirrorsSwipesInRtl() {
+    @Test fun modeRequiresExplicitSelectionInBothLayoutDirections() {
         val mode = mutableStateOf(RoutingMode.RULE)
         val direction = mutableStateOf(LayoutDirection.Ltr)
         compose.setContent {
@@ -61,9 +61,18 @@ class WeaveAdaptiveControlsTest {
         val chip = compose.onNodeWithTag("home-mode-chip")
         chip.performClick()
         compose.onNodeWithTag("home-mode-selector").performTouchInput { swipeRight() }
-        compose.runOnIdle { assertEquals(RoutingMode.DIRECT, mode.value); direction.value = LayoutDirection.Rtl }
+        compose.runOnIdle { assertEquals(RoutingMode.RULE, mode.value) }
+        compose.onNode(hasText(localizeWeaveText(RoutingMode.DIRECT.label, WeaveLanguage.ENGLISH)) and hasClickAction())
+            .performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(RoutingMode.DIRECT, mode.value)
+            direction.value = LayoutDirection.Rtl
+        }
         chip.performClick()
         compose.onNodeWithTag("home-mode-selector").performTouchInput { swipeRight() }
+        compose.runOnIdle { assertEquals(RoutingMode.DIRECT, mode.value) }
+        compose.onNode(hasText(localizeWeaveText(RoutingMode.RULE.label, WeaveLanguage.ENGLISH)) and hasClickAction())
+            .performScrollTo().performClick()
         compose.runOnIdle { assertEquals(RoutingMode.RULE, mode.value) }
         chip.performClick()
         compose.onNode(hasText(localizeWeaveText(RoutingMode.GLOBAL.label, WeaveLanguage.ENGLISH)) and hasClickAction())

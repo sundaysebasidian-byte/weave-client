@@ -203,13 +203,13 @@ class HomeHeroModelTest {
                 }
             }
         }.toSet()
-        assertEquals(setOf("连接", "断开", "正在连接", "重试连接", "选择出口", "添加订阅"), labels)
+        assertEquals(setOf("连接", "断开连接", "正在连接", "重试连接", "选择出口", "添加订阅"), labels)
     }
 
     @Test
     fun `every hero string is translated and the supporting lines stay short`() {
         val sources = HeroHeadline.entries.map { it.source } + HeroDetail.entries.map { it.source } +
-            listOf("连接", "断开", "正在连接", "重试连接", "选择出口", "更换出口")
+            listOf("连接", "断开连接", "正在连接", "重试连接", "选择出口", "更换出口")
         listOf(WeaveLanguage.ENGLISH, WeaveLanguage.FRENCH, WeaveLanguage.GERMAN).forEach { language ->
             sources.forEach { source ->
                 val translated = localizeWeaveText(source, language)

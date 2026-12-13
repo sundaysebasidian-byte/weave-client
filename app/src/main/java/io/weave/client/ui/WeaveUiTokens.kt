@@ -51,7 +51,7 @@ internal object WeaveUiTokens {
     val evidenceMeterHeight: Dp = 5.dp
 
     /** The connection capsule pinned above the navigation dock on Home. */
-    val capsuleHeight: Dp = 64.dp
+    val capsuleHeight: Dp = 116.dp
     val capsuleHorizontal: Dp = 16.dp
     val capsuleButton: Dp = 48.dp
     /** Height of the woven status line under the headline. */

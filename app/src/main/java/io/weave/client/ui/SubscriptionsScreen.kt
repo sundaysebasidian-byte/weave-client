@@ -4,11 +4,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -33,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -58,7 +54,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
@@ -79,18 +74,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import io.weave.client.apps.InstalledApp
@@ -126,6 +117,7 @@ internal fun SubscriptionsScreen(
     if (showExactReview) ExactNodeReviewDialog { showExactReview = false }
     val copy = rememberAppOwnedCopy()
     val empty = subscriptions.isEmpty()
+    var showMethods by rememberSaveable { mutableStateOf(false) }
     // Search and source filter survive recreation; the chip is stored by name so the saved state
     // stays a plain string.
     var query by rememberSaveable { mutableStateOf("") }
@@ -179,8 +171,8 @@ internal fun SubscriptionsScreen(
                 hasRemote = hasRemote,
                 refreshing = refreshState.running,
                 onRefresh = onRefresh,
-                onAdd = onAdd,
-                onCreateManual = onCreateManual,
+                onAdd = { showMethods = true },
+                onCreateManual = onCreateManual.takeIf { empty },
             )
         }
 
@@ -229,7 +221,7 @@ internal fun SubscriptionsScreen(
                     }
                 }
             }
-            entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
+            if (subscriptions.size > 1 || filtering || query.isNotEmpty()) entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
                     query = query,
                     onQueryChange = { query = boundedSearchInput(it, MAX_QUERY_LENGTH) },
@@ -269,36 +261,46 @@ internal fun SubscriptionsScreen(
                         ?.let { refresh -> { refresh(subscription.id) } },
                 )
             }
-            item(key = "more-import") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WeaveSectionHeading("添加方式")
-                    AddMethodTiles(onAddFrom = onAddFrom)
-                    LiquidGlassPanel(
-                        modifier = Modifier
-                            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-                            .fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                    ) {
-                        Column {
-                            ImportOptionRow(
-                                icon = Icons.Rounded.SyncAlt,
-                                title = "从其他客户端迁移",
-                                subtitle = migrationSubtitle,
-                                onClick = onMigrate,
-                            )
-                            WeaveDivider()
-                            ImportOptionRow(
-                                icon = Icons.Rounded.Wifi,
-                                title = "订阅互传",
-                                subtitle = null,
-                                onClick = onTransfer,
-                            )
+        }
+    }
+    }
+    if (showMethods && !empty) {
+        WeaveDialog(
+            onDismissRequest = { showMethods = false },
+            title = { Text("添加订阅") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AddMethodTiles(
+                        modifier = Modifier,
+                        onAddFrom = { kind ->
+                            showMethods = false
+                            onAddFrom(kind)
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ImportOptionRow(
+                        icon = Icons.Rounded.SyncAlt,
+                        title = "从其他客户端迁移",
+                        subtitle = migrationSubtitle,
+                        onClick = { showMethods = false; onMigrate() },
+                    )
+                    ImportOptionRow(
+                        icon = Icons.Rounded.Wifi,
+                        title = "订阅互传",
+                        subtitle = null,
+                        onClick = { showMethods = false; onTransfer() },
+                    )
+                    if (onCreateManual != null) {
+                        TextButton(onClick = { showMethods = false; onCreateManual() }) {
+                            Text("新建 SOCKS5 节点")
                         }
                     }
                 }
-            }
-        }
-    }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMethods = false }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -400,7 +402,7 @@ private fun SubscriptionsHeader(
             if (!empty) {
                 Surface(
                     onClick = onAdd,
-                    modifier = Modifier.size(WeaveUiTokens.headerActionSize),
+                    modifier = Modifier.size(WeaveUiTokens.headerActionSize).testTag("subscription-add"),
                     color = scheme.primary,
                     contentColor = scheme.onPrimary,
                     shape = CircleShape,

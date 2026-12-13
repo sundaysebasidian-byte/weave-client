@@ -94,6 +94,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -150,6 +152,7 @@ internal fun ImportSubscriptionDialog(
     draft: SubscriptionImportDraft = remember { SubscriptionImportDraft() },
     onClearError: () -> Unit = {},
 ) {
+    val urlFocus = remember { FocusRequester() }
     val name = draft.name
     val url = draft.text
     val widePunctuation = remember(url) { hasWideLinkPunctuation(url) }
@@ -234,24 +237,13 @@ internal fun ImportSubscriptionDialog(
                 modifier = Modifier.verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
+                if (!draft.linkOnly) Text(
                     "支持 HTTPS、URI/Base64、Clash YAML、sing-box JSON、二维码和本地文件；内容仅在本机校验并用 Android Keystore 加密保存。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
                 // Keep even internal field and selection state out of the Activity's Bundle.
                 CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = {
-                            draft.name = LocalSubscriptionNameLimit.truncate(it)
-                            if (inputError != null) onClearError()
-                        },
-                        label = { Text("名称（可选）") },
-                        singleLine = true,
-                        enabled = !state.running,
-                        modifier = Modifier.fillMaxWidth().testTag("subscription-import-name"),
-                    )
                     OutlinedTextField(
                         value = url,
                         onValueChange = {
@@ -272,10 +264,24 @@ internal fun ImportSubscriptionDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().testTag("subscription-import-text"),
+                        modifier = Modifier.fillMaxWidth().focusRequester(urlFocus).testTag("subscription-import-text"),
                     )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            draft.name = LocalSubscriptionNameLimit.truncate(it)
+                            if (inputError != null) onClearError()
+                        },
+                        label = { Text("名称（可选）") },
+                        singleLine = true,
+                        enabled = !state.running,
+                        modifier = Modifier.fillMaxWidth().testTag("subscription-import-name"),
+                    )
+                    if (draft.linkOnly) {
+                        LaunchedEffect(Unit) { if (!state.running) urlFocus.requestFocus() }
+                    }
                 }
-                FlowRow(
+                if (!draft.linkOnly) FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -327,7 +333,7 @@ internal fun ImportSubscriptionDialog(
         },
         dismissButton = {
             FlowRow {
-                TextButton(onClick = ::chooseFile, enabled = !state.running) {
+                if (!draft.linkOnly) TextButton(onClick = ::chooseFile, enabled = !state.running) {
                     Text("选择文件")
                 }
                 TextButton(onClick = onDismiss, enabled = !state.running) {

@@ -85,7 +85,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.weave.client.domain.SubscriptionSourceKind
@@ -292,15 +291,17 @@ private fun StepPage(
                 .heightIn(min = viewport)
                 .padding(horizontal = WeaveUiTokens.screenHorizontal),
         ) {
-            StepPath(current = step.ordinal)
-            Spacer(Modifier.height(WeaveUiTokens.sectionGap))
+            if (step != QuickStartStep.IMPORT || state.hasNodes) {
+                StepPath(current = step.ordinal)
+                Spacer(Modifier.height(WeaveUiTokens.sectionGap))
+            }
             WeaveThread(
                 step = step.ordinal,
                 complete = step == QuickStartStep.CONNECT && state.connected && !state.directMode,
             )
             Spacer(Modifier.height(24.dp))
             when (step) {
-                QuickStartStep.IMPORT -> ImportBody(state, onImportSource)
+                QuickStartStep.IMPORT -> ImportBody(state)
                 QuickStartStep.NODE -> NodeBody(state)
                 QuickStartStep.CONNECT -> ConnectBody(state)
             }
@@ -308,6 +309,7 @@ private fun StepPage(
             Spacer(Modifier.height(24.dp))
             GuideFooter(
                 step = step,
+                onImportSource = onImportSource,
                 state = state,
                 onPrimaryAction = onPrimaryAction,
                 onNext = onNext,
@@ -320,15 +322,8 @@ private fun StepPage(
 }
 
 @Composable
-private fun StepHeading(step: QuickStartStep, title: String, description: String) {
+private fun StepHeading(title: String, description: String) {
     val colors = MaterialTheme.colorScheme
-    Text(
-        // Digits only, so it needs no translation.
-        "0${step.ordinal + 1} / 0$STEP_COUNT",
-        color = colors.secondary,
-        style = MaterialTheme.typography.labelLarge.merge(TabularNumbers).copy(letterSpacing = 1.sp),
-    )
-    Spacer(Modifier.height(6.dp))
     Text(
         title,
         modifier = Modifier.semantics { heading() },
@@ -340,9 +335,8 @@ private fun StepHeading(step: QuickStartStep, title: String, description: String
 }
 
 @Composable
-private fun ImportBody(state: GuideState, onImportSource: (SubscriptionSourceKind) -> Unit) {
+private fun ImportBody(state: GuideState) {
     StepHeading(
-        step = QuickStartStep.IMPORT,
         title = if (state.hasNodes) "订阅已准备好" else "导入你的订阅",
         description = if (state.hasNodes) "已有可用节点，可以继续。"
             else "订阅由你提供，支持链接、二维码或文件。",
@@ -351,12 +345,11 @@ private fun ImportBody(state: GuideState, onImportSource: (SubscriptionSourceKin
         GuideNotice(icon = Icons.Rounded.CheckCircle, title = "已有可用节点", tone = NoticeTone.Positive)
         Spacer(Modifier.height(WeaveUiTokens.sectionGap))
     }
-    AddMethodTiles(onAddFrom = onImportSource, modifier = Modifier)
 }
 
 @Composable
 private fun NodeBody(state: GuideState) {
-    StepHeading(QuickStartStep.NODE, "选择一个节点", "选一条代理线路，之后随时可以更换。")
+    StepHeading("选择一个节点", "选一条代理线路，之后随时可以更换。")
     GuideNotice(icon = if (state.hasProxyTarget) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
         title = if (state.hasProxyTarget) "已选好节点" else "还没有选择节点",
         tone = if (state.hasProxyTarget) NoticeTone.Positive else NoticeTone.Neutral, live = true)
@@ -371,11 +364,10 @@ private fun NodeBody(state: GuideState) {
 @Composable
 private fun ConnectBody(state: GuideState) {
     if (state.directMode) {
-        StepHeading(QuickStartStep.CONNECT, "全局直连模式", "全局直连已选择，代理不会接管流量")
+        StepHeading("全局直连模式", "全局直连已选择，代理不会接管流量")
         return
     }
     StepHeading(
-        step = QuickStartStep.CONNECT,
         title = if (state.connected) "一切就绪" else "准备连接",
         description = if (state.connected) {
             "已连接，现在可以开始使用。需要时可以随时断开。"
@@ -410,6 +402,7 @@ private fun ConnectBody(state: GuideState) {
 @Composable
 private fun GuideFooter(
     step: QuickStartStep,
+    onImportSource: (SubscriptionSourceKind) -> Unit,
     state: GuideState,
     onPrimaryAction: () -> Unit,
     onNext: () -> Unit,
@@ -425,7 +418,18 @@ private fun GuideFooter(
                 GuideButton("下一步", onNext, ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"))
                 GuideTextAction("导入其他订阅", onPrimaryAction, Modifier.testTag("quick-start-secondary"))
             } else {
-                GuideButton("导入订阅", onPrimaryAction, ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"))
+                GuideButton(
+                    "订阅链接或节点文本", { onImportSource(SubscriptionSourceKind.REMOTE) },
+                    ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"),
+                )
+                GuideButton(
+                    "扫描二维码", { onImportSource(SubscriptionSourceKind.QR_CODE) },
+                    ButtonTone.Outlined, reduced, Modifier.testTag("subscription-add-QR_CODE"),
+                )
+                GuideButton(
+                    "选择文件", { onImportSource(SubscriptionSourceKind.LOCAL_FILE) },
+                    ButtonTone.Outlined, reduced, Modifier.testTag("subscription-add-LOCAL_FILE"),
+                )
             }
 
             QuickStartStep.NODE -> if (state.hasProxyTarget) {

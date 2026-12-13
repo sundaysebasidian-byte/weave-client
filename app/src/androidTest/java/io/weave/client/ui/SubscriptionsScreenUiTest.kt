@@ -109,7 +109,8 @@ class SubscriptionsScreenUiTest {
 
         val actions = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.LOCAL_FILE, SubscriptionSourceKind.QR_CODE)
         actions.forEach { kind ->
-            compose.onNodeWithTag("subscription-list").performScrollToNode(hasTestTag("subscription-add-${kind.name}"))
+            compose.onNodeWithTag("subscription-list").performScrollToNode(hasTestTag("subscription-add"))
+            compose.onNodeWithTag("subscription-add").performClick()
             compose.onNodeWithTag("subscription-add-${kind.name}").performClick()
         }
         assertEquals(actions, added)
@@ -134,6 +135,8 @@ class SubscriptionsScreenUiTest {
             }
         }
         compose.onNodeWithTag("subscription-pull-refresh").assertDoesNotExist()
+        compose.onNodeWithTag("subscription-search").assertDoesNotExist()
+        compose.onNodeWithTag("subscription-add").assertIsDisplayed()
         compose.onNodeWithTag("subscription-card-local").assertTextContains("自动")
         compose.runOnIdle { language.value = WeaveLanguage.ENGLISH }
         compose.onNodeWithTag("subscription-card-local")

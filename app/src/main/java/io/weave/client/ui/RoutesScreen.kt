@@ -6,12 +6,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import androidx.compose.ui.text.input.ImeAction
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -35,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -43,11 +40,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -72,7 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,21 +76,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.WeavePalette
-import io.weave.client.ui.LocalWeaveLanguage
 import io.weave.client.ui.theme.LocalWeavePalette
 
 @Composable
@@ -121,6 +110,7 @@ internal fun RoutesScreen(
         focusManager.clearFocus()
         onRouteClick(packageName)
     }
+    var showCategories by rememberSaveable { mutableStateOf(false) }
     var routeQuery by rememberSaveable { mutableStateOf("") }
     val searching = routeQuery.isNotBlank()
     val term = routeQuery.trim()
@@ -157,7 +147,7 @@ internal fun RoutesScreen(
                 domesticDirect = domesticDirect,
                 onPreset = onPreset,
                 onRouteLens = onRouteLens,
-                onAdd = onAdd,
+                onAdd = onAdd.takeIf { routes.isNotEmpty() || searching },
             )
         }
         if (routingMode != RoutingMode.RULE) {
@@ -189,7 +179,7 @@ internal fun RoutesScreen(
                 }
             }
         }
-        entranceItem("routes", "counts", 3) {
+        if (routes.isNotEmpty() || searching) entranceItem("routes", "counts", 3) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
                 if (searching && visible != null) {
                     Text(
@@ -238,10 +228,25 @@ internal fun RoutesScreen(
         } else if (routes.isEmpty()) {
             entranceItem("routes", "empty", 6) {
                 RouteGroupPanel(modifier = Modifier.padding(top = 24.dp)) {
-                    RouteActionRow(icon = Icons.Rounded.Add, label = "添加规则", onClick = onAdd)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            RouteActionRow(icon = Icons.Rounded.Add, label = "添加规则", onClick = onAdd)
+                        }
+                        IconButton(
+                            onClick = { showCategories = !showCategories },
+                            modifier = Modifier.testTag("routes-add-categories").semantics {
+                                if (showCategories) collapse { showCategories = false; true }
+                                else expand { showCategories = true; true }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, localizedContentDescription("更多"),
+                                modifier = Modifier.graphicsLayer { rotationZ = if (showCategories) 180f else 0f })
+                        }
+                    }
                 }
             }
         }
+        if (routes.isEmpty() && !showCategories) return@LazyColumn
         if (!searching || proxied.isNotEmpty()) {
             entranceItem("routes", "proxy-label", 7) {
                 CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = false,
@@ -343,7 +348,7 @@ private fun RoutesHeader(
     domesticDirect: Boolean,
     onPreset: (Boolean) -> Unit,
     onRouteLens: () -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
 ) {
     Column(modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,12 +358,14 @@ private fun RoutesHeader(
                 contentDescription = localizedContentDescription("路由解释"),
                 onClick = onRouteLens,
             )
-            Spacer(Modifier.width(8.dp))
-            HeaderActionButton(
-                icon = Icons.Rounded.Add,
-                contentDescription = localizedContentDescription("添加规则"),
-                onClick = onAdd,
-            )
+            if (onAdd != null) {
+                Spacer(Modifier.width(8.dp))
+                HeaderActionButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = localizedContentDescription("添加规则"),
+                    onClick = onAdd,
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         // The title and the preset share a line when both fit; a long preset label moves under the

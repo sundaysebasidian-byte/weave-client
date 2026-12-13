@@ -54,7 +54,7 @@ internal fun pathTone(status: NetworkPathStatus): WeaveStatusTone = when (status
 internal enum class HeroHeadline(val source: String) {
     DISCONNECTED("未连接"),
     CONNECTING("正在连接"),
-    CONNECTED("已连接"),
+    CONNECTED("隧道已建立"),
     FAILED("连接未建立"),
 }
 
@@ -127,7 +127,7 @@ internal fun heroModel(state: DashboardState): HeroModel {
             tone = pathTone(state.networkPathStatus),
             glyph = if (state.networkPathStatus == NetworkPathStatus.VERIFIED) HeroGlyph.CHECK else HeroGlyph.LINK,
             action = HeroAction.DISCONNECT,
-            actionLabel = "断开",
+            actionLabel = "断开连接",
             actionEnabled = true,
             actionEmphasized = false,
         )

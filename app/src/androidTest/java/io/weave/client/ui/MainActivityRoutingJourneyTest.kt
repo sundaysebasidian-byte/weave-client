@@ -72,7 +72,11 @@ class MainActivityRoutingJourneyTest {
                 compose.waitUntil(30_000) { runCatching { routeTab.assertIsDisplayed() }.isSuccess }
                 routeTab.performClick()
                 val language = settings.language()
-                compose.onNodeWithContentDescription(localizeWeaveText("添加规则", language)).performClick()
+                val add = localizeWeaveText("添加规则", language)
+                if (before.isEmpty()) {
+                    compose.onNodeWithTag("routes-list").performScrollToNode(hasText(add))
+                    compose.onNodeWithText(add).performClick()
+                } else compose.onNodeWithContentDescription(add).performClick()
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                 search.performTextInput(packageName)
                 search.performImeAction()
@@ -84,7 +88,7 @@ class MainActivityRoutingJourneyTest {
                 val policy = compose.onNodeWithText(localizeWeaveText("本地策略", language))
                 policy.assertIsDisplayed()
                 assertFalse(routes.load().any { it.packageName == packageName })
-                compose.onNode(hasText(localizeWeaveText("取消", language)) and hasAnyAncestor(isDialog())).performClick()
+                compose.onNodeWithContentDescription(localizeWeaveText("取消", language)).performClick()
                 search.assert(hasText(packageName))
                 app.performClick()
                 assertFalse(routes.load().any { it.packageName == packageName })
@@ -117,6 +121,11 @@ class MainActivityRoutingJourneyTest {
                 val tab = compose.onNodeWithTag("navigation-tab-ROUTES")
                 compose.waitUntil(30_000) { runCatching { tab.assertIsDisplayed() }.isSuccess }
                 tab.performClick()
+                if (previous.isEmpty()) {
+                    compose.onNodeWithTag("routes-list").performScrollToNode(hasTestTag("routes-add-categories"))
+                    compose.onNodeWithTag("routes-group-block").assertDoesNotExist()
+                    compose.onNodeWithTag("routes-add-categories").performClick()
+                }
                 compose.onNodeWithTag("routes-list").performScrollToNode(hasTestTag("routes-group-block"))
                 compose.onNodeWithTag("routes-group-block").performTouchInput { longClick() }
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
@@ -169,15 +178,15 @@ class MainActivityRoutingJourneyTest {
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 val provider = compose.onNodeWithText(another.name)
                 val node = compose.onNode(hasText("QA node") and hasAnyAncestor(isDialog()))
-                compose.waitUntil(30_000) { runCatching { provider.assertIsDisplayed() }.isSuccess }
-                compose.onNodeWithText(original.name).performClick()
+                compose.waitUntil(30_000) { runCatching { node.assertIsDisplayed() }.isSuccess }
+                compose.onNodeWithText(original.name).assertIsDisplayed()
                 node.assertIsDisplayed()
                 if (useSystemBack) {
                     val automation = instrumentation.uiAutomation
                     compose.waitUntil(15_000) { automation.rootInActiveWindow?.packageName == context.packageName }
                     shell("input keyevent KEYCODE_BACK")
                 } else {
-                    compose.onNodeWithText(localizeWeaveText("更换订阅", settings.language())).performClick()
+                    compose.onNodeWithContentDescription(localizeWeaveText("更换订阅", settings.language())).performClick()
                 }
                 try {
                     compose.waitUntil(20_000) { runCatching { provider.assertIsDisplayed() }.isSuccess }
@@ -196,6 +205,9 @@ class MainActivityRoutingJourneyTest {
                 compose.waitUntil(10_000) { runCatching { chip.assertIsDisplayed() }.isSuccess }
                 chip.performClick()
                 compose.onNodeWithTag("home-mode-selector").performTouchInput { swipeRight() }
+                compose.waitForIdle()
+                assertEquals(RoutingMode.RULE, settings.routingMode())
+                compose.onNodeWithText(localizeWeaveText("直连", settings.language())).performClick()
                 compose.waitUntil(10_000) { settings.routingMode() == RoutingMode.DIRECT }
                 lateinit var updates: io.weave.client.ui.update.NextUpdateController
                 scenario.onActivity { updates = ViewModelProvider(it)[AppViewModel::class.java].appUpdates }

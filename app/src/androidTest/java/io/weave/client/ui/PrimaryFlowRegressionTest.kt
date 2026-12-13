@@ -17,7 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
@@ -34,7 +34,7 @@ import org.junit.Test
 class PrimaryFlowRegressionTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun movingTheOpenDialCommitsTheReleasePosition() {
+    @Test fun draggingTheModeSheetCannotCommitARoutingChange() {
         val mode = mutableStateOf(RoutingMode.RULE)
         compose.setContent {
             CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
@@ -47,6 +47,8 @@ class PrimaryFlowRegressionTest {
         }
         compose.onNodeWithTag("home-mode-chip").performClick()
         compose.onNodeWithTag("home-mode-selector").performTouchInput { swipeRight() }
+        compose.runOnIdle { assertEquals(RoutingMode.RULE, mode.value) }
+        compose.onNodeWithText("直连").performClick()
         compose.runOnIdle { assertEquals(RoutingMode.DIRECT, mode.value) }
     }
 
@@ -101,10 +103,11 @@ class PrimaryFlowRegressionTest {
         dial.assertIsDisplayed().performTouchInput {
             swipe(center, center + Offset(width * .25f, 0f))
         }
-        compose.runOnIdle { assertEquals(RoutingMode.DIRECT, mode.value) }
+        compose.runOnIdle { assertEquals(RoutingMode.RULE, mode.value) }
+        dial.assertIsDisplayed()
     }
 
-    @Test fun swipingTheModeChipWinsOverTheContainingPageGesture() {
+    @Test fun swipingTheModeChipPagesWithoutChangingTraffic() {
         val mode = mutableStateOf(RoutingMode.RULE)
         lateinit var pager: PagerState
         compose.setContent {
@@ -117,14 +120,14 @@ class PrimaryFlowRegressionTest {
                 }
             }
         }
-        compose.onNodeWithTag("home-mode-chip").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("home-mode-chip").performTouchInput { swipe(center, center - Offset(width * 3f, 0f), 200) }
         compose.runOnIdle {
-            assertEquals(RoutingMode.GLOBAL, mode.value)
-            assertEquals(0, pager.settledPage)
+            assertEquals(RoutingMode.RULE, mode.value)
+            assertEquals(1, pager.settledPage)
         }
     }
 
-    @Test fun editingAFixedExitStartsAtTheSubscriptionAndLocalPolicyOverview() {
+    @Test fun editingAFixedExitStartsAtItsProviderAndKeepsAccessToLocalPolicies() {
         val selected = mutableListOf<RouteTarget>()
         val first = Subscription("first", "Previous provider", 2)
         val second = Subscription("second", "Other provider", 3)
@@ -149,10 +152,10 @@ class PrimaryFlowRegressionTest {
             }
         }
         val overview = compose.onNodeWithText("选择订阅")
-        overview.assertIsDisplayed()
-        compose.onNodeWithText("Previous provider").performClick()
+        overview.assertDoesNotExist()
+        compose.onNodeWithText("Previous provider").assertIsDisplayed()
         compose.onNodeWithText("自动选择").assertIsDisplayed()
-        compose.onNodeWithText("更换订阅").performClick()
+        compose.onNodeWithContentDescription("更换订阅").performClick()
         overview.assertIsDisplayed()
         compose.onNodeWithText("本地策略").performClick()
         compose.onNodeWithText("直连").assertIsDisplayed()

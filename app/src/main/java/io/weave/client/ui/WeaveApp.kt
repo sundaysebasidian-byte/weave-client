@@ -1,12 +1,9 @@
 package io.weave.client.ui
 
 import io.weave.client.core.vpn.isCurrentTun
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
@@ -31,19 +28,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
@@ -78,14 +70,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -97,7 +84,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -156,37 +142,16 @@ internal fun WeaveNavigationDock(
     val labels = destinations.map { localizedContentDescription(it.label) }
     val labelStyle = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
-    val margin = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else DockHorizontalMargin
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < 0.35f
-    // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
-    // pearl-tinted pill and glow would read as a light leak on the near-black dock.
-    val graphite = isGraphite()
-    val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
-    val indicatorTop = if (graphite) {
-        androidx.compose.ui.graphics.lerp(indicatorFill, Color.White, 0.05f)
-    } else {
-        androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
-    }
-    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.16f else if (dark) 0.12f else 0.8f)
-    val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
-    val indicatorShadow = if (graphite) Color.Black.copy(alpha = 0.55f) else scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     val scrubTo by rememberUpdatedState(onScrub)
     val scrubEnd by rememberUpdatedState(onScrubEnd)
     var scrub by remember { mutableStateOf<Float?>(null) }
-    LiquidGlassPanel(
-        modifier = Modifier
-            .padding(horizontal = margin)
-            .padding(
-                bottom = WindowInsets.navigationBars.asPaddingValues()
-                    .calculateBottomPadding() + 8.dp,
-            )
-            .fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.navigationRadius),
-        elevation = WeaveUiTokens.navigationElevation,
+    Box(
+        Modifier.fillMaxWidth().background(scheme.background)
+            .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
     ) {
         Row(
             modifier = Modifier
@@ -194,7 +159,7 @@ internal fun WeaveNavigationDock(
                 .heightIn(min = WeaveUiTokens.navigationHeight)
                 .testTag("navigation-dock")
                 .selectableGroup()
-                // Sliding a finger along the dock moves the pill and the pages with it; lifting the
+                // Sliding a finger along the dock moves the indicator and pages with it; lifting the
                 // finger settles on the tab underneath. Vertical movement is left alone.
                 .pointerInput(destinations, rtl) {
                     val count = destinations.size
@@ -249,36 +214,21 @@ internal fun WeaveNavigationDock(
                         }
                     }
                 }
-                // One pill slides under the tabs and follows the page while it is being dragged,
-                // stretching slightly between stops. It is read in the draw phase only.
-                .drawWithCache {
-                    val count = destinations.size
-                    val pad = DockPadding.toPx()
+                .drawBehind {
+                    val line = 1.dp.toPx()
+                    drawRect(scheme.outlineVariant.copy(alpha = 0.6f), size = size.copy(height = line))
                     val gap = DockGap.toPx()
-                    val itemWidth = if (count == 0) 0f else (size.width - pad * 2 - gap * (count - 1)) / count
-                    val radius = androidx.compose.ui.geometry.CornerRadius(WeaveUiTokens.compactPanelRadius.toPx())
-                    val pillHeight = size.height - pad * 2
-                    // The pill's light is the same at every position, so its brushes are built per size only.
-                    val fill = Brush.verticalGradient(0f to indicatorTop, 1f to indicatorFill, startY = pad, endY = pad + pillHeight)
-                    val rim = Brush.verticalGradient(0f to indicatorRimTop, 0.5f to indicatorRimBottom.copy(alpha = 0f), 1f to indicatorRimBottom, startY = pad, endY = pad + pillHeight)
-                    val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
-                    val shadowDrop = 1.5.dp.toPx()
-                    onDrawBehind {
-                        if (count == 0) return@onDrawBehind
-                        val position = (scrub ?: indicatorPosition()).coerceIn(0f, (count - 1).toFloat())
-                        val between = position - kotlin.math.floor(position)
-                        val stretch = kotlin.math.sin(between * kotlin.math.PI.toFloat()) * gap * 4f
-                        val width = itemWidth + stretch
-                        var left = pad + position * (itemWidth + gap) - stretch / 2f
-                        if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
-                            left = size.width - left - width
-                        }
-                        val topLeft = androidx.compose.ui.geometry.Offset(left, pad)
-                        val pill = androidx.compose.ui.geometry.Size(width, pillHeight)
-                        drawRoundRect(indicatorShadow, topLeft.copy(y = pad + shadowDrop), pill, radius)
-                        drawRoundRect(fill, topLeft, pill, radius)
-                        drawRoundRect(rim, topLeft, pill, radius, style = rimStroke)
-                    }
+                    val pad = DockPadding.toPx()
+                    val step = (size.width - 2 * pad + gap) / destinations.size
+                    val position = (scrub ?: indicatorPosition()).coerceIn(0f, destinations.lastIndex.toFloat())
+                    val center = pad + (position + 0.5f) * step - gap / 2
+                    val width = 28.dp.toPx()
+                    drawRoundRect(
+                        color = scheme.primary,
+                        topLeft = androidx.compose.ui.geometry.Offset((if (rtl) size.width - center else center) - width / 2, 0f),
+                        size = androidx.compose.ui.geometry.Size(width, 2.dp.toPx()),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(line),
+                    )
                 }
                 .padding(DockPadding),
             horizontalArrangement = Arrangement.spacedBy(DockGap),
@@ -289,7 +239,7 @@ internal fun WeaveNavigationDock(
                 val lit = highlighted == index
                 val interactionSource = remember(item) { MutableInteractionSource() }
                 val content by androidx.compose.animation.animateColorAsState(
-                    if (lit) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    if (lit) scheme.primary else scheme.onSurfaceVariant,
                     animationSpec = androidx.compose.animation.core.tween(WeaveMotion.STANDARD_MS),
                     label = "dock-content",
                 )
@@ -373,7 +323,6 @@ internal fun WeaveNavigationDock(
 
 private val DockPadding = 5.dp
 private val DockGap = 3.dp
-private val DockHorizontalMargin = 18.dp
 
 /**
  * Localized text shim for the existing Compose surface. Stable UI labels are translated here;
@@ -769,6 +718,7 @@ fun WeaveApp(
     DashboardEffects(
         viewModel = viewModel,
         snackbar = snackbar,
+        homeVisible = destination == Destination.HOME && !dashboardObscured,
         onImportCompleted = { owner ->
             if (owner == null) {
                 // QuickStart restores only the step, not in-flight actions, on recreation.
@@ -776,7 +726,16 @@ fun WeaveApp(
                 importDraft.close()
             }
             if (ExternalImportPreviewOwner.owns(externalImport?.id, owner)) externalImport = null
-            quickStart = quickStart.imported { QuickStartPolicy.hasUsableNode(viewModel.subscriptions.value, viewModel.nodes.value) }
+            val next = quickStart.imported {
+                QuickStartPolicy.hasUsableNode(viewModel.subscriptions.value, viewModel.nodes.value)
+            }
+            if (quickStart.action == QuickStartAction.IMPORT && next.step == QuickStartStep.NODE &&
+                viewModel.dashboard.value.routingMode != RoutingMode.DIRECT &&
+                viewModel.dashboard.value.defaultRouteTarget == null
+            ) {
+                closeQuickStart()
+                destination = Destination.HOME
+            } else quickStart = next
         },
     )
 
@@ -895,6 +854,7 @@ fun WeaveApp(
             Destination.HOME -> {
                 val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
                 val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
+                val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
                 HomeScreen(
                     onScrolling = { scrolling -> dashboardScroll.set(DashboardMotion.HOME_LIST, scrolling) },
                     state = dashboard,
@@ -902,6 +862,9 @@ fun WeaveApp(
                         viewModel.nodes.collectAsStateWithLifecycle().value
                     } else emptyList(),
                     trafficHistory = trafficHistory,
+                    providerName = remember(subscriptions, dashboard.defaultRouteTarget) {
+                        initialExitSubscription(subscriptions, dashboard.defaultRouteTarget)?.name
+                    },
                     onConnect = { requestConnect() },
                     onModeSelected = viewModel::selectMode,
                     onDefaultRouteClick = { openDefaultRoutePicker() },
@@ -1799,6 +1762,7 @@ private data class AppRouteSelection(
 private fun DashboardEffects(
     viewModel: AppViewModel,
     snackbar: SnackbarHostState,
+    homeVisible: Boolean,
     onImportCompleted: (String?) -> Unit,
 ) {
     // Only the status message matters here; traffic ticks must not recompose this effect host.
@@ -1808,9 +1772,11 @@ private fun DashboardEffects(
     val importState by viewModel.importState.collectAsStateWithLifecycle()
 
     val latestPackaged by rememberUpdatedState(LocalReleasedAppCopy.current)
-    LaunchedEffect(statusMessage, language) {
+    LaunchedEffect(statusMessage, language, homeVisible) {
         statusMessage?.let { displayed ->
-            snackbar.showSnackbar(resolveAppOwnedCopy(displayed, language, staged = null, released = latestPackaged))
+            if (!homeVisible || displayed != "已断开") {
+                snackbar.showSnackbar(resolveAppOwnedCopy(displayed, language, staged = null, released = latestPackaged))
+            }
             viewModel.dismissDisplayedMessage(displayed)
         }
     }

@@ -21,7 +21,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.horizontalScroll
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
@@ -45,14 +44,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -99,13 +96,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -1445,10 +1439,8 @@ private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit)
 @Composable
 private fun SettingsShortcuts(entries: List<LinkEntry>) {
     val density = LocalDensity.current
-    val graphite = isGraphite()
-    val raisedTone = Graphite.raised
-    val tileShape = RoundedCornerShape(12.dp)
-    val tileColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val tileShape = RoundedCornerShape(16.dp)
+    val tileColor = MaterialTheme.colorScheme.surface
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
         val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.25f) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1459,13 +1451,14 @@ private fun SettingsShortcuts(entries: List<LinkEntry>) {
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 58.dp)
-                                .then(if (graphite) Modifier.graphiteRaised(tileShape, raisedTone) else Modifier.clip(tileShape).background(tileColor))
+                                .clip(tileShape)
+                                .background(tileColor)
                                 .clickable(role = Role.Button, onClick = entry.onClick)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(entry.icon, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Icon(entry.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(entry.title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             }
