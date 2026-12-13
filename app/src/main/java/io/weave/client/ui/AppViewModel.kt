@@ -575,6 +575,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                             uploadBytesPerSecond = 0,
                             downloadBytesPerSecond = 0,
                             attributedAppConnections = 0,
+                            sessionTraffic = null,
                         )
                     }
                 }

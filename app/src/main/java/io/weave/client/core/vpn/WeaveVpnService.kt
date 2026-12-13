@@ -1066,7 +1066,7 @@ class WeaveVpnService : VpnService() {
                 delay(nextDelay)
                 nextDelay = policy.sample(
                     surface = { if (isActive) trafficSurface() else TrafficSurface.NONE },
-                    query = engine::queryRuntime,
+                    query = { engine.queryRuntime(includeSessionTotal = false) },
                 ) { runtime, node ->
                     val (upload, download) = policy.formatRates(runtime.uploadBytesPerSecond, runtime.downloadBytesPerSecond)
                     val detail = getString(R.string.notification_speed, upload, download)

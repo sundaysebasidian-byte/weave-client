@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 
 import android.os.Build
@@ -114,6 +113,7 @@ import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.SessionTraffic
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -189,6 +189,8 @@ internal fun HomeScreen(
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
     ) {
+        val traffic = state.sessionTraffic?.takeIf { connected }
+        val diameter = if (traffic != null) trafficRingDiameter(maxWidth) else 0.dp
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val viewport = if (constraints.hasBoundedHeight) maxHeight - statusHeight - WeaveUiTokens.screenTop - capsuleSpace else 0.dp
         ConnectionAura(state = state.connectionState, modifier = Modifier.matchParentSize())
@@ -208,9 +210,19 @@ internal fun HomeScreen(
                 viewport = viewport,
                 top = {
                     Column {
-                        Box(Modifier.weaveEntrance("home/header", 0)) { HomeHeader(onMoreClick = onMoreClick) }
+                        Box(Modifier.weaveEntrance("home/header", 0)) {
+                            HomeHeader(onMoreClick, compactTraffic = traffic?.takeIf { diameter == 0.dp })
+                        }
                         Spacer(Modifier.height(28.dp))
-                        Box(Modifier.weaveEntrance("home/status", 1)) { StatusBlock(overviewState, exitState, fixedName) }
+                        Box(Modifier.weaveEntrance("home/status", 1)) {
+                            StatusBlock(overviewState, exitState, fixedName, diameter)
+                            if (traffic != null && diameter > 0.dp) {
+                                TrafficButton(
+                                    traffic, diameter,
+                                    Modifier.align(Alignment.CenterEnd).padding(end = 20.dp),
+                                )
+                            }
+                        }
                         if (exitReadiness(exitState) == ExitReadiness.MISSING && exitState.hasUsableSubscription == true) {
                             Text(
                                 "未选择时自动使用第一个可用订阅",
@@ -343,7 +355,7 @@ private fun ConnectionHaptics(connection: ConnectionState) {
 }
 
 @Composable
-private fun HomeHeader(onMoreClick: () -> Unit) {
+private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -364,6 +376,9 @@ private fun HomeHeader(onMoreClick: () -> Unit) {
                 .weight(1f)
                 .semantics { heading() },
         )
+        if (compactTraffic != null) {
+            TrafficButton(compactTraffic, WeaveUiTokens.minTouchTarget, Modifier.padding(end = 8.dp))
+        }
         HeaderActionButton(
             icon = Icons.Rounded.MoreHoriz,
             contentDescription = localizedContentDescription("连接操作"),
@@ -384,7 +399,12 @@ private fun HomeHeader(onMoreClick: () -> Unit) {
  * solely for an exit the app has verified; see [HeroGlyph].
  */
 @Composable
-internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName: String? = null) {
+internal fun StatusBlock(
+    state: DashboardState,
+    exit: DashboardState,
+    fixedName: String? = null,
+    trafficDiameter: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val hero = heroModel(state)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -441,7 +461,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName:
         }
         MaterialText(
             text = exitSummary(exit, fixedName, rememberAppOwnedCopy()),
-            modifier = exitModifier,
+            modifier = if (trafficDiameter > 0.dp) exitModifier.padding(end = trafficDiameter + 8.dp) else exitModifier,
             color = muted,
             style = exitStyle,
             maxLines = exitLines,
