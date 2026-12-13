@@ -632,7 +632,7 @@ internal fun SettingsScreen(
                         ) {
                             Text(
                                 "设置",
-                                style = MaterialTheme.typography.displaySmall,
+                                style = MaterialTheme.typography.headlineMedium,
                                 modifier = Modifier.weight(1f).semantics { heading() },
                             )
                             IconButton(

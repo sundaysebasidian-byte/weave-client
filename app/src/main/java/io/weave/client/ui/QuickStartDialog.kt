@@ -239,7 +239,9 @@ private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> 
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (step != QuickStartStep.IMPORT) {
+        if (step == QuickStartStep.IMPORT) {
+            Text("Weave", modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, translate = false)
+        } else {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
@@ -291,21 +293,35 @@ private fun StepPage(
                 .heightIn(min = viewport)
                 .padding(horizontal = WeaveUiTokens.screenHorizontal),
         ) {
-            if (step != QuickStartStep.IMPORT || state.hasNodes) {
+            val firstImport = step == QuickStartStep.IMPORT && !state.hasNodes
+            if (firstImport) {
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.fillMaxWidth().height(156.dp).background(
+                        Brush.radialGradient(listOf(MaterialTheme.colorScheme.primaryContainer, Color.Transparent)),
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(io.weave.client.R.drawable.ic_stat_weave),
+                        contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(100.dp),
+                    )
+                }
+            } else {
                 StepPath(current = step.ordinal)
                 Spacer(Modifier.height(WeaveUiTokens.sectionGap))
+                WeaveThread(
+                    step = step.ordinal,
+                    complete = step == QuickStartStep.CONNECT && state.connected && !state.directMode,
+                )
             }
-            WeaveThread(
-                step = step.ordinal,
-                complete = step == QuickStartStep.CONNECT && state.connected && !state.directMode,
-            )
             Spacer(Modifier.height(24.dp))
             when (step) {
                 QuickStartStep.IMPORT -> ImportBody(state)
                 QuickStartStep.NODE -> NodeBody(state)
                 QuickStartStep.CONNECT -> ConnectBody(state)
             }
-            Spacer(Modifier.weight(1f))
+            if (!firstImport) Spacer(Modifier.weight(1f))
             Spacer(Modifier.height(24.dp))
             GuideFooter(
                 step = step,
@@ -315,6 +331,7 @@ private fun StepPage(
                 onNext = onNext,
                 onDismiss = onDismiss,
             )
+            if (firstImport) Spacer(Modifier.weight(1f))
             MotionToggle(reducedMotion = state.reducedMotion, onChange = onReducedMotionChange)
             Spacer(Modifier.height(WeaveUiTokens.screenBottom))
         }
@@ -420,16 +437,26 @@ private fun GuideFooter(
             } else {
                 GuideButton(
                     "订阅链接或节点文本", { onImportSource(SubscriptionSourceKind.REMOTE) },
-                    ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"),
+                    ButtonTone.Filled, reduced, Modifier.testTag("quick-start-primary"), icon = AddMethodIcons.link,
                 )
-                GuideButton(
-                    "扫描二维码", { onImportSource(SubscriptionSourceKind.QR_CODE) },
-                    ButtonTone.Outlined, reduced, Modifier.testTag("subscription-add-QR_CODE"),
-                )
-                GuideButton(
-                    "选择文件", { onImportSource(SubscriptionSourceKind.LOCAL_FILE) },
-                    ButtonTone.Outlined, reduced, Modifier.testTag("subscription-add-LOCAL_FILE"),
-                )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stack = maxWidth / androidx.compose.ui.platform.LocalDensity.current.fontScale < 320.dp
+                    val methods: @Composable (Modifier) -> Unit = { size ->
+                        GuideButton(
+                            "扫描二维码", { onImportSource(SubscriptionSourceKind.QR_CODE) },
+                            ButtonTone.Outlined, reduced, size.testTag("subscription-add-QR_CODE"), icon = AddMethodIcons.qr,
+                        )
+                        GuideButton(
+                            "选择文件", { onImportSource(SubscriptionSourceKind.LOCAL_FILE) },
+                            ButtonTone.Outlined, reduced, size.testTag("subscription-add-LOCAL_FILE"), icon = AddMethodIcons.file,
+                        )
+                    }
+                    if (stack) {
+                        Column(verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.itemGap)) { methods(Modifier) }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(WeaveUiTokens.itemGap)) { methods(Modifier.weight(1f)) }
+                    }
+                }
             }
 
             QuickStartStep.NODE -> if (state.hasProxyTarget) {
@@ -779,7 +806,7 @@ private fun GuideNotice(
 
 private enum class ButtonTone { Filled, Outlined }
 
-/** Full-width action; grows with its label instead of truncating, and never sits in a row. */
+/** Grow with the label instead of truncating large or translated text. */
 @Composable
 private fun GuideButton(
     label: String,
@@ -789,14 +816,15 @@ private fun GuideButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     busy: Boolean = false,
+    icon: ImageVector? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val buttonModifier = modifier
         .fillMaxWidth()
         .heightIn(min = WeaveUiTokens.actionHeight)
         .then(if (reducedMotion) Modifier else Modifier.pressScale(interaction))
-    val shape = RoundedCornerShape(WeaveUiTokens.actionRadius)
-    val padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+    val shape = RoundedCornerShape(50)
+    val padding = PaddingValues(horizontal = if (icon == null) 20.dp else 12.dp, vertical = 12.dp)
     when (tone) {
         ButtonTone.Filled -> Button(
             onClick = onClick,
@@ -805,7 +833,7 @@ private fun GuideButton(
             shape = shape,
             contentPadding = padding,
             interactionSource = interaction,
-        ) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
+        ) { ButtonLabel(label, icon, showSpinner = busy && !reducedMotion) }
 
         ButtonTone.Outlined -> OutlinedButton(
             onClick = onClick,
@@ -815,7 +843,7 @@ private fun GuideButton(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             contentPadding = padding,
             interactionSource = interaction,
-        ) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
+        ) { ButtonLabel(label, icon, showSpinner = busy && !reducedMotion) }
     }
 }
 
@@ -824,7 +852,11 @@ private fun GuideButton(
  * Reduced motion drops it and keeps the text.
  */
 @Composable
-private fun ButtonLabel(label: String, showSpinner: Boolean) {
+private fun ButtonLabel(label: String, icon: ImageVector?, showSpinner: Boolean) {
+    if (icon != null) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+    }
     if (showSpinner) {
         CircularProgressIndicator(
             modifier = Modifier.size(18.dp),

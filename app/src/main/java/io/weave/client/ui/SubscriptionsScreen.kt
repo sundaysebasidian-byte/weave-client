@@ -357,23 +357,23 @@ private fun SubscriptionsHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)) {
+        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
+            LocalDensity.current.fontScale < 320
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = WeaveUiTokens.headerActionSize),
-            horizontalArrangement = Arrangement.End,
+            Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.headerActionSize),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onCreateManual != null) {
-                androidx.compose.material3.TextButton(onClick = onCreateManual) { Text("新建 SOCKS5 节点") }
-            }
+            Text(
+                "订阅",
+                style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
             if (hasRemote || refreshing) {
                 IconButton(
                     onClick = onRefresh,
                     enabled = !refreshing,
                     modifier = Modifier
                         .size(WeaveUiTokens.headerActionSize)
-                        .border(1.dp, scheme.outlineVariant, CircleShape)
                         .testTag("subscription-refresh-all"),
                 ) {
                     if (refreshing) {
@@ -387,18 +387,6 @@ private fun SubscriptionsHeader(
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
-            LocalDensity.current.fontScale < 320
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "订阅",
-                style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-            )
             if (!empty) {
                 Surface(
                     onClick = onAdd,
@@ -416,6 +404,9 @@ private fun SubscriptionsHeader(
                     }
                 }
             }
+        }
+        if (onCreateManual != null) {
+            TextButton(onClick = onCreateManual) { Text("新建 SOCKS5 节点") }
         }
     }
 }
@@ -487,7 +478,7 @@ private fun AddMethodTile(
     }
 }
 
-private object AddMethodIcons {
+internal object AddMethodIcons {
     val link by lazy {
         strokeIcon(
             "add-link",

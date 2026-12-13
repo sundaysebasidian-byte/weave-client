@@ -352,7 +352,10 @@ private fun RoutesHeader(
 ) {
     Column(modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
+            Text(
+                "分流", style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
             HeaderActionButton(
                 icon = Icons.Rounded.Visibility,
                 contentDescription = localizedContentDescription("路由解释"),
@@ -368,47 +371,13 @@ private fun RoutesHeader(
             }
         }
         Spacer(Modifier.height(12.dp))
-        // The title and the preset share a line when both fit; a long preset label moves under the
-        // title instead of cutting it off.
-        androidx.compose.ui.layout.Layout(
-            content = {
-                Text(
-                    "分流",
-                    style = MaterialTheme.typography.displaySmall,
-                    modifier = Modifier.semantics { heading() },
-                )
-                PresetPill(routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset)
-            },
-        ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val pill = measurables[1].measure(loose)
-            val gap = 12.dp.roundToPx()
-            val titleNeed = measurables[0].maxIntrinsicWidth(constraints.maxHeight)
-            val inline = titleNeed + gap + pill.width <= constraints.maxWidth
-            val title = measurables[0].measure(
-                loose.copy(maxWidth = if (inline) constraints.maxWidth - gap - pill.width else constraints.maxWidth),
-            )
-            val width = constraints.maxWidth
-            if (inline) {
-                val height = maxOf(title.height, pill.height)
-                layout(width, height) {
-                    title.placeRelative(0, height - title.height)
-                    pill.placeRelative(width - pill.width, height - pill.height)
-                }
-            } else {
-                val below = 4.dp.roundToPx()
-                layout(width, title.height + below + pill.height) {
-                    title.placeRelative(0, 0)
-                    pill.placeRelative(0, title.height + below)
-                }
-            }
-        }
+        PresetPill(routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset)
     }
 }
 
 /**
  * The routing preset as one pill with a menu. Mainland-direct is rule mode with domestic direct on;
- * proxy-all is global mode. Any other combination (set from Settings or the Home dial) shows the
+ * proxy-all is global mode. Any other combination (set from Settings or the Home mode picker) shows the
  * mode's own name, so the pill never claims a preset that is not in effect.
  */
 @Composable
