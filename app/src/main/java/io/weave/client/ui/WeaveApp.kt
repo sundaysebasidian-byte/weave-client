@@ -798,6 +798,8 @@ fun WeaveApp(
             palette = io.weave.client.ui.theme.LocalWeavePalette.current,
             modifier = Modifier.fillMaxSize(),
         )
+        var routesReselectRevision by remember { mutableIntStateOf(0) }
+        var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
         Scaffold(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
@@ -814,8 +816,13 @@ fun WeaveApp(
                         tabMotion.pill ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                     },
                     onSelect = { target ->
-                        if (target == Destination.SETTINGS && destination == Destination.SETTINGS && !tabNavigation.running) {
-                            settingsReselectRevision++
+                        if (target == destination && !tabNavigation.running) {
+                            when (target) {
+                                Destination.ROUTES -> routesReselectRevision++
+                                Destination.SUBSCRIPTIONS -> subscriptionsReselectRevision++
+                                Destination.SETTINGS -> settingsReselectRevision++
+                                else -> Unit
+                            }
                         }
                         navigateTo(target)
                     },
@@ -928,6 +935,7 @@ fun WeaveApp(
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
                 RoutesScreen(
+                    reselectRevision = routesReselectRevision,
                     onPreset = viewModel::applyRoutingPreset,
                     routes = routes,
                     onRouteClick = { packageName ->
@@ -957,6 +965,8 @@ fun WeaveApp(
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
                 SubscriptionsScreen(
+                    reselectRevision = subscriptionsReselectRevision,
+                    nodes = viewModel.nodes.collectAsStateWithLifecycle().value,
                     subscriptions = subscriptions,
                     migrationClients = migrationClients,
                     onAdd = ::openImport,

@@ -146,6 +146,21 @@ class ProductExperienceUiTest {
         }
     }
 
+    @Test fun switchingSiblingCategoriesKeepsOneLevelOfBackAndPaletteIsDirectlyReachable() {
+        compose.setContent { settings() }
+        scrollSettings("连接进阶").performClick()
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
+        compose.onNodeWithTag("settings-jump-diagnostics").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-diagnostics").assertIsSelected()
+        scrollSettings("内核日志").assertIsDisplayed()
+        compose.onNodeWithTag("settings-category-back").performClick()
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-palette-shortcut"))
+        compose.onNodeWithTag("settings-palette-shortcut").assertIsDisplayed().performClick()
+        compose.onNodeWithText(label("深色模式")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label("取消")).performClick()
+        compose.onNodeWithTag("settings-category-back").assertDoesNotExist()
+    }
+
     @Test fun advancedSettingsStayReachableAndExpandedAfterStateRestore() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { settings() }
