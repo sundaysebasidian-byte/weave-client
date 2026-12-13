@@ -17,8 +17,8 @@ internal class WeaveSearchTerms(query: String) {
             for (ch in term) append(if (ch in '！'..'～') (ch.code - 0xfee0).toChar() else ch)
         }
         Word(CaseFoldNeedle(term), ascii.takeIf { it != term }?.let(::CaseFoldNeedle),
-            atNumberStart = terms.size > 1 && term.all(Char::isDigit))
-    }
+            atNumberStart = terms.size > 1 && term.isDecimalNumber())
+    }.sortedByDescending { it.atNumberStart } // Reject mismatched numbers before scanning common name prefixes.
 
     val empty: Boolean get() = needles.isEmpty()
 
@@ -33,7 +33,7 @@ internal class WeaveSearchTerms(query: String) {
     private class Word(
         private val raw: CaseFoldNeedle,
         private val ascii: CaseFoldNeedle?,
-        private val atNumberStart: Boolean,
+        val atNumberStart: Boolean,
     ) {
         fun inText(text: String): Boolean = matches(raw, text) || (ascii != null && matches(ascii, text))
 
@@ -42,11 +42,21 @@ internal class WeaveSearchTerms(query: String) {
             // In a phrase, “Fixture 42” may find 420 but should not find 142.
             var index = text.indexOf(needle.term)
             while (index >= 0) {
-                if (index == 0 || !text[index - 1].isDigit()) return true
+                if (index == 0 || !Character.isDigit(text.codePointBefore(index))) return true
                 index = text.indexOf(needle.term, index + 1)
             }
             return false
         }
+    }
+
+    private fun String.isDecimalNumber(): Boolean {
+        var index = 0
+        while (index < length) {
+            val code = codePointAt(index)
+            if (!Character.isDigit(code)) return false
+            index += Character.charCount(code)
+        }
+        return true
     }
 
     private companion object {

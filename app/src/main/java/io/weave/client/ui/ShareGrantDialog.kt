@@ -257,7 +257,7 @@ internal fun ShareGrantDialog(
                                     isError = rate.toIntOrNull() !in 1..20480,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
                             }
-                            OutlinedTextField(query, { query = it.take(100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
                             WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                         }
                         if (advanced) items(exitPools, key = { "group.${it.id}" }) { pool ->

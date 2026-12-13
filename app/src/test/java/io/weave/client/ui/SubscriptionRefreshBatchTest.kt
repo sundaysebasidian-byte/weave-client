@@ -160,4 +160,42 @@ class SubscriptionRefreshBatchTest {
         assertEquals(64, final.reviewCount)
         assertEquals(targets.map { it.id }, final.results.map { it.subscriptionId })
     }
+
+    @Test fun retainedReceiptsHaveFixedBoundsEvenWhenTheBatchContinues() = runBlocking {
+        val snapshots = mutableListOf<List<SubscriptionRefreshResult>>()
+        val targets = List(1024) { remoteA.copy(id = "fixture-$it") }
+        val done = SubscriptionRefreshBatch.run(targets, {}, {}) { current, progress ->
+            if (current == null) snapshots += progress.results
+        }
+        assertSame(done.results, snapshots.last())
+        for (index in listOf(0, 3, 12, 127, 512, 1023)) {
+            val snapshot = snapshots[index]
+            assertEquals(index + 1, snapshot.size)
+            assertEquals(targets.take(index + 1).map { it.id }, snapshot.map { it.subscriptionId })
+            assertThrows(IndexOutOfBoundsException::class.java) { snapshot[-1] }
+            assertThrows(IndexOutOfBoundsException::class.java) { snapshot[index + 1] }
+            assertTrue(runCatching {
+                (snapshot as MutableList<SubscriptionRefreshResult>).clear()
+            }.isFailure)
+            assertEquals(index + 1, snapshot.size)
+        }
+    }
+
+    @Test fun savedReviewAndRefreshIndexDoNotRewriteAnyPublishedReceipt() = runBlocking {
+        val old = mutableListOf<List<SubscriptionRefreshResult>>()
+        val result = SubscriptionRefreshBatch.run(
+            listOf(remoteA, remoteB),
+            refresh = { if (it == "a") throw io.weave.client.subscription.SubscriptionReviewRequiredException() },
+            onUpdated = {},
+        ) { current, progress -> if (current == null) old += progress.results }
+        val state = SubscriptionRefreshState(results = result.results, completed = result.completed)
+        val updated = state.withCommittedUpdate("a", "saved")
+        assertEquals(2, updated.completed)
+        assertEquals(0, updated.reviewCount)
+        assertTrue(indexSubscriptionRefreshResults(updated.results).getValue("a").succeeded)
+        assertTrue(indexSubscriptionRefreshResults(state.results).getValue("a").reviewRequired)
+        assertEquals(listOf("a"), old.first().map { it.subscriptionId })
+        assertSame(old.first().single(), old.last().first())
+        assertSame(old.last().last(), updated.results.last())
+    }
 }

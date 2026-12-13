@@ -68,4 +68,28 @@ class InstalledAppSearchTest {
         assertEquals(matchingInstalledApps(apps, "editor 41") {}, search.matching("editor 41") {})
     }
 
+    @Test fun changingAsciiCaseWhileExtendingASelectiveQueryKeepsTheNarrowedCatalog() {
+        val apps = List(2048) { InstalledApp("package.$it", "编辑器 𝕏 Editor $it", "E", 0) }
+        var reads = 0
+        val counted = object : AbstractList<InstalledApp>() {
+            override val size = apps.size
+            override fun get(index: Int) = apps[index].also { reads++ }
+        }
+        val search = InstalledAppSearch(counted)
+        search.matching("editor 180") {}
+        reads = 0
+        assertEquals(listOf(apps[1801]), search.matching("EdITor 1801") {})
+        assertEquals(0, reads)
+        assertEquals(matchingInstalledApps(apps, "EDITOR 18") {}, search.matching("EDITOR 18") {})
+    }
+
+    @Test fun caseEditsAndBackspaceRetainPlatformSemanticsAcrossDifferentScripts() {
+        val labels = listOf("Kelvin", "İstanbul", "ſafe", "编辑器", "Σς", "𐐀", "Café", "k")
+        val apps = List(2048) { i -> InstalledApp("fixture.$i", labels[i % labels.size] + " $i", "E", 0) }
+        val index = InstalledAppSearch(apps)
+        for (term in listOf("init", "build", "ſ", "Sa", "sAfE 1", "Kel", "kELV", "k", "İst", "istA", "Σ", "σς", "𐐀", "𐐨 ")) {
+            val expected = apps.filter { it.label.contains(term, true) || it.packageName.contains(term, true) }
+            assertEquals(term, expected, index.matching(term) {})
+        }
+    }
 }

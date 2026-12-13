@@ -13,7 +13,7 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.SystemClock
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -65,7 +65,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -111,6 +110,8 @@ import io.weave.client.domain.TrafficFormat
 import io.weave.client.subscription.LocalSubscriptionNameLimit
 import io.weave.client.subscription.ExternalImport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableLongStateOf
@@ -253,6 +254,17 @@ internal fun SubscriptionAutoUpdateDialog(
     )
 }
 
+/** Leave room for the list even when the keyboard, long notices or large fonts shrink the window. */
+@Composable
+internal fun DiagnosticControls(reserveRows: Boolean, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val limit = if (reserveRows) maxHeight * 0.6f else maxHeight
+        Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState())) {
+            content()
+        }
+    }
+}
+
 /** Live view of the core's connection table; destinations stay on screen only. */
 @Composable
 internal fun ConnectionsScreen(onDismiss: () -> Unit) {
@@ -324,9 +336,10 @@ private fun ConnectedSessionScreen(
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var connections by remember { mutableStateOf<List<CoreConnection>>(emptyList()) }
-    var totals by remember { mutableStateOf(0L to 0L) }
+    var totals by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var error by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
+    // Persist intent only. Rows, labels and query text belong to this screen instance.
+    var paused by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
@@ -346,8 +359,9 @@ private fun ConnectedSessionScreen(
         paused = false
         readRevision++
     }
+    fun canClose() = connections.isNotEmpty() && !closing && !error
     fun closeConnections(id: String? = null) {
-        if (closing) return
+        if (!canClose()) return
         closing = true
         closeFailed = false
         scope.launch {
@@ -426,8 +440,7 @@ private fun ConnectedSessionScreen(
     }
     val visible = filtered.orEmpty()
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
-        val count = connectionCountText(connections.size, uninspected, filtered?.size)
-        "↑ ${TrafficFormat.bytes(totals.first)} · ↓ ${TrafficFormat.bytes(totals.second)} · $count"
+        connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
     }
     WeaveToolScreen(
         title = "实时连接",
@@ -439,38 +452,40 @@ private fun ConnectedSessionScreen(
             IconButton(onClick = { paused = !paused }) {
                 Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, localizedContentDescription(if (paused) "继续" else "暂停"))
             }
-            IconButton(onClick = { confirmCloseAll = true }, enabled = connections.isNotEmpty() && !closing) {
+            IconButton(onClick = { confirmCloseAll = true }, enabled = canClose()) {
                 Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("断开全部"))
             }
         },
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it.take(100) },
-            label = { Text("按应用、域名或规则筛选") },
-            trailingIcon = {
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                    Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        )
-        if (closeFailed) {
-            WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        }
-        if (paused && loaded) {
-            Text("连接列表已暂停",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (error && connections.isNotEmpty()) {
-            WeaveStateBlock(title = "无法读取内核连接；请确认 VPN 已连接。", icon = Icons.Rounded.Warning,
-                tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = ::refresh)
+        DiagnosticControls(reserveRows = true) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = boundedSearchInput(it, 100) },
+                label = { Text("按应用、域名或规则筛选") },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            )
+            if (closeFailed) {
+                WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
+            if (paused && loaded) {
+                Text("连接列表已暂停",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (error && connections.isNotEmpty()) {
+                WeaveStateBlock(title = "无法读取内核连接；请确认 VPN 已连接。", icon = Icons.Rounded.Warning,
+                    tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = ::refresh)
+            }
         }
         LazyColumn(
             state = listState,
@@ -479,13 +494,13 @@ private fun ConnectedSessionScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (loaded && term.isEmpty() && connections.isNotEmpty()) {
-                item(key = "overview", contentType = "overview") {
+                item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
                     ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
                 }
             }
             if (visible.isEmpty()) {
-                item(key = "state", contentType = "state") {
+                item(key = ConnectionListSlot.STATE, contentType = "state") {
                     when {
                         error && connections.isEmpty() -> WeaveStateBlock(
                             title = "无法读取内核连接；请确认 VPN 已连接。",
@@ -516,7 +531,7 @@ private fun ConnectedSessionScreen(
                 ConnectionRow(
                     connection = connection,
                     appName = connectionAppLabel(connection, labels[connection.uid]),
-                    closeEnabled = !closing,
+                    closeEnabled = canClose(),
                     onClose = { closeConnections(connection.id) },
                 )
             }
@@ -527,7 +542,7 @@ private fun ConnectedSessionScreen(
             onDismissRequest = { confirmCloseAll = false },
             title = { Text("断开全部连接？") },
             text = { Text("活动连接会立即断开。") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { TextButton(enabled = canClose(), onClick = {
                 confirmCloseAll = false
                 closeConnections()
             }) { Text("断开全部") } },
@@ -600,16 +615,6 @@ private fun ConnectionsOverview(
             WeaveInsetDivider()
             WeaveRankBars(leaders)
         }
-    }
-}
-
-/** The controller may return more rows than we inspect. Never call a filtered prefix the whole list. */
-internal fun connectionCountText(inspected: Int, uninspected: Int, matches: Int?): String {
-    val population = inspected.toLong() + uninspected
-    return when {
-        matches == null -> "…/$population"
-        uninspected == 0 && matches == inspected -> "$inspected"
-        else -> "$matches/$population"
     }
 }
 
@@ -739,21 +744,30 @@ internal fun LogsScreen(
     var nextLineId by remember { mutableLongStateOf(0L) }
     var level by rememberSaveable { mutableStateOf("info") }
     var copying by remember { mutableStateOf(false) }
+    val copy = remember(scope) { PendingLogCopy(scope) { copying = it } }
     var followsTail by remember { mutableStateOf(true) }
-    var running by remember { mutableStateOf(true) }
+    var userPaused by rememberSaveable { mutableStateOf(false) }
     var redacted by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf(false) }
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
-    val dragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragged) { if (dragged) followsTail = false }
+    // A short swipe can begin and end inside one frame. Observe the actual start event.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) followsTail = false }
+    }
+    fun clearRows() {
+        collectionEpoch++
+        copy.cancel()
+        lines.clear()
+        followsTail = true
+    }
+    val running = !userPaused && !error
     val collectionLevel = level
     val requestedEpoch = collectionEpoch
     val shouldCollect = running && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(collectionLevel, shouldCollect, requestedEpoch) {
-        val stillCurrent = { running && collectionEpoch == requestedEpoch }
+        val stillCurrent = { !userPaused && !error && collectionEpoch == requestedEpoch }
         if (!shouldCollect || !stillCurrent()) return@LaunchedEffect
-        error = false
         watchCoreLogCollection(
             collect = {
                 // The socket callback runs on IO. Keep the buffer bounded and apply rows on Main.
@@ -765,23 +779,26 @@ internal fun LogsScreen(
                     }
                 }.buffer(64).collectCurrentLogBatches(stillCurrent) { batch ->
                     Snapshot.withMutableSnapshot {
-                        // A singleton already has its row; don't allocate a mapped batch for it.
-                        if (batch.size == 1) lines.add(VisibleLogLine(nextLineId++, batch[0]))
-                        else lines.addAll(batch.map { VisibleLogLine(nextLineId++, it) })
+                        val firstId = nextLineId
+                        if (batch.size == 1) lines.add(VisibleLogLine(firstId, batch[0]))
+                        else lines.addAll(batch.mapIndexed { index, row -> VisibleLogLine(firstId + index, row) })
+                        nextLineId = firstId + batch.size
                         if (lines.size > MAX_LOG_LINES) lines.removeRange(0, lines.size - MAX_LOG_LINES)
                     }
                 }
             },
             stillCurrent = stillCurrent,
-            onStopped = { error = true; running = false },
+            onStopped = { error = true },
         )
     }
     // Sequence keys keep repeated messages distinct when the bounded window rotates.
     // The index is read here, with the rows this composition shows: a batch that lands before the
     // list recomposes must not send the scroll past the items the list knows about.
-    val lastIndex = lines.lastIndex
-    LaunchedEffect(lines.lastOrNull()?.id, followsTail) {
-        if (followsTail && lastIndex >= 0) listState.scrollToItem(lastIndex)
+    if (followsTail && lines.isNotEmpty()) {
+        val lastIndex = lines.lastIndex
+        LaunchedEffect(lines[lastIndex].id) {
+            if (followsTail) listState.scrollToItem(lastIndex)
+        }
     }
     WeaveToolScreen(
         title = "内核日志",
@@ -790,93 +807,88 @@ internal fun LogsScreen(
         secure = true,
         actions = {
             val notice = LocalDialogNotice.current
-            IconButton(onClick = { collectionEpoch++; running = !running }) {
+            IconButton(onClick = {
+                collectionEpoch++
+                if (error) error = false else userPaused = !userPaused
+            }) {
                 Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
             }
             IconButton(onClick = {
+                if (lines.isEmpty()) return@IconButton
                 val retained = lines.toList()
-                copying = true
-                scope.launch {
-                    try {
-                        val text = withContext(Dispatchers.Default) {
-                            retained.joinToString("\n") { row ->
-                                "[${row.line.level}] ${LogRedactor.redact(row.line.message)}"
-                            }
-                        }
-                        val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
-                        notice.show(localizeWeaveText(status, language))
-                    } finally {
-                        copying = false
+                copy.start(redact = {
+                    retained.joinToString("\n") { row ->
+                        ensureActive()
+                        "[${row.line.level}] ${LogRedactor.redact(row.line.message)}"
                     }
+                }) { text ->
+                    val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
+                    notice.show(localizeWeaveText(status, language))
                 }
             }, enabled = lines.isNotEmpty() && !copying) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
-            IconButton(onClick = {
-                collectionEpoch++
-                lines.clear()
-                followsTail = true
-            }, enabled = lines.isNotEmpty()) {
+            IconButton(onClick = ::clearRows, enabled = lines.isNotEmpty()) {
                 Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"))
             }
         },
     ) {
-        // Level chips wrap instead of overflowing at narrow widths or large font scales.
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CoreApi.LEVELS.forEach { option ->
-                FilterChip(
-                    selected = level == option,
-                    onClick = {
-                        if (level != option) {
-                            collectionEpoch++
-                            lines.clear()
-                            followsTail = true
-                            level = option
-                            if (error) running = true
-                        }
-                    },
-                    label = { Text(option, translate = false) },
+        DiagnosticControls(reserveRows = lines.isNotEmpty()) {
+            // Level chips wrap instead of overflowing at narrow widths or large font scales.
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CoreApi.LEVELS.forEach { option ->
+                    FilterChip(
+                        selected = level == option,
+                        onClick = {
+                            if (level != option) {
+                                clearRows()
+                                level = option
+                                error = false
+                            }
+                        },
+                        label = { Text(option, translate = false) },
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
+                    .toggleable(redacted, role = Role.Switch, onValueChange = { redacted = it })
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                WeaveSwitch(checked = redacted, onCheckedChange = null)
+            }
+            LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            if (!followsTail && lines.isNotEmpty()) {
+                TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text("跳到最新日志")
+                }
+            }
+            if (error) {
+                WeaveNotice(
+                    icon = Icons.Rounded.Warning,
+                    message = "无法读取内核日志；请确认 VPN 已连接。",
+                    tone = WeaveStatusTone.CRITICAL,
+                    actionLabel = "重试",
+                    onAction = { collectionEpoch++; error = false },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            } else if (!running && lines.isNotEmpty()) {
+                Text("日志已暂停",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (lines.isEmpty()) {
+                WeaveStateBlock(
+                    title = if (running) "正在等待内核日志…" else "日志已暂停",
+                    icon = Icons.Rounded.Info,
+                    loading = shouldCollect,
                 )
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
-                .toggleable(redacted, role = Role.Switch, onValueChange = { redacted = it })
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
-            WeaveSwitch(checked = redacted, onCheckedChange = null)
-        }
-        LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        if (!followsTail && lines.isNotEmpty()) {
-            TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text("跳到最新日志")
-            }
-        }
-        if (error) {
-            WeaveNotice(
-                icon = Icons.Rounded.Warning,
-                message = "无法读取内核日志；请确认 VPN 已连接。",
-                tone = WeaveStatusTone.CRITICAL,
-                actionLabel = "重试",
-                onAction = { collectionEpoch++; running = true },
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-        } else if (!running && lines.isNotEmpty()) {
-            Text("日志已暂停",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (lines.isEmpty()) {
-            WeaveStateBlock(
-                title = if (running) "正在等待内核日志…" else "日志已暂停",
-                icon = Icons.Rounded.Info,
-                loading = shouldCollect,
-            )
         }
         LazyColumn(
             state = listState,
@@ -928,33 +940,38 @@ private fun logLevelColor(level: String): Color = when (level) {
     else -> MaterialTheme.colorScheme.outline
 }
 
-/** How the retained window splits across levels; recomputed only when the window changes. */
 @Composable
 private fun LogLevelOverview(lines: List<VisibleLogLine>, modifier: Modifier = Modifier) {
-    val counts by remember(lines) {
-        derivedStateOf { logLevelCounts(lines, CoreApi.LEVELS) { it.line.level } }
-    }
-    if (counts.isEmpty()) return
+    val window = remember { LogLevelWindow(CoreApi.LEVELS, MAX_LOG_LINES) }
+    val firstId = lines.firstOrNull()?.id ?: 0L
+    val counts = remember(firstId, lines.size) { window.read(firstId, lines.size) { lines[it].line.level } }
     val error = logLevelColor("error")
     val warning = logLevelColor("warning")
     val info = logLevelColor("info")
     val debug = logLevelColor("debug")
-    // Most severe first, so a single error is never hidden behind a long info run.
-    val shares = counts.sortedByDescending { CoreApi.LEVELS.indexOf(it.first) }.map { (level, count) ->
-        WeaveShare(
-            label = level.uppercase(),
-            value = count.toLong(),
-            valueText = count.toString(),
-            color = when (level) {
-                "error" -> error
-                "warning" -> warning
-                "info" -> info
-                else -> debug
-            },
-            translateLabel = false,
-        )
+    val shares = remember(counts, error, warning, info, debug) {
+        buildList {
+            // Draw the most severe level first, the reverse of the level chips.
+            for (i in counts.indices.reversed()) {
+                val count = counts[i]
+                if (count == 0) continue
+                val level = CoreApi.LEVELS[i]
+                add(WeaveShare(
+                    label = level.uppercase(),
+                    value = count.toLong(),
+                    valueText = count.toString(),
+                    color = when (level) {
+                        "error" -> error
+                        "warning" -> warning
+                        "info" -> info
+                        else -> debug
+                    },
+                    translateLabel = false,
+                ))
+            }
+        }
     }
-    WeaveShareBar(shares, modifier = modifier, height = 6.dp)
+    if (shares.isNotEmpty()) WeaveShareBar(shares, modifier = modifier, height = 6.dp)
 }
 
 private const val MAX_LOG_LINES = 500

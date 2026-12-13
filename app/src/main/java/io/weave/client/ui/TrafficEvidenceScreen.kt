@@ -6,16 +6,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.core.diagnostics.*
@@ -36,8 +42,8 @@ import kotlinx.coroutines.withContext
     var state by remember(archive) { mutableStateOf<TrafficHistory?>(null) }
     var busy by remember(archive) { mutableStateOf(true) }
     var error by remember(archive) { mutableStateOf(false) }
-    var viewDays by remember { mutableIntStateOf(7) }
-    var axis by remember { mutableStateOf<EvidenceAxis?>(null) }
+    var viewDays by rememberSaveable { mutableIntStateOf(7) }
+    var axis by rememberSaveable { mutableStateOf<EvidenceAxis?>(null) }
     var copied by remember { mutableStateOf(false) }
     suspend fun load(retention: Int? = null) {
         try {
@@ -67,12 +73,13 @@ import kotlinx.coroutines.withContext
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.local_traffic_scope), style = MaterialTheme.typography.bodySmall, translate = false)
                     Text(stringResource(R.string.local_traffic_keep), style = MaterialTheme.typography.titleSmall, translate = false)
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (choice in listOf(0) + TrafficHistoryCodec.periods) {
                             FilterChip(
                                 modifier = Modifier.testTag("traffic-retention-$choice"),
                                 enabled = !busy && (choice == 0 || !error),
-                                selected = !error && enabled == choice,
+                                selected = !busy && !error && enabled == choice,
                                 onClick = { if (!busy && (choice != enabled || error)) { busy = true; scope.launch { load(choice) } } },
                                 label = { Text(if (choice == 0) stringResource(R.string.local_traffic_off)
                                     else stringResource(R.string.local_traffic_days, choice), translate = false) },
@@ -80,12 +87,13 @@ import kotlinx.coroutines.withContext
                         }
                     }
                     if (error) {
-                        Text(stringResource(R.string.local_evidence_error), color = MaterialTheme.colorScheme.error, translate = false)
+                        Text(stringResource(R.string.local_evidence_error), color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, translate = false)
                         TextButton(modifier = Modifier.testTag("traffic-history-retry"), enabled = !busy, onClick = { if (!busy) { busy = true; scope.launch { load() } } }) { Text("重试") }
                     }
                 }
             }
-            if (enabled == 0 || prepared == null) return@LazyColumn
+            if (busy || enabled == 0 || prepared == null) return@LazyColumn
             val totals = prepared.totals
             val breakdown = when (axis) {
                 EvidenceAxis.ROUTE -> prepared.routes
@@ -104,7 +112,8 @@ import kotlinx.coroutines.withContext
                         for ((mode, label) in listOf(null to R.string.local_traffic_totals, EvidenceAxis.ROUTE to R.string.local_traffic_routes,
                             EvidenceAxis.RULE to R.string.local_traffic_rules)
                         ) {
-                            FilterChip(selected = axis == mode, onClick = { axis = mode },
+                            FilterChip(modifier = Modifier.testTag("traffic-axis-${mode?.name ?: "total"}"),
+                                selected = axis == mode, onClick = { axis = mode },
                                 label = { Text(stringResource(label), translate = false) })
                         }
                     }
@@ -130,7 +139,7 @@ import kotlinx.coroutines.withContext
 
 @Composable private fun TrafficEvidenceRow(day: Long, label: String?, value: TrafficCount) {
     val title = if (label == null) LocalDate.ofEpochDay(day).toString() else "${LocalDate.ofEpochDay(day)} · $label"
-    Column {
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
         Text(title, style = MaterialTheme.typography.labelMedium, translate = false)
         Text(stringResource(R.string.local_traffic_counts, TrafficFormat.bytes(value.up), TrafficFormat.bytes(value.down), value.appearances),
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)

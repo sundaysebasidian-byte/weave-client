@@ -1,9 +1,12 @@
 package io.weave.client.apps
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -82,5 +85,48 @@ class PickerIconCacheTest {
         }
         assertEquals((0..49).toList(), (0..49).map { async { cache.get(it) } }.awaitAll())
         assertEquals(2, peak.get())
+    }
+
+    @Test fun concurrentRowsShareTheSameLoadEvenWhenTheIconIsMissing() = runBlocking {
+        Executors.newFixedThreadPool(2).asCoroutineDispatcher().use { workers ->
+            for (result in listOf("icon", null)) {
+                val reads = AtomicInteger()
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val cache = PickerIconCache(4, workers) { _: Int ->
+                    if (reads.incrementAndGet() == 1) {
+                        entered.countDown()
+                        assertTrue(release.await(5, TimeUnit.SECONDS))
+                        result
+                    } else "stale"
+                }
+                val first = async(start = CoroutineStart.UNDISPATCHED) { cache.get(7) }
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS))
+                    val second = async(start = CoroutineStart.UNDISPATCHED) { cache.get(7) }
+                    // The second worker has processed that request before the first read ends.
+                    val reached = CountDownLatch(1)
+                    workers.executor.execute { reached.countDown() }
+                    assertTrue(reached.await(5, TimeUnit.SECONDS))
+                    release.countDown()
+                    assertEquals(listOf(result, result), awaitAll(first, second))
+                    assertEquals(result, cache.get(7))
+                    assertEquals(1, reads.get())
+                } finally {
+                    release.countDown()
+                }
+            }
+        }
+    }
+
+    @Test fun aFailedLoadDoesNotPoisonTheNextRequest() = runBlocking {
+        var reads = 0
+        val cache = PickerIconCache(1, Dispatchers.Unconfined) { _: Int ->
+            if (++reads == 1) error("fixture")
+            "recovered"
+        }
+        assertTrue(runCatching { cache.get(1) }.exceptionOrNull() is IllegalStateException)
+        assertEquals("recovered", cache.get(1))
+        assertEquals(2, reads)
     }
 }

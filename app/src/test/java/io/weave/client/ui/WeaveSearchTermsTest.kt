@@ -28,4 +28,15 @@ class WeaveSearchTermsTest {
             assertEquals(prefix + "d", boundedSearchInput(prefix + "done", limit))
         }
     }
+
+    @Test fun numberStartAndDigitRecognitionUseWholeCodePoints() {
+        val number = WeaveSearchTerms("Fixture 42")
+        assertFalse(number.matchesOne("Fixture 𝟙42"))
+        assertTrue(number.matchesOne("Fixture 🌙42"))
+        assertTrue(number.matchesOne("Fixture 𝟙42 then 420"))
+        val wide = WeaveSearchTerms("Fixture 𝟜𝟚")
+        assertFalse(wide.matchesOne("Fixture 1𝟜𝟚"))
+        assertTrue(wide.matchesOne("Fixture 𝟜𝟚0"))
+        assertTrue(WeaveSearchTerms("42").matchesOne("Fixture 𝟙42"))
+    }
 }

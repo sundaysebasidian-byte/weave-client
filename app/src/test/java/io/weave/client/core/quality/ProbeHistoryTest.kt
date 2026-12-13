@@ -178,4 +178,49 @@ class ProbeHistoryTest {
         writer.record(token, day, day, time, sub, listOf(run.copy(latencyMs = 104), run.copy(latencyMs = 300)), listOf(node))
         assertEquals(ProbeHistory.Daily(day,1,1,1,300), store().daily(day, time, sub, node.id)!!.single())
     }
+
+    @Test fun fullBatchStopsAfterTheNewestDistinctValidRows() {
+        val writer = store()
+        writer.configure(1, day)
+        val catalog = List(9000) { node.copy(id = "id-$it", name = "name-$it") }
+        var reads = 0
+        val measurements = object : AbstractList<NodeHealthSnapshot>() {
+            override val size = catalog.size + 2
+            override fun get(index: Int): NodeHealthSnapshot {
+                reads++
+                return when (index) {
+                    catalog.size + 1 -> run.copy(name = catalog.last().name, latencyMs = 75)
+                    catalog.size -> run.copy(name = catalog.first().name, samples = 0)
+                    else -> run.copy(name = catalog[index].name)
+                }
+            }
+        }
+        writer.record(writer.consent()!!.token, day, day, time, sub, measurements, catalog)
+        assertEquals(8192 + 2, reads)
+        assertEquals(8192, File(dir(), "day-$day").useLines { it.count() })
+        assertEquals(75, writer.daily(day, time, sub, catalog.last().id)!!.single().median)
+        assertTrue(writer.daily(day, time, sub, catalog[807].id)!!.isEmpty())
+        assertEquals(1, writer.daily(day, time, sub, catalog[808].id)!!.single().runs)
+    }
+
+    @Test fun archivedRowsKeepTheirExactFormatAndRejectBrokenFieldsDuringAppend() {
+        val writer = store()
+        writer.configure(1, day)
+        val token = writer.consent()!!.token
+        writer.record(token, day, day, time, sub, listOf(run), listOf(node))
+        val file = File(dir(), "day-$day")
+        val original = file.readText()
+        val key = original.split(' ')[1]
+        val broken = listOf(
+            "", "$time", "1 2", "3 $key 1", "4 $key 1 1", "5 $key 1 1 7 extra",
+            "6 $key  1 7", "7 $key 1 1 7 ", "8 ${key.drop(1)} 1 1 7", "9 ${key}0 1 1 7",
+            "10 ${"z".repeat(32)} 1 1 7", "11 $key 1 2 7", "12 $key 1 0 7", "13 $key 1 1 -",
+            "14 $key 1 1 0", "15 $key 1 1 10001", "16 $key 1 1 7 8",
+        )
+        file.writeText((broken + original + "17 $key 100 100 10000").joinToString("\n"))
+        assertEquals(ProbeHistory.Daily(day, 2, 101, 101, 5010), writer.daily(day, time, sub, node.id)!!.single())
+        writer.record(token, day, day, time + 1, sub,
+            listOf(run.copy(latencyMs = null, successfulSamples = 0)), listOf(node))
+        assertEquals("$original\n17 $key 100 100 10000\n${time + 1} $key 1 0 -", file.readText())
+    }
 }

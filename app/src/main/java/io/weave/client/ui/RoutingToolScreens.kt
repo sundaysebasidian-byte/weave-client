@@ -797,7 +797,7 @@ private fun CustomGroupEditor(
                 item { ChainDiagnostics(initial, namesByRef) }
             }
             item {
-                OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, label = { Text("搜索节点") },
+                OutlinedTextField(value = query, onValueChange = { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("custom-group-node-search"))
             }
             if (unlistedMembers.isNotEmpty()) {
@@ -886,7 +886,7 @@ private fun CustomGroupEditor(
             }, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = entryQuery, onValueChange = { entryQuery = it.take(100) },
+                    OutlinedTextField(value = entryQuery, onValueChange = { entryQuery = boundedSearchInput(it, 100) },
                         label = { Text("搜索节点") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     val listState = rememberLazyListState()
                     LazyColumn(Modifier.heightIn(max = 360.dp).weaveScrollRefreshRate(listState), state = listState) {
