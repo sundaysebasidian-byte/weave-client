@@ -75,7 +75,7 @@ class ObservationUiRegressionTest {
         search.performTextReplacement("no match")
         compose.onNodeWithText("没有匹配的连接").assertExists()
         search.performTextReplacement("state.invalid")
-        compose.onNodeWithText("state.invalid").assertIsDisplayed()
+        compose.onNode(hasText("state.invalid") and !hasSetTextAction()).assertIsDisplayed()
         compose.onNodeWithContentDescription("断开连接").performClick()
         compose.waitUntil(5_000) { closed.get() == "state" }
     }
