@@ -76,7 +76,8 @@ class MainActivityVpnLifecycleTest {
                     }
                     assertEquals(connected.message, ConnectionState.CONNECTED, connected.state)
                     assertEquals("Normal success must not cover Home with a duplicate notice", null, connected.message)
-                    assertNotNull(CoreClient.queryRuntime())
+                    val initialBytes = checkNotNull(CoreClient.queryRuntime()?.sessionTraffic?.totalBytes)
+                    assertTrue(initialBytes >= 0L)
                     val network = context.getSystemService(ConnectivityManager::class.java)
                     val tunnel = checkNotNull(network.activeNetwork)
                     assertNotNull("Diagnostics must be able to capture Android's VPN network", DiagnosticNetwork.capture(context))
@@ -91,7 +92,8 @@ class MainActivityVpnLifecycleTest {
                     assertFalse(CoreClient.awaitConnected(200))
                     scenario.moveToState(Lifecycle.State.RESUMED)
                     assertTrue("The running VPN should be discovered on resume", CoreClient.awaitConnected(10_000))
-                    assertNotNull(CoreClient.queryRuntime())
+                    val resumedBytes = checkNotNull(CoreClient.queryRuntime()?.sessionTraffic?.totalBytes)
+                    assertTrue("Rebinding must retain the tunnel's counters", resumedBytes >= initialBytes)
                 } finally {
                     scenario.moveToState(Lifecycle.State.RESUMED)
                     scenario.onActivity { WeaveVpnService.stop(it) }

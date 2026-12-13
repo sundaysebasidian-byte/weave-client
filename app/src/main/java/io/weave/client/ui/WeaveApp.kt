@@ -44,11 +44,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -123,10 +118,21 @@ internal enum class Destination(
     val item: NavigationItem,
     val icon: ImageVector,
 ) {
-    HOME(NavigationItem.HOME, Icons.Rounded.Home),
-    ROUTES(NavigationItem.ROUTES, Icons.Rounded.Route),
-    SUBSCRIPTIONS(NavigationItem.SUBSCRIPTIONS, Icons.Rounded.Dns),
-    SETTINGS(NavigationItem.SETTINGS, Icons.Rounded.Settings),
+    HOME(NavigationItem.HOME, strokeIcon("home",
+        "M3.5 10.5Q3.5 9.3 4.4 8.6L10.6 3.5Q12 2.4 13.4 3.5L19.6 8.6Q20.5 9.3 20.5 10.5V18Q20.5 21 17.5 21H6.5Q3.5 21 3.5 18Z",
+        "M9 17.2H15",
+    )),
+    ROUTES(NavigationItem.ROUTES, strokeIcon("routes",
+        "M5.5 6.8v7.7Q5.5 18 9 18h6.8M5.5 11.8c6.5 0 5.7-6.3 10.3-6.3",
+        "M3 5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.8 5.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.8 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0",
+    )),
+    SUBSCRIPTIONS(NavigationItem.SUBSCRIPTIONS, strokeIcon("subscriptions",
+        "M12 2.8 22 8 12 13.2 2 8Z", "M2 12.3l10 5.2 10-5.2M2 16.6l10 5.2 10-5.2",
+    )),
+    SETTINGS(NavigationItem.SETTINGS, strokeIcon("settings",
+        "M2.5 7h3.6m5 0h10.4M2.5 17h10.4m5 0h3.6",
+        "M6.1 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M12.9 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0",
+    )),
     ;
 
     val label: String get() = item.label
@@ -256,7 +262,7 @@ internal fun WeaveNavigationDock(
                     val pad = DockPadding.toPx()
                     val gap = DockGap.toPx()
                     val itemWidth = if (count == 0) 0f else (size.width - pad * 2 - gap * (count - 1)) / count
-                    val radius = androidx.compose.ui.geometry.CornerRadius(WeaveUiTokens.compactPanelRadius.toPx())
+                    val radius = androidx.compose.ui.geometry.CornerRadius(21.dp.toPx())
                     val pillHeight = size.height - pad * 2
                     // The pill's light is the same at every position, so its brushes are built per size only.
                     val fill = Brush.verticalGradient(0f to indicatorTop, 1f to indicatorFill, startY = pad, endY = pad + pillHeight)
@@ -792,6 +798,8 @@ fun WeaveApp(
             palette = io.weave.client.ui.theme.LocalWeavePalette.current,
             modifier = Modifier.fillMaxSize(),
         )
+        var routesReselectRevision by remember { mutableIntStateOf(0) }
+        var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
         Scaffold(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
@@ -808,8 +816,13 @@ fun WeaveApp(
                         tabMotion.pill ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                     },
                     onSelect = { target ->
-                        if (target == Destination.SETTINGS && destination == Destination.SETTINGS && !tabNavigation.running) {
-                            settingsReselectRevision++
+                        if (target == destination && !tabNavigation.running) {
+                            when (target) {
+                                Destination.ROUTES -> routesReselectRevision++
+                                Destination.SUBSCRIPTIONS -> subscriptionsReselectRevision++
+                                Destination.SETTINGS -> settingsReselectRevision++
+                                else -> Unit
+                            }
                         }
                         navigateTo(target)
                     },
@@ -889,6 +902,9 @@ fun WeaveApp(
                     .widthIn(max = WeaveUiTokens.contentMaxWidth)
                     .fillMaxWidth(),
             ) {
+            if (shown != Destination.HOME) {
+                HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
+            }
             androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides entranceEnabled) {
             destinationState.SaveableStateProvider(shown.name) {
             when (shown) {
@@ -919,6 +935,7 @@ fun WeaveApp(
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
                 RoutesScreen(
+                    reselectRevision = routesReselectRevision,
                     onPreset = viewModel::applyRoutingPreset,
                     routes = routes,
                     onRouteClick = { packageName ->
@@ -948,6 +965,8 @@ fun WeaveApp(
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
                 SubscriptionsScreen(
+                    reselectRevision = subscriptionsReselectRevision,
+                    nodes = viewModel.nodes.collectAsStateWithLifecycle().value,
                     subscriptions = subscriptions,
                     migrationClients = migrationClients,
                     onAdd = ::openImport,

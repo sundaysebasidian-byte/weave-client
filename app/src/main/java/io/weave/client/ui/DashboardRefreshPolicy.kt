@@ -52,12 +52,14 @@ internal fun DashboardState.withRuntime(runtime: EngineRuntimeSnapshot): Dashboa
     )
     if (node === activeNode && uploadBytesPerSecond == runtime.uploadBytesPerSecond &&
         downloadBytesPerSecond == runtime.downloadBytesPerSecond &&
+        sessionTraffic == runtime.sessionTraffic &&
         attributedAppConnections == runtime.attributedAppConnections
     ) return this
     return copy(
         activeNode = node,
         uploadBytesPerSecond = runtime.uploadBytesPerSecond,
         downloadBytesPerSecond = runtime.downloadBytesPerSecond,
+        sessionTraffic = runtime.sessionTraffic,
         attributedAppConnections = runtime.attributedAppConnections,
     )
 }

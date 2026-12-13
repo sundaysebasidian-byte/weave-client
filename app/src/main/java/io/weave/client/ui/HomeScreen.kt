@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import io.weave.client.R
 
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,6 +95,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -111,6 +113,7 @@ import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.SessionTraffic
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -186,9 +189,12 @@ internal fun HomeScreen(
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
     ) {
+        val traffic = state.sessionTraffic?.takeIf { connected }
+        val diameter = if (traffic != null) trafficRingDiameter(maxWidth) else 0.dp
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val viewport = if (constraints.hasBoundedHeight) maxHeight - statusHeight - WeaveUiTokens.screenTop - capsuleSpace else 0.dp
         ConnectionAura(state = state.connectionState, modifier = Modifier.matchParentSize())
+        HeaderLight(Modifier.fillMaxWidth().height(statusHeight + 258.dp))
         LightWaves(light = light, state = state.connectionState, modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
@@ -204,9 +210,19 @@ internal fun HomeScreen(
                 viewport = viewport,
                 top = {
                     Column {
-                        Box(Modifier.weaveEntrance("home/header", 0)) { HomeHeader(onMoreClick = onMoreClick) }
+                        Box(Modifier.weaveEntrance("home/header", 0)) {
+                            HomeHeader(onMoreClick, compactTraffic = traffic?.takeIf { diameter == 0.dp })
+                        }
                         Spacer(Modifier.height(28.dp))
-                        Box(Modifier.weaveEntrance("home/status", 1)) { StatusBlock(overviewState, exitState, fixedName) }
+                        Box(Modifier.weaveEntrance("home/status", 1)) {
+                            StatusBlock(overviewState, exitState, fixedName, diameter)
+                            if (traffic != null && diameter > 0.dp) {
+                                TrafficButton(
+                                    traffic, diameter,
+                                    Modifier.align(Alignment.CenterEnd).padding(end = 20.dp),
+                                )
+                            }
+                        }
                         if (exitReadiness(exitState) == ExitReadiness.MISSING && exitState.hasUsableSubscription == true) {
                             Text(
                                 "未选择时自动使用第一个可用订阅",
@@ -339,23 +355,30 @@ private fun ConnectionHaptics(connection: ConnectionState) {
 }
 
 @Composable
-private fun HomeHeader(onMoreClick: () -> Unit) {
+private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (LocalDensity.current.fontScale <= 1.5f) {
+            Icon(painterResource(R.drawable.ic_weave_mark), contentDescription = null)
+            Spacer(Modifier.width(7.dp))
+        }
         Text(
             "Weave",
-            fontSize = 17.sp,
+            fontSize = 19.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.2).sp,
+            letterSpacing = (-0.6).sp,
             translate = false,
             modifier = Modifier
                 .weight(1f)
                 .semantics { heading() },
         )
+        if (compactTraffic != null) {
+            TrafficButton(compactTraffic, WeaveUiTokens.minTouchTarget, Modifier.padding(end = 8.dp))
+        }
         HeaderActionButton(
             icon = Icons.Rounded.MoreHoriz,
             contentDescription = localizedContentDescription("连接操作"),
@@ -376,7 +399,12 @@ private fun HomeHeader(onMoreClick: () -> Unit) {
  * solely for an exit the app has verified; see [HeroGlyph].
  */
 @Composable
-internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName: String? = null) {
+internal fun StatusBlock(
+    state: DashboardState,
+    exit: DashboardState,
+    fixedName: String? = null,
+    trafficDiameter: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val hero = heroModel(state)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -390,7 +418,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName:
     val density = LocalDensity.current
     val fontScale = density.fontScale
     // Display type is already large; past 1.3x it grows more slowly so long translations still fit.
-    val headline = MaterialTheme.typography.displayMedium.let { style ->
+    val headline = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Medium).let { style ->
         if (fontScale <= 1.3f) style else style.copy(
             fontSize = style.fontSize * (1.3f / fontScale + (1f - 1.3f / fontScale) * 0.45f),
             lineHeight = style.lineHeight * (1.3f / fontScale + (1f - 1.3f / fontScale) * 0.45f),
@@ -433,7 +461,7 @@ internal fun StatusBlock(state: DashboardState, exit: DashboardState, fixedName:
         }
         MaterialText(
             text = exitSummary(exit, fixedName, rememberAppOwnedCopy()),
-            modifier = exitModifier,
+            modifier = if (trafficDiameter > 0.dp) exitModifier.padding(end = trafficDiameter + 8.dp) else exitModifier,
             color = muted,
             style = exitStyle,
             maxLines = exitLines,
@@ -483,7 +511,12 @@ private fun StatusMark(glyph: HeroGlyph, tone: WeaveStatusTone) {
                         Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(10.dp))
                     }
                     HeroGlyph.WARNING -> Icon(Icons.Rounded.Warning, null, tint = color, modifier = Modifier.size(14.dp))
-                    else -> Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                    else -> Box(
+                        Modifier.size(14.dp).drawBehind {
+                            drawCircle(color.copy(alpha = 0.12f))
+                            drawCircle(color, radius = 3.5.dp.toPx())
+                        },
+                    )
                 }
             }
         }
@@ -552,11 +585,11 @@ internal fun LiveMetrics(
             !horizontal || cellWidth >= compactWidth.value -> compact
             else -> narrow
         }
-        val divider = MaterialTheme.colorScheme.outlineVariant
+        val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.68f)
         if (horizontal) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 labels.forEachIndexed { index, label ->
-                    if (index > 0) Box(Modifier.padding(horizontal = gap).width(dividerWidth).fillMaxHeight().background(divider))
+                    if (index > 0) Box(Modifier.padding(horizontal = gap).width(dividerWidth).fillMaxHeight().padding(vertical = 6.dp).background(divider))
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                         Spacer(Modifier.height(6.dp))
@@ -614,15 +647,20 @@ internal fun ConnectionCapsule(
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
         // Reserve the two discs, mode icon, separator and padding; scale only the text budget.
         val stacked = maxWidth < 184.dp + 134.dp * fontScale
+        val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50)
+        val shadow = if (scheme.background.luminance() < 0.35f) Color.Black else scheme.primary
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(
+                    5.dp, shape, clip = false,
+                    ambientColor = shadow.copy(alpha = 0.22f), spotColor = shadow.copy(alpha = 0.36f),
+                )
                 .heightIn(min = WeaveUiTokens.capsuleHeight)
                 .testTag("home-capsule"),
-            shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50),
+            shape = shape,
             color = scheme.surface,
-            shadowElevation = 10.dp,
-            border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant),
+            border = androidx.compose.foundation.BorderStroke(0.75.dp, weaveRimBrush()),
         ) {
             val padding = Modifier.padding(8.dp)
             if (stacked) {
@@ -994,7 +1032,8 @@ private fun PrivacyCheckEntry(onClick: () -> Unit) {
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
+        shape = RoundedCornerShape(20.dp),
+        elevation = 1.dp,
         onClick = onClick,
     ) {
         Row(

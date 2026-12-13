@@ -1,11 +1,16 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
-import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +55,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -61,7 +65,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -115,6 +118,7 @@ internal fun RoutesScreen(
     defaultExitNodes: List<ProxyNode> = emptyList(),
     onDefaultTarget: (() -> Unit)? = null,
     onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
+    reselectRevision: Int = 0,
 ) {
     val focusManager = LocalFocusManager.current
     fun openRoute(packageName: String) {
@@ -133,9 +137,41 @@ internal fun RoutesScreen(
     } else remember(project) { project {} }
     var directOpen by rememberSaveable { mutableStateOf(false) }
     var blockedOpen by rememberSaveable { mutableStateOf(false) }
-    val showDirect = directOpen || searching
-    val showBlocked = blockedOpen || searching
+    var selectedGroup by rememberSaveable { mutableStateOf<RouteDot?>(null) }
+    // A search may temporarily hide every app in a selected group. Removing its last saved rule clears it.
+    val focused = selectedGroup?.takeIf { routes.isNotEmpty() && (searching || visible?.count(it) != 0) }
+    val showDirect = directOpen || searching || focused == RouteDot.DIRECT
+    val showBlocked = blockedOpen || searching || focused == RouteDot.BLOCK
     val listState = rememberSmoothLazyListState()
+    val stackCounts = libraryWidthAtFontScale() < 250.dp
+    var handledReselect by remember { mutableIntStateOf(reselectRevision) }
+    fun clearSelection() {
+        focusManager.clearFocus()
+        routeQuery = ""
+        selectedGroup = null
+    }
+    BackHandler(enabled = searching || focused != null) {
+        focusManager.clearFocus()
+        if (searching) routeQuery = "" else selectedGroup = null
+    }
+    LaunchedEffect(reselectRevision) {
+        if (reselectRevision != handledReselect) {
+            handledReselect = reselectRevision
+            clearSelection()
+            listState.animateScrollToItem(0)
+        }
+    }
+    if (focused == null && selectedGroup != null) {
+        androidx.compose.runtime.SideEffect { selectedGroup = null }
+    }
+    fun selectGroup(dot: RouteDot, count: Int) {
+        focusManager.clearFocus()
+        if (count == 0 && !searching) {
+            onAddToCategory(dot.target)
+        } else {
+            selectedGroup = dot.takeUnless { it == selectedGroup }
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -182,7 +218,7 @@ internal fun RoutesScreen(
                         title = "默认出口",
                         supporting = supporting,
                         translateSupporting = false,
-                        icon = Icons.Rounded.Route,
+                        icon = if (stackCounts) null else Icons.Rounded.Route,
                         onClick = onDefaultTarget,
                         modifier = Modifier.testTag("routes-default-exit"),
                     )
@@ -190,35 +226,30 @@ internal fun RoutesScreen(
             }
         }
         entranceItem("routes", "counts", 3) {
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
+            Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                 if (searching && visible != null) {
                     Text(
-                        stringResource(R.string.route_filter_counts, visible.size, routes.size),
+                        stringResource(R.string.route_filter_counts, focused?.let(visible::count) ?: visible.size, routes.size),
                         modifier = Modifier.padding(bottom = 6.dp).testTag("routes-filter-counts"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         translate = false,
                     )
                 }
-                RouteCounts(visible?.proxied?.size, visible?.direct?.size, visible?.blocked?.size)
+                if (!searching && !stackCounts) RouteThreads(visible, focused)
+                if (routes.isNotEmpty() || searching) {
+                    RouteCounts(visible, focused, searching, stackCounts, ::selectGroup, onAddToCategory)
+                }
             }
         }
         if (routes.isNotEmpty() || searching) {
             entranceItem("routes", "route-search", 4) {
-                OutlinedTextField(
-                    value = routeQuery,
-                    onValueChange = { routeQuery = boundedSearchInput(it, 100) },
-                    label = { Text("搜索应用或包名") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
-                        .testTag("routes-search"),
-                    trailingIcon = {
-                        if (routeQuery.isNotEmpty()) IconButton(onClick = { routeQuery = "" }) {
-                            Icon(Icons.Rounded.Close, localizedContentDescription("清除搜索"))
-                        }
-                    },
+                LibrarySearchField(
+                    label = "搜索应用或包名",
+                    tag = "routes-search",
+                    query = routeQuery,
+                    onQueryChange = { routeQuery = boundedSearchInput(it, 100) },
+                    onSearch = { focusManager.clearFocus() },
                 )
             }
         }
@@ -231,21 +262,29 @@ internal fun RoutesScreen(
             return@LazyColumn
         }
         val (proxied, direct, blocked) = visible
-        if (searching && visible.isEmpty) {
+        if (searching && (visible.isEmpty || focused != null && visible.count(focused) == 0)) {
             entranceItem("routes", "routes-no-match", 5) {
                 WeaveStateBlock(title = "没有匹配的规则", actionLabel = "清除搜索", onAction = { routeQuery = "" })
             }
         } else if (routes.isEmpty()) {
+            // With no rules the three endpoints are themselves the category add buttons.
+            item(key = "routes:direct") {
+                Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                    RouteCounts(visible, null, false, stackCounts, ::selectGroup, onAddToCategory)
+                }
+            }
             entranceItem("routes", "empty", 6) {
                 RouteGroupPanel(modifier = Modifier.padding(top = 24.dp)) {
                     RouteActionRow(icon = Icons.Rounded.Add, label = "添加规则", onClick = onAdd)
                 }
             }
+            return@LazyColumn
         }
-        if (!searching || proxied.isNotEmpty()) {
+        fun show(dot: RouteDot) = (focused == null || focused == dot) && (!searching || visible.count(dot) > 0)
+        if (show(RouteDot.PROXY)) {
             entranceItem("routes", "proxy-label", 7) {
-                CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = false,
-                    onAdd = { onAddToCategory(null) }, onToggle = { onAddToCategory(null) })
+                CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = focused == RouteDot.PROXY,
+                    onAdd = { onAddToCategory(null) }, onToggle = { selectedGroup = null })
             }
             itemsIndexed(
                 items = proxied,
@@ -262,16 +301,16 @@ internal fun RoutesScreen(
                 }
             }
         }
-        if (!searching || direct.isNotEmpty()) {
+        if (show(RouteDot.DIRECT)) {
             item(key = "routes:direct") {
                 RoutePanelPiece(
                     first = true,
-                    last = !showDirect && searching && blocked.isEmpty(),
+                    last = !show(RouteDot.BLOCK) && !showDirect,
                     topSpacing = 12.dp,
                 ) {
-                    CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = !searching && direct.isNotEmpty(),
-                        onAdd = { onAddToCategory(RouteTarget(RouteKind.DIRECT, "直连")) }) {
-                        directOpen = !directOpen
+                    CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = (focused != null || !searching) && direct.isNotEmpty(),
+                        onAdd = { onAddToCategory(RouteDot.DIRECT.target) }) {
+                        if (focused != null) selectedGroup = null else directOpen = !directOpen
                     }
                 }
             }
@@ -281,22 +320,22 @@ internal fun RoutesScreen(
                     key = { _, route -> routeItemKey(route.packageName) },
                     contentType = { _, _ -> "app-route" },
                 ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == direct.lastIndex && searching && blocked.isEmpty()) {
+                    RoutePanelPiece(first = false, last = index == direct.lastIndex && !show(RouteDot.BLOCK)) {
                         AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
                     }
                 }
             }
         }
-        if (!searching || blocked.isNotEmpty()) {
+        if (show(RouteDot.BLOCK)) {
             item(key = "routes:block") {
                 RoutePanelPiece(
-                    first = searching && direct.isEmpty(),
+                    first = !show(RouteDot.DIRECT),
                     last = !showBlocked || blocked.isEmpty(),
-                    topSpacing = if (searching && direct.isEmpty()) 12.dp else 0.dp,
+                    topSpacing = if (!show(RouteDot.DIRECT)) 12.dp else 0.dp,
                 ) {
-                    CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = !searching && blocked.isNotEmpty(),
-                        onAdd = { onAddToCategory(RouteTarget(RouteKind.BLOCK, "阻止联网")) }) {
-                        blockedOpen = !blockedOpen
+                    CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = (focused != null || !searching) && blocked.isNotEmpty(),
+                        onAdd = { onAddToCategory(RouteDot.BLOCK.target) }) {
+                        if (focused != null) selectedGroup = null else blockedOpen = !blockedOpen
                     }
                 }
             }
@@ -315,7 +354,17 @@ internal fun RoutesScreen(
     }
 }
 
-private enum class RouteDot { PROXY, DIRECT, BLOCK }
+private enum class RouteDot(val label: String, val target: RouteTarget?) {
+    PROXY("代理", null),
+    DIRECT("直连", RouteTarget(RouteKind.DIRECT, "直连")),
+    BLOCK("阻止", RouteTarget(RouteKind.BLOCK, "阻止联网")),
+}
+
+private fun RouteScreenGroups.count(dot: RouteDot) = when (dot) {
+    RouteDot.PROXY -> proxied.size
+    RouteDot.DIRECT -> direct.size
+    RouteDot.BLOCK -> blocked.size
+}
 
 /** Proxy is the primary color, direct a pale green and block the ochre, as on the token board. */
 @Composable
@@ -345,57 +394,21 @@ private fun RoutesHeader(
     onRouteLens: () -> Unit,
     onAdd: () -> Unit,
 ) {
-    Column(modifier = Modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            HeaderActionButton(
-                icon = Icons.Rounded.Visibility,
-                contentDescription = localizedContentDescription("路由解释"),
-                onClick = onRouteLens,
-            )
-            Spacer(Modifier.width(8.dp))
-            HeaderActionButton(
-                icon = Icons.Rounded.Add,
-                contentDescription = localizedContentDescription("添加规则"),
-                onClick = onAdd,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        // The title and the preset share a line when both fit; a long preset label moves under the
-        // title instead of cutting it off.
-        androidx.compose.ui.layout.Layout(
-            content = {
-                Text(
-                    "分流",
-                    style = MaterialTheme.typography.displaySmall,
-                    modifier = Modifier.semantics { heading() },
-                )
-                PresetPill(routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset)
-            },
-        ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val pill = measurables[1].measure(loose)
-            val gap = 12.dp.roundToPx()
-            val titleNeed = measurables[0].maxIntrinsicWidth(constraints.maxHeight)
-            val inline = titleNeed + gap + pill.width <= constraints.maxWidth
-            val title = measurables[0].measure(
-                loose.copy(maxWidth = if (inline) constraints.maxWidth - gap - pill.width else constraints.maxWidth),
-            )
-            val width = constraints.maxWidth
-            if (inline) {
-                val height = maxOf(title.height, pill.height)
-                layout(width, height) {
-                    title.placeRelative(0, height - title.height)
-                    pill.placeRelative(width - pill.width, height - pill.height)
-                }
-            } else {
-                val below = 4.dp.roundToPx()
-                layout(width, title.height + below + pill.height) {
-                    title.placeRelative(0, 0)
-                    pill.placeRelative(0, title.height + below)
-                }
-            }
-        }
+    LibraryHeader(
+        title = "分流",
+        modifier = Modifier.padding(bottom = 12.dp),
+        pill = { PresetPill(routingMode, domesticDirect, onPreset) },
+    ) {
+        HeaderActionButton(
+            icon = Icons.Rounded.Visibility,
+            contentDescription = localizedContentDescription("路由解释"),
+            onClick = onRouteLens,
+        )
+        HeaderActionButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = localizedContentDescription("添加规则"),
+            onClick = onAdd,
+        )
     }
 }
 
@@ -418,7 +431,6 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
     Box {
         Row(
             modifier = Modifier
-                .padding(bottom = 4.dp)
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
                 .clip(RoundedCornerShape(17.dp))
                 .clickable(role = Role.Button) { open = true }
@@ -473,36 +485,141 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
     }
 }
 
-/** How many app rules go each way, in three columns. */
+/** Each fan shares the same origin. Its spread follows the share of saved rules, never traffic. */
 @Composable
-private fun RouteCounts(proxied: Int?, direct: Int?, blocked: Int?) {
-    val divider = MaterialTheme.colorScheme.outlineVariant
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-    ) {
-        RouteCount(proxied, "代理", RouteDot.PROXY, Modifier.weight(1f))
-        Box(Modifier.padding(horizontal = 14.dp).width(0.5.dp).fillMaxHeight().background(divider))
-        RouteCount(direct, "直连", RouteDot.DIRECT, Modifier.weight(1f))
-        Box(Modifier.padding(horizontal = 14.dp).width(0.5.dp).fillMaxHeight().background(divider))
-        RouteCount(blocked, "阻止", RouteDot.BLOCK, Modifier.weight(1f))
-    }
+private fun RouteThreads(groups: RouteScreenGroups?, focused: RouteDot?) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+    val surface = MaterialTheme.colorScheme.surface
+    val total = groups?.size ?: 0
+    Box(
+        Modifier.fillMaxWidth().height(if (total == 0) 108.dp else 76.dp).drawWithCache {
+            val centerX = size.width / 2
+            val endY = size.height - 5.dp.toPx()
+            val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+            val filaments = RouteDot.entries.map { dot ->
+                val count = groups?.count(dot) ?: 0
+                val share = count.toFloat() / total.coerceAtLeast(1)
+                val spread = (5 + 17 * share).dp.toPx()
+                val endX = centerX + direction * (dot.ordinal - 1) * (size.width + 8.dp.toPx()) / 3
+                val tint = colors[dot.ordinal]
+                val active = focused == null || focused == dot
+                val brush = Brush.verticalGradient(
+                    0f to tint.copy(alpha = 0.04f),
+                    0.55f to tint.copy(alpha = if (!active) 0.09f else if (count == 0) 0.32f else 0.75f),
+                    1f to tint.copy(alpha = if (active) 0.72f else 0.18f),
+                )
+                val path = Path()
+                val steps = 3 + (share * 7).toInt()
+                for (i in -steps..steps) {
+                    val x = i.toFloat() / steps
+                    path.moveTo(centerX - x * spread, 0f)
+                    if (dot == RouteDot.DIRECT) {
+                        path.cubicTo(centerX + x * spread * 3f, endY * 0.37f,
+                            centerX - x * spread * 2.25f, endY * 0.73f, endX, endY)
+                    } else {
+                        path.cubicTo(
+                            centerX + x * spread * 2, endY * (0.54f + 0.22f * x),
+                            endX - x * spread * 2, endY * (0.43f + 0.27f * x),
+                            endX, endY,
+                        )
+                    }
+                }
+                Triple(path, brush, Offset(endX, endY))
+            }
+            val pen = Stroke(0.72.dp.toPx(), cap = StrokeCap.Round)
+            onDrawBehind {
+                filaments.forEachIndexed { index, (path, brush, end) ->
+                    val tint = colors[index]
+                    drawPath(path, brush, style = pen)
+                    drawCircle(tint.copy(alpha = 0.11f), 7.dp.toPx(), end)
+                    drawCircle(surface, 4.dp.toPx(), end)
+                    drawCircle(tint, 2.7.dp.toPx(), end)
+                }
+            }
+        },
+    )
 }
 
 @Composable
-private fun RouteCount(value: Int?, label: String, dot: RouteDot, modifier: Modifier) {
-    Column(modifier = modifier.semantics(mergeDescendants = true) {}) {
-        androidx.compose.animation.AnimatedContent(
-            targetState = value,
-            transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
-            label = "route-count",
-        ) { count ->
-            Text(count?.toString() ?: "—", style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers), translate = false)
+private fun RouteCounts(
+    groups: RouteScreenGroups?,
+    focused: RouteDot?,
+    searching: Boolean,
+    stacked: Boolean,
+    onSelect: (RouteDot, Int) -> Unit,
+    onAdd: (RouteTarget?) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val add = localizedContentDescription("添加规则")
+    val tile: @Composable (RouteDot, Modifier) -> Unit = { dot, modifier ->
+        val count = groups?.count(dot)
+        val active = focused == dot
+        val enabled = count != null && (!searching || count > 0 || active)
+        val canAdd = !searching && count == 0
+        val tint = if (dot == RouteDot.DIRECT) scheme.secondary else routeDotColor(dot)
+        val shape = RoundedCornerShape(19.dp)
+        val interaction = remember { MutableInteractionSource() }
+        val wash by androidx.compose.animation.animateColorAsState(
+            tint.copy(alpha = if (active) 0.19f else 0.055f), WeaveMotion.quick(), label = "group-wash",
+        )
+        val tag = if (groups?.isEmpty == true && !searching) "group" else "count"
+        val endpoint = modifier.heightIn(min = WeaveUiTokens.minTouchTarget)
+            .pressScale(interaction, 0.96f)
+            .clip(shape).background(wash)
+            .border(if (active) 1.dp else 0.5.dp, tint.copy(alpha = if (active) 0.68f else 0.13f), shape)
+            .testTag("routes-$tag-${dot.name.lowercase()}")
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = if (canAdd) add else null,
+                onLongClickLabel = add,
+                onLongClick = if (searching) null else ({ onAdd(dot.target) }),
+                onClick = { if (count != null) onSelect(dot, count) },
+            )
+            .semantics { if (!canAdd) selected = active }
+            .padding(horizontal = if (stacked) 16.dp else 6.dp, vertical = 9.dp)
+        val number: @Composable () -> Unit = {
+            if (canAdd && groups.isEmpty) {
+                Icon(RouteIcons.getValue(dot), null, tint = scheme.onSurface, modifier = Modifier.size(24.dp))
+            } else {
+                Text(count?.toString() ?: "—", style = MaterialTheme.typography.titleLarge.merge(TabularNumbers),
+                    color = scheme.onSurface, translate = false)
+            }
         }
-        Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(routeDotColor(dot)))
-            Spacer(Modifier.width(6.dp))
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val label: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (canAdd || active) {
+                    Icon(if (canAdd) Icons.Rounded.Add else Icons.Rounded.CheckCircle, null,
+                        tint = scheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                }
+                Text(dot.label, fontSize = 13.sp, color = scheme.onSurfaceVariant,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+        if (stacked) {
+            Row(endpoint, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.weight(1f)) { label() }
+                number()
+            }
+        } else {
+            Column(endpoint, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                number()
+                label()
+            }
+        }
+    }
+    val band = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp)
+    if (stacked) {
+        Column(band, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RouteDot.entries.forEach { tile(it, Modifier.fillMaxWidth()) }
+        }
+    } else {
+        Row(band.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RouteDot.entries.forEach { tile(it, Modifier.weight(1f).fillMaxHeight()) }
         }
     }
 }

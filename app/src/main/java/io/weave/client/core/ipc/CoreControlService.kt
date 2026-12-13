@@ -83,7 +83,7 @@ class CoreControlService : Service() {
                 reply(replyTo, requestId) { CoreIpc.encodeTrace(entries) }
             } else Unit
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
-                CoreIpc.encodeRuntime(engine.queryRuntime()).apply {
+                CoreIpc.encodeRuntime(engine.queryRuntime(includeSessionTotal = true)).apply {
                     putLockdown(SystemVpnProtection.lockdownEnabled())
                 }
             }

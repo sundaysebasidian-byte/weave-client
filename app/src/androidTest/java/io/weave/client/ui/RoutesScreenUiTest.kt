@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -305,6 +306,34 @@ class RoutesScreenUiTest {
             assertTrue(last.packageName in entered)
             assertEquals(listOf(last.packageName), clicked)
         }
+    }
+
+    @Test fun tappingAThreadNarrowsSearchWithoutChangingThePolicyOrExpansionState() {
+        val clicks = mutableListOf<String>()
+        val catalog = mutableStateOf(routes)
+        showViewport(routeRows = { catalog.value }, onClick = { clicks += it })
+        val list = compose.onNodeWithTag("routes-list")
+        val direct = compose.onNodeWithTag("routes-count-direct")
+        direct.performClick().assertIsSelected()
+        list.performScrollToKey(routeItemKey("com.tencent.mm"))
+        compose.onNodeWithText("微信").assertIsDisplayed()
+        fun hasRule(pkg: String): Boolean =
+            list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey](routeItemKey(pkg)) >= 0
+        assertFalse(hasRule("com.openai.chat"))
+        list.performScrollToKey("route-search")
+        val search = compose.onNodeWithTag("routes-search")
+        search.performTextInput("com.openai")
+        search.performImeAction()
+        assertFalse(hasRule("com.openai.chat"))
+        list.performScrollToKey("counts")
+        direct.assertIsSelected().performClick()
+        assertTrue(hasRule("com.openai.chat"))
+        compose.onNodeWithTag("routes-search-clear").performClick()
+        assertFalse(hasRule("com.tencent.mm"))
+        direct.performClick()
+        compose.runOnIdle { catalog.value = routes.filterNot { it.target.kind == RouteKind.DIRECT } }
+        assertTrue(hasRule("com.openai.chat"))
+        compose.runOnIdle { assertTrue(clicks.isEmpty()) }
     }
 
     @Test fun searchFindsAppsInsideFoldedGroupsByPackage() {

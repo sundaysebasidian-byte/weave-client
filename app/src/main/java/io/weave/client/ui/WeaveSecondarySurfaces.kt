@@ -213,7 +213,7 @@ internal fun WeaveChoiceRow(
  */
 @Composable
 internal fun WeaveActionRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -232,12 +232,14 @@ internal fun WeaveActionRow(
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WeaveIconTile(
-            icon = icon,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else disabled,
-            container = if (enabled) weaveToneContainer(WeaveStatusTone.PROGRESS) else weaveToneContainer(WeaveStatusTone.NEUTRAL),
-        )
-        Spacer(Modifier.width(12.dp))
+        if (icon != null) {
+            WeaveIconTile(
+                icon = icon,
+                tint = if (enabled) MaterialTheme.colorScheme.primary else disabled,
+                container = if (enabled) weaveToneContainer(WeaveStatusTone.PROGRESS) else weaveToneContainer(WeaveStatusTone.NEUTRAL),
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) Color.Unspecified else disabled)
             if (!supporting.isNullOrBlank()) {

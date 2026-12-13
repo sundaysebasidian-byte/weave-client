@@ -6,20 +6,14 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.animateContentSize
@@ -33,6 +27,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -103,6 +100,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -244,7 +243,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "appearance",
             title = "外观与语言",
-            icon = Icons.Rounded.Language,
+            icon = SettingsCategoryIcons.appearance,
             entries = listOf(
                 ThemeEntry(
                     title = "外观",
@@ -279,12 +278,14 @@ internal fun SettingsScreen(
                     Icons.Rounded.Dns,
                     "DNS",
                     preferences.dnsProfile.label,
+                    illustration = SettingsIllustration.DNS,
                     keywords = listOf("DoH", "DoT", "DoQ", "Fake-IP", "Cloudflare", "AdGuard", "Quad9", "Google", "Ali", "Tencent", "resolver"),
                 ) { showDnsSettings = true },
                 LinkEntry(
                     Icons.Rounded.Speed,
                     "自动节点策略",
                     preferences.automaticStrategy.label,
+                    illustration = SettingsIllustration.STRATEGY,
                     keywords = listOf("url-test", "fallback", "load-balance", "auto", "latency"),
                 ) {
                     showAutomaticStrategy = true
@@ -293,6 +294,7 @@ internal fun SettingsScreen(
                     Icons.Rounded.Wifi,
                     "Weave Share",
                     if (preferences.lanSharing) "已开启" else "未开启",
+                    illustration = SettingsIllustration.SHARE,
                     keywords = listOf("LAN", "Wi-Fi", "hotspot", "SOCKS5", "HTTP", "share", "proxy"),
                 ) { showLanProxy = true },
                 LinkEntry(
@@ -302,6 +304,7 @@ internal fun SettingsScreen(
                         0 -> "未开启"
                         else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
                     },
+                    illustration = SettingsIllustration.UPDATE,
                     keywords = listOf("subscription", "refresh", "schedule", "Wi-Fi"),
                 ) { showAutoUpdate = true },
             ),
@@ -313,7 +316,11 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "protection",
             title = "安全保护",
-            icon = Icons.Rounded.Security,
+            icon = SettingsCategoryIcons.protection,
+            activeTitles = listOfNotNull(
+                "重启解锁后尝试重连".takeIf { preferences.reconnectAfterBoot },
+                "阻止 UDP STUN".takeIf { preferences.blockUdpStun },
+            ),
             entries = listOf(
                 LinkEntry(
                     Icons.Rounded.Visibility,
@@ -325,7 +332,7 @@ internal fun SettingsScreen(
                 LinkEntry(
                     Icons.Rounded.Bolt,
                     "Always-on 与断网保护",
-                    if (preferences.reconnectAfterBoot) "已开启" else null,
+                    if (preferences.reconnectAfterBoot) "重启解锁后尝试重连" else null,
                     keywords = listOf("Always-on", "kill-switch", "boot", "reconnect", "lockdown"),
                 ) { showAlwaysOn = true },
                 LinkEntry(
@@ -350,7 +357,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "data",
             title = "数据管理",
-            icon = Icons.Rounded.Lock,
+            icon = SettingsCategoryIcons.data,
             entries = listOf(
                 LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
@@ -366,7 +373,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "connection-advanced",
             title = "连接进阶",
-            icon = Icons.Rounded.Tune,
+            icon = SettingsCategoryIcons.connection,
             summary = catConnectionSummary,
             activeTitles = listOfNotNull(
                 "直连应用绕过 VPN".takeIf { preferences.bypassDirectApps },
@@ -399,7 +406,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "routing",
             title = "路由与规则",
-            icon = Icons.Rounded.Route,
+            icon = SettingsCategoryIcons.routing,
             summary = catRoutingSummary,
             activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
             entries = listOf(
@@ -423,7 +430,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "diagnostics",
             title = "诊断",
-            icon = Icons.Rounded.Speed,
+            icon = SettingsCategoryIcons.diagnostics,
             summary = catDiagnosticsSummary,
             entries = listOf(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
@@ -437,7 +444,7 @@ internal fun SettingsScreen(
         SettingsSection(
             key = "help",
             title = helpLabel,
-            icon = Icons.Rounded.Info,
+            icon = SettingsCategoryIcons.help,
             activeTitles = listOfNotNull("减弱引导动画".takeIf { quickStartReducedMotion }),
             entries = listOf(
                 LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
@@ -576,7 +583,11 @@ internal fun SettingsScreen(
     androidx.compose.animation.AnimatedContent(
         targetState = category?.key,
         transitionSpec = {
-            val forward = targetState != null
+            val forward = when {
+                initialState == null -> true
+                targetState == null -> false
+                else -> pages.indexOfFirst { it.key == targetState } > pages.indexOfFirst { it.key == initialState }
+            }
             val sign = (if (forward) 1 else -1) * (if (rtl) -1 else 1)
             val slide = tween<androidx.compose.ui.unit.IntOffset>(WeaveMotion.EMPHASIZED_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)
             (
@@ -596,6 +607,9 @@ internal fun SettingsScreen(
             // Keep navigation and title in a single row outside the scrollable viewport.
             Column(Modifier.fillMaxSize().padding(top = statusInset, bottom = bottomPadding)) {
                 SettingsCategoryHeader(page) { openCategory = null }
+                if (page.key != aboutSection.key && !shortLandscape) {
+                    SettingsCategoryStrip(categories, page.key) { openCategory = it }
+                }
                 LazyColumn(
                     state = pageState,
                     modifier = Modifier
@@ -638,7 +652,8 @@ internal fun SettingsScreen(
                         ) {
                             Text(
                                 "设置",
-                                style = MaterialTheme.typography.displaySmall,
+                                style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleLarge
+                                    else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                                 modifier = Modifier.weight(1f).semantics { heading() },
                             )
                             IconButton(
@@ -678,7 +693,7 @@ internal fun SettingsScreen(
             }
             if (!searching) {
                 item(key = "shortcuts", contentType = "settings-shortcuts") {
-                    SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>())
+                    SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), preferences)
                 }
             }
             // Results respond to each keystroke without waiting for the page entrance animation.
@@ -1106,6 +1121,7 @@ private data class LinkEntry(
     val translateSubtitle: Boolean = true,
     override val keywords: List<String> = emptyList(),
     val allowImeOpen: Boolean = true,
+    val illustration: SettingsIllustration? = null,
     val onClick: () -> Unit,
 ) : SettingEntry
 
@@ -1211,82 +1227,10 @@ internal fun SettingsSearchRow(
     // Top-align the field even when a translated result wraps onto several lines.
     Row(Modifier.fillMaxWidth()) {
         Box(Modifier.weight(0.46f).padding(top = if (inlineResult != null) 4.dp else 0.dp)) {
-            SettingsSearchField(query, onQueryChange, onSearch)
+            LibrarySearchField("搜索设置", "settings-search", query, onQueryChange, onSearch)
         }
         if (inlineResult != null) Box(Modifier.weight(0.54f)) { inlineResult() }
     }
-}
-
-/** A filled search field; matches narrow every group as you type. */
-@Composable
-private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val language = LocalWeaveLanguage.current
-    val placeholder = resolveAppOwnedCopy(
-        "搜索设置",
-        language,
-        staged = LocalStagedWeaveLocale.current,
-        released = LocalReleasedAppCopy.current,
-    )
-    var focused by remember { mutableStateOf(false) }
-    val graphite = isGraphite()
-    val container by androidx.compose.animation.animateColorAsState(
-        if (focused) scheme.surface else if (graphite) Graphite.raised else scheme.surfaceVariant,
-        WeaveMotion.quick(),
-        label = "settings-search",
-    )
-    val edge by androidx.compose.animation.animateColorAsState(
-        if (focused) scheme.primary.copy(alpha = if (graphite) 0.30f else 0.42f) else Color.Transparent,
-        WeaveMotion.quick(),
-        label = "settings-search-edge",
-    )
-    androidx.compose.foundation.text.BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
-        modifier = Modifier
-            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .semantics { contentDescription = placeholder }
-            .testTag("settings-search"),
-        decorationBox = { inner ->
-            Row(
-                modifier = Modifier
-                    .height(WeaveUiTokens.minTouchTarget)
-                    .clip(CircleShape)
-                    .background(container)
-                    // Graphite keeps a lit top edge on the pill so it reads as glass, not a hole.
-                    .then(if (graphite) Modifier.border(0.5.dp, graphiteRim(top = 0.12f, bottom = 0.03f), CircleShape) else Modifier)
-                    .border(1.dp, edge, CircleShape)
-                    .padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(placeholder, color = scheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1, translate = false)
-                    }
-                    inner()
-                }
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(WeaveUiTokens.minTouchTarget)) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = localizedContentDescription("清除搜索"),
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        },
-    )
 }
 
 /**
@@ -1441,37 +1385,98 @@ private fun SettingsCategoryHeader(section: SettingsSection, onBack: () -> Unit)
     }
 }
 
-/** Compact direct links on the hub; search and the connection page still expose every entry. */
+/** Sibling navigation replaces the category in place. Back always returns to the same hub position. */
 @Composable
-private fun SettingsShortcuts(entries: List<LinkEntry>) {
+private fun SettingsCategoryStrip(categories: List<SettingsSection>, current: String, onOpen: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val scroll = rememberScrollState()
     val density = LocalDensity.current
+    val step = WeaveUiTokens.minTouchTarget
+    val rim = weaveRimBrush()
+    val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
+        Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
+            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
+    LaunchedEffect(current, scroll.maxValue) {
+        val index = categories.indexOfFirst { it.key == current }
+        val middle = with(density) { step.toPx() * (index + 0.5f) }
+        scroll.scrollTo((middle - scroll.viewportSize / 2f).toInt().coerceIn(0, scroll.maxValue))
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
+            .then(track)
+            .horizontalScroll(scroll).selectableGroup(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        categories.forEach { category ->
+            val active = current == category.key
+            val icon = category.icon ?: return@forEach
+            val interaction = remember { MutableInteractionSource() }
+            val disc = if (active) Modifier.shadow(1.5.dp, CircleShape)
+                .background(scheme.surface, CircleShape).border(0.75.dp, rim, CircleShape) else Modifier
+            Box(
+                Modifier.size(step).pressScale(interaction, 0.91f).clip(CircleShape)
+                    .selectable(
+                        selected = active, role = Role.Tab, onClick = { onOpen(category.key) },
+                        interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
+                    )
+                    .testTag("settings-jump-${category.key}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(38.dp).then(disc),
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, localizedContentDescription(category.title),
+                        tint = if (active) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences) {
+    val density = LocalDensity.current
+    val scheme = MaterialTheme.colorScheme
+    val tileShape = RoundedCornerShape(21.dp)
     val graphite = isGraphite()
     val raisedTone = Graphite.raised
-    val tileShape = RoundedCornerShape(12.dp)
-    val tileColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val rim = weaveRimBrush()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-        val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.25f) 2 else 1
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val columns = if (maxWidth >= 330.dp && density.fontScale <= 1.16f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             entries.chunked(columns).forEach { group ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     group.forEach { entry ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 58.dp)
-                                .then(if (graphite) Modifier.graphiteRaised(tileShape, raisedTone) else Modifier.clip(tileShape).background(tileColor))
-                                .clickable(role = Role.Button, onClick = entry.onClick)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        val interaction = remember { MutableInteractionSource() }
+                        val accent = when (entry.illustration) {
+                            SettingsIllustration.STRATEGY -> scheme.secondary
+                            SettingsIllustration.UPDATE -> scheme.tertiary
+                            else -> scheme.primary
+                        }
+                        val fill = remember(scheme, accent) {
+                            Brush.linearGradient(
+                                0f to scheme.surface,
+                                0.46f to lerp(scheme.surface, accent, 0.025f),
+                                1f to lerp(scheme.surface, accent, 0.115f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .heightIn(min = 76.dp)
+                                .pressScale(interaction, pressedScale = 0.96f)
+                                .then(
+                                    if (graphite) Modifier.graphiteRaised(tileShape, lerp(raisedTone, accent, 0.04f))
+                                    else Modifier.shadow(1.dp, tileShape).clip(tileShape).background(fill).border(0.7.dp, rim, tileShape),
+                                )
+                                .clickable(interaction, androidx.compose.foundation.LocalIndication.current,
+                                    role = Role.Button, onClick = entry.onClick)
+                                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(entry.icon, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(entry.title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(entry.title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                                entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp) }
                             }
-                            entry.subtitle?.let {
-                                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            }
+                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences) }
                         }
                     }
                 }
@@ -1489,7 +1494,7 @@ private fun SettingsCategoryList(categories: List<SettingsSection>, onOpen: (Str
     if (categories.isEmpty()) return
     SettingsGroup {
         categories.forEachIndexed { index, section ->
-            if (index > 0) SettingsRowDivider()
+            if (index > 0) SettingsRowDivider(inset = 42.dp)
             SettingsCategoryRow(section) { onOpen(section.key) }
         }
     }
@@ -1518,12 +1523,41 @@ private fun SettingsCategoryRow(section: SettingsSection, onClick: () -> Unit) {
             )
             .semantics { if (active) stateDescription = activeDescription }
             .testTag("settings-category-${section.key}")
-            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
+            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingRowIcon(icon)
-        Spacer(Modifier.width(SettingsRowIconGap))
+        val scheme = MaterialTheme.colorScheme
+        val accent = when (section.key) {
+            "protection", "routing" -> scheme.secondary
+            "appearance", "help" -> scheme.tertiary
+            else -> scheme.primary
+        }
+        Box(
+            Modifier.size(30.dp).background(accent.copy(alpha = 0.095f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
         Text(section.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        if (active) {
+            Box(
+                Modifier.padding(end = 8.dp).size(14.dp).background(scheme.secondary.copy(alpha = 0.13f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(6.dp).background(scheme.secondary, CircleShape))
+            }
+        }
+        val theme = section.entries.firstOrNull() as? ThemeEntry
+        if (theme != null) {
+            val description = copy(theme.title) + " · " + theme.subtitle
+            Box(Modifier.size(width = 64.dp, height = 48.dp).clip(CircleShape)
+                .testTag("settings-palette-shortcut")
+                .clickable(role = Role.Button, onClick = theme.onOpen)
+                .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+                PaletteSwatch(theme.selected, layered = true)
+            }
+        }
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
@@ -1538,9 +1572,9 @@ private val SettingsRowIconBox = 24.dp
 private val SettingsRowIconGap = 14.dp
 
 @Composable
-private fun SettingsRowDivider() {
+private fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + SettingsRowIconBox + SettingsRowIconGap),
+        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + inset),
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
     )
@@ -1653,13 +1687,17 @@ private fun ToggleSetting(
     forceShowSubtitle: Boolean = false,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     // The whole row is one switch target, so TalkBack announces a single control and the
     // thumb never competes with the row for the same touch.
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .pressScale(interaction, 0.985f)
             .toggleable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
                 value = checked,
                 role = Role.Switch,
                 onValueChange = { value ->
@@ -1826,15 +1864,16 @@ private fun AppearanceOptionRow(
 }
 
 @Composable
-private fun PaletteSwatch(palette: WeavePalette) {
+private fun PaletteSwatch(palette: WeavePalette, layered: Boolean = false) {
     val colors = PaletteSwatchColors.getValue(palette)
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(if (layered) (-4).dp else 3.dp)) {
         colors.forEach { color ->
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(if (layered) 17.dp else 10.dp)
                     .clip(CircleShape)
-                    .background(color),
+                    .background(color)
+                    .border(0.65.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f), CircleShape),
             )
         }
     }

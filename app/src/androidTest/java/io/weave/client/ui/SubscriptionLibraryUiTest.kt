@@ -59,6 +59,8 @@ class SubscriptionLibraryUiTest {
     private var failedOnly = 0
     private val rows = mutableListOf<String>()
     private val opened = mutableListOf<String>()
+    private val nodes = mutableStateOf<List<ProxyNode>?>(null)
+    private val reselectRevision = mutableStateOf(0)
     private var widthDp = 360
     private var fontScale = 1f
     private var density = 1f
@@ -74,6 +76,7 @@ class SubscriptionLibraryUiTest {
                 Box(Modifier.requiredWidth(widthDp.dp).fillMaxHeight().testTag("harness")) {
                     SubscriptionsScreen(subscriptions.value, emptyList(), {}, {}, {}, refresh.value, { bulk++ },
                         { opened += it }, PaddingValues(0.dp), { rows += it }, { failedOnly++ }, now.value,
+                        nodes = nodes.value, reselectRevision = reselectRevision.value,
                         onCancelRefresh = {
                             stopped++
                             refresh.value = refresh.value.copy(running = false, canCancel = false, message = "已停止订阅刷新")
@@ -147,6 +150,43 @@ class SubscriptionLibraryUiTest {
         tag("subscription-count").assertTextContains(en(summary), substring = true)
         expected.forEach { card(it).assertExists() }
         (LIB_IDS - expected.toSet()).forEach { tag("subscription-card-$it").assertDoesNotExist() }
+    }
+
+    @Test fun nodeOrbitLimitsResultsToItsSubscriptionAndNeverOpensTheEditorOrRefreshes() {
+        nodes.value = listOf(
+            ProxyNode("1", "Tokyo 01", "", "a", "socks5", null),
+            ProxyNode("2", "Paris", "", "a", "ss", null),
+            ProxyNode("3", "Tokyo 02", "", "a", "socks5", null),
+            ProxyNode("4", "Other provider", "", "b", "socks5", null),
+        )
+        start()
+        scrollTo("subscription-card-a")
+        tag("subscription-nodes-a").performClick()
+        tag("node-preview-count").assertTextContains(en("3 个节点"))
+        compose.onNodeWithText("Other provider").assertDoesNotExist()
+        tag("node-preview-search").performTextInput("socks5")
+        tag("node-preview-count").assertTextContains(en("2 个节点"))
+        compose.onNodeWithText("Paris").assertDoesNotExist()
+        compose.runOnIdle { nodes.value = nodes.value!!.drop(1) }
+        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        compose.onNodeWithText("Tokyo 02").assertIsDisplayed()
+        compose.runOnIdle { subscriptions.value = LIBRARY.drop(1) }
+        tag("node-preview-list").assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(opened.isEmpty() && rows.isEmpty())
+            assertEquals(0, bulk)
+        }
+    }
+
+    @Test fun reselectingTheLibraryRevealsEverySourceWithoutOpeningACard() {
+        start()
+        find("subscription-filter-LOCAL").performClick()
+        find("subscription-search").performTextInput("alpha")
+        assertShown("c")
+        compose.runOnIdle { reselectRevision.value++ }
+        tag("subscription-count").assertIsDisplayed()
+        assertShown(*LIB_IDS.toTypedArray())
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
     }
 
     @Test fun searchAndSourceFilterCombineAndKeepOriginalOrder() {
@@ -261,6 +301,14 @@ class SubscriptionLibraryUiTest {
         inCard("subscription-expiry", "a").assertTextContains(en("到期"), substring = true)
         assertTrue(textOf("subscription-usage-a").contains("/"))
         inCard("subscription-expiry", "b").assertDoesNotExist()
+    }
+
+    @Test fun expiryDoesNotTurnPartialUsageIntoAnExhaustedQuota() {
+        subscriptions.value = listOf(libSub("old", "Expired", true, SubscriptionQuota(25, 100, LIB_NOW - LIB_DAY)))
+        start()
+        scrollTo("subscription-card-old")
+        val usage = tag("subscription-quota-old").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0.25f, usage.current, 0.001f)
     }
 
     @Test fun quotaTextAndAccessibilityFollowChangedBytes() {

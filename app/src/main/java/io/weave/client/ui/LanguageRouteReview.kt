@@ -48,6 +48,7 @@ MATCH 须为最后一条规则|MATCH 須為最後一條規則|MATCH must be the 
 仅参考探测延迟；服务可用性、UDP 和带宽未验证。|僅參考探測延遲；服務可用性、UDP 和頻寬未驗證。|Based on probe latency only. Service access, UDP and bandwidth are unverified.|プローブ遅延のみ。サービス接続・UDP・帯域は未確認。|Latence des sondes uniquement. Accès au service, UDP et débit non vérifiés.|Nur Prüflatenz. Dienstzugang, UDP und Bandbreite ungeprüft.|Solo latencia de sondeo. Acceso al servicio, UDP y ancho de banda sin verificar.|측정 지연만 반영합니다. 서비스, UDP, 대역폭은 미확인입니다.|زمن الفحص فقط. الوصول للخدمة وUDP وعرض النطاق غير مؤكدة.|केवल जाँच विलंब। सेवा, UDP और बैंडविड्थ सत्यापित नहीं हैं।|Только задержка проб. Сервис, UDP и пропускная способность не проверены.
 游戏|遊戲|Gaming|ゲーム|Jeu|Spiele|Juegos|게임|ألعاب|गेम|Игры
 视频|影片|Video|動画|Vidéo|Video|Vídeo|동영상|فيديو|वीडियो|Видео
+本次总流量|本次總流量|Session total|今回の通信量|Total de la session|Sitzungsvolumen|Total de la sesión|세션 총사용량|إجمالي الجلسة|सत्र का कुल डेटा|Всего за сеанс
 下载|下載|Download|ダウンロード|Téléchargement|Download|Descargas|다운로드|تنزيل|डाउनलोड|Загрузка
 远程开发|遠端開發|Remote development|リモート開発|Développement distant|Remote-Entwicklung|Desarrollo remoto|원격 개발|تطوير عن بعد|दूरस्थ विकास|Удалённая разработка
     """.trimIndent().lineSequence().map { it.split('|') }.associateBy { it.first() }

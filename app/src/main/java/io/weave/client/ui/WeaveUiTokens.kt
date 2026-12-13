@@ -28,7 +28,7 @@ internal object WeaveUiTokens {
     // animated shaders or moving light sources are added to the scrolling list.
     val panelElevation: Dp = 1.5.dp
     val heroElevation: Dp = 4.dp
-    val navigationElevation: Dp = 8.dp
+    val navigationElevation: Dp = 3.dp
     val panelBorderWidth: Dp = 0.5.dp
 
     /** Material minimum for anything a finger can hit, including rows with a nested switch. */

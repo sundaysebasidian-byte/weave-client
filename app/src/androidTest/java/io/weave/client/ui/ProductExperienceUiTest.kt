@@ -146,6 +146,34 @@ class ProductExperienceUiTest {
         }
     }
 
+    @Test fun protectionIndicatorIdentifiesOnlyTheEnabledControls() {
+        val preferences = mutableStateOf(NetworkPreferences(reconnectAfterBoot = true, blockUdpStun = false))
+        compose.setContent { settings(preferences = preferences.value) }
+        val protection = scrollSettings("安全保护")
+        protection.assert(hasStateDescription(label("重启解锁后尝试重连")))
+        compose.runOnIdle {
+            preferences.value = preferences.value.copy(reconnectAfterBoot = false, blockUdpStun = true)
+        }
+        protection.assert(hasStateDescription(label("阻止 UDP STUN")))
+        compose.runOnIdle { preferences.value = preferences.value.copy(blockUdpStun = false) }
+        protection.assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsProperties.StateDescription))
+    }
+
+    @Test fun switchingSiblingCategoriesKeepsOneLevelOfBackAndPaletteIsDirectlyReachable() {
+        compose.setContent { settings() }
+        scrollSettings("连接进阶").performClick()
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
+        compose.onNodeWithTag("settings-jump-diagnostics").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-diagnostics").assertIsSelected()
+        scrollSettings("内核日志").assertIsDisplayed()
+        compose.onNodeWithTag("settings-category-back").performClick()
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-palette-shortcut"))
+        compose.onNodeWithTag("settings-palette-shortcut").assertIsDisplayed().performClick()
+        compose.onNodeWithText(label("深色模式")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label("取消")).performClick()
+        compose.onNodeWithTag("settings-category-back").assertDoesNotExist()
+    }
+
     @Test fun advancedSettingsStayReachableAndExpandedAfterStateRestore() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { settings() }
@@ -215,11 +243,12 @@ class ProductExperienceUiTest {
     private fun settings(
         probeState: DnsProbeState = DnsProbeState(),
         onProbe: () -> Unit = {},
+        preferences: NetworkPreferences = NetworkPreferences(),
         onCancel: () -> Unit = {},
     ) {
         CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
             WeaveTheme {
-                SettingsScreen(NetworkPreferences(), WeaveLanguage.ENGLISH, probeState, PaddingValues(0.dp),
+                SettingsScreen(preferences, WeaveLanguage.ENGLISH, probeState, PaddingValues(0.dp),
                     onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                     onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                     onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = onProbe, onIpv6ModeSelected = {},

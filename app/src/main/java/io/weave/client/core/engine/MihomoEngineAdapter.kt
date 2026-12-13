@@ -10,6 +10,7 @@ import io.weave.client.core.vpn.RuntimeFailure
 import io.weave.client.core.vpn.RuntimeFailureException
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.SessionTraffic
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -35,7 +36,16 @@ data class EngineRuntimeSnapshot(
     val uploadBytesPerSecond: Long,
     val downloadBytesPerSecond: Long,
     val attributedAppConnections: Long,
+    val sessionTraffic: SessionTraffic? = null,
 )
+
+/** The core resets both cumulative counters on teardown. Never integrate the sampled rates. */
+internal fun sessionTraffic(counters: LongArray): SessionTraffic? {
+    if (counters.size < 2) return null
+    val (upload, download) = counters
+    if (upload < 0 || download < 0) return null
+    return SessionTraffic(upload, download)
+}
 
 @Immutable
 data class NodeHealthSnapshot(
@@ -402,7 +412,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         )
     }
 
-    fun queryRuntime(): EngineRuntimeSnapshot? = runCatching {
+    fun queryRuntime(includeSessionTotal: Boolean): EngineRuntimeSnapshot? = runCatching {
         val owner = VpnRuntimeState.snapshot.value
         val exit = if (owner.state == ConnectionState.CONNECTED) {
             LIVE_EXIT_CACHE.get(owner.revision, ::readLiveExit)
@@ -411,6 +421,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             readLiveExit()
         } ?: return null
         val traffic = NativeBridge.queryTraffic(total = false)
+        val cumulative = if (includeSessionTotal) sessionTraffic(NativeBridge.queryTraffic(total = true)) else null
         val current = VpnRuntimeState.snapshot.value
         if (owner.state == ConnectionState.CONNECTED &&
             (current.state != ConnectionState.CONNECTED || current.revision != owner.revision)
@@ -422,6 +433,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             uploadBytesPerSecond = traffic.getOrElse(0) { 0L },
             downloadBytesPerSecond = traffic.getOrElse(1) { 0L },
             attributedAppConnections = ATTRIBUTION_MATCHES.get(),
+            sessionTraffic = cumulative,
         )
     }.getOrNull()
 

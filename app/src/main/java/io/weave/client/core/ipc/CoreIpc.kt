@@ -8,6 +8,7 @@ import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.SessionTraffic
 
 /**
  * Message contract between the UI process and [CoreControlService] in `:vpn`.
@@ -97,10 +98,16 @@ internal object CoreIpc {
         putLong("up", value.uploadBytesPerSecond)
         putLong("down", value.downloadBytesPerSecond)
         putLong("attributed", value.attributedAppConnections)
+        value.sessionTraffic?.let {
+            putLong("sessionUp", it.uploadedBytes)
+            putLong("sessionDown", it.downloadedBytes)
+        }
     }
 
     fun decodeRuntime(bundle: Bundle): EngineRuntimeSnapshot? {
         if (!bundle.getBoolean(KEY_PRESENT)) return null
+        val up = bundle.getLong("sessionUp", -1L)
+        val down = bundle.getLong("sessionDown", -1L)
         return EngineRuntimeSnapshot(
             nodeName = bundle.getString("node").orEmpty(),
             protocol = bundle.getString("protocol").orEmpty(),
@@ -108,6 +115,7 @@ internal object CoreIpc {
             uploadBytesPerSecond = bundle.getLong("up"),
             downloadBytesPerSecond = bundle.getLong("down"),
             attributedAppConnections = bundle.getLong("attributed"),
+            sessionTraffic = if (up >= 0 && down >= 0) SessionTraffic(up, down) else null,
         )
     }
 

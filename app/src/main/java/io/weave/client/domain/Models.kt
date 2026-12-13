@@ -341,6 +341,18 @@ enum class NetworkPathStatus(val label: String) {
     WAITING_NETWORK("等待网络"), RECOVERING("正在恢复"), VERIFIED("出口已验证"),
 }
 
+/** Cumulative engine counters for this tunnel only. No sampling window or persisted history. */
+@Immutable
+data class SessionTraffic(val uploadedBytes: Long, val downloadedBytes: Long) {
+    init { require(uploadedBytes >= 0 && downloadedBytes >= 0) }
+
+    val totalBytes: Long get() = uploadedBytes + downloadedBytes.coerceAtMost(Long.MAX_VALUE - uploadedBytes)
+    val downloadShare: Float? get() {
+        val total = downloadedBytes.toDouble() + uploadedBytes
+        return if (total > 0) (downloadedBytes / total).toFloat() else null
+    }
+}
+
 @Immutable
 data class DashboardState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
@@ -355,4 +367,5 @@ data class DashboardState(
     val networkPathStatus: NetworkPathStatus = NetworkPathStatus.INACTIVE,
     val hasUsableSubscription: Boolean? = null,
     val connectionFailure: String? = null,
+    val sessionTraffic: SessionTraffic? = null,
 )

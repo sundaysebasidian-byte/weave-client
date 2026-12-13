@@ -6,6 +6,7 @@ import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.SessionTraffic
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -83,6 +84,16 @@ class DashboardRefreshPolicyTest {
         assertEquals(state.routingMode, next.routingMode)
         assertEquals(state.statusMessage, next.statusMessage)
         assertTrue(next.coreAvailable)
+    }
+
+    @Test fun `a foreground refresh can advance the session total while rates remain idle`() {
+        val previous = DashboardState().withRuntime(idle.copy(sessionTraffic = SessionTraffic(0, 0)))
+        val resumed = idle.copy(sessionTraffic = SessionTraffic(512, 1_048_064))
+        val next = previous.withRuntime(resumed)
+        assertEquals(1_048_576L, next.sessionTraffic?.totalBytes)
+        assertSame(previous.activeNode, next.activeNode)
+        assertSame(next, next.withRuntime(resumed))
+        assertNull(next.withRuntime(idle).sessionTraffic?.totalBytes)
     }
 
     @Test fun `node changes and probe latency updates remain visible`() {
