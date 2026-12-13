@@ -146,6 +146,19 @@ class ProductExperienceUiTest {
         }
     }
 
+    @Test fun protectionIndicatorIdentifiesOnlyTheEnabledControls() {
+        val preferences = mutableStateOf(NetworkPreferences(reconnectAfterBoot = true, blockUdpStun = false))
+        compose.setContent { settings(preferences = preferences.value) }
+        val protection = scrollSettings("安全保护")
+        protection.assert(hasStateDescription(label("重启解锁后尝试重连")))
+        compose.runOnIdle {
+            preferences.value = preferences.value.copy(reconnectAfterBoot = false, blockUdpStun = true)
+        }
+        protection.assert(hasStateDescription(label("阻止 UDP STUN")))
+        compose.runOnIdle { preferences.value = preferences.value.copy(blockUdpStun = false) }
+        protection.assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsProperties.StateDescription))
+    }
+
     @Test fun switchingSiblingCategoriesKeepsOneLevelOfBackAndPaletteIsDirectlyReachable() {
         compose.setContent { settings() }
         scrollSettings("连接进阶").performClick()
@@ -230,11 +243,12 @@ class ProductExperienceUiTest {
     private fun settings(
         probeState: DnsProbeState = DnsProbeState(),
         onProbe: () -> Unit = {},
+        preferences: NetworkPreferences = NetworkPreferences(),
         onCancel: () -> Unit = {},
     ) {
         CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
             WeaveTheme {
-                SettingsScreen(NetworkPreferences(), WeaveLanguage.ENGLISH, probeState, PaddingValues(0.dp),
+                SettingsScreen(preferences, WeaveLanguage.ENGLISH, probeState, PaddingValues(0.dp),
                     onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                     onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                     onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = onProbe, onIpv6ModeSelected = {},
