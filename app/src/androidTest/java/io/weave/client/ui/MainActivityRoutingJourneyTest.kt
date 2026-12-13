@@ -176,10 +176,10 @@ class MainActivityRoutingJourneyTest {
             )
             val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_CHOOSE_EXIT)
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-                val provider = compose.onNodeWithText(another.name)
+                val provider = compose.onNode(hasText(another.name) and hasAnyAncestor(isDialog()))
                 val node = compose.onNode(hasText("QA node") and hasAnyAncestor(isDialog()))
                 compose.waitUntil(30_000) { runCatching { node.assertIsDisplayed() }.isSuccess }
-                compose.onNodeWithText(original.name).assertIsDisplayed()
+                compose.onNode(hasText(original.name) and hasAnyAncestor(isDialog())).assertIsDisplayed()
                 node.assertIsDisplayed()
                 if (useSystemBack) {
                     val automation = instrumentation.uiAutomation
