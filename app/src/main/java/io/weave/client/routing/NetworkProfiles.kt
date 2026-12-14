@@ -1,0 +1,138 @@
+package io.weave.client.routing
+
+import io.weave.client.core.engine.AutomaticGroupConfig
+import io.weave.client.domain.AutomaticStrategy
+import io.weave.client.domain.DnsProfile
+import io.weave.client.domain.NetworkPreferences
+import io.weave.client.domain.StrategyScope
+import io.weave.client.subscription.SubscriptionUrlPolicy
+import java.util.UUID
+
+enum class LinkClass { ANY, WIFI, CELLULAR, TRUSTED, METERED, OTHER }
+
+data class NetworkScene(
+    val strategy: AutomaticStrategy,
+    val dns: DnsProfile?,
+    val scope: StrategyScope,
+    val domesticDirect: Boolean,
+    val intervalSeconds: Int,
+) {
+    init {
+        require(dns != DnsProfile.CUSTOM)
+        require(intervalSeconds in listOf(0, 60, 180, 300, 900))
+    }
+
+    fun apply(base: NetworkPreferences) = base.copy(
+        automaticStrategy = strategy,
+        dnsProfile = dns ?: base.dnsProfile,
+        strategyScope = scope,
+        domesticDirect = domesticDirect,
+    )
+}
+
+enum class DestinationAction { DEFAULT, REJECT, DIRECT, GROUP }
+
+data class AppDomainRule(
+    val app: String, val domain: String, val action: DestinationAction,
+    val link: LinkClass = LinkClass.ANY, val group: String? = null, val until: Long = 0,
+) {
+    init {
+        require(app.length <= 255 && packagePattern.matches(app))
+        require(domain.isEmpty() || domain == normalizedSuffix(domain))
+        require((action == DestinationAction.GROUP) == (group != null))
+        if (group != null) require(UUID.fromString(group).toString() == group)
+        require(until >= 0)
+    }
+
+    fun compile(uid: Int, available: Set<String>): String {
+        require(uid > 0)
+        val target = when (action) {
+            DestinationAction.GROUP -> if (group in available) "group.$group" else "REJECT"
+            else -> action.name
+        }
+        return if (domain.isEmpty()) "UID,$uid,$target"
+        else "AND,((UID,$uid),(DOMAIN-SUFFIX,$domain)),$target"
+    }
+
+    companion object { private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z0-9_]+)*") }
+}
+
+internal fun normalizedSuffix(input: String): String {
+    val suffix = input.trim().lowercase().removePrefix("+.").removePrefix(".").removeSuffix(".")
+    LocalRouteRuleValidator.validate(LocalRuleType.DOMAIN_SUFFIX, suffix)
+    require(suffix.first() != '.' && !suffix.all { it.isDigit() || it == '.' })
+    return suffix
+}
+
+data class DnsOverride(val domain: String, val resolver: DnsProfile?, val realAddress: Boolean) {
+    init {
+        require(domain == normalizedSuffix(domain))
+        require(resolver != DnsProfile.CUSTOM && (resolver != null || realAddress))
+    }
+}
+
+data class NetworkProfiles(
+    val scenes: Map<LinkClass, NetworkScene> = emptyMap(),
+    val appRules: List<AppDomainRule> = emptyList(),
+    val dns: List<DnsOverride> = emptyList(),
+    val healthUrl: String = "",
+    val tolerance: Int = 80,
+    val quietHours: Boolean = false,
+    val sampleMiB: Int = 1,
+    val quietStart: Int = 23,
+    val quietEnd: Int = 7,
+) {
+    init {
+        require(quietStart in 0..23 && quietEnd in 0..23 && quietStart != quietEnd)
+        require(scenes.keys.none { it == LinkClass.ANY || it == LinkClass.OTHER })
+        require(appRules.size <= 256 && appRules.distinctBy { Triple(it.app, it.domain, it.link) }.size == appRules.size)
+        require(dns.size <= 64 && dns.distinctBy { it.domain }.size == dns.size)
+        require(tolerance in 0..1000 && sampleMiB in listOf(0, 1, 2, 4))
+        if (healthUrl.isNotEmpty()) {
+            require(healthUrl.length <= 256 && healthUrl.matches(Regex("https://[a-zA-Z0-9.-]+/[a-zA-Z0-9/_~.-]*")))
+            val uri = SubscriptionUrlPolicy().validate(healthUrl)
+            require('.' in uri.host && uri.host.last().isLetter())
+        }
+    }
+
+    fun nextBoundary(now: java.time.ZonedDateTime): Long? {
+        if (!quietHours) return null
+        return listOf(quietStart, quietEnd).minOf { hour ->
+            fun at(day: java.time.LocalDate) = day.atTime(hour, 0).atZone(now.zone)
+            val today = at(now.toLocalDate())
+            val next = if (today.isAfter(now)) today else at(now.toLocalDate().plusDays(1))
+            next.toInstant().toEpochMilli()
+        }
+    }
+
+    fun resolve(link: LinkClass, now: Long, hour: Int): ActiveNetworkProfile {
+        val inheritsWifi = link == LinkClass.TRUSTED || link == LinkClass.METERED
+        val selected = scenes[link] ?: if (inheritsWifi) scenes[LinkClass.WIFI] else null
+        val rules = appRules.filter {
+            (it.until == 0L || it.until > now) &&
+                (it.link == link || it.link == LinkClass.ANY || inheritsWifi && it.link == LinkClass.WIFI)
+        }.sortedWith(
+            compareByDescending<AppDomainRule> { it.domain.length }
+                .thenByDescending { it.link == link }
+                .thenBy { it.link == LinkClass.ANY },
+        ).distinctBy { it.app to it.domain }
+        val inQuietPeriod = if (quietStart < quietEnd) hour in quietStart until quietEnd
+            else hour >= quietStart || hour < quietEnd
+        val interval = if (quietHours && inQuietPeriod) 900 else selected?.intervalSeconds ?: 0
+        return ActiveNetworkProfile(selected, rules, dns, healthUrl, tolerance, interval)
+    }
+}
+
+data class ActiveNetworkProfile(
+    val scene: NetworkScene? = null,
+    val rules: List<AppDomainRule> = emptyList(),
+    val dns: List<DnsOverride> = emptyList(),
+    val url: String = "",
+    val tolerance: Int = 80,
+    val interval: Int = 0,
+) {
+    fun tune(base: AutomaticGroupConfig) = base.copy(
+        intervalSeconds = interval.takeIf { it > 0 } ?: base.intervalSeconds,
+        tolerance = base.tolerance?.let { tolerance },
+    )
+}

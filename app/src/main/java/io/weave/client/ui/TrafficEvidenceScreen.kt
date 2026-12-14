@@ -119,6 +119,9 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
+            if (axis == null && totals.isNotEmpty() && viewDays > 1 && enabled > 1) {
+                item("calendar") { TrafficCalendar(totals, prepared.routes) }
+            }
             if (totals.isNotEmpty()) item("copy") {
                 val notice = LocalDialogNotice.current
                 TextButton(onClick = {
@@ -137,7 +140,7 @@ import kotlinx.coroutines.withContext
     }
 }
 
-@Composable private fun TrafficEvidenceRow(day: Long, label: String?, value: TrafficCount) {
+@Composable internal fun TrafficEvidenceRow(day: Long, label: String?, value: TrafficCount) {
     val title = if (label == null) LocalDate.ofEpochDay(day).toString() else "${LocalDate.ofEpochDay(day)} · $label"
     Column(Modifier.semantics(mergeDescendants = true) {}) {
         Text(title, style = MaterialTheme.typography.labelMedium, translate = false)

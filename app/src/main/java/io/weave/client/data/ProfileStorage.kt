@@ -64,12 +64,13 @@ internal object ProfileStorage {
         ProfileStorage.access(context) { Journal(context).epoch() }
 
     /** Preparation/network work happens before this call; a changed profile requires a new preview. */
-    fun <T> restore(context: Context, expected: String, block: () -> T): T = access(context) {
+    fun <T> restore(context: Context, expected: String, afterEpoch: () -> Unit = {}, block: () -> T): T = access(context) {
         val journal = Journal(context)
         check(journal.fingerprint() == expected) { "本机配置已变化，请重新预览备份" }
         transaction(journal, JournalScope.PROFILE) {
             val result = block()
             journal.advanceEpoch()
+            afterEpoch()
             result
         }
     }
@@ -84,8 +85,8 @@ internal object ProfileStorage {
     fun <T> editGroupProfile(context: Context, expectedEpoch: String, block: () -> T): T =
         withCurrentEpoch(context, expectedEpoch) { transaction(Journal(context), JournalScope.GROUPS_AND_ROUTES, block) }
 
-    /** Removing a subscription also changes its payload/index and default target. */
-    fun <T> pruneSubscriptionProfile(context: Context, expectedEpoch: String, block: () -> T): T =
+    /** A multi-store operation needs a single rollback point for all profile files. */
+    fun <T> editProfile(context: Context, expectedEpoch: String, block: () -> T): T =
         withCurrentEpoch(context, expectedEpoch) { transaction(Journal(context), JournalScope.PROFILE, block) }
 
     private enum class JournalScope { PROFILE, GROUPS_AND_ROUTES }

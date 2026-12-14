@@ -563,13 +563,16 @@ private fun ConnectionsOverview(
     val direct = weaveToneColor(WeaveStatusTone.POSITIVE)
     val reject = weaveToneColor(WeaveStatusTone.CRITICAL)
     val unknown = MaterialTheme.colorScheme.outline
-    val shares = remember(connections, direct, reject, unknown) {
+    val proxy = MaterialTheme.colorScheme.tertiary
+    val proxyLabel = stringResource(R.string.net_proxy)
+    val shares = remember(connections, direct, reject, unknown, proxy, proxyLabel) {
         connectionRouteCounts(connections).map { (kind, count) ->
             WeaveShare(
-                label = kind.label,
+                label = if (kind == ConnectionRouteKind.PROXY) proxyLabel else kind.label,
                 value = count.toLong(),
                 valueText = count.toString(),
                 color = when (kind) {
+                    ConnectionRouteKind.PROXY -> proxy
                     ConnectionRouteKind.DIRECT -> direct
                     ConnectionRouteKind.REJECT -> reject
                     ConnectionRouteKind.UNKNOWN -> unknown

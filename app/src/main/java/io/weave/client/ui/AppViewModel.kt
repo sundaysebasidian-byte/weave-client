@@ -1,6 +1,14 @@
 package io.weave.client.ui
 
 import android.app.Application
+import io.weave.client.R
+import io.weave.client.routing.ClashOverlayStore
+import io.weave.client.routing.ClashRouteOverlay
+import io.weave.client.transfer.DavAction
+import io.weave.client.transfer.DavConflict
+import io.weave.client.transfer.DavFolder
+import io.weave.client.transfer.WeaveBackup
+import io.weave.client.transfer.WebDavSnapshots
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -81,6 +89,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineStart
+import io.weave.client.core.quality.AndroidProbeHistory
+import io.weave.client.core.quality.ThroughputSamples
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -123,6 +133,7 @@ data class RuleSetState(
 data class BackupState(
     val running: Boolean = false,
     val preview: io.weave.client.transfer.BackupPreview? = null,
+    val versions: List<String>? = null,
     val error: String? = null,
     val message: String? = null,
 )
@@ -1044,18 +1055,20 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
+    fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
+        addAppRoutes(epoch, listOf(app), target, onComplete)
+
+    internal fun addAppRoutes(epoch: String, apps: List<InstalledApp>, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
-            if (profile.routes.any { it.packageName == app.packageName } ||
+            val packages = apps.mapTo(hashSetOf()) { it.packageName }
+            if (apps.size !in 1..128 || packages.size != apps.size ||
+                profile.routes.any { it.packageName in packages } ||
                 !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             ) throw StaleProfileEditor()
-            profile.routes + AppRoute(
-                packageName = app.packageName,
-                appName = app.label,
-                monogram = app.monogram,
-                target = target,
-                tint = app.tint,
-            )
+            profile.routes + apps.map { app ->
+                AppRoute(packageName = app.packageName, appName = app.label, monogram = app.monogram,
+                    target = target, tint = app.tint)
+            }
         }
     }
 
@@ -1070,13 +1083,14 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    internal suspend fun readManualSocks(id: String) = subscriptionRepository.loadManualSocks(id)
+    internal suspend fun readManualNode(id: String, copyNode: String?) =
+        if (copyNode == null) subscriptionRepository.loadManualSocks(id) else subscriptionRepository.copyNode(id, copyNode)
 
-    internal suspend fun saveManualSocks(id: String?, expected: io.weave.client.subscription.SubscriptionRepository.ManualEditor?,
-        draft: io.weave.client.subscription.ManualSocksNode) {
+    internal suspend fun saveManualNode(id: String?, copying: Boolean, expected: io.weave.client.subscription.SubscriptionRepository.ManualEditor?,
+        draft: io.weave.client.subscription.ManualNodeDraft) {
         startupJob.join()
         profileOwner.withLock {
-            val saved = if (id == null) subscriptionRepository.createManualSocks(draft)
+            val saved = if (id == null || copying) subscriptionRepository.createManualSocks(draft, id, expected)
                 else subscriptionRepository.editManualSocks(id, checkNotNull(expected), draft)
             // The node is persisted. A UI refresh failure must not invite an unsafe duplicate retry.
             probeSafely { withContext(Dispatchers.IO) { groupProfile.read() } }.onSuccess(::publishGroupProfile)
@@ -1313,6 +1327,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         val measuredCatalog = mutableNodes.value
         subscriptionHealthJob = viewModelScope.launch {
             val archive = io.weave.client.core.quality.AndroidProbeHistory.archive(getApplication())
+            val link = io.weave.client.core.quality.AndroidProbeHistory.transport(getApplication())
             val consent = withContext(Dispatchers.IO) {
                 try { archive.consent() } catch (_: java.io.IOException) { null }
             }
@@ -1331,7 +1346,9 @@ class AppViewModel internal constructor(application: Application, initialProfile
                     try {
                         val day = io.weave.client.core.quality.AndroidProbeHistory.day(checkedAt)
                         archive.record(consent.token, day, io.weave.client.core.quality.AndroidProbeHistory.today(),
-                            checkedAt, subscriptionId, nodes, measuredCatalog)
+                            checkedAt, subscriptionId, nodes, measuredCatalog,
+                            if (link == io.weave.client.core.quality.AndroidProbeHistory.transport(getApplication())) link
+                            else io.weave.client.core.quality.ProbeTransport.ALL)
                     } catch (_: java.io.IOException) {
                         // A history write must not discard the live result.
                     }
@@ -1652,6 +1669,14 @@ class AppViewModel internal constructor(application: Application, initialProfile
         mutableLanTransferState.update { it.copy(error = null, message = null) }
     }
 
+    internal suspend fun refreshQuota(id: String) {
+        val before = mutableSubscriptions.value.firstOrNull { it.id == id } ?: return
+        val fresh = subscriptionRepository.refreshQuota(id)
+        mutableSubscriptions.update { items ->
+            items.map { if (it.id == id && it == before) it.copy(quota = fresh.quota) else it }
+        }
+    }
+
     fun refreshAllRemoteSubscriptions() = refreshRemoteSubscriptions(requestedIds = null)
 
     fun refreshRemoteSubscription(subscriptionId: String) {
@@ -1943,8 +1968,40 @@ class AppViewModel internal constructor(application: Application, initialProfile
         mutableDownloadState.update { it.copy(running = true, error = null) }
         val generation = privacyGeneration
         downloadProbeJob = viewModelScope.launch {
-            probeSafely { io.weave.client.core.diagnostics.DownloadProbe(network).run() }
-                .onSuccess {
+            probeSafely {
+                val limit = withContext(Dispatchers.IO) {
+                    io.weave.client.data.NetworkProfileStore(getApplication()).read().profiles.sampleMiB
+                }
+                check(limit in 1..4)
+                val probe = io.weave.client.core.diagnostics.DownloadProbe(network)
+                val core = io.weave.client.core.diagnostics.CoreApi(getApplication())
+                val results = mutableListOf<io.weave.client.core.diagnostics.DownloadMeasurement>()
+                repeat(limit) {
+                    check(generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(revision))
+                    val transport = AndroidProbeHistory.transport(getApplication())
+                    val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    val path = async(Dispatchers.IO) {
+                        ready.await()
+                        probeSafely {
+                            ThroughputSamples.identify(core.connections().connections, android.os.Process.myUid(), mutableNodes.value)
+                        }.getOrNull()
+                    }
+                    try {
+                        val measured = probe.run { ready.complete(Unit) }
+                        val node = path.await()
+                        check(generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(revision))
+                        if (node != null && transport == AndroidProbeHistory.transport(getApplication())) {
+                            ThroughputSamples.record(node, transport, measured)
+                        }
+                        results.add(measured)
+                    } finally { path.cancel() }
+                }
+                results.last().copy(
+                    bytes = results.sumOf { it.bytes },
+                    elapsedNanos = results.sumOf { it.elapsedNanos },
+                    headersNanos = results.sumOf { it.headersNanos },
+                )
+            }.onSuccess {
                     if (generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(revision))
                         mutableDownloadState.value = DownloadProbeState(measurement = it)
                 }
@@ -2233,7 +2290,72 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    fun confirmRestore() {
+    private val overlays by lazy { ClashOverlayStore(getApplication(), subscriptionRepository) }
+
+    internal suspend fun reviewOverlay(source: String): ClashOverlayStore.Review =
+        withContext(Dispatchers.IO) { overlays.preview(source) }
+
+    internal suspend fun applyOverlay(plan: ClashOverlayStore.Review, selection: ClashRouteOverlay.Selection) =
+        editOverlay { overlays.apply(plan, selection) }
+
+    internal suspend fun undoOverlay(undo: ClashOverlayStore.Undo) = editOverlay { overlays.undo(undo) }
+
+    private suspend fun <T> editOverlay(write: () -> T): T = profileOwner.withLock {
+        val applied = withContext(Dispatchers.IO) { write() }
+        LocalDataEvents.restored()
+        probeSafely { withContext(Dispatchers.IO) { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+        applied
+    }
+
+    private val dav by lazy {
+        WebDavSnapshots(io.weave.client.subscription.SubscriptionDNSResolver.forContext(getApplication())::resolve)
+    }
+
+    internal fun exchangeBackup(folder: DavFolder?, action: DavAction, version: String?, password: CharArray) {
+        if (mutableBackupState.value.running) {
+            password.fill('\u0000')
+            return
+        }
+        val generation = ++backupGeneration
+        pendingRestore = null
+        mutableBackupState.value = BackupState(running = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            var preview: WeaveBackup.RestorePlan? = null
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    when (action) {
+                        DavAction.LIST -> BackupState(versions = dav.list(requireNotNull(folder)))
+                        DavAction.UPLOAD -> {
+                            val saved = dav.upload(requireNotNull(folder), backup.export(password))
+                            BackupState(message = app.getString(R.string.dav_done, saved))
+                        }
+                        DavAction.READ, DavAction.CACHED -> {
+                            val name = requireNotNull(version)
+                            val data = if (action == DavAction.CACHED) {
+                                io.weave.client.transfer.DavSync(app).incoming(name)
+                            } else dav.download(requireNotNull(folder), name)
+                            val plan = backup.prepareRestore(io.weave.client.transfer.BackupCodec.decrypt(data, password))
+                            preview = plan
+                            BackupState(preview = plan.preview)
+                        }
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: DavConflict) {
+                BackupState(error = app.getString(R.string.dav_conflict))
+            } catch (_: Exception) {
+                BackupState(error = app.getString(R.string.dav_error))
+            } finally { password.fill('\u0000') }
+            if (generation == backupGeneration) {
+                pendingRestore = preview
+                mutableBackupState.value = result
+            }
+        }
+    }
+
+    internal fun confirmRestore(scope: WeaveBackup.Scope = WeaveBackup.Scope.ALL) {
         if (mutableBackupState.value.running) return
         val entries = pendingRestore ?: return
         pendingRestore = null
@@ -2241,7 +2363,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         mutableBackupState.update { it.copy(running = true, error = null) }
         viewModelScope.launch {
             profileOwner.withLock {
-                val result = withContext(Dispatchers.IO) { probeSafely { backup.restore(entries) } }
+                val result = withContext(Dispatchers.IO) { probeSafely { backup.restore(entries, scope) } }
                 result.onSuccess {
                     finishCommittedBackupUi(
                         refresh = ::reloadLocalState,

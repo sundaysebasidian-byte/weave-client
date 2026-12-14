@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class CustomGroupStrategy(val label: String, val mihomoType: String) {
+    SELECT("Select", "select"),
     LOWEST_LATENCY("最低延迟", "url-test"),
     FAILOVER("故障切换", "fallback"),
     LOAD_BALANCE("负载均衡", "load-balance"),
@@ -58,6 +59,7 @@ object CustomProxyGroupValidator {
         // The editor and imported backups can both land exactly on a UTF-16 boundary.
         val name = if (clipped.lastOrNull()?.isHighSurrogate() == true) clipped.dropLast(1) else clipped
         require(name.isNotEmpty()) { "请填写策略组名称" }
+        require(group.strategy != CustomGroupStrategy.SELECT || (group.memberFilter == null && group.entry == null))
         val members = group.members.distinct()
         require(group.memberFilter?.valid() != false && group.childGroups.size <= 8 &&
             group.childGroups.distinct().size == group.childGroups.size && group.id !in group.childGroups &&

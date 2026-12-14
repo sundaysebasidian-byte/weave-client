@@ -203,7 +203,10 @@ internal fun SettingsScreen(
     lanCredentialsProvider: (@Composable () -> Pair<String, String>?)? = null,
     lanNodesProvider: (@Composable () -> List<ProxyNode>)? = null,
     lanGroupsProvider: (@Composable () -> List<CustomProxyGroup>)? = null,
+    quotaSources: @Composable () -> List<io.weave.client.domain.Subscription> = { emptyList() },
+    refreshQuota: suspend (String) -> Unit = {},
 ) {
+    var quotaBoard by rememberSaveable { mutableStateOf(false) }
     var showLookExchange by rememberSaveable { mutableStateOf(false) }
     var showTaskerStatus by rememberSaveable { mutableStateOf(false) }
     var showLanguage by rememberSaveable { mutableStateOf(false) }
@@ -361,12 +364,15 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val dataSection = remember(onOpenBackup, onOpenLanTransfer) {
+    val quotaTitle = stringResource(R.string.net_quotas)
+    val quotaTerms = stringResource(R.string.net_quota_terms)
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms) {
         SettingsSection(
             key = "data",
             title = "数据管理",
             icon = SettingsCategoryIcons.data,
             entries = listOf(
+                LinkEntry(Icons.Rounded.CloudDownload, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
                 LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
             ),
@@ -407,7 +413,10 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val routingSection = remember(
+    var showNetworkProfiles by rememberSaveable { mutableStateOf(false) }
+    val sceneTitle = stringResource(R.string.network_profiles)
+    val sceneTerms = stringResource(R.string.net_scene_terms)
+    val routingSection = remember(sceneTitle, sceneTerms,
         preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
         onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
     ) {
@@ -425,6 +434,8 @@ internal fun SettingsScreen(
                     preferences.domesticDirect, onDomesticDirectChanged,
                     keywords = listOf("GeoIP", "GeoSite", "CN", "China", "direct"),
                 ),
+                LinkEntry(Icons.Rounded.Language, sceneTitle, null,
+                    keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
                 LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
                 LinkEntry(Icons.Rounded.CloudDownload, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
                 LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
@@ -730,6 +741,8 @@ internal fun SettingsScreen(
             },
         )
     }
+    if (quotaBoard) QuotaBoard(quotaSources(), refreshQuota) { quotaBoard = false }
+    if (showNetworkProfiles) NetworkProfilesScreen(preferences) { showNetworkProfiles = false }
     if (showLookExchange) AppearanceExchangeDialog(preferences.weavePalette, onPaletteSelected) { showLookExchange = false }
     if (showTaskerStatus) TaskerStatusDialog { showTaskerStatus = false }
     if (showLanguage) {

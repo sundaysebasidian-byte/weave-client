@@ -328,33 +328,48 @@ class SubscriptionRepository(
     internal suspend fun editManualBatch(rows: List<ManualBatchRow>, prefix: String?, setTag: Boolean, tag: String?) =
         withContext(Dispatchers.IO) { store.editManualBatch(rows, prefix, setTag, tag, currentCoroutineContext()) }
 
-    internal class ManualEditor(val node: ManualSocksNode, val version: String, val epoch: String)
+    internal class ManualEditor(val node: ManualNodeDraft, val version: String, val epoch: String)
 
     internal suspend fun loadManualSocks(id: String): ManualEditor = withContext(Dispatchers.IO) {
         val (epoch, current) = ProfileStorage.access(appContext) {
             ProfileStorage.restoreEpoch(appContext) to store.manualNodeSnapshot(id)
         }
-        val node = checkNotNull(ManualSocksNode.read(ManualSocksNode.singleEntry(ClashYamlCodec.read(current.first))))
+        val node = checkNotNull(ManualNodeDraft.read(ManualSocksNode.singleEntry(ClashYamlCodec.read(current.first))))
         ManualEditor(node, current.second.revision, epoch)
     }
 
-    internal suspend fun createManualSocks(draft: ManualSocksNode): Subscription = withContext(Dispatchers.IO) {
-        val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(draft.materialize())))
-        val prepared = preparation.prepareOffline(payload)
-        toDomain(store.save(draft.name, MANUAL_SOCKS_SOURCE, prepared.first, prepared.second,
-            counts = prepared.counts, coroutine = currentCoroutineContext()), remote = false)
+    internal suspend fun copyNode(id: String, nodeId: String): ManualEditor = withContext(Dispatchers.IO) {
+        ProfileStorage.access(appContext) {
+            val (draft, revision) = store.copyNode(id, nodeId)
+            ManualEditor(draft, revision, ProfileStorage.restoreEpoch(appContext))
+        }
     }
 
-    internal suspend fun editManualSocks(id: String, expected: ManualEditor, draft: ManualSocksNode): Subscription =
+    internal suspend fun createManualSocks(draft: ManualNodeDraft, copyOf: String? = null, original: ManualEditor? = null): Subscription =
+        withContext(Dispatchers.IO) {
+            val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(draft.materialize())))
+            val prepared = preparation.prepareOffline(payload)
+            val job = currentCoroutineContext()
+            ProfileStorage.access(appContext) {
+                if (copyOf != null) {
+                    check(original != null && original.epoch == ProfileStorage.restoreEpoch(appContext) &&
+                        original.version == store.readForUpdate(copyOf).revision)
+                }
+                toDomain(store.save(draft.name, draft.protocol.source, prepared.first, prepared.second,
+                    counts = prepared.counts, coroutine = job), remote = false)
+            }
+        }
+
+    internal suspend fun editManualSocks(id: String, expected: ManualEditor, draft: ManualNodeDraft): Subscription =
         withContext(Dispatchers.IO) {
             val (body, current) = store.manualNodeSnapshot(id)
-            check(current.revision == expected.version)
+            check(current.revision == expected.version && draft.protocol == expected.node.protocol)
             val compiled = draft.materialize(ManualSocksNode.singleEntry(ClashYamlCodec.read(body)))
             val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(compiled)))
             val prepared = preparation.prepareOffline(payload)
             val job = currentCoroutineContext()
             val saved = ProfileStorage.withCurrentEpoch(appContext, expected.epoch) {
-                store.saveReviewed(id, expected.version, current.record.name, MANUAL_SOCKS_SOURCE,
+                store.saveReviewed(id, expected.version, current.record.name, draft.protocol.source,
                     prepared.first, prepared.second, prepared.counts, coroutine = job)
             }
             toDomain(saved, remote = false)
@@ -495,6 +510,15 @@ class SubscriptionRepository(
                 AutoRefreshOutcome.Updated(record.name, diff, changed)
             }
         }
+    }
+
+    internal suspend fun refreshQuota(subscriptionId: String): Subscription = withContext(Dispatchers.IO) {
+        val snapshot = store.quotaSnapshot(subscriptionId)
+        val previousExpiry = SubscriptionUsage.decode(snapshot.usage)?.expireEpochSeconds
+        val response = safeFetcher.fetch(snapshot.source, headersOnly = true, previousExpiry = previousExpiry)
+        val usage = requireNotNull(response.usage)
+        store.saveQuota(snapshot, usage, currentCoroutineContext())
+        loadMetadata().single { it.id == subscriptionId }
     }
 
     /** Refreshes an existing HTTPS subscription without exposing its decrypted URL to UI state. */

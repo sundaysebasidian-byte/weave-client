@@ -39,6 +39,10 @@ data class CoreConnection(
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
 
+internal fun CoreConnection.bidirectionalUdpOn(terminal: String): Boolean =
+    network.equals("udp", ignoreCase = true) && hasMeasuredCounters &&
+        observedTerminal == terminal && uploadBytes > 0L && downloadBytes > 0L
+
 @Immutable
 data class CoreConnectionsSnapshot(
     val connections: List<CoreConnection>,
@@ -122,6 +126,10 @@ class CoreApi(private val context: Context) {
 
     internal suspend fun sharedDevices(): List<SharedDevice> = withContext(Dispatchers.IO) {
         LanShareTopology.read(JSONObject(request("GET", "/connections/share", MAX_RESPONSE_BYTES)))
+    }
+
+    internal suspend fun flushDnsCache(): Boolean = withContext(Dispatchers.IO) {
+        controllerAction("POST", "/cache/dns/flush")
     }
 
     internal suspend fun resetAdaptiveDns() = withContext(Dispatchers.IO) {
@@ -214,6 +222,15 @@ class CoreApi(private val context: Context) {
         probeProxyPath(path, "$path/healthcheck")
     }
 
+    internal suspend fun checkScenario(provider: String, member: String, service: String?): PathProbe? =
+        withContext(Dispatchers.IO) {
+            val path = "/providers/proxies/" + encodeSegment(provider, 128) + "/" + encodeSegment(member, 512)
+            if (service == null) return@withContext proxyMetadata(path)?.let { PathProbe(null, it.opt("udp") as? Boolean) }
+            require(service == "gpt" || service == "claude")
+            val endpoint = CommonEndpointProbe.COMMON_ENDPOINTS.single { it.id == service }
+            probeProxyPath(path, "$path/healthcheck", endpoint.url, 200)
+        }
+
     private fun encodeSegment(value: String, limit: Int): String {
         require(value.length in 1..limit && value.none(Char::isISOControl))
         return URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
@@ -227,13 +244,15 @@ class CoreApi(private val context: Context) {
         null
     }
 
-    private suspend fun probeProxyPath(proxy: String, check: String): PathProbe? {
+    private suspend fun probeProxyPath(
+        proxy: String, check: String, address: String = "https://www.gstatic.com/generate_204", expected: Int = 204,
+    ): PathProbe? {
         val metadata = proxyMetadata(proxy) ?: return null
         val start = SystemClock.elapsedRealtime()
         val delay = try {
-            val url = URLEncoder.encode("https://www.gstatic.com/generate_204", Charsets.UTF_8.name())
+            val url = URLEncoder.encode(address, Charsets.UTF_8.name())
             val reply = JSONObject(
-                request("GET", "$check?url=$url&timeout=5000&expected=204", 32 * 1024, timeoutMillis = 6_000),
+                request("GET", "$check?url=$url&timeout=5000&expected=$expected", 32 * 1024, timeoutMillis = 6_000),
             )
             (SystemClock.elapsedRealtime() - start).coerceAtLeast(1).takeIf { reply.optInt("delay") > 0 }
         } catch (cancelled: CancellationException) {

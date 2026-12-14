@@ -104,6 +104,7 @@ import io.weave.client.routing.SignedRuleFeed
 import io.weave.client.routing.SignedRuleTrust
 import io.weave.client.routing.supportsScheduledVerification
 import io.weave.client.transfer.BackupCodec
+import io.weave.client.transfer.WeaveBackup
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -240,6 +241,7 @@ private fun customGroupStrategyIcon(strategy: CustomGroupStrategy): ImageVector 
     CustomGroupStrategy.LOWEST_LATENCY -> Icons.Rounded.Speed
     CustomGroupStrategy.FAILOVER -> Icons.Rounded.SwapVert
     CustomGroupStrategy.LOAD_BALANCE -> Icons.Rounded.Shuffle
+    CustomGroupStrategy.SELECT -> Icons.Rounded.Tune
 }
 
 @Composable
@@ -617,7 +619,8 @@ private fun CustomGroupEditor(
     var children by remember { mutableStateOf(initial?.childGroups.orEmpty()) }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var strategy by remember { mutableStateOf(initial?.strategy ?: CustomGroupStrategy.LOWEST_LATENCY) }
-    var members by remember { mutableStateOf(initial?.members?.toSet().orEmpty()) }
+    // A Set's default equality ignores reordering, while select groups use the first member.
+    var members by remember { mutableStateOf(initial?.members?.toSet().orEmpty(), androidx.compose.runtime.referentialEqualityPolicy()) }
     var entry by remember { mutableStateOf(initial?.entry) }
     var chained by remember { mutableStateOf(initial?.entry != null) }
     var query by remember { mutableStateOf("") }
@@ -690,7 +693,8 @@ private fun CustomGroupEditor(
                 }
             }
             TextButton(
-                enabled = !saving && name.isNotBlank() && currentCount in 1..CustomProxyGroupValidator.MAX_MEMBERS && (mode != GroupMode.FIXED || !chained || entry != null),
+                enabled = !saving && (strategy != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained) &&
+                    name.isNotBlank() && currentCount in 1..CustomProxyGroupValidator.MAX_MEMBERS && (mode != GroupMode.FIXED || !chained || entry != null),
                 modifier = Modifier.testTag("save-custom-group"),
                 onClick = {
                     val draft = (initial ?: CustomProxyGroup(name = name, members = members.toList()))
@@ -728,12 +732,33 @@ private fun CustomGroupEditor(
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CustomGroupStrategy.entries.forEach { option ->
-                        FilterChip(selected = strategy == option, enabled = !saving, onClick = { strategy = option }, label = { Text(option.label) })
+                        val selectable = option != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained
+                        FilterChip(selected = strategy == option, enabled = !saving && selectable, onClick = { strategy = option }, label = {
+                            if (option == CustomGroupStrategy.SELECT) Text(stringResource(R.string.net_select), translate = false)
+                            else Text(option.label)
+                        })
                     }
                 }
             }
             item {
-                GroupMembershipEditor(!saving, mode, { mode = it }, subscriptions, filter, { filter = it }, otherGroups, children, { id ->
+                if (strategy == CustomGroupStrategy.SELECT) {
+                    Text(stringResource(R.string.net_select_info), translate = false, style = MaterialTheme.typography.bodySmall)
+                    if (mode == GroupMode.NESTED && children.isNotEmpty()) {
+                        ChoiceChips(children, children.first(), { id -> otherGroups.firstOrNull { it.id == id }?.name ?: "—" }) { id ->
+                            if (!saving) children = listOf(id) + (children - id)
+                        }
+                    }
+                    val first = members.firstOrNull()?.takeIf { mode == GroupMode.FIXED }
+                    if (first != null) ChoiceChips(members.toList(), first, { namesByRef[it]?.toString() ?: "—" }) { ref ->
+                        if (!saving) members = linkedSetOf(ref) + members
+                    }
+                }
+                GroupMembershipEditor(!saving, mode, {
+                    mode = it
+                    if (mode == GroupMode.FILTER && strategy == CustomGroupStrategy.SELECT) {
+                        strategy = CustomGroupStrategy.LOWEST_LATENCY
+                    }
+                }, subscriptions, filter, { filter = it }, otherGroups, children, { id ->
                     children = if (id in children) children - id else children + id
                 })
                 if (preview != null && preview.examples.isNotEmpty()) {
@@ -982,6 +1007,8 @@ internal fun BackupScreen(
     onExport: (Uri, CharArray) -> Unit,
     onRead: (Uri, CharArray) -> Unit,
     onConfirmRestore: () -> Unit,
+    onRestoreScope: ((WeaveBackup.Scope) -> Unit)? = null,
+    onWebDav: DavExchange? = null,
     onDismiss: () -> Unit,
 ) {
     var passphrase by remember { mutableStateOf("") }
@@ -1117,6 +1144,10 @@ internal fun BackupScreen(
             )
             Text("已固定的规则集不随备份迁移。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onWebDav != null && state.preview == null) {
+                Text(stringResource(R.string.backup_scenes_note), translate = false, style = MaterialTheme.typography.bodySmall)
+                DavPanel(passphrase, longEnough && passphrase == confirmation, state.versions, busy, onWebDav)
+            }
             if (pickerError) WeaveNotice(
                 icon = Icons.Rounded.Warning,
                 message = "无法打开系统文件选择器。请安装或启用文件管理应用后重试。",
@@ -1155,12 +1186,38 @@ internal fun BackupScreen(
                             ),
                             modifier = Modifier.padding(vertical = 6.dp).testTag("backup-preview-facts"),
                         )
-                        Text(
+                        var scope by remember(preview) { mutableStateOf(WeaveBackup.Scope.ALL) }
+                        if (onRestoreScope != null) {
+                            val scopes = buildList {
+                                add(WeaveBackup.Scope.ALL)
+                                if (preview.routes > 0) add(WeaveBackup.Scope.ROUTES)
+                                if (preview.localRules > 0) add(WeaveBackup.Scope.LOCAL_RULES)
+                                if (preview.routes + preview.localRules > 0) {
+                                    add(WeaveBackup.Scope.MERGE_LOCAL)
+                                    if (preview.routingConflicts > 0) add(WeaveBackup.Scope.MERGE_BACKUP)
+                                }
+                            }
+                            if (scopes.size > 1) ChoiceChips(scopes, scope, { option ->
+                                stringResource(when (option) {
+                                    WeaveBackup.Scope.ALL -> R.string.restore_all_scope
+                                    WeaveBackup.Scope.LOCAL_RULES -> R.string.restore_rules_scope
+                                    WeaveBackup.Scope.ROUTES -> R.string.restore_apps_scope
+                                    WeaveBackup.Scope.MERGE_LOCAL -> R.string.merge_local
+                                    WeaveBackup.Scope.MERGE_BACKUP -> R.string.merge_incoming
+                                })
+                            }) { if (!busy) scope = it }
+                        }
+                        if (scope == WeaveBackup.Scope.MERGE_LOCAL || scope == WeaveBackup.Scope.MERGE_BACKUP) {
+                            Text(stringResource(R.string.merge_count, preview.routingConflicts), translate = false,
+                                style = MaterialTheme.typography.bodySmall)
+                        } else if (scope != WeaveBackup.Scope.ALL) Text(stringResource(R.string.restore_only_note),
+                            translate = false, style = MaterialTheme.typography.bodySmall)
+                        else Text(
                             "订阅、规则集和策略包按标识合并；应用分流、策略组、本地规则和设置会被替换。",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                         )
-                        Button(onClick = onConfirmRestore, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { onRestoreScope?.invoke(scope) ?: onConfirmRestore() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Text("恢复")
                         }
                     }

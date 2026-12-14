@@ -19,6 +19,22 @@ class ProbeHistoryTest {
     private fun dir() = File(temp.root, "archive")
     private fun store() = ProbeHistory(dir())
 
+    @Test fun transportFiltersIncludeOnlyMatchingRoundsAndKeepAnAggregate() {
+        val writer = store()
+        writer.configure(7, day)
+        val token = writer.consent()!!.token
+        listOf(ProbeTransport.WIFI, ProbeTransport.MOBILE, ProbeTransport.ALL).forEachIndexed { i, link ->
+            writer.record(token, day, day, time - i, sub, listOf(run.copy(latencyMs = 10 + i)), listOf(node), link)
+        }
+        fun result(link: ProbeTransport) = store().daily(day, time, sub, node.id, link)!!.single()
+        assertEquals(3, result(ProbeTransport.ALL).runs)
+        assertEquals(3, File(dir(), "day-$day").readLines().size)
+        assertEquals(10, result(ProbeTransport.WIFI).median)
+        assertEquals(11, result(ProbeTransport.MOBILE).median)
+        writer.clear(day)
+        assertTrue(store().daily(day, time, sub, node.id, ProbeTransport.MOBILE)!!.isEmpty())
+    }
+
     @Test fun onlyCompletedObservedRoundsAreIncludedAndPersistedPrivately() {
         val writer = store()
         assertNull(writer.daily(day, time, sub, node.id))

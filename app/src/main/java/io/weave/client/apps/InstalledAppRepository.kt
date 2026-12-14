@@ -14,6 +14,7 @@ data class InstalledApp(
     val tint: Long,
     val migrationCandidate: Boolean = false,
     val launcherActivity: String? = null,
+    val category: Int = android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
 )
 
 /**
@@ -26,7 +27,11 @@ class InstalledAppRepository(
     private val context: Context,
 ) {
     fun listLaunchableApps(): List<InstalledApp> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val tv = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(
+            if (tv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER,
+        )
         val resolved = if (Build.VERSION.SDK_INT >= 33) {
             context.packageManager.queryIntentActivities(
                 intent,
@@ -51,6 +56,7 @@ class InstalledAppRepository(
                 tint = APP_TINTS[(packageName.hashCode() and Int.MAX_VALUE) % APP_TINTS.size],
                 migrationCandidate = ProxyClientDetector.matches(packageName, label),
                 launcherActivity = info.activityInfo.name,
+                category = info.activityInfo.applicationInfo.category,
             )
         }
         // Exact package queries also find known clients whose launcher entry is hidden/disabled.

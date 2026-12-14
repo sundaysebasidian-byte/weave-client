@@ -524,6 +524,7 @@ fun WeaveApp(
     }
     var managedSubscriptionId by remember { mutableStateOf<String?>(null) }
     var showManualBatch by remember { mutableStateOf(false) }
+    var copyNodeId by remember { mutableStateOf<String?>(null) }
     var manualNodeAction by remember { mutableStateOf<String?>(null) }
     var disclosureMode by rememberSaveable { mutableStateOf<VpnDisclosureMode?>(null) }
     var showRouteLens by remember { mutableStateOf(false) }
@@ -731,7 +732,7 @@ fun WeaveApp(
         onSensitiveSurfaceChanged(sensitiveSurfaceVisible)
     }
 
-    val appPickerSessionOpen = showAppPicker || editingRoute?.app != null
+    val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty()
     LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration) {
         if (appPickerSessionOpen || showProxyMigration || destination == Destination.SUBSCRIPTIONS) {
             viewModel.ensureInstalledAppsLoaded()
@@ -814,6 +815,7 @@ fun WeaveApp(
         var routesReselectRevision by remember { mutableIntStateOf(0) }
         var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
+        val televisionContent = if (isTelevision()) remember { androidx.compose.ui.focus.FocusRequester() } else null
         Scaffold(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             containerColor = Color.Transparent,
@@ -821,7 +823,10 @@ fun WeaveApp(
             snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
             bottomBar = {
                 val highlightedTab = pagerState.targetPage
-                WeaveNavigationDock(
+                if (isTelevision()) {
+                    TelevisionNavigation(visibleDestinations, visibleDestinations.getOrElse(highlightedTab) { destination },
+                        content = televisionContent, onSelect = ::navigateTo)
+                } else WeaveNavigationDock(
                     destinations = visibleDestinations,
                     selected = visibleDestinations.getOrElse(highlightedTab) { destination },
                     highlighted = highlightedTab,
@@ -886,10 +891,12 @@ fun WeaveApp(
                         alpha = arriving
                         translationX = tabMotion.direction * (1f - arriving) * TabJumpShift.toPx()
                     }
+                    .televisionContent(televisionContent)
                     .testTag("navigation-content"),
                 // Only the visible page is composed: composing neighbours puts a second copy of their
                 // text in the semantics tree, which screen readers and single-match lookups would find.
                 beyondViewportPageCount = 0,
+                userScrollEnabled = televisionContent == null,
                 key = { page -> visibleDestinations[page].name },
             ) { page ->
             val shown = visibleDestinations[page]
@@ -1057,6 +1064,8 @@ fun WeaveApp(
                         showCustomGroups = true
                     },
                     onOpenBackup = { showBackup = true },
+                    quotaSources = { viewModel.subscriptions.collectAsStateWithLifecycle().value },
+                    refreshQuota = viewModel::refreshQuota,
                     onOpenLanTransfer = { showLanTransferDialog = true },
                     onGuideConnect = { destination = Destination.HOME },
                     onGuideRoutes = { destination = Destination.ROUTES },
@@ -1367,6 +1376,7 @@ fun WeaveApp(
 
     if (showRoutingPresets) {
         RoutingPresetsDialog(
+            overlayOwner = viewModel,
             load = viewModel::routingPresetSnapshot,
             save = viewModel::saveRoutingPresetSlot,
             apply = viewModel::applyRoutingPresetSnapshot,
@@ -1506,6 +1516,7 @@ fun WeaveApp(
     }
 
     appPickerEpoch?.let { epoch ->
+        val pickerResources = androidx.compose.ui.platform.LocalResources.current
         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
         val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
         val routes by viewModel.routes.collectAsStateWithLifecycle()
@@ -1527,6 +1538,13 @@ fun WeaveApp(
                         appPickerEpoch = null
                     }
                 },
+                onBatch = { apps ->
+                    if (!routePickerSaving) {
+                        appPickerEpoch = null
+                        editingRoute = AppRouteSelection(epoch, apps.take(3).joinToString(" · ") { it.label },
+                            pickerResources.getString(R.string.batch_route, apps.size), newApps = apps)
+                    }
+                },
                 onSelect = onSelectApp@{ packageName ->
                     if (!routePickerSaving) {
                         val app = unroutedApps.firstOrNull { it.packageName == packageName } ?: return@onSelectApp
@@ -1541,7 +1559,7 @@ fun WeaveApp(
                             }
                         } else {
                             appPickerEpoch = null
-                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, app = app)
+                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, newApps = listOf(app))
                         }
                     }
                 },
@@ -1564,7 +1582,7 @@ fun WeaveApp(
             appName = route.appName,
             packageName = route.packageName,
             selectedTarget = route.target,
-            proxyOnly = route.app != null && categoryPicker,
+            proxyOnly = route.newApps.isNotEmpty() && categoryPicker && categoryTarget == null,
             subscriptions = subscriptions,
             nodes = nodes,
             health = subscriptionHealth,
@@ -1573,7 +1591,7 @@ fun WeaveApp(
             onDismiss = {
                 if (!routePickerSaving) {
                     editingRoute = null
-                    if (route.app != null) appPickerEpoch = route.epoch
+                    if (route.newApps.isNotEmpty()) appPickerEpoch = route.epoch
                 }
             },
             customGroups = customGroups,
@@ -1582,16 +1600,15 @@ fun WeaveApp(
                     routePickerSaving = true
                     val completed: (Result<Unit>) -> Unit = { result ->
                         finishRouteChoice(result) {
-                            if (route.app != null) appPickerState.removeState("route-app-picker")
+                            if (route.newApps.isNotEmpty()) appPickerState.removeState("route-app-picker")
                             editingRoute = null
                         }
                     }
-                    val app = route.app
-                    if (app == null) viewModel.setRouteTarget(route.epoch, route.packageName, target, completed)
-                    else viewModel.addAppRoute(route.epoch, app, target, completed)
+                    if (route.newApps.isEmpty()) viewModel.setRouteTarget(route.epoch, route.packageName, target, completed)
+                    else viewModel.addAppRoutes(route.epoch, route.newApps, target, completed)
                 }
             },
-            onDelete = if (route.app != null) null else {
+            onDelete = if (route.newApps.isNotEmpty()) null else {
                 {
                     if (!routePickerSaving) {
                         routePickerSaving = true
@@ -1738,7 +1755,9 @@ fun WeaveApp(
             state = backupState,
             onExport = viewModel::exportBackup,
             onRead = viewModel::readBackup,
-            onConfirmRestore = viewModel::confirmRestore,
+            onConfirmRestore = { viewModel.confirmRestore() },
+            onRestoreScope = viewModel::confirmRestore,
+            onWebDav = viewModel::exchangeBackup,
             onDismiss = {
                 if (viewModel.discardBackupState()) showBackup = false
             },
@@ -1750,11 +1769,12 @@ fun WeaveApp(
     }
     manualNodeAction?.let { rawId ->
         val id = rawId.takeIf(String::isNotEmpty)
-        ManualSocksNodeDialog(
-            id = id,
-            load = { viewModel.readManualSocks(checkNotNull(id)) },
-            save = { expected, draft -> viewModel.saveManualSocks(id, expected, draft) },
-            close = { manualNodeAction = null },
+        val copy = copyNodeId
+        ManualNodeDialog(
+            id = id, copying = copy != null,
+            load = { viewModel.readManualNode(checkNotNull(id), copy) },
+            save = { expected, draft -> viewModel.saveManualNode(id, copy != null, expected, draft) },
+            close = { manualNodeAction = null; copyNodeId = null },
         )
     }
 
@@ -1786,6 +1806,7 @@ fun WeaveApp(
                 },
                 onPreviewCheckpoint = { generation -> viewModel.previewSubscriptionCheckpoint(subscriptionId, generation) },
                 onEditManualNode = { manualNodeAction = subscriptionId },
+                onCopyNode = { node -> copyNodeId = node.id; manualNodeAction = subscriptionId },
                 onRename = { name ->
                     viewModel.renameSubscription(subscriptionId, name)
                 },
@@ -1820,7 +1841,7 @@ private data class AppRouteSelection(
     val packageName: String,
     val appName: String,
     val target: RouteTarget? = null,
-    val app: InstalledApp? = null,
+    val newApps: List<InstalledApp> = emptyList(),
 )
 
 /**

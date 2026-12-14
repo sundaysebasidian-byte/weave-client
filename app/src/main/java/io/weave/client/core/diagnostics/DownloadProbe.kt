@@ -22,7 +22,7 @@ class DownloadProbe internal constructor(
     constructor() : this({ client }, TIMEOUT_MILLIS)
     internal constructor(network: DiagnosticNetwork) : this({ network.bind(client.newBuilder()) }, TIMEOUT_MILLIS)
 
-    suspend fun run(): DownloadMeasurement {
+    suspend fun run(onHeaders: () -> Unit = {}): DownloadMeasurement {
         val deadlineStart = System.nanoTime()
         val measurement = withTimeoutOrNull(timeoutMillis) {
             withContext(Dispatchers.IO) {
@@ -49,6 +49,7 @@ class DownloadProbe internal constructor(
                                         encoding == null || encoding.equals("identity", ignoreCase = true)
                                     }) { "下载测速响应已压缩" }
                                     val body = checkNotNull(it.body) { "下载测速未收到数据" }
+                                    onHeaders()
                                     val input = body.byteStream()
                                     val buffer = ByteArray(16 * 1024)
                                     var total = 0L

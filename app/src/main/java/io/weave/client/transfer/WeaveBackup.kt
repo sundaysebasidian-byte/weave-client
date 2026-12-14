@@ -3,6 +3,9 @@ package io.weave.client.transfer
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import io.weave.client.BuildConfig
+import io.weave.client.data.NetworkProfileCodec
+import io.weave.client.data.NetworkProfileStore
+import io.weave.client.routing.NetworkProfiles
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.data.ProfileStorage
@@ -55,6 +58,7 @@ data class BackupPreview(
     val ruleSets: Int,
     val groups: Int,
     val policyPacks: Int = 0,
+    val routingConflicts: Int = 0,
 )
 
 /**
@@ -64,6 +68,8 @@ class WeaveBackup(
     private val context: Context,
     private val repository: SubscriptionRepository,
 ) {
+    internal enum class Scope { ALL, LOCAL_RULES, ROUTES, MERGE_LOCAL, MERGE_BACKUP }
+    private val scenes by lazy { NetworkProfileStore(context) }
     private val settings = RuntimeSettingsStore(context)
     private val routes = AppRouteStore(context)
     private val localRules = LocalRouteRuleStore(context)
@@ -75,9 +81,19 @@ class WeaveBackup(
         val groups: List<CustomProxyGroup>, val localRules: List<LocalRouteRule>,
         val ruleSets: List<Pair<RemoteRuleSet, List<String>>>, val routes: List<AppRoute>,
         val settings: JSONObject, val policies: List<PolicyPack>)
-    internal class RestorePlan(val content: Content, val fingerprint: String, val transfer: PreparedTransfer?) {
-        val preview get() = content.preview
+    internal class RestorePlan(
+        val content: Content, val fingerprint: String, val transfer: PreparedTransfer?, conflicts: Int,
+    ) {
+        val preview = content.preview.copy(routingConflicts = conflicts)
     }
+
+    internal suspend fun changedSnapshot(passphrase: CharArray, previous: String?): Pair<String, ByteArray?> =
+        withContext(Dispatchers.IO) {
+            val entries = exportEntries()
+            val digest = contentDigest(entries - MANIFEST)
+            val bytes = if (digest == previous) null else BackupCodec.encrypt(entries, passphrase, formatVersion = 2)
+            digest to bytes
+        }
 
     suspend fun export(passphrase: CharArray): ByteArray = withContext(Dispatchers.IO) {
         BackupCodec.encrypt(exportEntries(), passphrase, formatVersion = 2)
@@ -187,21 +203,58 @@ class WeaveBackup(
 
     internal suspend fun prepareRestore(entries: Map<String, String>): RestorePlan = withContext(Dispatchers.IO) {
         val content = decode(entries)
-        val fingerprint = ProfileStorage.fingerprint(context)
+        val (fingerprint, conflicts) = ProfileStorage.access(context) {
+            val currentRoutes = routes.snapshot().associateBy { it.packageName }
+            val currentRules = localRules.snapshot().associateBy { it.type to it.value }
+            val routeConflicts = content.routes.count { incoming ->
+                currentRoutes[incoming.packageName]?.let { it.target != incoming.target } == true
+            }
+            val ruleConflicts = content.localRules.count { incoming ->
+                currentRules[incoming.type to incoming.value]?.let { it != incoming.copy(id = it.id) } == true
+            }
+            ProfileStorage.fingerprint(context) to (routeConflicts + ruleConflicts)
+        }
         val transfer = content.subscriptions.takeIf { it.isNotEmpty() }?.let {
             repository.prepareTransfer(it, preserveIds = true, offline = true)
         }
         currentCoroutineContext().ensureActive()
-        RestorePlan(content, fingerprint, transfer)
+        RestorePlan(content, fingerprint, transfer, conflicts)
     }
 
     suspend fun restore(entries: Map<String, String>) = restore(prepareRestore(entries))
 
-    internal suspend fun restore(plan: RestorePlan) = withContext(Dispatchers.IO) {
+    internal suspend fun restore(plan: RestorePlan, scope: Scope = Scope.ALL) = withContext(Dispatchers.IO) {
         val coroutine = currentCoroutineContext()
         coroutine.ensureActive()
-        ProfileStorage.restore(context, plan.fingerprint) {
-            val content = plan.content
+        val content = plan.content
+        var profiles = NetworkProfiles()
+        ProfileStorage.restore(context, plan.fingerprint, afterEpoch = {
+            if (profiles != NetworkProfiles()) scenes.save(scenes.read(), profiles)
+        }) applyRestore@ {
+            if (scope != Scope.ALL) {
+                profiles = scenes.read().profiles
+                val existing = groups.snapshot()
+                val merging = scope == Scope.MERGE_LOCAL || scope == Scope.MERGE_BACKUP
+                val preferBackup = scope == Scope.MERGE_BACKUP
+                if (scope == Scope.ROUTES || merging) {
+                    val next = if (!merging) content.routes else mergeBySelector(routes.snapshot(), content.routes,
+                        preferBackup, { it.packageName }) { old, incoming -> old.copy(target = incoming.target) }
+                    validateRestoreReferences(existing, next.asSequence().map { it.target },
+                        { repository.loadMetadata().mapTo(hashSetOf()) { it.id } }, repository::loadNodes,
+                        { context.getString(io.weave.client.R.string.advanced_group_invalid) })
+                    routes.save(next)
+                }
+                if (scope == Scope.LOCAL_RULES || merging) {
+                    val next = if (!merging) content.localRules else mergeBySelector(localRules.snapshot(), content.localRules,
+                        preferBackup, { it.type to it.value }) { old, incoming -> incoming.copy(id = old.id) }
+                    require(next.size <= LocalRouteRuleValidator.MAX_RULES && next.distinctBy { it.id }.size == next.size)
+                    require(next.all { rule -> rule.groupId == null || existing.any { it.id == rule.groupId } })
+                    localRules.save(next)
+                }
+                coroutine.ensureActive()
+                return@applyRestore
+            }
+            profiles = content.settings.optJSONObject("networkProfiles")?.let(NetworkProfileCodec::decode) ?: NetworkProfiles()
             plan.transfer?.let { repository.commitTransfer(it, coroutine) }
             validateReferences(content)
             groups.save(content.groups)
@@ -254,7 +307,10 @@ class WeaveBackup(
 
     private fun encodeSettings(): JSONObject {
         val prefs = settings.networkPreferencesForBackup()
+        val profile = scenes.read().profiles
+        val portable = profile.copy(appRules = profile.appRules.filter { it.until == 0L })
         return JSONObject()
+            .put("networkProfiles", portable.takeIf { it != NetworkProfiles() }?.let(NetworkProfileCodec::encode))
             .put("routingMode", settings.routingMode().name)
             .put("defaultTarget", settings.defaultRouteTarget()?.let(::encodeTarget) ?: JSONObject.NULL)
             .put("automaticStrategy", prefs.automaticStrategy.name)
@@ -330,6 +386,10 @@ class WeaveBackup(
         if (json.has("defaultTarget") && !json.isNull("defaultTarget")) {
             require(decodeTarget(json.getJSONObject("defaultTarget")).kind != RouteKind.BLOCK) { "默认出口不能阻止所有联网" }
         }
+        if (json.has("networkProfiles")) {
+            val profile = NetworkProfileCodec.decode(json.getJSONObject("networkProfiles"))
+            require(profile.appRules.none { it.until != 0L })
+        }
         if (json.has("favorites")) {
             val favorites = json.getJSONArray("favorites")
             require(favorites.length() <= 512 && (0 until favorites.length()).all { favorites.get(it) is String })
@@ -356,7 +416,7 @@ class WeaveBackup(
         val PACKAGE_NAME = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
         val SETTINGS_KEYS = setOf("routingMode", "defaultTarget", "automaticStrategy", "strategyScope", "dnsTransport", "dnsProfile",
             "dnsRoutingMode", "customDns", "fakeIp", "ipv6Mode", "blockUdpStun", "domesticDirect", "palette", "autoUpdateHours",
-            "autoUpdateUnmetered", "bypassDirectApps", "bootstrapDns", "favorites")
+            "autoUpdateUnmetered", "bypassDirectApps", "bootstrapDns", "favorites", "networkProfiles")
     }
 }
 

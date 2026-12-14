@@ -12,6 +12,7 @@ val mihomoCommit = providers.fileContents(layout.projectDirectory.file("../core-
 }.get()
 
 val isolatedDeviceTest = providers.gradleProperty("weaveDeviceTest").orNull == "true"
+val selfOnlyDeviceTest = isolatedDeviceTest && providers.gradleProperty("weaveSelfOnly").orNull == "true"
 val rustSubscriptionArchives = providers.gradleProperty("weaveRustSubscriptionArchives").orNull
 
 val rustQrLibraries = providers.gradleProperty("weaveRustQrLibraries").orNull
@@ -28,12 +29,13 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 150
-        versionName = "0.4.28"
+        versionCode = 151
+        versionName = "0.5.0"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())
 
+        buildConfigField("boolean", "SELF_ONLY_TEST", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
@@ -71,7 +73,8 @@ android {
     buildTypes {
         debug {
             if (isolatedDeviceTest) {
-                applicationIdSuffix = ".acceptance"
+                applicationIdSuffix = if (selfOnlyDeviceTest) ".pixel.acceptance" else ".acceptance"
+                buildConfigField("boolean", "SELF_ONLY_TEST", selfOnlyDeviceTest.toString())
                 versionNameSuffix = "-device-test"
             }
         }
@@ -104,6 +107,10 @@ android {
     sourceSets.getByName("test").resources.srcDir(rootProject.file("tests/fixtures"))
     // Preview fixtures only: unfinished app-local catalogs are never shipped in a production APK.
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("translations/android"))
+    if (selfOnlyDeviceTest) {
+        // The owner may already have a picker fixture installed under the ordinary acceptance authority.
+        sourceSets.getByName("androidTest").manifest.srcFile("src/deviceTest/AndroidManifest.xml")
+    }
     if (isolatedDeviceTest) {
         // Separate UID, preferences and Keystore from the owner's installed client.
         sourceSets.getByName("debug").res.srcDir("src/deviceTest/res")

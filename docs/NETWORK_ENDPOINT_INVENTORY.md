@@ -5,7 +5,7 @@
 | 类别 | 端点/来源 | 触发条件 | 发送或返回的信息 |
 | --- | --- | --- | --- |
 | Android 本地内核观测 | 应用私有 cache 下 `core-observation/api.sock`（Unix socket，非 TCP） | 用户点击“读取实际命中”，或选择“链路终端”外观并停留在已连接的首页 | 父目录显式 0700；手动视图最多展示 40 条、两分钟清除；极客首页可见时每 3 秒读取并仅展示前 8 条，离开页面或退到后台即停。不保留响应中的源/目标地址、域名和规则匹配值，不向第三方发送快照 |
-| 短时下载测速 | `https://speed.cloudflare.com/__down?bytes=1048576` | 用户点击首页或检测中心的测速按钮且 VPN 已连接 | 请求与 DNS 查询绑定到启动时的 Android VPN 网络。最多读取 1 MiB，拒绝重定向，正文不会落盘。界面分别显示 HTTPS 响应耗时与正文读取吞吐 |
+| 短时下载测速 | `https://speed.cloudflare.com/__down?bytes=1048576` | 用户点击首页或检测中心的测速按钮且 VPN 已连接 | 请求与 DNS 查询绑定到启动时的 Android VPN 网络。默认 1 次，可关闭或选 2、4 次，每次最多读取 1 MiB，拒绝重定向，正文不会落盘。界面分别显示 HTTPS 响应耗时与正文读取吞吐 |
 | Android Weave Next 版本检查 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50&page={页码}` | 官方签名 ARM64 版打开应用时默认检查，每 24 小时最多一次；可在「关于 → 应用更新」关闭，仍可手动检查 | 匿名 HTTPS 请求；GitHub 可见请求出口 IP 及常规 HTTP 信息。无订阅、分流规则、设备标识或诊断上报；开关和检查时间仅保存在本机 |
 | Android Weave Next 安装包下载 | 同仓库 `https://github.com/sundaysebasidian-byte/weave-client/releases/download/{已验证标签}/{对应 ARM64 APK 文件名}`，仅允许跳转到匹配该仓库附件路径的 `https://release-assets.githubusercontent.com` | 用户主动点击「下载并验证」 | 附件主机可见请求出口 IP 及常规 HTTP 信息；安装包在本机验证，只有用户通过系统选择器保存后才能在「文件」中发起安装；Weave 不自行安装 |
 | Windows 版本检查与下载 | `https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/main/windows/releases/stable.txt`；经签名指向同仓库 `windows-v*` 发行附件及其允许的 GitHub CDN | 开关默认启用。窗口打开且未最小化或隐藏到托盘时，启动约 20 秒后自动检查，最长每 12 小时一次。可在设置关闭自动检查，仍可手动检查。安装须用户确认 | 匿名 HTTPS；GitHub 看到常规请求信息，不上传订阅、规则、设备标识或诊断数据。客户端验证更新清单签名及安装包长度和摘要；发布端另验证安装包签名，Windows 仍执行自己的确认与信任判断 |
@@ -14,7 +14,12 @@
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |
 | 加密 DNS | 用户选择的 DoH/DoT 端点（内置预设或自定义） | VPN 运行期间的 DNS 查询 | 加密 DNS 查询；自定义端点不会写入日志或诊断包。内置 DoH：`dns.alidns.com/dns-query`、`doh.pub/dns-query`、`cloudflare-dns.com/dns-query`、`dns.google/dns-query`、`dns.quad9.net/dns-query`、`dns.mullvad.net/dns-query`、`dns.adguard-dns.com/dns-query`、`family.adguard-dns.com/dns-query`；DoT 使用相同主机名（`doh.pub` 对应 `dot.pub`） |
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |
-| 自动节点健康探测 | `http://www.gstatic.com/generate_204` | VPN 运行期间按自动策略的间隔探测 | 仅发送内核健康检查请求，读取 HTTP 状态和 RTT；不经过 Weave 云端 |
+| [加密版本备份与桌面交换](WEBDAV_SNAPSHOTS.md) | 用户输入的 WebDAV HTTPS 目录 | 手动交换或单独开启约 6 小时一次的非计费网络同步 | PROPFIND、带条件的 PUT 或 GET。不跟随重定向，只传输加密备份，远程变更须预览确认。关闭同步后清除设备上的凭据及暂存副本 |
+| 订阅用量 | 用户订阅的 HTTPS 地址 | 单独刷新或批量刷新已启用订阅 | HEAD 请求，仅解析用量头，不向其他服务发送订阅 |
+| DNS 连续观察 | 当前内核的解析路径 | 用户点选后前台最多 12 次，每次间隔 10 秒 | 用当前配置查询输入的域名，离开即停止 |
+| 候选节点对比 | ChatGPT 或 Claude 的既有 HTTPS 测试端点 | 用户选择服务并发起对比 | 每次至多 3 个候选出口。仅测试公开页面，不登录账号 |
+| 场景检查 | `https://chatgpt.com/`、`https://claude.ai/` | 手动检查单个推荐节点 | 内核 HTTPS 检测，不携带登录信息。只显示响应时间或未成功 |
+| 自动节点健康探测 | `http://www.gstatic.com/generate_204` 或用户指定的 HTTPS 地址 | VPN 运行期间按自动策略的间隔探测 | 仅发送内核健康检查请求，读取 HTTP 状态和 RTT；不经过 Weave 云端 |
 | 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |
 | IPv4 出口 | `https://api4.ipify.org` | 用户点击 IP 质量检测 | 当前请求视角的 IPv4 |
 | IPv6 出口 | `https://api6.ipify.org` | 用户点击 IP 质量检测 | 当前请求视角的 IPv6（未取得时显示未知） |

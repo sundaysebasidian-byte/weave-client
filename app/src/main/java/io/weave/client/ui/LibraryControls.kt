@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -59,6 +64,16 @@ internal fun LibrarySearchField(
 ) {
     val scheme = MaterialTheme.colorScheme
     val placeholder = rememberAppOwnedCopy()(label)
+    val tv = isTelevision()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var editing by remember(tv) { mutableStateOf(false) }
+    if (tv) androidx.compose.runtime.LaunchedEffect(editing) {
+        if (editing) {
+            androidx.compose.runtime.withFrameNanos { }
+            keyboard?.show()
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     val graphite = isGraphite()
     val container by androidx.compose.animation.animateColorAsState(
@@ -75,14 +90,42 @@ internal fun LibrarySearchField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
+        readOnly = tv && !editing,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        keyboardActions = KeyboardActions(onSearch = {
+            if (tv) editing = false
+            onSearch()
+        }),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
         modifier = Modifier
             .padding(horizontal = horizontalPadding)
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!focused) editing = false
+            }
+            .then(if (!tv) Modifier else Modifier.onPreviewKeyEvent { event ->
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter -> {
+                        if (event.type == KeyEventType.KeyUp) {
+                            if (editing) keyboard?.show() else editing = true
+                        }
+                        true
+                    }
+                    Key.DirectionDown, Key.DirectionUp -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            editing = false
+                            keyboard?.hide()
+                            val direction = if (event.key == Key.DirectionDown) androidx.compose.ui.focus.FocusDirection.Down
+                                else androidx.compose.ui.focus.FocusDirection.Up
+                            focusManager.moveFocus(direction)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            })
             .semantics { contentDescription = placeholder }
             .testTag(tag),
         decorationBox = { inner ->

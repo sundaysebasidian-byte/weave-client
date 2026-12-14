@@ -18,6 +18,7 @@ import io.weave.client.domain.StrategyScope
 import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 
+internal const val RUNTIME_SETTINGS_NAME = "runtime_settings_v1"
 internal const val MAX_FAVORITE_NODES = 512
 
 internal sealed interface StoredReleaseAppCopySelection {
@@ -50,7 +51,7 @@ internal data class UiSettingsSnapshot(
 
 class RuntimeSettingsStore(context: Context) {
     private val appContext = context.applicationContext
-    private val preferences get() = appContext.crossProcessPreferences(PREFERENCES_NAME)
+    private val preferences get() = appContext.crossProcessPreferences(RUNTIME_SETTINGS_NAME)
     private val secretBox = AndroidKeystoreSecretBox()
 
     fun routingMode(): RoutingMode = routingMode(preferences)
@@ -459,7 +460,6 @@ class RuntimeSettingsStore(context: Context) {
     }
 
     private companion object {
-        const val PREFERENCES_NAME = "runtime_settings_v1"
         const val KEY_ROUTING_MODE = "routing_mode"
         const val KEY_DEFAULT_ROUTE_KIND = "default_route_kind"
         const val KEY_DEFAULT_SUBSCRIPTION_ID = "default_subscription_id"

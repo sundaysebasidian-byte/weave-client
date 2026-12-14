@@ -1,6 +1,8 @@
 package io.weave.client.ui
 
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.weave.client.R
 import android.content.Intent
 import android.webkit.WebView
@@ -154,6 +156,14 @@ internal fun NetworkPrivacyCenterDialog(
     },
 ) {
     val context = LocalContext.current
+    var downloadLimit by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(context) {
+        downloadLimit = withContext(Dispatchers.IO) {
+            try { io.weave.client.data.NetworkProfileStore(context).read().profiles.sampleMiB }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { -1 }
+        }
+    }
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun measurementCopy(source: String): String =
@@ -466,8 +476,15 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = onDownloadProbe, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                                    Text(measurementCopy("下载测速（最多 1 MiB）"), translate = false)
+                                TextButton(onClick = onDownloadProbe, enabled = !running && (downloadLimit ?: 0) > 0, modifier = Modifier.fillMaxWidth()) {
+                                    val caption = when (downloadLimit) {
+                                        null -> stringResource(R.string.net_loading)
+                                        -1 -> stringResource(R.string.net_error)
+                                        0 -> stringResource(R.string.net_speed_off)
+                                        1 -> measurementCopy("下载测速（最多 1 MiB）")
+                                        else -> stringResource(R.string.net_speed_label) + " · $downloadLimit MiB"
+                                    }
+                                    Text(caption, translate = false)
                                 }
                                 Text(stringResource(R.string.net_download_scope),
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

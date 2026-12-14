@@ -39,6 +39,32 @@ class MihomoVpnServiceIntegrationTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedVpnTest") == "true")
         assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
         assumeTrue("Grant VPN permission in the isolated emulator first", VpnService.prepare(context) == null)
+        runCycles(2)
+    }
+
+    @Test fun selfOnlyDeviceCycles() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("weaveSelfOnly") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(io.weave.client.BuildConfig.DEBUG && io.weave.client.BuildConfig.SELF_ONLY_TEST &&
+            context.packageName == "io.weave.client.next.pixel.acceptance")
+        val repeats = args.getString("weaveRepeats", "1").toInt()
+        require(repeats in 1..50)
+        androidx.test.core.app.ActivityScenario.launch(io.weave.client.MainActivity::class.java).use { scenario ->
+            VpnService.prepare(context)?.let { prompt ->
+                scenario.onActivity { activity ->
+                    @Suppress("DEPRECATION")
+                    activity.startActivityForResult(prompt, 1003)
+                }
+                withTimeout(90_000) { while (VpnService.prepare(context) != null) delay(500) }
+            }
+            runCycles(repeats)
+        }
+    }
+
+    private suspend fun runCycles(repeats: Int) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
         // The service runs in :vpn; the test observes it through the same mirror as the UI.
         instrumentation.runOnMainSync { CoreClient.attach(context) }
         assertTrue("VPN control service did not bind", CoreClient.awaitConnected(5_000))
@@ -85,7 +111,7 @@ class MihomoVpnServiceIntegrationTest {
                 RouteTarget(RouteKind.AUTO, "fixture", record.id),
                 RouteTarget(RouteKind.FIXED, "fixture", record.id, record.nodes.single().id),
             )
-            repeat(2) {
+            repeat(repeats) { index ->
                 for (target in targets) {
                     settings.setDefaultRouteTarget(target)
                     WeaveVpnService.start(context)
@@ -113,9 +139,13 @@ class MihomoVpnServiceIntegrationTest {
                     // Allow Android's main-thread onDestroy to finish before recreating the service.
                     instrumentation.waitForIdleSync()
                     delay(250)
+                    if (io.weave.client.BuildConfig.SELF_ONLY_TEST) {
+                        val count = index * targets.size + targets.indexOf(target) + 1
+                        instrumentation.sendStatus(2, android.os.Bundle().apply { putInt("verifiedCycles", count) })
+                    }
                 }
             }
-            assertEquals(4, transferred.get())
+            assertEquals(repeats * targets.size, transferred.get())
         } finally {
             if (VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) {
                 WeaveVpnService.stop(context)

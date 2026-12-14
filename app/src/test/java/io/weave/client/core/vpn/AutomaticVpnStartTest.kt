@@ -63,6 +63,31 @@ class AutomaticVpnStartTest {
         assertTrue(run.isCancelled)
     }
 
+    @Test fun boundedManualWaitTimesOutWithoutReplayingAfterNetworkReturns() = runBlocking {
+        val gate = AutomaticVpnStart()
+        var calls = 0
+        val error = runCatching {
+            gate.await({ true }, { false }, {}, maxOfflineMs = 25) { ++calls }
+        }.exceptionOrNull()
+        assertEquals(RuntimeFailure.UNDERLYING_NETWORK, (error as RuntimeFailureException).failure)
+        gate.changed()
+        assertEquals(0, calls)
+    }
+
+    @Test fun handoverResumesManualStartAndDoesNotLimitNativeSetup() = runBlocking {
+        val gate = AutomaticVpnStart()
+        var ready = false
+        val start = async(start = CoroutineStart.UNDISPATCHED) {
+            gate.await({ true }, { ready }, {}, maxOfflineMs = 100) {
+                kotlinx.coroutines.delay(150)
+                "connected"
+            }
+        }
+        ready = true
+        gate.changed()
+        assertEquals("connected", withTimeout(2000) { start.await() })
+    }
+
     @Test fun invalidConfigurationIsNotRetried() = runBlocking {
         val gate = AutomaticVpnStart()
         var attempts = 0
