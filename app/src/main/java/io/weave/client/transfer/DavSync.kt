@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.AtomicFile
 import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.subscription.SubscriptionDNSResolver
@@ -26,6 +27,11 @@ internal class DavSync(context: Context) {
 
     data class Status(val enabled: Boolean, val lastRun: Long, val failed: Boolean, val pending: String?)
 
+    // Scheduling and deduplication depend on a confirmed write, including after a restart.
+    private inline fun save(change: SharedPreferences.Editor.() -> Unit) {
+        check(prefs.edit().apply(change).commit())
+    }
+
     fun status() = synchronized(lock) {
         Status(prefs.contains("id"), prefs.getLong("last", 0L), prefs.getBoolean("failed", false),
             prefs.getString("incoming", null))
@@ -44,18 +50,18 @@ internal class DavSync(context: Context) {
             .setRequiresBatteryNotLow(true).setPersisted(true).build()
         synchronized(lock) {
             check(!prefs.contains("id"))
-            check(prefs.edit().clear().putString("id", id).putString("config", record).commit())
+            save { clear().putString("id", id).putString("config", record) }
             try {
                 check(requireNotNull(scheduler).schedule(job) == JobScheduler.RESULT_SUCCESS)
             } catch (error: Exception) {
-                check(prefs.edit().clear().commit())
+                save { clear() }
                 throw error
             }
         }
     }
 
     fun disable() = synchronized(lock) {
-        check(prefs.edit().clear().commit())
+        save { clear() }
         scheduler?.cancel(ID)
         staged.delete()
     }
@@ -99,7 +105,7 @@ internal class DavSync(context: Context) {
                             staged.failWrite(output)
                             throw error
                         }
-                        check(prefs.edit().putString("incoming", latest).commit())
+                        save { putString("incoming", latest) }
                     }
                 }
                 current()
@@ -110,12 +116,14 @@ internal class DavSync(context: Context) {
                 } else null
                 synchronized(lock) {
                     current()
-                    val next = prefs.edit().putBoolean("failed", false).putLong("last", System.currentTimeMillis())
-                    if (published != null) {
-                        next.putString("sent", digest)
-                            .putStringSet("own", own.intersect(versions.toSet()) + published)
+                    save {
+                        putBoolean("failed", false)
+                        putLong("last", System.currentTimeMillis())
+                        if (published != null) {
+                            putString("sent", digest)
+                            putStringSet("own", own.intersect(versions.toSet()) + published)
+                        }
                     }
-                    check(next.commit())
                 }
             } finally { password.fill('\u0000') }
         } catch (cancelled: CancellationException) {
@@ -123,7 +131,7 @@ internal class DavSync(context: Context) {
         } catch (error: Exception) {
             synchronized(lock) {
                 current()
-                check(prefs.edit().putBoolean("failed", true).commit())
+                save { putBoolean("failed", true) }
             }
             throw error
         }

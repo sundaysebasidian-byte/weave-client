@@ -114,7 +114,7 @@
     <string name="dn_stop">Stop</string>
     <string name="quota_every">Refresh enabled subscriptions · %1$d</string>
     <string name="quota_left">Remaining · %1$s</string>
-    <string name="compare_ai">Compare %1$s · %2$d nodes</string>
+    <string name="compare_ai">Compare %1$s (%2$d)</string>
     <string name="udp_observed">Live bidirectional UDP flows · %1$d</string>
     <string name="net_select_info">Pick the first choice for your next connection.</string>
 </resources>
