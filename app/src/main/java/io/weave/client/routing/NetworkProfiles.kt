@@ -93,9 +93,16 @@ data class NetworkProfiles(
     }
 
     fun resolve(link: LinkClass, now: Long, hour: Int): ActiveNetworkProfile {
-        val selected = scenes[link] ?: if (link == LinkClass.TRUSTED || link == LinkClass.METERED) scenes[LinkClass.WIFI] else null
-        val rules = appRules.filter { (it.until == 0L || it.until > now) && (it.link == LinkClass.ANY || it.link == link) }
-            .sortedWith(compareByDescending<AppDomainRule> { it.domain.length }.thenBy { it.link == LinkClass.ANY })
+        val inheritsWifi = link == LinkClass.TRUSTED || link == LinkClass.METERED
+        val selected = scenes[link] ?: if (inheritsWifi) scenes[LinkClass.WIFI] else null
+        val rules = appRules.filter {
+            (it.until == 0L || it.until > now) &&
+                (it.link == link || it.link == LinkClass.ANY || inheritsWifi && it.link == LinkClass.WIFI)
+        }.sortedWith(
+            compareByDescending<AppDomainRule> { it.domain.length }
+                .thenByDescending { it.link == link }
+                .thenBy { it.link == LinkClass.ANY },
+        ).distinctBy { it.app to it.domain }
         val interval = if (quietHours && (hour >= 23 || hour < 7)) 900 else selected?.intervalSeconds ?: 0
         return ActiveNetworkProfile(selected, rules, dns, healthUrl, tolerance, interval)
     }

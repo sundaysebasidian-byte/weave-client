@@ -117,7 +117,7 @@ internal class GroupProfileStore(
             readLocked(saved).also { if (it.routes != saved) routes.save(it.routes) }
         }
 
-    fun deleteSubscription(epoch: String, id: String) = ProfileStorage.pruneSubscriptionProfile(context, epoch) {
+    fun deleteSubscription(epoch: String, id: String) = ProfileStorage.editProfile(context, epoch) {
         val deleted = subscriptions.deleteLocal(id)
         val current = groups.snapshot()
         val pruned = current.mapNotNull { group ->

@@ -34,7 +34,7 @@ and removed when the VPN stops. Application routing rules, DNS preferences, and
 the VPN disclosure acknowledgement are stored locally and excluded from Android
 backup.
 
-Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
+Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, transport category (Wi-Fi or mobile when known), and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
 
 Optional **Network & privacy → Link history** records only while Weave is visible. Each state change stores the minute, the default network type Android reports (such as Wi-Fi or mobile) and whether Android validated connectivity. No SSID, BSSID, IP, domain, packet contents, location, or Wi-Fi scan is collected for this history. The chart counts observations, not traffic or time online; it cannot show what a network operator logs. At most 64 entries are kept in app-private no-backup storage, with entries older than seven days pruned on use. Nothing is sent. Clear the entries or turn recording off to erase the archive.
 
@@ -88,9 +88,9 @@ When used, Weave connects to parties outside this project:
   `119.29.29.29`; the alternative is `1.1.1.1` and `9.9.9.9`. Bootstrap queries
   can reveal the resolver hostname to the local network; encrypted DNS is not
   a claim that every DNS request traverses a proxy or that no leakage is possible;
-- `www.gstatic.com/generate_204` for Mihomo node health checks. An active automatic
-  group may probe at the configured 45- or 60-second interval while the VPN runs;
-  user-triggered health checks can also send requests;
+- Mihomo health checks use `www.gstatic.com/generate_204` by default. Automatic groups can use a user-selected HTTPS endpoint and interval. The endpoint sees the exit IP and request timing. Use a public HTTP 204 endpoint without identifying information in the path.
+- A manual DNS lookup sends the entered domain through the active core. Results are shown in memory. The subscription usage button sends an HTTPS HEAD request to the subscription source and reads provider metadata.
+- WebDAV is optional and manual. When requested, the selected HTTPS server receives a directory listing request or an encrypted backup upload or download. The server sees login details, filenames, sizes, times and the IP. Weave keeps the login in memory for this screen. Use a separate backup password. Backups may include network scenes, test URLs and persistent application and domain rules. They exclude trusted Wi-Fi identifiers, temporary rules and measurement history.
 - public HTTPS IP-quality endpoints (`api4.ipify.org`, `api6.ipify.org`, `ipwho.is`,
   `www.cloudflare.com/cdn-cgi/trace`, `cp.cloudflare.com/generate_204`, and
   `www.gstatic.com/generate_204`) only when the user taps “IP 质量检测”. These endpoints see the
@@ -98,12 +98,13 @@ When used, Weave connects to parties outside this project:
   keeps the report in memory and does not send it to a Weave service;
 - common-site reachability endpoints (`x.com`, `www.tiktok.com`, `www.youtube.com`,
   `www.google.com/generate_204`, `chatgpt.com`, `claude.ai`, `www.netflix.com`,
-  `www.facebook.com` and `www.disneyplus.com`) only when the user runs the full
+  `www.facebook.com` and `www.disneyplus.com`) when the user runs the full
   “网络与隐私检测” while the VPN is connected. Weave sends a small HTTPS `GET` with a byte-range,
   records only status and round-trip time, and does not read or retain page content. A site can
   still see the exit for its request, and a 401/403/429 means the service responded but may require
   login, region access or rate-limit clearance;
-- a separate, user-triggered download from `speed.cloudflare.com` (one sample of up to 1 MiB, with an eight-second deadline). The endpoint sees the exit IP. No body or throughput history is saved;
+- in node recommendations, an explicit HTTPS check can separately contact `chatgpt.com` or `claude.ai` through the candidate. No account or login is sent.
+- an optional download from `speed.cloudflare.com` on request. The default is one 1 MiB sample. The user can disable sampling or choose two or four samples. Each has an eight-second deadline. The service sees the exit IP. Response bodies are discarded. Recommendations use attributed rates in memory for up to 15 minutes.
 - the browser WebRTC check is local and does not contact an external STUN or TURN server.
   Candidates stay in memory. No public candidate is inconclusive, not proof of blocking;
 - independent diagnostic pages (`dnsleaktest.com` and `browserleaks.com`) open in your system

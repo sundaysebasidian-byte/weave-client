@@ -347,18 +347,18 @@ class SubscriptionRepository(
 
     internal suspend fun createManualSocks(draft: ManualNodeDraft, copyOf: String? = null, original: ManualEditor? = null): Subscription =
         withContext(Dispatchers.IO) {
-        val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(draft.materialize())))
-        val prepared = preparation.prepareOffline(payload)
-        val job = currentCoroutineContext()
-        ProfileStorage.access(appContext) {
-            if (copyOf != null) {
-                check(original != null && original.epoch == ProfileStorage.restoreEpoch(appContext) &&
-                    original.version == store.readForUpdate(copyOf).revision)
+            val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(draft.materialize())))
+            val prepared = preparation.prepareOffline(payload)
+            val job = currentCoroutineContext()
+            ProfileStorage.access(appContext) {
+                if (copyOf != null) {
+                    check(original != null && original.epoch == ProfileStorage.restoreEpoch(appContext) &&
+                        original.version == store.readForUpdate(copyOf).revision)
+                }
+                toDomain(store.save(draft.name, draft.protocol.source, prepared.first, prepared.second,
+                    counts = prepared.counts, coroutine = job), remote = false)
             }
-            toDomain(store.save(draft.name, draft.protocol.source, prepared.first, prepared.second,
-                counts = prepared.counts, coroutine = job), remote = false)
         }
-    }
 
     internal suspend fun editManualSocks(id: String, expected: ManualEditor, draft: ManualNodeDraft): Subscription =
         withContext(Dispatchers.IO) {
@@ -514,7 +514,9 @@ class SubscriptionRepository(
 
     internal suspend fun refreshQuota(subscriptionId: String): Subscription = withContext(Dispatchers.IO) {
         val snapshot = store.quotaSnapshot(subscriptionId)
-        val usage = requireNotNull(safeFetcher.fetch(snapshot.source, headersOnly = true).usage)
+        val previousExpiry = SubscriptionUsage.decode(snapshot.usage)?.expireEpochSeconds
+        val response = safeFetcher.fetch(snapshot.source, headersOnly = true, previousExpiry = previousExpiry)
+        val usage = requireNotNull(response.usage)
         store.saveQuota(snapshot, usage, currentCoroutineContext())
         loadMetadata().single { it.id == subscriptionId }
     }

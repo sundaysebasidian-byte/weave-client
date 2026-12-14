@@ -13,6 +13,7 @@ import java.util.PriorityQueue
  * already holds; nothing here estimates, extrapolates or invents a value.
  */
 internal enum class ConnectionRouteKind(val label: String) {
+    PROXY("Proxy"),
     DIRECT("直连"),
     REJECT("阻止"),
     UNKNOWN("未知"),
@@ -20,6 +21,7 @@ internal enum class ConnectionRouteKind(val label: String) {
 
 internal fun connectionRouteKind(connection: CoreConnection): ConnectionRouteKind {
     return when (evidenceRoute(connection.observedTerminal)) {
+        EvidenceRoute.PROXY -> ConnectionRouteKind.PROXY
         EvidenceRoute.DIRECT -> ConnectionRouteKind.DIRECT
         EvidenceRoute.REJECT -> ConnectionRouteKind.REJECT
         EvidenceRoute.UNKNOWN -> ConnectionRouteKind.UNKNOWN

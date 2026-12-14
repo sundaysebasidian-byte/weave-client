@@ -2,6 +2,10 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -120,7 +124,7 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
             }
         }
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-        HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { index ->
+        HorizontalPager(pager, Modifier.weight(1f).testTag("network-pages"), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { index ->
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val change: (NetworkProfiles) -> Unit = { draft = it; failure = 0 }
@@ -161,9 +165,37 @@ internal fun NetworkRow(label: String, value: String, onRemove: (() -> Unit)? = 
 
 @Composable
 internal fun ControlSwitch(title: String, active: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), translate = false)
-        Switch(checked = active, onCheckedChange = change)
+        Switch(checked = active, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun <T> ScenePicker(
+    title: String, options: List<T>, selected: T,
+    describe: @Composable (T) -> String, select: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button) { open = true },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f), translate = false, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.widthIn(max = 174.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(describe(selected), Modifier.weight(1f, fill = false), translate = false,
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { value ->
+                DropdownMenuItem(text = {
+                    Text(describe(value), translate = false, color = if (value == selected)
+                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }, onClick = { open = false; select(value) })
+            }
+        }
     }
 }
 
@@ -183,7 +215,7 @@ private fun links(trusted: Boolean) = buildList {
 }
 
 @Composable
-private fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+internal fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
     var key by remember { mutableStateOf(LinkClass.WIFI) }
     val scene = profiles.scenes[key]
     val owned = rememberAppOwnedCopy()
@@ -211,15 +243,20 @@ private fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles: 
     Text(stringResource(if (key == LinkClass.TRUSTED) R.string.net_pinned else R.string.net_scene_detail),
         style = MaterialTheme.typography.bodySmall, translate = false)
     if (scene != null) {
-        ChoiceChips(AutomaticStrategy.entries, scene.strategy, { owned(it.label) }) { put(scene.copy(strategy = it)) }
-        ChoiceChips(StrategyScope.entries, scene.scope, { owned(it.label) }) { put(scene.copy(scope = it)) }
-        ControlSwitch(owned("国内智能直连"), scene.domesticDirect) { put(scene.copy(domesticDirect = it)) }
-        Text("DNS")
-        ChoiceChips(listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, scene.dns,
-            { it?.let { value -> owned(value.label) } ?: current }) { put(scene.copy(dns = it)) }
-        Text(stringResource(R.string.net_interval), translate = false)
-        ChoiceChips(listOf(0, 60, 180, 300, 900), scene.intervalSeconds, { if (it == 0) current else "$it s" }) {
-            put(scene.copy(intervalSeconds = it))
+        LiquidGlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                ScenePicker(owned("自动节点策略"), AutomaticStrategy.entries, scene.strategy, { owned(it.label) }) {
+                    put(scene.copy(strategy = it))
+                }
+                ScenePicker(owned("策略组范围"), StrategyScope.entries, scene.scope, { owned(it.label) }) {
+                    put(scene.copy(scope = it))
+                }
+                ControlSwitch(owned("国内智能直连"), scene.domesticDirect) { put(scene.copy(domesticDirect = it)) }
+                ScenePicker("DNS", listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, scene.dns,
+                    { it?.let { value -> owned(value.label) } ?: current }) { put(scene.copy(dns = it)) }
+                ScenePicker(stringResource(R.string.net_interval), listOf(0, 60, 180, 300, 900), scene.intervalSeconds,
+                    { if (it == 0) current else "$it s" }) { put(scene.copy(intervalSeconds = it)) }
+            }
         }
     }
 }
@@ -308,7 +345,7 @@ private fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -
     val owned = rememberAppOwnedCopy()
     DomainField(domain) { domain = it }
     ControlSwitch(stringResource(R.string.net_real), real) { real = it }
-    ChoiceChips(listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, selected,
+    ScenePicker("DNS", listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, selected,
         { it?.let { value -> owned(value.label) } ?: current }) { selected = it }
     val host = remember(domain) { runCatching { normalizedSuffix(domain) }.getOrNull() }
     Button(enabled = host != null && (real || selected != null) && profiles.dns.size < 64, onClick = {
@@ -316,6 +353,7 @@ private fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -
         update(profiles.copy(dns = profiles.dns.filterNot { it.domain == host } + rule))
         domain = ""
     }) { Text(stringResource(R.string.net_add), translate = false) }
+    ActiveDnsPanel(host)
     for (row in profiles.dns) {
         val name = row.resolver?.let { owned(it.label) } ?: current
         NetworkRow(row.domain, if (row.realAddress) "$name · IP" else name) { update(profiles.copy(dns = profiles.dns - row)) }

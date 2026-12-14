@@ -28,6 +28,7 @@ class ProbeHistoryTest {
         }
         fun result(link: ProbeTransport) = store().daily(day, time, sub, node.id, link)!!.single()
         assertEquals(3, result(ProbeTransport.ALL).runs)
+        assertEquals(3, File(dir(), "day-$day").readLines().size)
         assertEquals(10, result(ProbeTransport.WIFI).median)
         assertEquals(11, result(ProbeTransport.MOBILE).median)
         writer.clear(day)

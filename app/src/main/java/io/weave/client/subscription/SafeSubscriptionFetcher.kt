@@ -103,7 +103,7 @@ class SafeSubscriptionFetcher(
 
     suspend fun fetch(
         rawUrl: String, adaptMainSubscription: Boolean = true, allowRedirects: Boolean = true,
-        headersOnly: Boolean = false,
+        headersOnly: Boolean = false, previousExpiry: Long? = null,
     ): SubscriptionFetchResult {
         var current = urlPolicy.validate(rawUrl)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
@@ -130,7 +130,7 @@ class SafeSubscriptionFetcher(
                         body = requireNotNull(response.body),
                         finalUri = current,
                         contentType = response.contentType,
-                        usage = SubscriptionUsage.parse(response.userInfo, requireCounters = headersOnly),
+                        usage = SubscriptionUsage.parse(response.userInfo, headersOnly, previousExpiry),
                         updateIntervalHours = ProfileUpdateInterval.parse(response.updateInterval),
                     )
                 }

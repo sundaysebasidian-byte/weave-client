@@ -61,7 +61,10 @@ internal fun ManualScenarioPanel(subscription: Subscription, nodes: List<ProxyNo
     }
     Text(result?.let { "${it.name} · ${it.successfulSamples}/${it.samples} · p50 ${it.latencyMs} ms · p95 ${it.p95LatencyMs} ms" +
         (if (selected == ManualScenario.GAMING) " · Δ ${it.jitterMs} ms" else "") } ?: copy("缺少实测依据"), translate = false)
-    Text("仅参考探测延迟；服务可用性、UDP 和带宽未验证。", style = MaterialTheme.typography.bodySmall)
+    Text("推荐仅依据延迟和稳定性。", style = MaterialTheme.typography.bodySmall)
+    if (result != null && (selected == ManualScenario.AI || selected == ManualScenario.GAMING)) {
+        ScenarioCheck(subscription.id, result.name, selected)
+    }
 }
 
 /** A third matching name is still ambiguous. Names from another provider do not affect this one. */

@@ -1370,6 +1370,7 @@ fun WeaveApp(
 
     if (showRoutingPresets) {
         RoutingPresetsDialog(
+            overlayOwner = viewModel,
             load = viewModel::routingPresetSnapshot,
             save = viewModel::saveRoutingPresetSlot,
             apply = viewModel::applyRoutingPresetSnapshot,
@@ -1741,7 +1742,9 @@ fun WeaveApp(
             state = backupState,
             onExport = viewModel::exportBackup,
             onRead = viewModel::readBackup,
-            onConfirmRestore = viewModel::confirmRestore,
+            onConfirmRestore = { viewModel.confirmRestore() },
+            onRestoreScope = viewModel::confirmRestore,
+            onWebDav = viewModel::exchangeBackup,
             onDismiss = {
                 if (viewModel.discardBackupState()) showBackup = false
             },

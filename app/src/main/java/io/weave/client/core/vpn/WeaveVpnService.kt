@@ -745,35 +745,34 @@ class WeaveVpnService : VpnService() {
                 launchPreparedRuntime(runtime) { startupStage = it }
                 return runtime
             }
-            val prepared = if (automatic) {
-                // Re-check consent and opt-in after a long offline wait, before opening a TUN.
-                val result = automaticStart.await(
-                    current = { current() && permitted() },
-                    hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
-                    onWaiting = {
-                        VpnRuntimeState.update(ConnectionState.CONNECTING, "等待底层网络恢复")
-                        VpnRuntimeState.pathChanged(io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK)
-                        notifyStatus("等待底层网络恢复")
-                    },
-                    attempt = {
-                        try { attempt() } catch (failure: RuntimeFailureException) {
-                            if (failure.failure != RuntimeFailure.UNDERLYING_NETWORK) throw failure
-                            null
-                        }
-                    },
-                )
-                if (result == null) {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (current()) {
-                            VpnRuntimeState.update(ConnectionState.DISCONNECTED)
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopSelf(latestStartId)
-                        }
+            // Re-check consent and opt-in after a long offline wait, before opening a TUN.
+            val prepared = automaticStart.await(
+                maxOfflineMs = if (automatic) null else 20_000L,
+                current = { current() && permitted() },
+                hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
+                onWaiting = {
+                    startupStage = "S04"
+                    VpnRuntimeState.update(ConnectionState.CONNECTING, "等待底层网络恢复")
+                    VpnRuntimeState.pathChanged(io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK)
+                    notifyStatus("等待底层网络恢复")
+                },
+                attempt = {
+                    try { attempt() } catch (failure: RuntimeFailureException) {
+                        if (failure.failure != RuntimeFailure.UNDERLYING_NETWORK) throw failure
+                        null
                     }
-                    return
+                },
+            )
+            if (prepared == null) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (current()) {
+                        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(latestStartId)
+                    }
                 }
-                result
-            } else attempt()
+                return
+            }
             if (!current()) return
             lastSuccessfulRuntime = prepared
             runCatching { settingsStore.setResumableConnection(true, ::current) }
@@ -791,7 +790,9 @@ class WeaveVpnService : VpnService() {
             )
             engine.stop()
             if (!current()) return
-            recoveryVault.recordFailure("$startupStage:${safeFailureCode(error)}")
+            if (error !is RuntimeFailureException || error.failure != RuntimeFailure.UNDERLYING_NETWORK) {
+                recoveryVault.recordFailure("$startupStage:${safeFailureCode(error)}")
+            }
             VpnRuntimeState.update(
                 ConnectionState.ERROR,
                 "${safeError(error)} [$startupStage]",
@@ -1215,7 +1216,10 @@ class WeaveVpnService : VpnService() {
                 builder.setHttpProxy(android.net.ProxyInfo.buildDirectProxy("127.0.0.1", port))
             }
         }
-        prepared.bypassPackages.forEach { packageName ->
+        if (io.weave.client.BuildConfig.DEBUG && io.weave.client.BuildConfig.SELF_ONLY_TEST) {
+            // A physical test using a local fixture must never receive traffic from unrelated apps.
+            builder.addAllowedApplication(packageName)
+        } else prepared.bypassPackages.forEach { packageName ->
             // A package can be uninstalled between planning and establish(); skip it rather than
             // failing the whole tunnel.
             runCatching { builder.addDisallowedApplication(packageName) }

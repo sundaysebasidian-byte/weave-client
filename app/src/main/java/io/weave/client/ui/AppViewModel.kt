@@ -1,6 +1,14 @@
 package io.weave.client.ui
 
 import android.app.Application
+import io.weave.client.R
+import io.weave.client.routing.ClashOverlayStore
+import io.weave.client.routing.ClashRouteOverlay
+import io.weave.client.transfer.DavAction
+import io.weave.client.transfer.DavConflict
+import io.weave.client.transfer.DavFolder
+import io.weave.client.transfer.WeaveBackup
+import io.weave.client.transfer.WebDavSnapshots
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -125,6 +133,7 @@ data class RuleSetState(
 data class BackupState(
     val running: Boolean = false,
     val preview: io.weave.client.transfer.BackupPreview? = null,
+    val versions: List<String>? = null,
     val error: String? = null,
     val message: String? = null,
 )
@@ -2279,7 +2288,69 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    fun confirmRestore() {
+    private val overlays by lazy { ClashOverlayStore(getApplication(), subscriptionRepository) }
+
+    internal suspend fun reviewOverlay(source: String): ClashOverlayStore.Review =
+        withContext(Dispatchers.IO) { overlays.preview(source) }
+
+    internal suspend fun applyOverlay(plan: ClashOverlayStore.Review, selection: ClashRouteOverlay.Selection) =
+        editOverlay { overlays.apply(plan, selection) }
+
+    internal suspend fun undoOverlay(undo: ClashOverlayStore.Undo) = editOverlay { overlays.undo(undo) }
+
+    private suspend fun <T> editOverlay(write: () -> T): T = profileOwner.withLock {
+        val applied = withContext(Dispatchers.IO) { write() }
+        LocalDataEvents.restored()
+        probeSafely { withContext(Dispatchers.IO) { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+        applied
+    }
+
+    private val dav by lazy {
+        WebDavSnapshots(io.weave.client.subscription.SubscriptionDNSResolver.forContext(getApplication())::resolve)
+    }
+
+    internal fun exchangeBackup(folder: DavFolder, action: DavAction, version: String?, password: CharArray) {
+        if (mutableBackupState.value.running) {
+            password.fill('\u0000')
+            return
+        }
+        val generation = ++backupGeneration
+        pendingRestore = null
+        mutableBackupState.value = BackupState(running = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            var preview: WeaveBackup.RestorePlan? = null
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    when (action) {
+                        DavAction.LIST -> BackupState(versions = dav.list(folder))
+                        DavAction.UPLOAD -> {
+                            val saved = dav.upload(folder, backup.export(password))
+                            BackupState(message = app.getString(R.string.dav_done, saved))
+                        }
+                        DavAction.READ -> {
+                            val data = dav.download(folder, requireNotNull(version))
+                            val plan = backup.prepareRestore(io.weave.client.transfer.BackupCodec.decrypt(data, password))
+                            preview = plan
+                            BackupState(preview = plan.preview)
+                        }
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: DavConflict) {
+                BackupState(error = app.getString(R.string.dav_conflict))
+            } catch (_: Exception) {
+                BackupState(error = app.getString(R.string.dav_error))
+            } finally { password.fill('\u0000') }
+            if (generation == backupGeneration) {
+                pendingRestore = preview
+                mutableBackupState.value = result
+            }
+        }
+    }
+
+    internal fun confirmRestore(scope: WeaveBackup.Scope = WeaveBackup.Scope.ALL) {
         if (mutableBackupState.value.running) return
         val entries = pendingRestore ?: return
         pendingRestore = null
@@ -2287,7 +2358,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         mutableBackupState.update { it.copy(running = true, error = null) }
         viewModelScope.launch {
             profileOwner.withLock {
-                val result = withContext(Dispatchers.IO) { probeSafely { backup.restore(entries) } }
+                val result = withContext(Dispatchers.IO) { probeSafely { backup.restore(entries, scope) } }
                 result.onSuccess {
                     finishCommittedBackupUi(
                         refresh = ::reloadLocalState,

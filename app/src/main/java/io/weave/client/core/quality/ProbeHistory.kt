@@ -14,7 +14,10 @@ import java.util.UUID
 internal class ProbeHistory(private val dir: File) {
     data class Consent(val token: String, val days: Int)
     data class Daily(val day: Long, val runs: Int, val successes: Int, val attempts: Int, val median: Int?)
-    private data class Run(val time: Long, val key: String, val attempts: Int, val successes: Int, val median: Int?)
+    private data class Run(
+        val time: Long, val key: String, val attempts: Int, val successes: Int,
+        val median: Int?, val transport: ProbeTransport,
+    )
     private val settings = File(dir, "consent")
 
     @Synchronized fun consent(): Consent? {
@@ -61,14 +64,10 @@ internal class ProbeHistory(private val dir: File) {
         }
         val digest = MessageDigest.getInstance("SHA-256")
         // Newest first: stop decoding measurements once the distinct daily limit is reached.
-        val entries = measurements.asReversed().asSequence().flatMap { row ->
-            val id = keys[row.name] ?: return@flatMap emptyList<Run>()
-            val sample = Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs)
-            when {
-                !valid(sample, knownKey = true) -> emptyList()
-                transport == ProbeTransport.ALL -> listOf(sample)
-                else -> listOf(sample, sample.copy(key = key(subscriptionId, id, digest, transport)))
-            }
+        val entries = measurements.asReversed().asSequence().mapNotNull { row ->
+            val id = keys[row.name] ?: return@mapNotNull null
+            Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs, transport)
+                .takeIf { valid(it, knownKey = true) }
         }.iterator()
         if (!entries.hasNext()) return
         val file = File(dir, "day-$measuredDay")
@@ -87,6 +86,7 @@ internal class ProbeHistory(private val dir: File) {
                 append(row.time).append(' ').append(row.key).append(' ')
                 append(row.attempts).append(' ').append(row.successes).append(' ')
                 if (row.median == null) append('-') else append(row.median)
+                if (row.transport != ProbeTransport.ALL) append(' ').append(row.transport.name)
             }
         })
     }
@@ -95,7 +95,7 @@ internal class ProbeHistory(private val dir: File) {
         transport: ProbeTransport = ProbeTransport.ALL): List<Daily>? {
         val cfg = consent() ?: return null
         prune(today, cfg.days)
-        val key = key(subscriptionId, nodeId, transport = transport)
+        val key = key(subscriptionId, nodeId)
         return (today downTo today - cfg.days + 1).mapNotNull { day ->
             var runs = 0
             var successes = 0
@@ -103,7 +103,7 @@ internal class ProbeHistory(private val dir: File) {
             var delays = IntArray(0)
             var size = 0
             read(File(dir, "day-$day"), key) { row ->
-                if (row.time <= now) {
+                if (row.time <= now && (transport == ProbeTransport.ALL || row.transport == transport)) {
                     runs++
                     successes += row.successes
                     attempts += row.attempts
@@ -120,11 +120,8 @@ internal class ProbeHistory(private val dir: File) {
         }
     }
 
-    private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256"),
-        transport: ProbeTransport = ProbeTransport.ALL): String {
-        val namespace = if (transport == ProbeTransport.ALL) "" else transport.name
-        return digest.digest("$namespace${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
-    }
+    private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256")) =
+        digest.digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
 
     private fun valid(row: Run, knownKey: Boolean) =
         row.time >= 0 && (knownKey || row.key.all { it in '0'..'9' || it in 'a'..'f' }) &&
@@ -150,9 +147,16 @@ internal class ProbeHistory(private val dir: File) {
                 val time = line.substring(0, timeEnd).toLongOrNull() ?: continue
                 val attempts = line.substring(keyEnd + 1, attemptsEnd).toIntOrNull() ?: continue
                 val successes = line.substring(attemptsEnd + 1, successesEnd).toIntOrNull() ?: continue
-                val delay = line.substring(successesEnd + 1)
+                // Older rows have no transport. Keep them in the aggregate without guessing a link.
+                val end = line.indexOf(' ', successesEnd + 1)
+                val transport = if (end < 0) ProbeTransport.ALL else when (line.substring(end + 1)) {
+                    "WIFI" -> ProbeTransport.WIFI
+                    "MOBILE" -> ProbeTransport.MOBILE
+                    else -> continue
+                }
+                val delay = line.substring(successesEnd + 1, if (end < 0) line.length else end)
                 val median = if (delay == "-") null else delay.toIntOrNull() ?: continue
-                val row = Run(time, key ?: line.substring(keyStart, keyEnd), attempts, successes, median)
+                val row = Run(time, key ?: line.substring(keyStart, keyEnd), attempts, successes, median, transport)
                 // A filtered key already matched the full, locally generated hash and delimiter.
                 if (valid(row, knownKey = key != null)) accept(row)
             }

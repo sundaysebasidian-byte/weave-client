@@ -28,6 +28,12 @@ class ManualProxyAndQuotaTest {
         assertNull(SubscriptionUsage.parse("upload=1;download=2;total=300;total=100", true))
         assertEquals(3L, SubscriptionUsage.parse("upload=1;download=2;total=300", true)!!.usedBytes)
         assertNotNull(SubscriptionUsage.parse("expire=123"))
+        val counters = "upload=1;download=2;total=300"
+        assertEquals(123L, SubscriptionUsage.parse(counters, true, 123L)!!.expireEpochSeconds)
+        assertNull(SubscriptionUsage.parse("$counters;expire=0", true, 123L)!!.expireEpochSeconds)
+        assertNull(SubscriptionUsage.parse("$counters;expire=x", true, 123L))
+        assertNull(SubscriptionUsage.parse("total=x;$counters", true))
+        assertNotNull(SubscriptionUsage.parse("other=x;other=y;$counters", true))
     }
 
     @Test fun resetDayClampsPerMonthWithoutDrifting() {

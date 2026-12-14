@@ -15,8 +15,17 @@ internal object ThroughputSamples {
         val connection = rows.singleOrNull {
             it.uid == uid && it.destination in setOf("speed.cloudflare.com:443", "speed.cloudflare.com")
         } ?: return null
-        val fixed = connection.chain.singleOrNull { it.startsWith("node.") } ?: return null
-        return nodes.singleOrNull { fixed == "node.${it.subscriptionId}.${it.id}" }
+        val selected = connection.chain.filter { it.startsWith("node.") }
+        if (selected.size > 1) return null
+        val observed = connection.observedTerminal
+        if (observed != null && io.weave.client.core.diagnostics.evidenceRoute(observed) !=
+            io.weave.client.core.diagnostics.EvidenceRoute.PROXY) return null
+        val fixed = selected.singleOrNull()
+        if (observed == null && fixed == null) return null
+        return nodes.singleOrNull {
+            (fixed == null || fixed == "node.${it.subscriptionId}.${it.id}") &&
+                (observed == null || observed == io.weave.client.core.engine.mihomoNodePrefix(it.subscriptionId) + it.name)
+        }
     }
 
     @Synchronized fun record(node: ProxyNode, network: ProbeTransport, measurement: DownloadMeasurement) {

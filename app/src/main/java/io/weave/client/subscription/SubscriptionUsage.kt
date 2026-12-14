@@ -25,27 +25,34 @@ data class SubscriptionUsage(
     companion object {
         private const val MAX_HEADER_LENGTH = 512
 
-        fun parse(header: String?, requireCounters: Boolean = false): SubscriptionUsage? {
+        fun parse(
+            header: String?, requireCounters: Boolean = false, previousExpiry: Long? = null,
+        ): SubscriptionUsage? {
             if (header == null || header.length > MAX_HEADER_LENGTH || header.isBlank()) return null
             var upload = 0L
             var download = 0L
             var total = 0L
-            var expire: Long? = null
+            // Quota-only HEAD responses can omit expiry. An explicit zero still removes it.
+            var expire: Long? = previousExpiry.takeIf { requireCounters }
             var recognized = false
             val fields = mutableSetOf<String>()
             for (field in header.split(';', ',')) {
                 val separator = field.indexOf('=')
                 if (separator <= 0) continue
                 val key = field.substring(0, separator).trim().lowercase()
-                if (requireCounters && key in fields) return null
-                when (key) {
-                    "upload" -> upload = parseAmount(field.substring(separator + 1)) ?: continue
-                    "download" -> download = parseAmount(field.substring(separator + 1)) ?: continue
-                    "total" -> total = parseAmount(field.substring(separator + 1)) ?: continue
-                    "expire" -> expire = parseAmount(field.substring(separator + 1)) ?: continue
-                    else -> continue
+                if (key != "upload" && key != "download" && key != "total" && key != "expire") continue
+                if (requireCounters && !fields.add(key)) return null
+                val amount = parseAmount(field.substring(separator + 1))
+                if (amount == null) {
+                    if (requireCounters) return null
+                    continue
                 }
-                fields += key
+                when (key) {
+                    "upload" -> upload = amount
+                    "download" -> download = amount
+                    "total" -> total = amount
+                    "expire" -> expire = amount
+                }
                 recognized = true
             }
             if (requireCounters && !fields.containsAll(listOf("upload", "download", "total"))) return null

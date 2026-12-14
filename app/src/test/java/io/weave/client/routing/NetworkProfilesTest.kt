@@ -23,6 +23,16 @@ class NetworkProfilesTest {
         assertEquals("AND,((UID,1234),(DOMAIN-SUFFIX,example.org)),DIRECT", special.compile(1234, emptySet()))
     }
 
+    @Test fun specificWifiRuleOverridesWifiUntilItExpiresThenFallsBack() {
+        val wifiRule = base.copy(link = LinkClass.WIFI, action = DestinationAction.DEFAULT)
+        val metered = base.copy(link = LinkClass.METERED, until = 42)
+        val config = NetworkProfiles(appRules = listOf(base, wifiRule, metered, special))
+        assertEquals(listOf(special, metered), config.resolve(LinkClass.METERED, 41, 9).rules)
+        assertEquals(listOf(wifiRule), config.resolve(LinkClass.METERED, 42, 9).rules)
+        assertEquals(listOf(special, wifiRule), config.resolve(LinkClass.TRUSTED, 41, 9).rules)
+        assertEquals(listOf(base), config.resolve(LinkClass.CELLULAR, 41, 9).rules)
+    }
+
     @Test fun staleGroupNeverBecomesDirect() {
         val id = java.util.UUID.randomUUID().toString()
         val rule = base.copy(action = DestinationAction.GROUP, group = id)

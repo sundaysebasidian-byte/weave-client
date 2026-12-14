@@ -34,8 +34,10 @@ internal fun RoutingPresetsDialog(
     load: suspend () -> RoutingPresetSnapshot,
     save: suspend (RoutingPresetSnapshot, RoutingPresetSlot, RoutingPreset) -> Unit,
     apply: (RoutingPresetSnapshot, RoutingPreset, (String?) -> Unit) -> Unit,
+    overlayOwner: AppViewModel? = null,
     close: () -> Unit,
 ) {
+    var showOverlay by remember { mutableStateOf(false) }
     var yamlReview by remember { mutableStateOf(false) }
     val copy = rememberLaneACopy()
     val owned = rememberAppOwnedCopy()
@@ -74,11 +76,18 @@ internal fun RoutingPresetsDialog(
     val target = source?.let(draft::resolve)
     val changes = if (current == null || target == null) emptyList() else current.active.changesTo(target)
 
+    if (showOverlay && overlayOwner != null) {
+        ClashOverlayDialog(overlayOwner) { showOverlay = false }
+        return
+    }
     if (yamlReview) { ExpertRoutingYamlDialog { yamlReview = false }; return }
     WeaveDialog(onDismissRequest = { if (!busy) close() },
         title = { Text(copy("路由方案"), translate = false) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (overlayOwner != null) TextButton(enabled = !busy, onClick = { showOverlay = true }) {
+                    Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.overlay_title), translate = false)
+                }
                 TextButton(enabled = !busy, onClick = { yamlReview = true }) { Text("检查路由 YAML") }
                 Text(copy("仅保存下列四项设置，不包含节点、密钥或完整配置。"), translate = false,
                     style = MaterialTheme.typography.bodySmall)

@@ -162,7 +162,10 @@ class MihomoConfigAssembler(
             effectiveDefaultTarget?.let { validateTarget("默认出口", it, byId, customGroups, ::nodesOf) }
         }.onFailure { throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, it.message.orEmpty()) }
         val activeSubscriptions = usable.filter { it.id in plan.activeSubscriptionIds }
-        val fixedTargets = (effectiveRoutes.map(AppRoute::target) + listOfNotNull(effectiveDefaultTarget) + shareTargets.values.filterNotNull())
+        fun fixedMember(node: NodeRef) = RouteTarget(RouteKind.FIXED, "", subscriptionId = node.subscriptionId, nodeId = node.nodeId)
+        val selectable = activeGroups.filter { it.strategy == CustomGroupStrategy.SELECT }.flatMap { it.members }.map(::fixedMember)
+        val fixedTargets = (effectiveRoutes.map(AppRoute::target) + listOfNotNull(effectiveDefaultTarget) +
+            shareTargets.values.filterNotNull() + selectable)
             .filter { it.kind == RouteKind.FIXED }
             .distinctBy(::fixedGroup)
         val selectedRefs = buildList {
@@ -492,6 +495,13 @@ class MihomoConfigAssembler(
                 requiredNodeGroups += CustomProxyGroupValidator.groupName(group.id)
                 val config = profile.tune(MihomoFeatureCompiler.automaticGroup(
                     when (group.strategy) {
+                        CustomGroupStrategy.SELECT -> {
+                            appendLine("  - name: ${yamlString(CustomProxyGroupValidator.groupName(group.id))}")
+                            appendLine("    type: select")
+                            appendLine("    proxies:")
+                            group.members.forEach { appendLine("      - ${yamlString(fixedGroup(fixedMember(it)))}") }
+                            return@forEach
+                        }
                         CustomGroupStrategy.LOWEST_LATENCY -> io.weave.client.domain.AutomaticStrategy.LOWEST_LATENCY
                         CustomGroupStrategy.FAILOVER -> io.weave.client.domain.AutomaticStrategy.FAILOVER
                         CustomGroupStrategy.LOAD_BALANCE -> io.weave.client.domain.AutomaticStrategy.LOAD_BALANCE
