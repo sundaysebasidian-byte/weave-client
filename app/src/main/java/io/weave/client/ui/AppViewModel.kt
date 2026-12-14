@@ -53,6 +53,7 @@ import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.hasLiveSubscriptionExit
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.StartupCheck
 import io.weave.client.domain.StrategyScope
 import io.weave.client.domain.Subscription
 import io.weave.client.domain.WeavePalette
@@ -285,6 +286,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         DashboardState(
             routingMode = initialProfile.settings.routing.mode,
             defaultRouteTarget = initialProfile.settings.routing.defaultTarget,
+            startupCheck = StartupCheck.PENDING,
         ),
     )
     val dashboard = mutableDashboard.asStateFlow()
@@ -559,13 +561,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
             val coreAvailable = withContext(Dispatchers.IO) {
                 subscriptionsLoaded && io.weave.client.core.bridge.NativeBridge.isInstalled(getApplication())
             }
-            mutableDashboard.update {
-                it.copy(
-                    coreAvailable = coreAvailable,
-                    statusMessage = if (coreAvailable || !subscriptionsLoaded) it.statusMessage
-                    else "Mihomo 原生库未能加载",
-                )
-            }
+            mutableDashboard.update { it.finishStartupCheck(subscriptionsLoaded, coreAvailable) }
             readiness.complete(Unit)
         }
         viewModelScope.launch {
@@ -666,16 +662,13 @@ class AppViewModel internal constructor(application: Application, initialProfile
     }
 
     fun connect() {
-        if (startupJob.isActive) {
-            mutableDashboard.update { it.copy(statusMessage = "正在载入本地订阅") }
-            return
-        }
         mutableDashboard.update {
             it.copy(
-                statusMessage = if (it.coreAvailable) {
-                    "正在申请 VPN 权限"
-                } else {
-                    "Mihomo 原生库未能加载，已拒绝建立 VPN"
+                statusMessage = when (it.startupCheck) {
+                    StartupCheck.PENDING -> "正在载入本地订阅"
+                    StartupCheck.SUBSCRIPTIONS_FAILED -> "订阅读取失败，请重新打开应用"
+                    StartupCheck.COMPLETE -> if (it.coreAvailable) "正在申请 VPN 权限"
+                        else "Mihomo 原生库未能加载，已拒绝建立 VPN"
                 },
             )
         }

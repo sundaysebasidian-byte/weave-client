@@ -105,6 +105,7 @@ import io.weave.client.domain.NavigationItem
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.StartupCheck
 import io.weave.client.ui.LocalWeaveLanguage
 import io.weave.client.routing.LocalRuleAction
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -475,6 +476,7 @@ fun WeaveApp(
     onSensitiveSurfaceChanged: (Boolean) -> Unit,
     notificationsEnabled: Boolean = true,
     onRequestNotifications: () -> Unit = {},
+    animateOnLaunch: Boolean = false,
 ) {
     val networkPreferences by viewModel.networkPreferences.collectAsStateWithLifecycle()
     val rulesViewModel: RoutingRulesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -883,6 +885,10 @@ fun WeaveApp(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .launchEntrance(
+                        animateOnLaunch && !quickStartReducedMotion &&
+                            televisionContent == null && destination == Destination.HOME,
+                    )
                     .weaveScrollRefreshRate(pagerState)
                     .graphicsLayer {
                         // The page a farther tab jumped to arrives with a short fade and a small slide
@@ -925,7 +931,9 @@ fun WeaveApp(
             if (shown != Destination.HOME) {
                 HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
             }
-            androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides entranceEnabled) {
+            // Phone Home enters as one surface, never as a second sequence of five staggered cards.
+            val cascade = entranceEnabled && (shown != Destination.HOME || televisionContent != null)
+            androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides cascade) {
             destinationState.SaveableStateProvider(shown.name) {
             when (shown) {
             Destination.HOME -> {
@@ -1135,7 +1143,8 @@ fun WeaveApp(
                 connected = guideDashboard.connectionState == ConnectionState.CONNECTED,
                 connecting = guideDashboard.connectionState == ConnectionState.CONNECTING ||
                     quickStart.action == QuickStartAction.CONNECT,
-                connectionError = guideDashboard.connectionState == ConnectionState.ERROR || !guideDashboard.coreAvailable,
+                connectionError = guideDashboard.connectionState == ConnectionState.ERROR ||
+                    (guideDashboard.startupCheck != StartupCheck.PENDING && !guideDashboard.coreAvailable),
                 directMode = guideDashboard.routingMode == RoutingMode.DIRECT,
                 reducedMotion = quickStartReducedMotion,
                 onReducedMotionChange = ::changeQuickStartMotion,

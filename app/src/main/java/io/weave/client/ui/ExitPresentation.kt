@@ -20,28 +20,52 @@ internal fun pickerNameHints(
     checkActive: () -> Unit = {},
 ): Map<String, String> {
     val first = HashMap<String, ProxyNode>()
+    var hasHintSeparator = false
     val collisions = mutableMapOf<String, MutableList<ProxyNode>>()
     nodes.forEachIndexed { index, node ->
         if (index % 128 == 0) checkActive()
         if (node.subscriptionId != subscriptionId) return@forEachIndexed
         val label = NodeDisplayName.core(node.name)
+        if (!hasHintSeparator && '·' in label) hasHintSeparator = true
         val previous = first.putIfAbsent(label, node) ?: return@forEachIndexed
         collisions.getOrPut(label) { mutableListOf(previous) }.add(node)
     }
     if (collisions.isEmpty()) return emptyMap()
+    // A provider may already use a literal name such as "JP · Tokyo". Keep those
+    // labels untouched and disambiguate our own hints, independently of search order.
+    val reserved = if (hasHintSeparator) first.keys else emptySet()
     return buildMap {
-        for (sameName in collisions.values) {
+        for ((label, sameName) in collisions) {
             checkActive()
-            val codes = sameName.map { flagCode(it.name) }
-            val unique = codes.none { it == null } && codes.toSet().size == codes.size
+            val unique = uniqueFlagCodes(sameName)
             sameName.forEachIndexed { index, node ->
                 if (index % 128 == 0) checkActive()
-                val code = codes[index]
-                val hint = if (unique) checkNotNull(code) else listOfNotNull(code, "#${index + 1}").joinToString(" ")
-                put(node.id, hint)
+                put(node.id, nameHint(node, index, unique, label, reserved))
             }
         }
     }
+}
+
+private fun uniqueFlagCodes(nodes: List<ProxyNode>): Boolean {
+    if (nodes.size > 26 * 26) return false
+    val seen = HashSet<String>()
+    return nodes.all { seen.add(flagCode(it.name) ?: return false) }
+}
+
+private fun nameHint(
+    node: ProxyNode, index: Int, unique: Boolean, label: String, reserved: Set<String>,
+): String {
+    val code = flagCode(node.name)
+    val base = when {
+        code == null -> "#${index + 1}"
+        unique -> code
+        else -> "$code #${index + 1}"
+    }
+    if (reserved.isEmpty()) return base
+    var hint = base
+    var ordinal = 2
+    while ("$hint · $label" in reserved) hint = "$base (${ordinal++})"
+    return hint
 }
 
 private fun flagCode(name: String): String? {
@@ -76,17 +100,36 @@ internal fun fixedExitDisplayName(
 ): String? {
     val provider = target.subscriptionId ?: return null
     if (target.kind != RouteKind.FIXED || target.nodeId == null || target.label == INVALID_EXIT_LABEL) return null
+    val lastChar = target.label.lastOrNull() ?: return null
     val matches = ArrayList<ProxyNode>()
+    val reserved = HashSet<String>()
+    val suffix = " · ${target.label}"
     nodes.forEachIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        if (node.subscriptionId == provider && NodeDisplayName.core(node.name) == target.label) matches.add(node)
+        if (node.subscriptionId != provider) return@forEachIndexed
+        val raw = node.name
+        // Removing a prefix cannot change the suffix. Exclude unrelated rows before
+        // decoding decorations and allocating a display string. Keep blank/trimmed names.
+        if (raw.isNotEmpty()) {
+            val last = raw.last()
+            if (last == lastChar) {
+                if (!raw.endsWith(target.label)) return@forEachIndexed
+            } else if (!last.isWhitespace()) return@forEachIndexed
+        }
+        val label = NodeDisplayName.core(raw)
+        if (label == target.label) matches.add(node)
+        else if (label.endsWith(suffix)) reserved.add(label)
     }
     if (matches.size < 2) return null
     val selected = matches.firstOrNull { it.id == target.nodeId } ?: return null
-    val hints = pickerNameHints(matches, provider, checkActive)
-    if (liveName != null && liveName != selected.name) {
-        val live = matches.singleOrNull { it.name == liveName } ?: return null
-        return pickerDisplayName(live, hints)
+    val visible = if (liveName == null || liveName == selected.name) {
+        selected
+    } else {
+        matches.singleOrNull { it.name == liveName } ?: return null
     }
-    return target.selectedPickerLabel(hints)
+    // The picker map keeps the last hint for a repeated legacy ID. Resolve only the
+    // selected row here, without constructing a map or formatting every other hint.
+    val index = matches.indexOfLast { it.id == visible.id }
+    val hint = nameHint(matches[index], index, uniqueFlagCodes(matches), target.label, reserved)
+    return "$hint · ${target.label}"
 }

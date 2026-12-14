@@ -4,6 +4,7 @@ import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.StartupCheck
 
 /*
  * Presentation model for the Home connection hero.
@@ -63,6 +64,8 @@ internal enum class HeroHeadline(val source: String) {
  * narrowest supported width; anything longer is an issue surface, not hero copy.
  */
 internal enum class HeroDetail(val source: String, val tone: WeaveStatusTone) {
+    LOADING("正在读取", WeaveStatusTone.NEUTRAL),
+    SUBSCRIPTIONS_FAILED("无法读取节点", WeaveStatusTone.CRITICAL),
     READY("准备就绪", WeaveStatusTone.NEUTRAL),
     EXIT_INVALID("出口已失效", WeaveStatusTone.CAUTION),
     EMPTY_LIBRARY("还没有订阅", WeaveStatusTone.NEUTRAL),
@@ -105,6 +108,19 @@ internal fun heroModel(state: DashboardState): HeroModel {
     val coreMissing = !state.coreAvailable
     val idle = state.connectionState == ConnectionState.DISCONNECTED || state.connectionState == ConnectionState.ERROR
     val failed = state.connectionState == ConnectionState.ERROR
+    if (idle && state.startupCheck != StartupCheck.COMPLETE) {
+        val loading = state.startupCheck == StartupCheck.PENDING
+        return HeroModel(
+            headline = if (failed) HeroHeadline.FAILED else HeroHeadline.DISCONNECTED,
+            detail = if (loading) HeroDetail.LOADING else HeroDetail.SUBSCRIPTIONS_FAILED,
+            tone = if (loading) WeaveStatusTone.NEUTRAL else WeaveStatusTone.CRITICAL,
+            glyph = if (loading) HeroGlyph.POWER else HeroGlyph.WARNING,
+            action = HeroAction.CONNECT,
+            actionLabel = "连接",
+            actionEnabled = false,
+            actionEmphasized = true,
+        )
+    }
     if (idle && !coreMissing) {
         val invalid = readiness == ExitReadiness.INVALID
         if (invalid || (readiness == ExitReadiness.MISSING && state.hasUsableSubscription == false)) {
@@ -172,7 +188,7 @@ private fun connectedDetail(status: NetworkPathStatus): HeroDetail = when (statu
     NetworkPathStatus.STARTING, NetworkPathStatus.INACTIVE -> HeroDetail.ESTABLISHING
 }
 
-internal enum class HeroIssueKind { CORE_UNAVAILABLE, CONNECTION_FAILED }
+internal enum class HeroIssueKind { SUBSCRIPTIONS_FAILED, CORE_UNAVAILABLE, CONNECTION_FAILED }
 
 /**
  * Essential guidance that is too long, or too actionable, for the fixed hero frame. It is shown
@@ -188,6 +204,12 @@ internal data class HeroIssue(
 internal fun heroIssue(state: DashboardState): HeroIssue? = when {
     state.connectionState == ConnectionState.CONNECTED ||
         state.connectionState == ConnectionState.CONNECTING -> null
+    state.startupCheck == StartupCheck.PENDING -> null
+    state.startupCheck == StartupCheck.SUBSCRIPTIONS_FAILED -> HeroIssue(
+        kind = HeroIssueKind.SUBSCRIPTIONS_FAILED,
+        message = "订阅读取失败，请重新打开应用",
+        offersExitChange = false,
+    )
     !state.coreAvailable -> HeroIssue(
         kind = HeroIssueKind.CORE_UNAVAILABLE,
         message = "原生内核加载失败，已禁止建立 VPN",

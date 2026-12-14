@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.dp
 /** The only screen available when the profile cannot be safely opened. No settings are reset. */
 @Composable
 internal fun ProfileRecoveryScreen(failed: Boolean, onRetry: () -> Unit, onVpnSettings: () -> Unit, onClose: () -> Unit) {
-    Surface(Modifier.fillMaxSize().testTag(if (failed) "profile-recovery" else "profile-loading")) {
+    Surface(
+        modifier = Modifier.fillMaxSize().testTag(if (failed) "profile-recovery" else "profile-loading"),
+        color = MaterialTheme.colorScheme.background,
+    ) {
         Column(
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

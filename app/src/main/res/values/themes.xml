@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Weave" parent="android:style/Theme.Material.Light.NoActionBar">
+    <!-- The starting window exists before the process can read a profile. -->
+    <color name="weave_launch_light">#F4F6F8</color>
+    <color name="weave_launch_dark">#0C0D10</color>
+    <color name="weave_launch_background">@color/weave_launch_light</color>
+    <bool name="weave_light_bars">true</bool>
+
+    <style name="Base.Weave" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/weave_launch_background</item>
+        <item name="android:windowLightStatusBar">@bool/weave_light_bars</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="Theme.Weave" parent="Base.Weave" />
 </resources>

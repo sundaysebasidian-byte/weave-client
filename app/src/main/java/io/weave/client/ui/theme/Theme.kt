@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -408,6 +409,15 @@ private fun graphiteTones(palette: WeavePalette, dark: Boolean, scheme: androidx
     )
 }
 
+/** null keeps both the system splash and the app responsive to day/night changes. */
+internal val WeavePalette.fixedDarkMode: Boolean?
+    get() = when {
+        forceDark -> true
+        this == WeavePalette.MINIMAL_LIGHT || this == WeavePalette.MINIMAL_PAPER ||
+            this == WeavePalette.MINIMAL_WHITE_GREEN -> false
+        else -> null
+    }
+
 @Composable
 fun WeaveTheme(
     palette: WeavePalette = WeavePalette.MINIMAL_LIGHT,
@@ -423,13 +433,7 @@ private fun WeaveResolvedTheme(
 ) {
     // Minimal mode is an explicit user choice. Art themes retain the system dark-mode behavior
     // they had before the appearance picker gained groups.
-    val resolvedDarkTheme = when {
-        palette.forceDark -> true
-        palette == WeavePalette.MINIMAL_LIGHT ||
-            palette == WeavePalette.MINIMAL_PAPER ||
-            palette == WeavePalette.MINIMAL_WHITE_GREEN -> false
-        else -> darkTheme
-    }
+    val resolvedDarkTheme = palette.fixedDarkMode ?: darkTheme
     val tokens = androidx.compose.runtime.remember(palette, resolvedDarkTheme) { paletteTokens(palette, resolvedDarkTheme) }
     val colorScheme = androidx.compose.runtime.remember(palette, resolvedDarkTheme) {
         materialColors(
@@ -445,13 +449,18 @@ private fun WeaveResolvedTheme(
     // system would otherwise leave dark icons on a dark canvas.
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
-        androidx.compose.runtime.LaunchedEffect(view, resolvedDarkTheme) {
+        androidx.compose.runtime.DisposableEffect(view, resolvedDarkTheme, colorScheme.background) {
+            // Apply with this composition, before the first draw, including on a recovery screen.
             val window = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
-                .filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return@LaunchedEffect
-            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !resolvedDarkTheme
-                isAppearanceLightNavigationBars = !resolvedDarkTheme
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            if (window != null) {
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colorScheme.background.toArgb()))
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !resolvedDarkTheme
+                    isAppearanceLightNavigationBars = !resolvedDarkTheme
+                }
             }
+            onDispose { }
         }
     }
     val rippleConfig = androidx.compose.runtime.remember(colorScheme.primary) {

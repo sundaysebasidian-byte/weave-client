@@ -141,12 +141,13 @@ internal fun HomeScreen(
     )
     // Traffic counters should not invalidate the status block, the weave or the capsule.
     val overviewState = remember(
-        state.connectionState, state.coreAvailable, state.networkPathStatus,
+        state.connectionState, state.coreAvailable, state.startupCheck, state.networkPathStatus,
         state.defaultRouteTarget, state.routingMode, state.connectionFailure, state.hasUsableSubscription,
     ) {
         DashboardState(
             connectionState = state.connectionState,
             coreAvailable = state.coreAvailable,
+            startupCheck = state.startupCheck,
             networkPathStatus = state.networkPathStatus,
             defaultRouteTarget = state.defaultRouteTarget,
             routingMode = state.routingMode,

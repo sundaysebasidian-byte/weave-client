@@ -353,6 +353,9 @@ data class SessionTraffic(val uploadedBytes: Long, val downloadedBytes: Long) {
     }
 }
 
+/** The bridge is not checked until local subscriptions have been read successfully. */
+enum class StartupCheck { PENDING, SUBSCRIPTIONS_FAILED, COMPLETE }
+
 @Immutable
 data class DashboardState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
@@ -368,4 +371,5 @@ data class DashboardState(
     val hasUsableSubscription: Boolean? = null,
     val connectionFailure: String? = null,
     val sessionTraffic: SessionTraffic? = null,
+    val startupCheck: StartupCheck = StartupCheck.COMPLETE,
 )
