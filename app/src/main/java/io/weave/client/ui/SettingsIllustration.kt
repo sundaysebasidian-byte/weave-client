@@ -43,7 +43,7 @@ internal object SettingsCategoryIcons {
 internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE }
 
 @Composable
-internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkPreferences) {
+internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkPreferences, diameter: androidx.compose.ui.unit.Dp) {
     val scheme = MaterialTheme.colorScheme
     val ink = when (kind) {
         SettingsIllustration.DNS -> scheme.primary
@@ -51,7 +51,7 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
         SettingsIllustration.SHARE -> if (preferences.lanSharing) scheme.secondary else scheme.onSurfaceVariant
         SettingsIllustration.UPDATE -> if (preferences.subscriptionAutoUpdateHours > 0) scheme.tertiary else scheme.onSurfaceVariant
     }
-    Box(Modifier.size(48.dp).drawWithCache {
+    Box(Modifier.size(diameter).drawWithCache {
         val glow = Brush.radialGradient(
             listOf(ink.copy(alpha = 0.22f), ink.copy(alpha = 0.07f), ink.copy(alpha = 0f)),
             center = Offset(size.width * 0.55f, size.height * 0.53f), radius = size.minDimension * 0.49f,

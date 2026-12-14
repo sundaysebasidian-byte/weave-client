@@ -18,7 +18,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.offset
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.snapshotFlow
+import kotlin.math.roundToInt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipAnchorPosition
@@ -215,7 +222,6 @@ internal fun SettingsScreen(
     var showBootstrapDns by rememberSaveable { mutableStateOf(false) }
     var showLanProxy by rememberSaveable { mutableStateOf(false) }
     var showAlwaysOn by rememberSaveable { mutableStateOf(false) }
-    var categoryKey by rememberSaveable { mutableStateOf("connection-advanced") }
     val mainListState = rememberSmoothLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     val uriHandler = LocalUriHandler.current
@@ -235,7 +241,7 @@ internal fun SettingsScreen(
     // Each group is remembered on just the values it shows, so flipping one switch rebuilds and
     // recomposes that group alone instead of every row and tile on the page.
     val appearanceSection = remember(
-        preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, onPaletteSelected, systemDark, focusManager, mainListState,
+        preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, onPaletteSelected, systemDark,
     ) {
         SettingsSection(
             key = "appearance",
@@ -245,12 +251,6 @@ internal fun SettingsScreen(
                 ThemeEntry(
                     title = "外观",
                     subtitle = copy(preferences.weavePalette.resolve(systemDark).label),
-                    onOpen = {
-                        focusManager.clearFocus()
-                        query = ""
-                        categoryKey = "appearance"
-                        mainListState.requestScrollToItem(0)
-                    },
                 ),
                 LinkEntry(Icons.Rounded.SwapVert, lookExchangeLabel, null, keywords = listOf("theme", "palette", "share")) { showLookExchange = true },
                 LinkEntry(
@@ -513,41 +513,59 @@ internal fun SettingsScreen(
     val shown = remember(searchWords, searchIndex) {
         if (!searching) emptyList() else searchIndex.value.mapNotNull { it.filter(searchWords) }
     }
+    val categories = listOf(
+        connectionSection, routingSection, protectionSection, diagnosticsSection,
+        appearanceSection, dataSection, helpSection,
+    )
+    val pager = rememberPagerState { categories.size }
+    val scope = rememberCoroutineScope()
+    val navigation = remember { TabNavigationJob() }
+    val motion = remember { TabJumpMotion() }
+    val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
+    fun selectCategory(index: Int, animate: Boolean = true) {
+        focusManager.clearFocus()
+        query = ""
+        mainListState.requestScrollToItem(0)
+        navigation.cancel()
+        if (animate && !searching) {
+            navigation.replace(scope.launch { pager.navigateToPage(index, motion) })
+        } else {
+            // Search temporarily takes the pager out of the layout.
+            pager.requestScrollToPage(index)
+        }
+    }
+    val openAppearance = { selectCategory(categories.indexOf(appearanceSection)) }
     // Only a single in-app destination may open from the keyboard search action.
     val onlyMatch = if (searching) shown.singleOrNull()?.entries?.singleOrNull() else null
     val submitSearch = {
         focusManager.clearFocus()
         when (onlyMatch) {
             is LinkEntry -> if (onlyMatch.allowImeOpen) onlyMatch.onClick() else Unit
-            is ThemeEntry -> onlyMatch.onOpen()
+            is ThemeEntry -> openAppearance()
             // A switch changes something, so it still needs a deliberate tap.
             is ToggleEntry, null -> Unit
         }
     }
-    val categories = listOf(
-        connectionSection, routingSection, protectionSection, diagnosticsSection,
-        appearanceSection, dataSection, helpSection,
-    )
-    val category = categories.firstOrNull { it.key == categoryKey } ?: connectionSection
-    val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
-    BackHandler(enabled = searching || category != connectionSection) {
+    BackHandler(enabled = searching || pager.currentPage != 0) {
         if (searching) {
             query = ""
             focusManager.clearFocus()
         } else {
-            categoryKey = connectionSection.key
-            mainListState.requestScrollToItem(0)
+            selectCategory(0)
         }
     }
-
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
     LaunchedEffect(reselectRevision) {
         if (reselectRevision != handledReselect) {
             handledReselect = reselectRevision
-            categoryKey = connectionSection.key
-            query = ""
-            focusManager.clearFocus()
-            mainListState.animateScrollToItem(0)
+            selectCategory(0, animate = false)
+        }
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect {
+            if (mainListState.firstVisibleItemIndex != 0 || mainListState.firstVisibleItemScrollOffset != 0) {
+                mainListState.requestScrollToItem(0)
+            }
         }
     }
     val searchListState = if (searching) rememberSmoothLazyListState() else null
@@ -573,105 +591,113 @@ internal fun SettingsScreen(
     val bottomPadding = contentPadding.calculateBottomPadding()
     val pinned by remember(mainListState) { derivedStateOf { mainListState.firstVisibleItemIndex > 0 } }
     if (shortLandscape) PreventSettingsImePan()
-    LazyColumn(
-        state = hubListState,
-        modifier = Modifier
-            .weaveScrollRefreshRate(hubListState)
-            .padding(top = statusInset, bottom = maxOf(imeInset, bottomPadding))
-            .testTag("settings-list")
-            .fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = if (compactSearch) 4.dp else WeaveUiTokens.screenTop,
-            bottom = if (compactSearch) 12.dp else 24.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(if (compactSearch) 6.dp else WeaveUiTokens.sectionGap),
+    BoxWithConstraints(
+        Modifier.fillMaxSize().padding(top = statusInset, bottom = maxOf(imeInset, bottomPadding)),
     ) {
-        entranceItem("settings", "header", 0, contentType = "settings-header") {
-            Column(modifier = Modifier.padding(top = if (compactSearch) 0.dp else 20.dp)) {
-                if (!compactSearch) {
-                    Text(
-                        "设置",
-                        style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleLarge
-                            else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
-                        modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
+        val gap = if (compactSearch) 6.dp else ((maxHeight - 500.dp) / 18).coerceIn(8.dp, 16.dp)
+        val top = if (compactSearch) 4.dp else gap
+        val bottom = if (compactSearch) 12.dp else (gap - 2.dp)
+        // Two 48dp header rows. Allow extra space for pixel rounding. Content can still grow
+        // vertically when text wraps, the keyboard opens, or the display is unusually short.
+        val body = (maxHeight - top - bottom - gap * 2 - WeaveUiTokens.minTouchTarget * 2 - 2.dp)
+            .coerceAtLeast(0.dp)
+        // Budget for the five rows below the two shortcut rows and a disabled-notification notice.
+        val notice = if (notificationsEnabled) 0.dp else 78.dp + gap
+        val controls = body - gap - notice - 12.dp // tile spacing and row separators
+        // On smaller displays, also reserve room for all four rows of theme previews.
+        val rowHeight = minOf((controls - 116.dp) / 5, (body - 300.dp) / 3)
+            .coerceIn(WeaveUiTokens.minTouchTarget, WeaveUiTokens.rowMinHeight)
+        val tileHeight = ((controls - rowHeight * 5) / 2).coerceIn(54.dp, 76.dp)
+        LazyColumn(
+            state = hubListState,
+            modifier = Modifier.weaveScrollRefreshRate(hubListState).testTag("settings-list").fillMaxSize(),
+            contentPadding = PaddingValues(top = top, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            entranceItem("settings", "header", 0, contentType = "settings-header") {
                 SettingsSearchRow(
                     query = query,
                     onQueryChange = { query = boundedSearchInput(it, 60) },
                     onSearch = submitSearch,
+                    showHeading = !compactSearch,
                     inlineResult = if (firstMatch == null) null else {
                         {
                             SettingsGroup {
-                                SettingEntries(listOf(firstMatch), forceShowToggleSubtitles = true, beforeAction = clearSearchFocus)
+                                SettingEntries(listOf(firstMatch), openAppearance, forceShowToggleSubtitles = true,
+                                    beforeAction = clearSearchFocus)
                             }
                         }
                     },
                 )
             }
-        }
-        if (!searching) {
-            stickyHeader(key = "settings-tabs") {
-                SettingsCategoryStrip(categories, category.key, pinned) { key ->
-                    focusManager.clearFocus()
-                    categoryKey = key
-                    mainListState.requestScrollToItem(if (pinned && key != category.key) 1 else 0)
+            if (!searching) {
+                stickyHeader(key = "settings-tabs") {
+                    SettingsCategoryStrip(
+                        categories, pager, motion, pinned,
+                        onScrubStart = {
+                            navigation.cancel()
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pager.stopScroll() }
+                        },
+                        onSelect = { selectCategory(it) },
+                    )
                 }
-            }
-            if (category == connectionSection) {
-                item(key = "shortcuts", contentType = "settings-shortcuts") {
-                    SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), preferences)
-                }
-            }
-            if (category == appearanceSection) {
-                item(key = "gallery") {
-                    PaletteGallery(preferences.weavePalette, onPaletteSelected)
-                }
-            }
-            item(key = category.key, contentType = "settings-group") {
-                SettingsGroup {
-                    // Search opens the gallery directly. The gallery is already inline on this tab.
-                    SettingEntries(category.entries.filterNot { it is ThemeEntry })
-                }
-            }
-            if (category == helpSection) {
-                item(key = aboutSection.key) {
-                    SettingsGroup { SettingEntries(aboutSection.entries) }
-                }
-            }
-            if (category == connectionSection && !notificationsEnabled) {
-                item(key = "notifications") {
-                    Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-                        NotificationStatusCard(notificationsEnabled, onRequestNotifications)
+                item(key = "settings-pager") {
+                    HorizontalPager(
+                        state = pager,
+                        key = { categories[it].key },
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = body).weaveScrollRefreshRate(pager)
+                            .graphicsLayer { alpha = motion.arrival }
+                            .testTag("settings-pager"),
+                    ) { index ->
+                        val section = categories[index]
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            if (section == connectionSection) {
+                                SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), preferences, tileHeight)
+                            }
+                            if (section == appearanceSection) {
+                                PaletteGallery(preferences.weavePalette, onPaletteSelected, body - rowHeight * 3 - gap - 2.dp)
+                            }
+                            SettingsGroup {
+                                SettingEntries(section.entries.filterNot { it is ThemeEntry }, openAppearance, rowHeight)
+                            }
+                            if (section == helpSection) {
+                                SettingsGroup { SettingEntries(aboutSection.entries, openAppearance, rowHeight) }
+                            }
+                            if (section == connectionSection && !notificationsEnabled) {
+                                Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                                    NotificationStatusCard(notificationsEnabled, onRequestNotifications)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-        // Results respond to each keystroke without waiting for the page entrance animation.
-        shown.forEachIndexed { index, section ->
-            val entries = if (index == 0 && firstMatch != null) section.entries.drop(1) else section.entries
-            if (entries.isEmpty()) return@forEachIndexed
-            item(key = section.key, contentType = "settings-group") {
-                SettingsGroup(title = section.title.takeUnless { shortSearch }) {
-                    // A tapped result closes the keyboard first, so the dialog it opens is not
-                    // squeezed above the keyboard and the keyboard does not pop back afterwards.
-                    SettingEntries(
-                        entries,
-                        forceShowToggleSubtitles = searching,
-                        beforeAction = if (searching) clearSearchFocus else null,
-                    )
+            // Results respond to each keystroke without waiting for the page entrance animation.
+            shown.forEachIndexed { index, section ->
+                val entries = if (index == 0 && firstMatch != null) section.entries.drop(1) else section.entries
+                if (entries.isEmpty()) return@forEachIndexed
+                item(key = section.key, contentType = "settings-group") {
+                    SettingsGroup(title = section.title.takeUnless { shortSearch }) {
+                        // A tapped result closes the keyboard first, so the dialog it opens is not
+                        // squeezed above the keyboard and the keyboard does not pop back afterwards.
+                        SettingEntries(
+                            entries, openAppearance,
+                            forceShowToggleSubtitles = searching,
+                            beforeAction = if (searching) clearSearchFocus else null,
+                        )
+                    }
                 }
             }
-        }
-        if (searching && shown.isEmpty()) {
-            item(key = "no-match", contentType = "settings-no-match") {
-                WeaveStateBlock(
-                    title = "没有匹配的设置",
-                    modifier = Modifier.testTag("settings-no-match").semantics { liveRegion = LiveRegionMode.Polite },
-                    actionLabel = "清除搜索",
-                    onAction = { query = "" },
-                )
+            if (searching && shown.isEmpty()) {
+                item(key = "no-match", contentType = "settings-no-match") {
+                    WeaveStateBlock(
+                        title = "没有匹配的设置",
+                        modifier = Modifier.testTag("settings-no-match").semantics { liveRegion = LiveRegionMode.Polite },
+                        actionLabel = "清除搜索",
+                        onAction = { query = "" },
+                    )
+                }
             }
         }
     }
@@ -927,8 +953,8 @@ internal fun SettingsScreen(
     if (showGuide) {
         UsageGuideDialog(
             onDismiss = { showGuide = false },
-            onConnect = { showGuide = false; categoryKey = connectionSection.key; onGuideConnect() },
-            onRoutes = { showGuide = false; categoryKey = connectionSection.key; onGuideRoutes() },
+            onConnect = { showGuide = false; selectCategory(0, animate = false); onGuideConnect() },
+            onRoutes = { showGuide = false; selectCategory(0, animate = false); onGuideRoutes() },
             onPrivacy = { showGuide = false; onOpenPrivacyObservatory() },
             onShare = { showGuide = false; showLanProxy = true },
             onDns = { showGuide = false; showDnsSettings = true },
@@ -1054,7 +1080,6 @@ private data class ToggleEntry(
 private data class ThemeEntry(
     override val title: String,
     override val subtitle: String,
-    val onOpen: () -> Unit,
 ) : SettingEntry {
     override val keywords: List<String> = listOf("theme", "dark", "light", "palette", "color")
 
@@ -1081,6 +1106,8 @@ private data class SettingsSection(
 @Composable
 private fun ColumnScope.SettingEntries(
     entries: List<SettingEntry>,
+    onOpenAppearance: () -> Unit,
+    rowHeight: Dp = WeaveUiTokens.rowMinHeight,
     forceShowToggleSubtitles: Boolean = false,
     /** Runs before any row action, e.g. to close the search keyboard. */
     beforeAction: (() -> Unit)? = null,
@@ -1089,17 +1116,17 @@ private fun ColumnScope.SettingEntries(
         if (index > 0) SettingsRowDivider()
         when (entry) {
             is LinkEntry -> LinkSetting(
-                entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle,
+                entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle, rowHeight = rowHeight,
                 onClick = if (beforeAction == null) entry.onClick else { { beforeAction(); entry.onClick() } },
             )
             is ToggleEntry -> ToggleSetting(
                 entry.icon, entry.title, entry.subtitle, entry.checked,
                 if (beforeAction == null) entry.onCheckedChange else { { value: Boolean -> beforeAction(); entry.onCheckedChange(value) } },
-                forceShowSubtitle = forceShowToggleSubtitles,
+                forceShowSubtitle = forceShowToggleSubtitles, rowHeight = rowHeight,
             )
             is ThemeEntry -> LinkSetting(
                 Icons.Rounded.AutoAwesome, entry.title, entry.subtitle, translateSubtitle = false,
-                onClick = { beforeAction?.invoke(); entry.onOpen() },
+                onClick = { beforeAction?.invoke(); onOpenAppearance() },
             )
         }
     }
@@ -1135,9 +1162,19 @@ internal fun SettingsSearchRow(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     inlineResult: (@Composable () -> Unit)?,
+    showHeading: Boolean = false,
 ) {
-    // Top-align the field even when a translated result wraps onto several lines.
-    Row(Modifier.fillMaxWidth()) {
+    // Leave the field in the same composition as the keyboard appears.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = if (showHeading) Alignment.CenterVertically else Alignment.Top) {
+        if (showHeading && LocalDensity.current.fontScale <= 1.3f) {
+            val title = rememberAppOwnedCopy()("设置")
+            Text(
+                title, translate = false,
+                style = if (title.length > 8) MaterialTheme.typography.titleLarge
+                    else MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium),
+                modifier = Modifier.padding(start = 24.dp).widthIn(max = 150.dp).semantics { heading() },
+            )
+        }
         Box(Modifier.weight(0.46f).padding(top = if (inlineResult != null) 4.dp else 0.dp)) {
             LibrarySearchField("搜索设置", "settings-search", query, onQueryChange, onSearch)
         }
@@ -1167,31 +1204,50 @@ private fun SettingsGroup(
 @Composable
 private fun SettingsCategoryStrip(
     categories: List<SettingsSection>,
-    current: String,
+    pager: PagerState,
+    motion: TabJumpMotion,
     pinned: Boolean,
-    onSelect: (String) -> Unit,
+    onScrubStart: () -> Unit,
+    onSelect: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val copy = rememberAppOwnedCopy()
     val scroll = rememberScrollState()
-    val position = animateFloatAsState(
-        targetValue = categories.indexOfFirst { it.key == current }.toFloat(),
-        animationSpec = WeaveMotion.standard(),
-        label = "settings-selection",
-    )
+    val current = pager.currentPage
+    var scrubbing by remember { mutableStateOf(false) }
     val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
         Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
             .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("settings-tabs")
-            .then(if (pinned) Modifier.background(scheme.background) else Modifier)
-            .padding(horizontal = WeaveUiTokens.screenHorizontal),
+            .then(if (pinned) Modifier.background(scheme.background) else Modifier),
     ) {
-        val step = maxOf(WeaveUiTokens.minTouchTarget, maxWidth / categories.size)
-        Box(Modifier.fillMaxWidth().then(track).horizontalScroll(scroll)) {
+        val minimum = WeaveUiTokens.minTouchTarget * categories.size
+        val inset = ((maxWidth - minimum) / 2).coerceIn(8.dp, WeaveUiTokens.screenHorizontal)
+        val available = maxWidth - inset * 2
+        val step = maxOf(WeaveUiTokens.minTouchTarget, available / categories.size)
+        val gesture = if (available < minimum) Modifier.horizontalScroll(scroll) else Modifier.scrubTabs(
+            categories.size, current, 0.dp, 0.dp,
+            onScrub = { target ->
+                if (!scrubbing) {
+                    scrubbing = true
+                    onScrubStart()
+                }
+                val position = pager.currentPage + pager.currentPageOffsetFraction
+                pager.dispatchRawDelta((target - position) * pager.layoutInfo.pageSize)
+            },
+            onScrubEnd = {
+                scrubbing = false
+                onSelect(it.roundToInt())
+            },
+        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = inset).then(track).then(gesture)) {
             // One moving surface, separate from the seven stationary touch targets.
             Box(
-                Modifier.offset { IntOffset((position.value * step.roundToPx()).toInt(), 0) }
+                Modifier.offset {
+                    val position = motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction)
+                    IntOffset((position * step.roundToPx()).roundToInt(), 0)
+                }
                     .size(step, WeaveUiTokens.minTouchTarget),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1199,8 +1255,8 @@ private fun SettingsCategoryStrip(
                     .background(scheme.surface, CircleShape).border(0.75.dp, weaveRimBrush(), CircleShape))
             }
             Row(Modifier.selectableGroup()) {
-                categories.forEach { category ->
-                    val active = current == category.key
+                categories.forEachIndexed { index, category ->
+                    val active = current == index
                     val title = copy(category.title)
                     val interaction = remember { MutableInteractionSource() }
                     val bring = remember { BringIntoViewRequester() }
@@ -1208,7 +1264,7 @@ private fun SettingsCategoryStrip(
                         category.activeTitles.joinToString(" · ", transform = copy)
                     }
                     LaunchedEffect(active, step) {
-                        if (active) bring.bringIntoView()
+                        if (active && available < minimum) bring.bringIntoView()
                     }
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -1219,7 +1275,7 @@ private fun SettingsCategoryStrip(
                             Modifier.size(step, WeaveUiTokens.minTouchTarget).bringIntoViewRequester(bring)
                                 .pressScale(interaction, 0.91f).clip(CircleShape)
                                 .selectable(
-                                    selected = active, role = Role.Tab, onClick = { onSelect(category.key) },
+                                    selected = active, role = Role.Tab, onClick = { onSelect(index) },
                                     interactionSource = interaction, indication = WeaveIndication,
                                 )
                                 .semantics {
@@ -1244,7 +1300,7 @@ private fun SettingsCategoryStrip(
 }
 
 @Composable
-private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences) {
+private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences, tileHeight: Dp) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
     val tileShape = RoundedCornerShape(21.dp)
@@ -1252,7 +1308,8 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
     val raisedTone = Graphite.raised
     val rim = weaveRimBrush()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-        val columns = if (maxWidth >= 330.dp && density.fontScale <= 1.16f) 2 else 1
+        val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
+        val compact = maxWidth < 330.dp || tileHeight < 68.dp
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             entries.chunked(columns).forEach { group ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1272,7 +1329,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                         }
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight()
-                                .heightIn(min = 76.dp)
+                                .heightIn(min = tileHeight)
                                 .pressScale(interaction, pressedScale = 0.96f)
                                 .then(
                                     if (graphite) Modifier.graphiteRaised(tileShape, lerp(raisedTone, accent, 0.04f))
@@ -1280,14 +1337,14 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                                 )
                                 .clickable(interaction, androidx.compose.foundation.LocalIndication.current,
                                     role = Role.Button, onClick = entry.onClick)
-                                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                .padding(start = if (compact) 10.dp else 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(entry.title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                                 entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp) }
                             }
-                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences) }
+                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 48.dp) }
                         }
                     }
                 }
@@ -1328,13 +1385,14 @@ internal fun LinkSetting(
     title: String,
     subtitle: String?,
     translateSubtitle: Boolean = true,
+    rowHeight: Dp = WeaveUiTokens.rowMinHeight,
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .heightIn(min = rowHeight)
             .then(
                 if (onClick != null) {
                     Modifier
@@ -1350,7 +1408,7 @@ internal fun LinkSetting(
                     Modifier.semantics(mergeDescendants = true) {}
                 },
             )
-            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
+            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = (rowHeight - 32.dp) / 2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingRowIcon(icon)
@@ -1414,6 +1472,7 @@ private fun ToggleSetting(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     forceShowSubtitle: Boolean = false,
+    rowHeight: Dp = WeaveUiTokens.rowMinHeight,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
@@ -1422,7 +1481,7 @@ private fun ToggleSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .heightIn(min = rowHeight)
             .pressScale(interaction, 0.985f)
             .toggleable(
                 interactionSource = interaction,
@@ -1434,7 +1493,7 @@ private fun ToggleSetting(
                     onCheckedChange(value)
                 },
             )
-            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
+            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = (rowHeight - 32.dp) / 2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingRowIcon(icon)

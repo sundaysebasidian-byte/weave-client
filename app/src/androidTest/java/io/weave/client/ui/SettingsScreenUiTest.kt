@@ -45,6 +45,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.NetworkPreferences
@@ -158,6 +162,11 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-category-connection-advanced").assertDoesNotExist()
         compose.onNodeWithText("应用更新").assertDoesNotExist()
         capture("settings")
+        val pages = compose.onNodeWithTag("settings-pager")
+        pages.performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("settings-jump-routing").assertIsSelected()
+        pages.performTouchInput { swipeRight() }
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
         compose.onNodeWithTag("settings-jump-help").performScrollTo().assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("应用更新").performScrollTo().assertIsDisplayed()
@@ -254,7 +263,10 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextClearance()
         // The category control remains reachable above the scrolled contents.
         compose.onNodeWithText("DNS").assertIsDisplayed()
-        val toggle = compose.onNodeWithText("直连应用绕过 VPN").performScrollTo().assertIsDisplayed()
+        // The nearest scrollable ancestor is the horizontal pager. Exercise an actual vertical
+        // drag of the list, including dismissal of the keyboard when the search field is empty.
+        compose.onNodeWithTag("settings-list").performTouchInput { swipeUp() }
+        val toggle = compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
         val tabs = compose.onNodeWithTag("settings-tabs").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Pinned tabs overlap toggle", tabs.bottom <= toggle.fetchSemanticsNode().boundsInRoot.top)
         capture("settings-category-dark")

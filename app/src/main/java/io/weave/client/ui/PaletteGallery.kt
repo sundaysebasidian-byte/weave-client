@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.weave.client.domain.WeavePalette
@@ -41,7 +42,7 @@ internal val neutralPalettes = setOf(WeavePalette.MINIMAL_LIGHT, WeavePalette.MI
 private val gallery = WeavePalette.entries.filterNot { it == WeavePalette.MINIMAL_SYSTEM }
 
 @Composable
-internal fun PaletteGallery(selected: WeavePalette, onSelect: (WeavePalette) -> Unit) {
+internal fun PaletteGallery(selected: WeavePalette, onSelect: (WeavePalette) -> Unit, availableHeight: Dp) {
     val dark = isSystemInDarkTheme()
     val current = selected.resolve(dark)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
@@ -50,11 +51,15 @@ internal fun PaletteGallery(selected: WeavePalette, onSelect: (WeavePalette) -> 
             maxWidth >= 650.dp -> 4
             else -> 2
         }
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Keep each picture stationary when a theme changes the number of controls beneath it.
+        val gap = if (availableHeight < 360.dp) 6.dp else 10.dp
+        val rows = (gallery.size + columns - 1) / columns
+        val artwork = ((availableHeight - gap * (rows - 1)) / rows - 30.dp).coerceIn(36.dp, 70.dp)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
             gallery.chunked(columns).forEach { options ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     options.forEach { option ->
-                        PaletteCard(option, current == option, dark, { onSelect(option) }, Modifier.weight(1f))
+                        PaletteCard(option, current == option, dark, artwork, { onSelect(option) }, Modifier.weight(1f))
                     }
                 }
             }
@@ -67,6 +72,7 @@ private fun PaletteCard(
     option: WeavePalette,
     selected: Boolean,
     dark: Boolean,
+    artwork: Dp,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -85,7 +91,7 @@ private fun PaletteCard(
             .semantics { stateDescription = description }
             .testTag("settings-swatch-${option.name}"),
     ) {
-        PaletteArtwork(option, tokens, Modifier.fillMaxWidth().height(70.dp))
+        PaletteArtwork(option, tokens, Modifier.fillMaxWidth().height(artwork))
         Row(
             Modifier.fillMaxWidth().padding(start = 13.dp, end = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

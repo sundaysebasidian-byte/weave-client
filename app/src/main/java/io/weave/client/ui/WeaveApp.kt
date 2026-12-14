@@ -142,6 +142,73 @@ internal enum class Destination(
     }
 }
 
+/** Track the finger across equal-width tabs. Leave taps and vertical drags to the children. */
+@Composable
+internal fun Modifier.scrubTabs(
+    count: Int,
+    selected: Int,
+    padding: androidx.compose.ui.unit.Dp,
+    spacing: androidx.compose.ui.unit.Dp,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val currentIndex by rememberUpdatedState(selected)
+    val scrubTo by rememberUpdatedState(onScrub)
+    val scrubEnd by rememberUpdatedState(onScrubEnd)
+    return pointerInput(count, rtl, padding, spacing) {
+        if (count == 0) return@pointerInput
+        val pad = padding.toPx()
+        val gap = spacing.toPx()
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val origin = currentIndex.toFloat()
+            val item = (size.width - pad * 2 - gap * (count - 1)) / count
+            fun slot(physicalX: Float): Float {
+                val x = if (rtl) size.width - physicalX else physicalX
+                return ((x - pad - item / 2f) / (item + gap)).coerceIn(0f, (count - 1).toFloat())
+            }
+            var locked = false
+            var committed: Float? = null
+            var last = origin
+            try {
+                while (true) {
+                    val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                    if (change.id != down.id || change.isConsumed) break
+                    if (change.changedToUp()) {
+                        if (locked) {
+                            committed = slot(change.position.x)
+                            change.consume()
+                        }
+                        break
+                    }
+                    val delta = change.position - down.position
+                    if (!locked) {
+                        if (kotlin.math.abs(delta.x) > slop && kotlin.math.abs(delta.x) >= kotlin.math.abs(delta.y)) {
+                            locked = true
+                        } else if (kotlin.math.abs(delta.y) > slop) {
+                            break
+                        } else {
+                            continue
+                        }
+                    }
+                    change.consume()
+                    val position = slot(change.position.x)
+                    if (kotlin.math.round(position) != kotlin.math.round(last)) {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                    }
+                    last = position
+                    scrubTo(position)
+                }
+            } finally {
+                if (locked) scrubEnd(committed ?: origin)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun WeaveNavigationDock(
     destinations: List<Destination>,
@@ -177,11 +244,7 @@ internal fun WeaveNavigationDock(
     val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.16f else if (dark) 0.12f else 0.8f)
     val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
     val indicatorShadow = if (graphite) Color.Black.copy(alpha = 0.55f) else scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val currentSelected by rememberUpdatedState(selected)
-    val scrubTo by rememberUpdatedState(onScrub)
-    val scrubEnd by rememberUpdatedState(onScrubEnd)
     var scrub by remember { mutableStateOf<Float?>(null) }
     LiquidGlassPanel(
         modifier = Modifier
@@ -200,61 +263,11 @@ internal fun WeaveNavigationDock(
                 .heightIn(min = WeaveUiTokens.navigationHeight)
                 .testTag("navigation-dock")
                 .selectableGroup()
-                // Sliding a finger along the dock moves the pill and the pages with it; lifting the
-                // finger settles on the tab underneath. Vertical movement is left alone.
-                .pointerInput(destinations, rtl) {
-                    val count = destinations.size
-                    if (count == 0) return@pointerInput
-                    val pad = DockPadding.toPx()
-                    val gap = DockGap.toPx()
-                    val slop = viewConfiguration.touchSlop
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val origin = destinations.indexOf(currentSelected).coerceAtLeast(0).toFloat()
-                        val item = (size.width - pad * 2 - gap * (count - 1)) / count
-                        fun slot(physicalX: Float): Float {
-                            val x = if (rtl) size.width - physicalX else physicalX
-                            return ((x - pad - item / 2f) / (item + gap)).coerceIn(0f, (count - 1).toFloat())
-                        }
-                        var locked = false
-                        var committed: Float? = null
-                        var last = origin
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.singleOrNull() ?: break
-                                if (change.id != down.id || change.isConsumed) break
-                                if (change.changedToUp()) {
-                                    if (locked) {
-                                        committed = slot(change.position.x)
-                                        change.consume()
-                                    }
-                                    break
-                                }
-                                val delta = change.position - down.position
-                                if (!locked) {
-                                    if (kotlin.math.abs(delta.x) > slop && kotlin.math.abs(delta.x) >= kotlin.math.abs(delta.y)) {
-                                        locked = true
-                                    } else if (kotlin.math.abs(delta.y) > slop) {
-                                        break
-                                    } else {
-                                        continue
-                                    }
-                                }
-                                change.consume()
-                                val position = slot(change.position.x)
-                                if (kotlin.math.round(position) != kotlin.math.round(last)) {
-                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-                                }
-                                last = position
-                                scrub = position
-                                scrubTo(position)
-                            }
-                        } finally {
-                            scrub = null
-                            if (locked) scrubEnd(committed ?: origin)
-                        }
-                    }
-                }
+                .scrubTabs(
+                    destinations.size, destinations.indexOf(selected).coerceAtLeast(0), DockPadding, DockGap,
+                    onScrub = { scrub = it; onScrub(it) },
+                    onScrubEnd = { scrub = null; onScrubEnd(it) },
+                )
                 // One pill slides under the tabs and follows the page while it is being dragged,
                 // stretching slightly between stops. It is read in the draw phase only.
                 .drawWithCache {
@@ -1875,7 +1888,7 @@ private suspend fun androidx.compose.foundation.pager.PagerState.settleTo(
  * Moves to [page] the way a tab tap should: the next page slides in, a farther page is reached
  * directly. The pages in between are never composed or shown, which is what made long jumps stall.
  */
-private suspend fun androidx.compose.foundation.pager.PagerState.navigateToPage(page: Int, motion: TabJumpMotion) {
+internal suspend fun androidx.compose.foundation.pager.PagerState.navigateToPage(page: Int, motion: TabJumpMotion) {
     val from = currentPage + currentPageOffsetFraction
     if (TabJumpPolicy.slides(from, page)) {
         settleTo(page, WeaveMotion.pageSlide())

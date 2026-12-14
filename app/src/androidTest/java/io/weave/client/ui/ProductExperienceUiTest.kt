@@ -5,7 +5,17 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsProperties
+import java.util.Locale
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -175,6 +185,45 @@ class ProductExperienceUiTest {
         compose.onNodeWithTag("settings-category-back").assertDoesNotExist()
     }
 
+    @Test fun compactSettingsFitAndTabDragsCanBeCancelled() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val resources = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.SIMPLIFIED_CHINESE) },
+        ).resources
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f), LocalResources provides resources) {
+                // A 360 × 720dp handset with 140dp reserved for system bars and the dock.
+                val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                Box(Modifier.requiredSize(360.dp, 580.dp + top)) {
+                    settings(language = WeaveLanguage.SIMPLIFIED_CHINESE, notificationsEnabled = false)
+                }
+            }
+        }
+        val keys = listOf("connection-advanced", "routing", "protection", "diagnostics", "appearance", "data", "help")
+        keys.forEach { key ->
+            compose.onNodeWithTag("settings-jump-$key").performClick().assertIsSelected()
+            val list = compose.onNodeWithTag("settings-list").fetchSemanticsNode()
+            val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
+            compose.runOnIdle { assertEquals("Overflow on $key", 0f, range.maxValue(), 0f) }
+        }
+        compose.onNodeWithTag("settings-jump-connection-advanced").performClick()
+        val strip = compose.onNodeWithTag("settings-tabs")
+        val left = strip.fetchSemanticsNode().boundsInRoot.left
+        fun tabCenter(key: String) =
+            compose.onNodeWithTag("settings-jump-$key").fetchSemanticsNode().boundsInRoot.center.x - left
+        val start = tabCenter("connection-advanced")
+        val target = tabCenter("appearance")
+        strip.performTouchInput { swipe(Offset(start, centerY), Offset(target, centerY)) }
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected()
+        strip.performTouchInput {
+            down(Offset(target, centerY))
+            moveTo(Offset(start, centerY))
+            cancel()
+        }
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_LIGHT").assertIsDisplayed()
+    }
+
     @Test fun advancedSettingsStayReachableAndExpandedAfterStateRestore() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { settings() }
@@ -245,11 +294,14 @@ class ProductExperienceUiTest {
         probeState: DnsProbeState = DnsProbeState(),
         onProbe: () -> Unit = {},
         preferences: NetworkPreferences = NetworkPreferences(),
+        language: WeaveLanguage = WeaveLanguage.ENGLISH,
+        notificationsEnabled: Boolean = true,
         onCancel: () -> Unit = {},
     ) {
-        CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
+        CompositionLocalProvider(LocalWeaveLanguage provides language) {
             WeaveTheme {
-                SettingsScreen(preferences, WeaveLanguage.ENGLISH, probeState, PaddingValues(0.dp),
+                SettingsScreen(preferences, language, probeState, PaddingValues(0.dp),
+                    notificationsEnabled = notificationsEnabled,
                     onOpenVpnSettings = {}, onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
                     onDnsTransportSelected = {}, onDnsProfileSelected = {}, onDnsRoutingModeSelected = {},
                     onCustomDnsEndpointSaved = { _, done -> done(null) }, onProbeDnsProviders = onProbe, onIpv6ModeSelected = {},
