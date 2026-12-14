@@ -13,6 +13,7 @@ ARM64，Android 8.0+。0.4.0-rc5 起改用新包名 Weave Next，可与旧版并
 
 | 版本 | 日期 | 构建 | 主要变化 |
 |---|---|---|---|
+| [0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.1) | 2026-12-15 | 152 | 冷启动过渡、深色开屏白闪修复、节点名称辨识及首页标签生成优化。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-1-notes) |
 | [0.5.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.0) | 2026-12-15 | 151 | 按网络切换策略、节点实测推荐、应用批量分流、Clash 路由导入、WebDAV 加密同步、手动节点、DNS 观察、用量月历及 Android TV 支持。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-0-notes) |
 | [0.4.28](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.28) | 2026-12-14 | 150 | 设置横滑翻页、紧凑布局、八款线条主题预览和动态流量环 |
 | [0.4.27](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.4.27) | 2026-12-14 | 149 | 本次连接流量环、按去向筛选分流规则、订阅节点预览和设置分类快切 |
