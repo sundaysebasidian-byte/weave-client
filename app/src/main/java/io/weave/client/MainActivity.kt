@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -45,6 +46,7 @@ import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.VpnDisclosureStore
 import io.weave.client.data.ProfileStorage
+import io.weave.client.data.QuickStartStore
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.WeaveLanguage
@@ -65,6 +67,7 @@ import io.weave.client.ui.PackagedAppLocale
 import io.weave.client.ui.PackagedLocaleChoice
 import io.weave.client.ui.ProfileRecoveryScreen
 import io.weave.client.ui.theme.WeaveTheme
+import io.weave.client.ui.syncLaunchPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -91,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var startupFailed by mutableStateOf(false)
     private var startupRecoveryLocale by mutableStateOf<PackagedAppLocale?>(null)
     private var startupJob: Job? = null
+    private var animateFirstHome by mutableStateOf(false)
     private var pendingRequest: ExternalRequest? = null
     private var coreAttached = false
     private var started = false
@@ -117,11 +121,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        animateFirstHome = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
+        val launchStore = QuickStartStore(this)
         lifecycle.addObserver(io.weave.client.core.diagnostics.ForegroundLinkHistory.from(this))
         vpnPermissionAttempt = VpnPermissionAttempt.restore(savedInstanceState?.getString("vpn_permission_attempt"))
         vpnDisclosureStore = VpnDisclosureStore(this)
         vpnDisclosureAccepted = vpnDisclosureStore.isAccepted()
         enableEdgeToEdge()
+        val launchPalette = launchStore.launchPalette()
         setContent {
             val ready = readyProfile
             if (ready == null) {
@@ -144,7 +151,7 @@ class MainActivity : ComponentActivity() {
                     LocalResources provides recoveryResources,
                     LocalLayoutDirection provides recoveryDirection,
                 ) {
-                    WeaveTheme {
+                    WeaveTheme(palette = launchPalette) {
                         ProfileRecoveryScreen(startupFailed, ::loadProfile, ::openSystemVpnSettings, ::finish)
                     }
                 }
@@ -154,6 +161,9 @@ class MainActivity : ComponentActivity() {
             // Observe only the palette at the activity root so non-appearance settings edits
             // (DNS, IPv6, auto-update, etc.) never recompose WeaveTheme across the entire tree.
             val weavePalette by model.weavePalette.collectAsStateWithLifecycle()
+            LaunchedEffect(weavePalette) {
+                this@MainActivity.syncLaunchPalette(launchStore, weavePalette)
+            }
             val language by model.language.collectAsStateWithLifecycle()
             // A packaged locale and its direction are published together only after verification.
             // The original fallback context stays in use for every missing or unsupported package.
@@ -185,6 +195,7 @@ class MainActivity : ComponentActivity() {
                 WeaveTheme(palette = weavePalette) {
                     WeaveApp(
                         viewModel = model,
+                        animateOnLaunch = animateFirstHome,
                         notificationsEnabled = notificationsEnabled,
                         onRequestNotifications = ::requestNotifications,
                         onRequestConnection = ::requestVpnPermission,
@@ -235,6 +246,7 @@ class MainActivity : ComponentActivity() {
                 startupRecoveryLocale = withContext(Dispatchers.IO) {
                     PackagedAppLocale.observeWithoutProfile(this@MainActivity)
                 }
+                animateFirstHome = false
                 startupFailed = true
                 return@launch
             }
@@ -336,6 +348,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        animateFirstHome = false
         setIntent(intent)
         handleIntent(intent)
     }
@@ -428,6 +441,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         started = false
+        animateFirstHome = false
         unregisterReceiver(vpnServiceStarts)
         if (coreAttached) {
             CoreClient.detach()

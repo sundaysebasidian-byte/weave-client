@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Weave" parent="Base.Weave">
+        <item name="android:windowLightNavigationBar">@bool/weave_light_bars</item>
+        <item name="android:windowSplashScreenBackground">@color/weave_launch_background</item>
+    </style>
+
+    <!-- Android persists the style names for later launches. They must stay stable across updates. -->
+    <style name="Theme.Weave.LaunchDark" parent="Theme.Weave">
+        <item name="android:windowBackground">@color/weave_launch_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/weave_launch_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.Weave.LaunchLight" parent="Theme.Weave">
+        <item name="android:windowBackground">@color/weave_launch_light</item>
+        <item name="android:windowSplashScreenBackground">@color/weave_launch_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

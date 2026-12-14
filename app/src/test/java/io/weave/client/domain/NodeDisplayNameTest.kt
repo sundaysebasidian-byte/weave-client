@@ -7,6 +7,14 @@ import org.junit.Test
 
 class NodeDisplayNameTest {
     @Test
+    fun longEscapedDecorationRunKeepsItsSuffixWithoutGrowingTheCallStack() {
+        val prefix = """\u2708""".repeat(4096)
+        assertEquals("Tokyo-01", NodeDisplayName.core(prefix + " Tokyo-01"))
+        assertEquals(prefix, NodeDisplayName.core(prefix))
+        assertEquals("Berlin", NodeDisplayName.core(prefix + "Berlin"))
+    }
+
+    @Test
     fun preservesVisibleProviderNamesAfterEscapedDecorations() {
         assertEquals("Berlin", NodeDisplayName.core("""\u2708Berlin"""))
         assertEquals("DE01", NodeDisplayName.core("""\u2708\uFE0FDE01"""))

@@ -6,6 +6,7 @@ import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.StartupCheck
 import io.weave.client.domain.WeaveLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,6 +118,51 @@ class HomeHeroModelTest {
         assertEquals(HeroDetail.EXIT_INVALID, hero.detail)
         assertTrue(hero.actionEnabled)
         assertTrue(heroModel(state(target = invalid)).actionLabel != "连接")
+    }
+
+    @Test
+    fun `startup cannot claim failure or allow connection before the probe has finished`() {
+        val pending = DashboardState(startupCheck = StartupCheck.PENDING)
+        for (mode in RoutingMode.entries) {
+            for (target in listOf(null, auto, invalid)) {
+                val opening = pending.copy(routingMode = mode, defaultRouteTarget = target, hasUsableSubscription = false)
+                assertFalse(opening.coreAvailable)
+                assertFalse(heroModel(opening).actionEnabled)
+                assertEquals(HeroDetail.LOADING, heroModel(opening).detail)
+                assertEquals(WeaveStatusTone.NEUTRAL, heroModel(opening).tone)
+                assertNull(heroIssue(opening))
+            }
+        }
+        val attached = heroModel(pending.copy(connectionState = ConnectionState.CONNECTED))
+        assertEquals(HeroAction.DISCONNECT, attached.action)
+        assertTrue(attached.actionEnabled)
+
+        val ready = pending.finishStartupCheck(subscriptionsLoaded = true, coreAvailable = true)
+        assertTrue(ready.coreAvailable)
+        assertEquals(HeroDetail.READY, heroModel(ready).detail)
+        assertTrue(heroModel(ready).actionEnabled)
+        assertNull(heroIssue(ready))
+
+        val missing = pending.finishStartupCheck(subscriptionsLoaded = true, coreAvailable = false)
+        assertFalse(missing.coreAvailable)
+        assertFalse(heroModel(missing).actionEnabled)
+        assertEquals(HeroDetail.CORE_UNAVAILABLE, heroModel(missing).detail)
+        assertEquals(HeroIssueKind.CORE_UNAVAILABLE, heroIssue(missing)?.kind)
+        assertEquals("Mihomo 原生库未能加载", missing.statusMessage)
+    }
+
+    @Test
+    fun `a failed local read does not masquerade as a bridge probe failure`() {
+        val message = "订阅读取失败，请重新打开应用"
+        val opening = DashboardState(startupCheck = StartupCheck.PENDING, statusMessage = message)
+        for (available in listOf(true, false)) {
+            val unreadable = opening.finishStartupCheck(subscriptionsLoaded = false, coreAvailable = available)
+            assertFalse(unreadable.coreAvailable)
+            assertFalse(heroModel(unreadable).actionEnabled)
+            assertEquals(HeroDetail.SUBSCRIPTIONS_FAILED, heroModel(unreadable).detail)
+            assertEquals(HeroIssueKind.SUBSCRIPTIONS_FAILED, heroIssue(unreadable)?.kind)
+            assertEquals(message, unreadable.statusMessage)
+        }
     }
 
     @Test
