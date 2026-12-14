@@ -23,6 +23,7 @@ internal data class ClashRouteOverlay(
 
     companion object {
         const val LIMIT = 128 * 1024
+        private val portRange = Regex("[1-9][0-9]{0,4}(-[1-9][0-9]{0,4})?")
         private val rulesByName = mapOf("DOMAIN" to LocalRuleType.DOMAIN, "DOMAIN-SUFFIX" to LocalRuleType.DOMAIN_SUFFIX,
             "DOMAIN-KEYWORD" to LocalRuleType.DOMAIN_KEYWORD, "IP-CIDR" to LocalRuleType.IP_CIDR, "IP-CIDR6" to LocalRuleType.IP_CIDR6)
 
@@ -35,29 +36,47 @@ internal data class ClashRouteOverlay(
             val rawDns = root["dns"] as? Map<*, *> ?: emptyMap<Any, Any>()
             require(rawGroups.size <= 256 && rawRules.size <= 4096)
             val names = rawGroups.mapNotNull { (it as? Map<*, *>)?.get("name") as? String }.groupingBy { it }.eachCount()
-            val groups = rawGroups.mapNotNull { value ->
+            val ids = names.filter { (name, count) ->
+                count == 1 && name !in setOf("DEFAULT", "DIRECT", "REJECT") && name !in catalogue
+            }.mapValues { java.util.UUID.randomUUID().toString() }
+            val candidates = rawGroups.mapNotNull { value ->
                 val row = value as? Map<*, *> ?: return@mapNotNull null
                 if (row.keys.any { it !in setOf("name", "type", "proxies") }) return@mapNotNull null
                 val name = row["name"] as? String ?: return@mapNotNull null
-                if (names[name] != 1 || name in setOf("DEFAULT", "DIRECT", "REJECT") || name in catalogue) return@mapNotNull null
+                val id = ids[name] ?: return@mapNotNull null
                 val strategy = CustomGroupStrategy.entries.singleOrNull { it.mihomoType == row["type"] } ?: return@mapNotNull null
                 val members = row["proxies"] as? List<*> ?: return@mapNotNull null
-                val refs = members.map { key ->
+                if (members.size !in 1..CustomProxyGroupValidator.MAX_MEMBERS) return@mapNotNull null
+                val nested = members.all { it is String && it in ids }
+                val children = if (nested) members.map { ids.getValue(it as String) } else emptyList()
+                val refs = if (nested) emptyList() else members.map { key ->
                     val node = catalogue[key]?.singleOrNull() ?: return@mapNotNull null
                     NodeRef(node.subscriptionId, node.id)
                 }
-                val group = CustomProxyGroup(name = name, members = refs, strategy = strategy)
+                val group = CustomProxyGroup(id, name, strategy, refs, childGroups = children)
                 runCatching { CustomProxyGroupValidator.normalize(group) }.getOrNull()?.takeIf { it == group }
             }
+            // Resolve forward references as one graph. Never flatten a child or keep a partial group.
+            val graph = groupGraph(candidates, nodes)
+            val groups = candidates.filter { graph.resolve(it.id) != null }
             val targets = groups.associate { it.name to it.id }
             val rules = rawRules.mapNotNull { raw ->
-                val parts = (raw as? String)?.split(',')?.map(String::trim) ?: return@mapNotNull null
-                if (parts.size != 3) return@mapNotNull null
-                val kind = rulesByName[parts[0]] ?: return@mapNotNull null
+                val parts = (raw as? String)?.split(',', limit = 5)?.map(String::trim) ?: return@mapNotNull null
+                if (parts.size !in 3..4) return@mapNotNull null
+                val type = parts[0]
+                if (parts.size == 4 && (parts[3] != "no-resolve" || type !in setOf("IP-CIDR", "IP-CIDR6"))) {
+                    return@mapNotNull null
+                }
+                val predicate = when (type) {
+                    "DST-PORT" -> if (parts[1].matches(portRange)) "port:${parts[1]}" else return@mapNotNull null
+                    "NETWORK" -> parts[1].lowercase().takeIf { it == "tcp" || it == "udp" } ?: return@mapNotNull null
+                    else -> null
+                }
+                val kind = if (predicate != null) LocalRuleType.EXPRESSION else rulesByName[type] ?: return@mapNotNull null
                 val group = targets[parts[2]]
                 val action = if (group != null) LocalRuleAction.REJECT else
                     LocalRuleAction.entries.singleOrNull { it.name == parts[2] } ?: return@mapNotNull null
-                runCatching { LocalRouteRuleValidator.normalize(LocalRouteRule(type = kind, value = parts[1],
+                runCatching { LocalRouteRuleValidator.normalize(LocalRouteRule(type = kind, value = predicate ?: parts[1],
                     action = action, groupId = group)) }.getOrNull()
             }
             val policies = rawDns["nameserver-policy"] as? Map<*, *> ?: emptyMap<Any, Any>()

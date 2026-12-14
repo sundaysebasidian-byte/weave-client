@@ -14,6 +14,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.weave.client.core.diagnostics.TrafficCount
+import io.weave.client.core.diagnostics.TrafficDay
+import io.weave.client.core.diagnostics.EvidenceRoute
+import io.weave.client.domain.TrafficFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -21,7 +24,7 @@ import java.time.temporal.WeekFields
 import kotlin.math.sqrt
 
 @Composable
-internal fun TrafficCalendar(totals: Map<Long, TrafficCount>) {
+internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<TrafficDay>) {
     val months = remember(totals) { totals.keys.map { YearMonth.from(LocalDate.ofEpochDay(it)) }.distinct().sorted() }
     var selected by remember(totals) { mutableLongStateOf(totals.keys.max()) }
     val month = YearMonth.from(LocalDate.ofEpochDay(selected))
@@ -73,5 +76,17 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>) {
             }
         }
         TrafficEvidenceRow(selected, null, totals.getValue(selected))
+        val breakdown = routes.filter { it.epochDay == selected }.associate { it.key.name to it.count }
+        val labels = listOf(EvidenceRoute.DIRECT to "直连", EvidenceRoute.PROXY to "代理")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((route, label) in labels) {
+                val count = breakdown[route.name] ?: TrafficCount()
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text("↓ ${TrafficFormat.bytes(count.down)}  ↑ ${TrafficFormat.bytes(count.up)}",
+                        style = MaterialTheme.typography.bodySmall, translate = false)
+                }
+            }
+        }
     }
 }

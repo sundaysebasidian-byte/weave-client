@@ -35,6 +35,10 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
     var expected by remember(id) { mutableStateOf<SubscriptionRepository.ManualEditor?>(null) }
     var protocol by remember(id) { mutableStateOf(ManualProtocol.SOCKS) }
     var tls by remember(id) { mutableStateOf(false) }
+    var transport by remember(id) { mutableStateOf("tcp") }
+    var path by remember(id) { mutableStateOf("") }
+    var wsHost by remember(id) { mutableStateOf("") }
+    var udp by remember(id) { mutableStateOf<Boolean?>(null) }
     var sni by remember(id) { mutableStateOf("") }
     var cipher by remember(id) { mutableStateOf(ManualNodeDraft.ciphers.first()) }
     val changedServer = stringResource(R.string.net_manual_changed)
@@ -59,6 +63,10 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                 tls = stored.node.tls
                 sni = stored.node.sni
                 cipher = stored.node.cipher
+                transport = stored.node.transport
+                path = stored.node.transportPath
+                wsHost = stored.node.wsHost
+                udp = stored.node.udp
                 expected = stored
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed = true }
@@ -82,6 +90,10 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                                 protocol = next
                                 tls = next.requiresTls || next.usesId
                                 sni = ""
+                                transport = "tcp"
+                                path = ""
+                                wsHost = ""
+                                udp = null
                                 user = ""
                                 secret = ""
                                 message = null
@@ -98,6 +110,29 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                     if (protocol.supportsTls) ControlSwitch("TLS", tls) { if (!saving) tls = it }
                     if (tls) OutlinedTextField(sni, { sni = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
                         label = { Text("SNI", translate = false) }, singleLine = true)
+                    if (protocol.usesId || protocol == ManualProtocol.TROJAN) {
+                        ChoiceChips(listOf("tcp", "ws", "grpc"), transport, { it.uppercase() }) {
+                            if (!saving && transport != it) {
+                                transport = it
+                                path = if (it == "ws") "/" else ""
+                                wsHost = ""
+                            }
+                        }
+                        if (transport != "tcp") OutlinedTextField(path, { path = it.take(512) }, Modifier.fillMaxWidth(),
+                            enabled = !saving, singleLine = true,
+                            label = { Text(if (transport == "ws") "WebSocket · Path" else "gRPC · Service", translate = false) })
+                        if (transport == "ws") OutlinedTextField(wsHost, { wsHost = it.take(254) }, Modifier.fillMaxWidth(),
+                            enabled = !saving, singleLine = true, label = { Text("WebSocket · Host", translate = false) })
+                    }
+                    if (protocol.usesId || protocol == ManualProtocol.TROJAN || protocol == ManualProtocol.SHADOWSOCKS) {
+                        ChoiceChips(listOf(null, true, false), udp, {
+                            when (it) {
+                                null -> "UDP · Auto"
+                                true -> "UDP ✓"
+                                false -> "UDP ×"
+                            }
+                        }) { if (!saving) udp = it }
+                    }
                     if (protocol == ManualProtocol.SHADOWSOCKS) {
                         ChoiceChips(ManualNodeDraft.ciphers, cipher, { it }) { if (!saving) cipher = it }
                     }
@@ -123,7 +158,8 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                     val previous = expected
                     val keep = previous?.node?.takeUnless { credentialsChanged }
                     if (keep != null && keep.password.isNotEmpty() && (host.trim() != keep.host ||
-                            port.trim() != keep.port || tls != keep.tls || sni.trim() != keep.sni)) {
+                            port.trim() != keep.port || tls != keep.tls || sni.trim() != keep.sni ||
+                            keep.transport != transport || keep.transportPath != path || keep.wsHost != wsHost)) {
                         message = changedServer
                         credentialsChanged = true
                         return@TextButton
@@ -133,7 +169,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                     val draft = if (protocol == ManualProtocol.SOCKS) {
                         ManualSocksNode(name.trim(), host.trim(), port.trim(), account, password)
                     } else ManualProxyDraft(protocol, name.trim(), host.trim(), port.trim(), account, password,
-                        tls, if (tls) sni.trim() else "", cipher)
+                        tls, if (tls) sni.trim() else "", cipher, transport, path, wsHost, udp)
                     if (runCatching { draft.materialize() }.isFailure) message = "请检查节点名称、地址、端口与认证"
                     else {
                         saving = true; message = null

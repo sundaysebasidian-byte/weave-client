@@ -18,7 +18,7 @@
     <string name="net_url">HTTPS 测速地址 · 可选</string>
     <string name="net_hysteresis">切换容差</string>
     <string name="net_sample">单次下载采样上限</string>
-    <string name="net_quiet">夜间每 15 分钟探测一次（23–07）</string>
+    <string name="net_quiet">夜间每 15 分钟探测一次</string>
     <string name="net_domain">域名及子域名</string>
     <string name="net_package">查找应用</string>
     <string name="net_conflict">应用已阻止或共用身份，请改选其他应用。</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">上传新版本</string>
     <string name="dav_list">版本列表</string>
     <string name="dav_empty">目录中没有 Weave 备份</string>
-    <string name="dav_info">使用上方备份密码加密。请使用独立的 WebDAV 密码，凭据不保存。</string>
     <string name="dav_invalid">请检查 HTTPS 目录与登录信息</string>
     <string name="dav_error">请核对目录、权限及备份密码，重试前先查看版本。</string>
     <string name="dav_conflict">版本已存在，已取消覆盖</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">仅替换所选部分。引用的节点和策略组必须已在本机存在。</string>
     <string name="backup_scenes_note">包含网络场景与域名策略，不迁移临时例外和受信任 Wi-Fi 标识。</string>
     <string name="net_select">手动选择</string>
-    <string name="net_select_info">点选下次连接的出口。手动组只支持固定成员。</string>
     <string name="overlay_title">导入 Clash 路由</string>
     <string name="overlay_instructions">先导入节点，再粘贴 YAML。按唯一名称匹配，保留本机规则优先级。忽略远程引用与脚本。</string>
     <string name="overlay_omitted">已跳过 %1$d 个不支持或有歧义的项目</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">已清空 DNS 缓存</string>
     <string name="net_dns_failed">当前连接未返回结果</string>
     <string name="net_dns_live">当前连接 · 仅使用已生效配置</string>
-    <string name="net_check_ai">用此节点测试 %1$s</string>
     <string name="net_check_game">检查 UDP 支持</string>
     <string name="net_udp_advertised">节点声明支持 UDP，未验证实际游戏流量。</string>
     <string name="net_udp_unknown">未确认 UDP 支持</string>
     <string name="net_ai_checked">%1$s · HTTPS 响应 %2$d ms，未验证登录或地区权限。</string>
     <string name="net_ai_failed">%1$s · 此节点未收到成功响应</string>
+    <string name="batch_route">一起分流 · %1$d</string>
+    <string name="batch_all">全部</string>
+    <string name="batch_other">其他</string>
+    <string name="schedule_from">开始</string>
+    <string name="schedule_until">结束</string>
+    <string name="merge_local">合并 · 本机优先</string>
+    <string name="merge_incoming">合并 · 备份优先</string>
+    <string name="merge_count">仅合并应用分流和本地规则 · %1$d 项冲突</string>
+    <string name="dav_sync">每 6 小时同步 · 仅非计费网络</string>
+    <string name="dav_consent">同步会在本机加密保存两项密码，自动上传变更。收到的备份由你确认后恢复。</string>
+    <string name="dav_pending">预览已下载的备份</string>
+    <string name="dav_stop">停用同步并清除本机凭据</string>
+    <string name="dav_info">备份和 WebDAV 请用不同密码，手动传输不保存凭据。</string>
+    <string name="dns_watch">连续观察 · 12 次，间隔 10 秒</string>
+    <string name="dns_changes">解析结果变化 · %1$d 次</string>
+    <string name="dn_stop">停止</string>
+    <string name="quota_every">刷新已启用订阅 · %1$d</string>
+    <string name="quota_left">剩余 · %1$s</string>
+    <string name="compare_ai">对比 %1$s · %2$d 个节点</string>
+    <string name="udp_observed">当前双向 UDP 连接 · %1$d 条</string>
+    <string name="net_select_info">点选下次连接的首选出口。</string>
 </resources>

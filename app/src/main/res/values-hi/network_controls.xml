@@ -18,7 +18,7 @@
     <string name="net_url">जाँच का HTTPS URL · वैकल्पिक</string>
     <string name="net_hysteresis">बदलाव की सीमा</string>
     <string name="net_sample">हर जाँच में डाउनलोड की सीमा</string>
-    <string name="net_quiet">रात में हर 15 मिनट पर जाँच (23–07)</string>
+    <string name="net_quiet">रात में हर 15 मिनट पर जाँच</string>
     <string name="net_domain">डोमेन और सबडोमेन</string>
     <string name="net_package">ऐप्लिकेशन खोजें</string>
     <string name="net_conflict">यह ऐप्लिकेशन ब्लॉक है या साझा आईडी का इस्तेमाल करता है। कोई दूसरा ऐप्लिकेशन चुनें।</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">नया वर्शन अपलोड करें</string>
     <string name="dav_list">वर्शन</string>
     <string name="dav_empty">कोई Weave बैकअप नहीं मिला</string>
-    <string name="dav_info">एन्क्रिप्शन के लिए ऊपर दिया बैकअप पासवर्ड इस्तेमाल होगा। WebDAV के लिए अलग पासवर्ड रखें। लॉगिन जानकारी सेव नहीं होती।</string>
     <string name="dav_invalid">HTTPS फ़ोल्डर और लॉगिन जानकारी जाँचें।</string>
     <string name="dav_error">फ़ोल्डर, अनुमतियाँ और बैकअप पासवर्ड जाँचें। फिर कोशिश करने से पहले वर्शन देखें।</string>
     <string name="dav_conflict">यह वर्शन पहले से है। इसे बदला नहीं गया।</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">सिर्फ़ चुना गया हिस्सा बदलेगा। उससे जुड़े नोड और समूह इस डिवाइस पर पहले से होने चाहिए।</string>
     <string name="backup_scenes_note">नेटवर्क प्रोफ़ाइल और डोमेन नियम शामिल हैं। अस्थायी अपवाद और भरोसेमंद वाई-फ़ाई की आईडी इस डिवाइस पर ही रहेंगी।</string>
     <string name="net_select">मैन्युअल</string>
-    <string name="net_select_info">अगले कनेक्शन के लिए निकास चुनें। मैन्युअल समूह में सिर्फ़ तय सदस्य हो सकते हैं।</string>
     <string name="overlay_title">Clash रूट इंपोर्ट करें</string>
     <string name="overlay_instructions">नोड इंपोर्ट करके YAML पेस्ट करें। मिलान अलग-अलग नामों से होता है। मौजूदा नियम पहले लागू होंगे। बाहरी लिंक और स्क्रिप्ट छोड़ दी जाएँगी।</string>
     <string name="overlay_omitted">असमर्थित या अस्पष्ट आइटम छोड़े गए: %1$d</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">DNS कैश साफ़ हुआ</string>
     <string name="net_dns_failed">मौजूदा VPN से कोई नतीजा नहीं मिला</string>
     <string name="net_dns_live">मौजूदा VPN · सिर्फ़ लागू सेटिंग</string>
-    <string name="net_check_ai">इस नोड पर %1$s जाँचें</string>
     <string name="net_check_game">UDP की सुविधा जाँचें</string>
     <string name="net_udp_advertised">नोड के मुताबिक UDP उपलब्ध है। गेम के ट्रैफ़िक की जाँच नहीं हुई है।</string>
     <string name="net_udp_unknown">UDP की पुष्टि नहीं हुई</string>
     <string name="net_ai_checked">%1$s · HTTPS जवाब %2$d ms में। लॉगिन और क्षेत्रीय पहुँच की पुष्टि नहीं हुई है।</string>
     <string name="net_ai_failed">%1$s · इस नोड से सफल जवाब नहीं मिला</string>
+    <string name="batch_route">सभी के लिए रूट · %1$d</string>
+    <string name="batch_all">सभी</string>
+    <string name="batch_other">अन्य</string>
+    <string name="schedule_from">शुरू</string>
+    <string name="schedule_until">अंत</string>
+    <string name="merge_local">मिलाएँ · स्थानीय पहले</string>
+    <string name="merge_incoming">मिलाएँ · बैकअप पहले</string>
+    <string name="merge_count">सिर्फ़ ऐप रूट और स्थानीय नियम मिलाएँ · टकराव %1$d</string>
+    <string name="dav_sync">असीमित नेटवर्क पर हर 6 घंटे में सिंक करें</string>
+    <string name="dav_consent">दोनों पासवर्ड डिवाइस पर एन्क्रिप्ट होते हैं। बदलाव अपलोड होंगे। जाँच के बाद बहाल करें।</string>
+    <string name="dav_pending">डाउनलोड किए बैकअप की झलक</string>
+    <string name="dav_stop">सिंक रोकें और लॉगिन मिटाएँ</string>
+    <string name="dav_info">बैकअप और WebDAV के पासवर्ड अलग रखें। मैन्युअल ट्रांसफ़र में लॉगिन सेव नहीं होता।</string>
+    <string name="dns_watch">निगरानी · 12 बार हर 10 सेकंड</string>
+    <string name="dns_changes">जवाब बदले · %1$d</string>
+    <string name="dn_stop">रोकें</string>
+    <string name="quota_every">सक्रिय सदस्यताएँ रीफ़्रेश करें · %1$d</string>
+    <string name="quota_left">शेष · %1$s</string>
+    <string name="compare_ai">%1$s की तुलना · %2$d नोड</string>
+    <string name="udp_observed">सक्रिय दोतरफ़ा UDP कनेक्शन · %1$d</string>
+    <string name="net_select_info">अगले कनेक्शन का पसंदीदा निकास चुनें।</string>
 </resources>

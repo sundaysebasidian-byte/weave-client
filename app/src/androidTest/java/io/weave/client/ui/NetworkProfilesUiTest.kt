@@ -66,6 +66,48 @@ class NetworkProfilesUiTest {
         compose.onNodeWithText("300 s").assertIsDisplayed()
     }
 
+    @Test fun appCategoryAndQueryChooseOnlyVisibleRows() {
+        val apps = listOf("Alpha", "Beta", "Gamma", "Alpha Photo").mapIndexed { index, label ->
+            io.weave.client.apps.InstalledApp("org.example.app$index", label, "A", 0L,
+                category = if (index == 3) 3 else 0)
+        }
+        var batch = emptyList<io.weave.client.apps.InstalledApp>()
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                AppPickerDialog(apps, {}, {}, onBatch = { batch = it })
+            }
+        }
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithTag("app-category-0").performClick()
+        compose.onNodeWithTag("app-batch").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(apps.take(3), batch) }
+        compose.onNode(hasSetTextAction()).performTextInput("Alpha")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithText("Alpha Photo").assertDoesNotExist()
+    }
+
+    @Test fun remoteControlCanSelectAnAdjacentDestination() {
+        var picked = Destination.HOME
+        compose.setContent {
+            val input = androidx.compose.ui.platform.LocalInputModeManager.current
+            LaunchedEffect(input) { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                TelevisionNavigation(Destination.entries, Destination.HOME) { picked = it }
+            }
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasTestTag("navigation-tab-HOME") and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("navigation-tab-HOME").assertIsFocused().performKeyInput {
+            pressKey(androidx.compose.ui.input.key.Key.DirectionRight)
+        }
+        compose.onNodeWithTag("navigation-tab-ROUTES").assertIsFocused().performKeyInput {
+            pressKey(androidx.compose.ui.input.key.Key.DirectionCenter)
+        }
+        compose.runOnIdle { org.junit.Assert.assertEquals(Destination.ROUTES, picked) }
+    }
+
     @Test fun horizontalGestureAndTapShareOneUnsavedDraft() {
         compose.setContent {
             WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) { NetworkProfilesScreen(NetworkPreferences()) {} }

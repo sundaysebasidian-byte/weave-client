@@ -59,7 +59,7 @@ object CustomProxyGroupValidator {
         // The editor and imported backups can both land exactly on a UTF-16 boundary.
         val name = if (clipped.lastOrNull()?.isHighSurrogate() == true) clipped.dropLast(1) else clipped
         require(name.isNotEmpty()) { "请填写策略组名称" }
-        require(group.strategy != CustomGroupStrategy.SELECT || (!group.advanced && group.entry == null))
+        require(group.strategy != CustomGroupStrategy.SELECT || (group.memberFilter == null && group.entry == null))
         val members = group.members.distinct()
         require(group.memberFilter?.valid() != false && group.childGroups.size <= 8 &&
             group.childGroups.distinct().size == group.childGroups.size && group.id !in group.childGroups &&

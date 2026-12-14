@@ -1055,18 +1055,20 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
+    fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
+        addAppRoutes(epoch, listOf(app), target, onComplete)
+
+    internal fun addAppRoutes(epoch: String, apps: List<InstalledApp>, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
-            if (profile.routes.any { it.packageName == app.packageName } ||
+            val packages = apps.mapTo(hashSetOf()) { it.packageName }
+            if (apps.size !in 1..128 || packages.size != apps.size ||
+                profile.routes.any { it.packageName in packages } ||
                 !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             ) throw StaleProfileEditor()
-            profile.routes + AppRoute(
-                packageName = app.packageName,
-                appName = app.label,
-                monogram = app.monogram,
-                target = target,
-                tint = app.tint,
-            )
+            profile.routes + apps.map { app ->
+                AppRoute(packageName = app.packageName, appName = app.label, monogram = app.monogram,
+                    target = target, tint = app.tint)
+            }
         }
     }
 
@@ -2309,7 +2311,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         WebDavSnapshots(io.weave.client.subscription.SubscriptionDNSResolver.forContext(getApplication())::resolve)
     }
 
-    internal fun exchangeBackup(folder: DavFolder, action: DavAction, version: String?, password: CharArray) {
+    internal fun exchangeBackup(folder: DavFolder?, action: DavAction, version: String?, password: CharArray) {
         if (mutableBackupState.value.running) {
             password.fill('\u0000')
             return
@@ -2323,13 +2325,16 @@ class AppViewModel internal constructor(application: Application, initialProfile
             val result = try {
                 withContext(Dispatchers.IO) {
                     when (action) {
-                        DavAction.LIST -> BackupState(versions = dav.list(folder))
+                        DavAction.LIST -> BackupState(versions = dav.list(requireNotNull(folder)))
                         DavAction.UPLOAD -> {
-                            val saved = dav.upload(folder, backup.export(password))
+                            val saved = dav.upload(requireNotNull(folder), backup.export(password))
                             BackupState(message = app.getString(R.string.dav_done, saved))
                         }
-                        DavAction.READ -> {
-                            val data = dav.download(folder, requireNotNull(version))
+                        DavAction.READ, DavAction.CACHED -> {
+                            val name = requireNotNull(version)
+                            val data = if (action == DavAction.CACHED) {
+                                io.weave.client.transfer.DavSync(app).incoming(name)
+                            } else dav.download(requireNotNull(folder), name)
                             val plan = backup.prepareRestore(io.weave.client.transfer.BackupCodec.decrypt(data, password))
                             preview = plan
                             BackupState(preview = plan.preview)

@@ -67,14 +67,22 @@ class AdaptiveProfilesIntegrationTest {
             for (p in ManualProtocol.entries.filter { it != ManualProtocol.SOCKS }) {
                 val draft = ManualProxyDraft(p, p.type, "example.org", "443", if (p.usesUser) "fixture" else "",
                     if (p.usesId) "aaaaaaaa-aaaa-4aaa-abaa-aaaaaaaaaaaa" else "fixture-only",
-                    p.requiresTls || p.usesId, "", "aes-256-gcm")
+                    p.requiresTls || p.usesId, "", "aes-256-gcm",
+                    transport = when (p) {
+                        ManualProtocol.VMESS -> "ws"
+                        ManualProtocol.VLESS -> "grpc"
+                        else -> "tcp"
+                    },
+                    transportPath = if (p.usesId) "/echo" else "",
+                    wsHost = if (p == ManualProtocol.VMESS) "example.org" else "",
+                    udp = if (p.usesId) true else null)
                 val saved = repository.createManualSocks(draft)
                 val id = repository.loadNodes(saved.id).single().id
                 val original = repository.loadManualSocks(saved.id)
                 assertEquals(p, original.node.protocol)
                 assertEquals(p, repository.copyNode(saved.id, id).node.protocol)
                 val changed = ManualProxyDraft(p, draft.name, draft.host, "8443", draft.user, draft.password,
-                    draft.tls, draft.sni, draft.cipher)
+                    draft.tls, draft.sni, draft.cipher, draft.transport, draft.transportPath, draft.wsHost, draft.udp)
                 repository.editManualSocks(saved.id, original, changed)
                 assertEquals(id, repository.loadNodes(saved.id).single().id)
                 assertTrue(runCatching { repository.editManualSocks(saved.id, original, draft) }.isFailure)
@@ -86,9 +94,13 @@ class AdaptiveProfilesIntegrationTest {
             val store = ClashOverlayStore(app, repository)
             val source = """
                 proxy-groups:
-                  - {name: Group, type: select, proxies: [primary]}
+                  - {name: Group, type: select, proxies: [Pool]}
+                  - {name: Pool, type: url-test, proxies: [primary]}
                 rules:
                   - DOMAIN-SUFFIX,example.org,Group
+                  - IP-CIDR,192.0.2.0/24,DIRECT,no-resolve
+                  - NETWORK,UDP,Pool
+                  - DST-PORT,443,Group
                 dns:
                   fake-ip-filter: ['+.internal.example']
             """.trimIndent()
@@ -98,7 +110,7 @@ class AdaptiveProfilesIntegrationTest {
             assertTrue(runCatching { store.apply(preview, ClashRouteOverlay.Selection()) }.isFailure)
             val data = NetworkProfileStore(app)
             val saved = data.read()
-            val group = preview.additions.groups.single().id
+            val group = preview.additions.groups.first().id
             val rule = AppDomainRule("org.sample", "example.org", DestinationAction.GROUP, group = group)
             val next = saved.profiles.copy(appRules = listOf(rule), dns = listOf(DnsOverride("example.org", DnsProfile.ALI_DNS, true)))
             val target = RouteTarget(RouteKind.AUTO, "fixture", remote.id)
@@ -118,7 +130,23 @@ class AdaptiveProfilesIntegrationTest {
             val previousRules = listOf(LocalRouteRule(type = LocalRuleType.DOMAIN, value = "test.example", action = LocalRuleAction.REJECT))
             local.save(previousRules)
             val vault = WeaveBackup(app, repository)
-            val entries = BackupCodec.decrypt(vault.export("fixture-only".toCharArray()), "fixture-only".toCharArray())
+            val first = vault.changedSnapshot("fixture-only".toCharArray(), null)
+            val encrypted = requireNotNull(first.second)
+            val entries = BackupCodec.decrypt(encrypted, "fixture-only".toCharArray())
+            assertNull(vault.changedSnapshot("fixture-only".toCharArray(), first.first).second)
+            val conflict = previousRules.single().copy(action = LocalRuleAction.DIRECT)
+            val extra = LocalRouteRule(type = LocalRuleType.DOMAIN, value = "new.example", action = LocalRuleAction.REJECT)
+            local.save(listOf(conflict, extra))
+            val restore = vault.prepareRestore(entries)
+            assertEquals(1, restore.preview.routingConflicts)
+            vault.restore(restore, WeaveBackup.Scope.MERGE_LOCAL)
+            assertEquals(listOf(conflict, extra), local.list())
+            vault.restore(vault.prepareRestore(entries), WeaveBackup.Scope.MERGE_BACKUP)
+            assertEquals(previousRules + extra, local.list())
+            if (InstrumentationRegistry.getArguments().getString("weaveDavFixture") == "true") {
+                check(android.os.Build.MODEL.contains("sdk") && base.packageName == "io.weave.client.next.acceptance")
+                checkDavRoundTrip(app, vault, encrypted)
+            }
             val device = NetworkProfiles(tolerance = 123)
             data.save(data.read(), device)
             local.save(emptyList())
@@ -130,5 +158,41 @@ class AdaptiveProfilesIntegrationTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private suspend fun checkDavRoundTrip(app: Context, vault: WeaveBackup, encrypted: ByteArray) {
+        val version = DavFolder.nextVersion()
+        val uploaded = mutableListOf<ByteArray>()
+        val mock = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val (code, body) = when (req.method) {
+                "PROPFIND" -> 207 to ("<d:multistatus xmlns:d=\"DAV:\"><d:response>" +
+                    "<d:href>/vault/$version</d:href></d:response></d:multistatus>").toResponseBody()
+                "GET" -> 200 to encrypted.toResponseBody()
+                "PUT" -> {
+                    assertEquals("*", req.header("If-None-Match"))
+                    val payload = okio.Buffer()
+                    requireNotNull(req.body).writeTo(payload)
+                    uploaded += payload.readByteArray()
+                    201 to "".toResponseBody()
+                }
+                else -> error(req.method)
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("fixture").code(code).body(body).build()
+        }.build()
+        val dav = WebDavSnapshots({ error("Offline") }, mock)
+        val sync = DavSync(app)
+        try {
+            sync.enable("https://example.org/vault/", "tester", "fixture-login", "fixture-only")
+            sync.run(dav, vault)
+            sync.run(dav, vault)
+            assertEquals(version, sync.status().pending)
+            assertArrayEquals(encrypted, sync.incoming(version))
+            vault.preview(BackupCodec.decrypt(uploaded.single(), "fixture-only".toCharArray()))
+        } finally {
+            sync.disable()
+        }
+        assertFalse(sync.status().enabled)
+        assertTrue(runCatching { sync.incoming(version) }.isFailure)
     }
 }

@@ -79,8 +79,11 @@ data class NetworkProfiles(
     val tolerance: Int = 80,
     val quietHours: Boolean = false,
     val sampleMiB: Int = 1,
+    val quietStart: Int = 23,
+    val quietEnd: Int = 7,
 ) {
     init {
+        require(quietStart in 0..23 && quietEnd in 0..23 && quietStart != quietEnd)
         require(scenes.keys.none { it == LinkClass.ANY || it == LinkClass.OTHER })
         require(appRules.size <= 256 && appRules.distinctBy { Triple(it.app, it.domain, it.link) }.size == appRules.size)
         require(dns.size <= 64 && dns.distinctBy { it.domain }.size == dns.size)
@@ -89,6 +92,16 @@ data class NetworkProfiles(
             require(healthUrl.length <= 256 && healthUrl.matches(Regex("https://[a-zA-Z0-9.-]+/[a-zA-Z0-9/_~.-]*")))
             val uri = SubscriptionUrlPolicy().validate(healthUrl)
             require('.' in uri.host && uri.host.last().isLetter())
+        }
+    }
+
+    fun nextBoundary(now: java.time.ZonedDateTime): Long? {
+        if (!quietHours) return null
+        return listOf(quietStart, quietEnd).minOf { hour ->
+            fun at(day: java.time.LocalDate) = day.atTime(hour, 0).atZone(now.zone)
+            val today = at(now.toLocalDate())
+            val next = if (today.isAfter(now)) today else at(now.toLocalDate().plusDays(1))
+            next.toInstant().toEpochMilli()
         }
     }
 
@@ -103,7 +116,9 @@ data class NetworkProfiles(
                 .thenByDescending { it.link == link }
                 .thenBy { it.link == LinkClass.ANY },
         ).distinctBy { it.app to it.domain }
-        val interval = if (quietHours && (hour >= 23 || hour < 7)) 900 else selected?.intervalSeconds ?: 0
+        val inQuietPeriod = if (quietStart < quietEnd) hour in quietStart until quietEnd
+            else hour >= quietStart || hour < quietEnd
+        val interval = if (quietHours && inQuietPeriod) 900 else selected?.intervalSeconds ?: 0
         return ActiveNetworkProfile(selected, rules, dns, healthUrl, tolerance, interval)
     }
 }

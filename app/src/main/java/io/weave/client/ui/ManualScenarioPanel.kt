@@ -51,19 +51,20 @@ internal fun ManualScenarioPanel(subscription: Subscription, nodes: List<ProxyNo
         health.subscriptionId == subscription.id && !health.running && health.error == null &&
         (subscription.updatedAtMillis ?: 0L) <= (checked ?: 0L) &&
         !(quota != null && quota.totalBytes > 0 && quota.usedBytes >= quota.totalBytes)
-    val result = if (!available) null else {
+    val shortlist = if (!available) null else {
         val scope = remember(nodes, subscription.id, selected, health.nodes) { Any() }
         val project = remember(scope) { { check: () -> Unit ->
             val unique = uniqueScenarioNodeNames(nodes, subscription.id, check)
-            selected.candidate(health.nodes, unique)
+            selected.shortlist(health.nodes, unique)
         } }
         rememberNodeProjection(maxOf(nodes.size, health.nodes.size), scope, project)
     }
+    val result = shortlist?.firstOrNull()
     Text(result?.let { "${it.name} · ${it.successfulSamples}/${it.samples} · p50 ${it.latencyMs} ms · p95 ${it.p95LatencyMs} ms" +
         (if (selected == ManualScenario.GAMING) " · Δ ${it.jitterMs} ms" else "") } ?: copy("缺少实测依据"), translate = false)
     Text("推荐仅依据延迟和稳定性。", style = MaterialTheme.typography.bodySmall)
     if (result != null && (selected == ManualScenario.AI || selected == ManualScenario.GAMING)) {
-        ScenarioCheck(subscription.id, result.name, selected)
+        ScenarioCheck(subscription.id, shortlist.map { it.name }, selected)
     }
 }
 

@@ -39,6 +39,27 @@ internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (Str
         LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text(stringResource(if (sources.isEmpty()) R.string.net_no_plan else R.string.net_source_data),
                 style = MaterialTheme.typography.bodySmall, translate = false) }
+            val enabled = sources.filter { it.remote && it.enabled }
+            if (enabled.size > 1) item("batch") {
+                TextButton(enabled = busy == null, onClick = {
+                    if (busy != null) return@TextButton
+                    busy = enabled.first().id
+                    scope.launch {
+                        try {
+                            for (source in enabled) {
+                                busy = source.id
+                                notices.remove(source.id)
+                                notices[source.id] = try {
+                                    refresh(source.id)
+                                    R.string.net_updated
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) { R.string.net_no_usage }
+                            }
+                        } finally { busy = null }
+                    }
+                }) { Text(stringResource(R.string.quota_every, enabled.size), translate = false) }
+            }
             items(sources, key = { it.id }) { sub ->
                 val id = sub.id
                 var saved by remember(id) { mutableStateOf<Int?>(null) }
@@ -75,7 +96,11 @@ internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (Str
                             val total = if (quota.totalBytes > 0) TrafficFormat.bytes(quota.totalBytes) else "—"
                             Text("${TrafficFormat.bytes(quota.usedBytes)} / $total", translate = false,
                                 style = MaterialTheme.typography.headlineSmall.merge(TabularNumbers))
-                            if (quota.totalBytes > 0) QuotaThreads(quota.usedFraction)
+                            if (quota.totalBytes > 0) {
+                                QuotaThreads(quota.usedFraction)
+                                val left = (quota.totalBytes - quota.usedBytes).coerceAtLeast(0L)
+                                Text(stringResource(R.string.quota_left, TrafficFormat.bytes(left)), translate = false)
+                            }
                         }
                         val cycle = QuotaCycle.forecast(saved ?: 0, quota, ZonedDateTime.now())
                         if (cycle != null) {

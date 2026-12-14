@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -100,6 +101,7 @@ internal fun AppPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
     categoryLabel: String? = null,
+    onBatch: ((List<InstalledApp>) -> Unit)? = null,
     status: InstalledAppsStatus = InstalledAppsStatus.READY,
     onRetry: () -> Unit = {},
 ) {
@@ -107,13 +109,21 @@ internal fun AppPickerDialog(
     val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     val term = query.trim()
-    val catalogSearch = remember(apps) { InstalledAppSearch(apps) }
+    var category by rememberSaveable { mutableStateOf<Int?>(null) }
+    val categories = remember(apps, onBatch != null) {
+        if (onBatch == null) emptyList() else apps.map { it.category }.distinct().sorted()
+    }
+    val selected = category?.takeIf { it in categories }
+    val candidates = remember(apps, selected) {
+        if (selected == null) apps else apps.filter { it.category == selected }
+    }
+    val catalogSearch = remember(candidates) { InstalledAppSearch(candidates) }
     val filtered = when {
         status != InstalledAppsStatus.READY -> null
-        term.isEmpty() -> apps
+        term.isEmpty() -> candidates
         else -> {
             // Search a large installed-app catalog away from the keyboard's UI thread.
-            val scope = remember(apps, term) { Any() }
+            val scope = remember(candidates, term) { Any() }
             val search = remember(scope) {
                 { checkActive: () -> Unit -> catalogSearch.matching(term, checkActive) }
             }
@@ -140,6 +150,18 @@ internal fun AppPickerDialog(
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (categories.size > 1 && status == InstalledAppsStatus.READY) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (value in listOf(null) + categories) {
+                            val title = if (value == null) stringResource(R.string.batch_all)
+                                else android.content.pm.ApplicationInfo.getCategoryTitle(context, value)?.toString()
+                                    ?: stringResource(R.string.batch_other)
+                            androidx.compose.material3.FilterChip(selected == value, { category = value },
+                                { Text(title, translate = false) }, modifier = Modifier.testTag("app-category-$value"))
+                        }
+                    }
+                }
                 if (status == InstalledAppsStatus.FAILED) {
                     WeaveStateBlock(title = "无法读取应用列表", actionLabel = "重试", onAction = onRetry)
                 } else if (filtered == null) {
@@ -196,7 +218,13 @@ internal fun AppPickerDialog(
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            if (onBatch != null && filtered != null && filtered.size in 2..128 && (term.isNotEmpty() || selected != null)) {
+                TextButton(onClick = { onBatch(filtered) }, modifier = Modifier.testTag("app-batch")) {
+                    Text(stringResource(R.string.batch_route, filtered.size), translate = false)
+                }
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.app_picker_close), translate = false) }
         },

@@ -18,7 +18,7 @@
     <string name="net_url">HTTPS-Testadresse · optional</string>
     <string name="net_hysteresis">Wechselschwelle</string>
     <string name="net_sample">Downloadlimit pro Test</string>
-    <string name="net_quiet">Nachts alle 15 Minuten prüfen (23–7 Uhr)</string>
+    <string name="net_quiet">Nachts alle 15 Minuten prüfen</string>
     <string name="net_domain">Domain und Subdomains</string>
     <string name="net_package">App suchen</string>
     <string name="net_conflict">Die App ist blockiert oder teilt eine Kennung. Wähle eine andere App.</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">Neue Version hochladen</string>
     <string name="dav_list">Versionen</string>
     <string name="dav_empty">Keine Weave-Sicherung gefunden</string>
-    <string name="dav_info">Verschlüsselung mit dem Sicherungspasswort oben. Verwende ein separates WebDAV-Passwort. Zugangsdaten werden nicht gespeichert.</string>
     <string name="dav_invalid">HTTPS-Ordner und Zugangsdaten prüfen.</string>
     <string name="dav_error">Ordner, Berechtigungen und Sicherungspasswort prüfen. Vor dem nächsten Versuch die Versionen prüfen.</string>
     <string name="dav_conflict">Version vorhanden. Nichts überschrieben.</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">Nur dieser Bereich wird ersetzt. Verwendete Knoten und Gruppen müssen auf dem Gerät vorhanden sein.</string>
     <string name="backup_scenes_note">Enthält Netzwerkprofile und Domainregeln. Temporäre Ausnahmen und vertraute WLAN-Kennungen bleiben auf dem Gerät.</string>
     <string name="net_select">Manuell</string>
-    <string name="net_select_info">Wähle den Ausgang für die nächste Verbindung. Manuelle Gruppen erlauben nur feste Mitglieder.</string>
     <string name="overlay_title">Clash-Routen importieren</string>
     <string name="overlay_instructions">Nach dem Knotenimport YAML einfügen. Die Zuordnung erfolgt über eindeutige Namen. Bestehende Regeln haben Vorrang. Externe Verweise und Skripte werden ignoriert.</string>
     <string name="overlay_omitted">%1$d nicht unterstützte oder mehrdeutige Einträge übersprungen</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">DNS-Cache geleert</string>
     <string name="net_dns_failed">Kein Ergebnis vom aktuellen VPN</string>
     <string name="net_dns_live">Aktuelles VPN · nur aktive Einstellungen</string>
-    <string name="net_check_ai">%1$s über diesen Knoten prüfen</string>
     <string name="net_check_game">UDP-Unterstützung prüfen</string>
     <string name="net_udp_advertised">Knoten meldet UDP-Unterstützung. Spieldaten wurden nicht getestet.</string>
     <string name="net_udp_unknown">UDP-Unterstützung unbestätigt</string>
     <string name="net_ai_checked">%1$s · HTTPS-Antwort in %2$d ms. Anmeldung und regionaler Zugriff ungeprüft.</string>
     <string name="net_ai_failed">%1$s · Keine erfolgreiche Antwort über diesen Knoten</string>
+    <string name="batch_route">Alle zuweisen · %1$d</string>
+    <string name="batch_all">Alle</string>
+    <string name="batch_other">Weitere</string>
+    <string name="schedule_from">Von</string>
+    <string name="schedule_until">Bis</string>
+    <string name="merge_local">Zusammenführen · lokal</string>
+    <string name="merge_incoming">Zusammenführen · Sicherung</string>
+    <string name="merge_count">Nur App-Routen und lokale Regeln · Konflikte %1$d</string>
+    <string name="dav_sync">Alle 6 Std. im ungetakteten Netz</string>
+    <string name="dav_consent">Beide Passwörter werden lokal verschlüsselt und Änderungen hochgeladen. Empfangene Sicherungen erst nach Prüfung anwenden.</string>
+    <string name="dav_pending">Empfangene Sicherung prüfen</string>
+    <string name="dav_stop">Sync stoppen und Zugangsdaten löschen</string>
+    <string name="dav_info">Verschiedene Passwörter für Sicherung und WebDAV verwenden. Manuelle Übertragungen speichern keine Zugangsdaten.</string>
+    <string name="dns_watch">Beobachten · 12 × 10 s</string>
+    <string name="dns_changes">Antwortwechsel · %1$d</string>
+    <string name="dn_stop">Stopp</string>
+    <string name="quota_every">Aktive Abos aktualisieren · %1$d</string>
+    <string name="quota_left">Übrig · %1$s</string>
+    <string name="compare_ai">%1$s vergleichen · Knoten %2$d</string>
+    <string name="udp_observed">Aktive UDP-Verbindungen in beide Richtungen · %1$d</string>
+    <string name="net_select_info">Bevorzugten Ausgang für die nächste Verbindung wählen.</string>
 </resources>

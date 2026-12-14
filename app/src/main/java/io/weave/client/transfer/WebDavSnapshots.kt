@@ -53,10 +53,10 @@ internal class DavFolder(address: String, user: String, password: String) {
     }
 }
 
-internal enum class DavAction { LIST, UPLOAD, READ }
+internal enum class DavAction { LIST, UPLOAD, READ, CACHED }
 internal class DavConflict : IOException()
 
-/** A manual exchange of immutable encrypted snapshots. No sync account or background job. */
+/** Immutable encrypted snapshots for manual and explicitly scheduled exchange. */
 internal class WebDavSnapshots(
     resolver: (String) -> Array<InetAddress>,
     base: OkHttpClient = OkHttpClient(),

@@ -14,8 +14,10 @@
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |
 | 加密 DNS | 用户选择的 DoH/DoT 端点（内置预设或自定义） | VPN 运行期间的 DNS 查询 | 加密 DNS 查询；自定义端点不会写入日志或诊断包。内置 DoH：`dns.alidns.com/dns-query`、`doh.pub/dns-query`、`cloudflare-dns.com/dns-query`、`dns.google/dns-query`、`dns.quad9.net/dns-query`、`dns.mullvad.net/dns-query`、`dns.adguard-dns.com/dns-query`、`family.adguard-dns.com/dns-query`；DoT 使用相同主机名（`doh.pub` 对应 `dot.pub`） |
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |
-| 手动版本备份 | 用户输入的 WebDAV HTTPS 目录 | 用户选择列表、上传或读取 | PROPFIND、带条件的 PUT 或 GET。只传输加密备份，不自动同步，不跟随重定向 |
-| 订阅用量 | 用户订阅的 HTTPS 地址 | 手动刷新 | HEAD 请求，仅解析用量头，不向其他服务发送订阅 |
+| [加密版本备份与桌面交换](WEBDAV_SNAPSHOTS.md) | 用户输入的 WebDAV HTTPS 目录 | 手动交换或单独开启约 6 小时一次的非计费网络同步 | PROPFIND、带条件的 PUT 或 GET。不跟随重定向，只传输加密备份，远程变更须预览确认。关闭同步后清除设备上的凭据及暂存副本 |
+| 订阅用量 | 用户订阅的 HTTPS 地址 | 单独刷新或批量刷新已启用订阅 | HEAD 请求，仅解析用量头，不向其他服务发送订阅 |
+| DNS 连续观察 | 当前内核的解析路径 | 用户点选后前台最多 12 次，每次间隔 10 秒 | 用当前配置查询输入的域名，离开即停止 |
+| 候选节点对比 | ChatGPT 或 Claude 的既有 HTTPS 测试端点 | 用户选择服务并发起对比 | 每次至多 3 个候选出口。仅测试公开页面，不登录账号 |
 | 场景检查 | `https://chatgpt.com/`、`https://claude.ai/` | 手动检查单个推荐节点 | 内核 HTTPS 检测，不携带登录信息。只显示响应时间或未成功 |
 | 自动节点健康探测 | `http://www.gstatic.com/generate_204` 或用户指定的 HTTPS 地址 | VPN 运行期间按自动策略的间隔探测 | 仅发送内核健康检查请求，读取 HTTP 状态和 RTT；不经过 Weave 云端 |
 | 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |

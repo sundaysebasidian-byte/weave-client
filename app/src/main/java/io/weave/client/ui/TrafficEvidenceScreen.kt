@@ -120,7 +120,7 @@ import kotlinx.coroutines.withContext
                 }
             }
             if (axis == null && totals.isNotEmpty() && viewDays > 1 && enabled > 1) {
-                item("calendar") { TrafficCalendar(totals) }
+                item("calendar") { TrafficCalendar(totals, prepared.routes) }
             }
             if (totals.isNotEmpty()) item("copy") {
                 val notice = LocalDialogNotice.current

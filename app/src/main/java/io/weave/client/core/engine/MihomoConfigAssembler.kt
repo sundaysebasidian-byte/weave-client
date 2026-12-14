@@ -500,6 +500,9 @@ class MihomoConfigAssembler(
                             appendLine("    type: select")
                             appendLine("    proxies:")
                             group.members.forEach { appendLine("      - ${yamlString(fixedGroup(fixedMember(it)))}") }
+                            group.childGroups.forEach { id ->
+                                appendLine("      - ${yamlString(CustomProxyGroupValidator.groupName(id))}")
+                            }
                             return@forEach
                         }
                         CustomGroupStrategy.LOWEST_LATENCY -> io.weave.client.domain.AutomaticStrategy.LOWEST_LATENCY

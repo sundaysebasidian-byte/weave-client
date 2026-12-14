@@ -33,6 +33,18 @@ class NetworkProfilesTest {
         assertEquals(listOf(base), config.resolve(LinkClass.CELLULAR, 41, 9).rules)
     }
 
+    @Test fun scheduledProbeBoundariesCoverDaytimeAndCrossMidnight() {
+        val day = NetworkProfiles(quietHours = true, quietStart = 8, quietEnd = 16)
+        val start = java.time.ZonedDateTime.parse("2027-01-01T08:00:00Z")
+        assertEquals(start.plusHours(8).toInstant().toEpochMilli(), day.nextBoundary(start))
+        assertEquals(900, day.resolve(LinkClass.WIFI, 0, 8).interval)
+        assertEquals(0, day.resolve(LinkClass.WIFI, 0, 16).interval)
+        val night = day.copy(quietStart = 22, quietEnd = 6)
+        assertEquals(start.plusHours(22).toInstant().toEpochMilli(), night.nextBoundary(start.plusHours(15)))
+        assertEquals(900, night.resolve(LinkClass.WIFI, 0, 2).interval)
+        assertThrows(IllegalArgumentException::class.java) { day.copy(quietEnd = 8) }
+    }
+
     @Test fun staleGroupNeverBecomesDirect() {
         val id = java.util.UUID.randomUUID().toString()
         val rule = base.copy(action = DestinationAction.GROUP, group = id)

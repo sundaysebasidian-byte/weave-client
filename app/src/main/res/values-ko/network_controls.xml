@@ -18,7 +18,7 @@
     <string name="net_url">HTTPS 테스트 URL · 선택 사항</string>
     <string name="net_hysteresis">전환 기준</string>
     <string name="net_sample">테스트당 다운로드 한도</string>
-    <string name="net_quiet">야간에 15분마다 측정 (23–07시)</string>
+    <string name="net_quiet">야간에 15분마다 측정</string>
     <string name="net_domain">도메인 및 하위 도메인</string>
     <string name="net_package">앱 찾기</string>
     <string name="net_conflict">차단되었거나 ID를 공유하는 앱입니다. 다른 앱을 선택하세요.</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">새 버전 업로드</string>
     <string name="dav_list">버전 목록</string>
     <string name="dav_empty">Weave 백업이 없습니다</string>
-    <string name="dav_info">위 백업 비밀번호로 암호화합니다. WebDAV용 비밀번호는 별도로 사용하세요. 인증 정보는 저장하지 않습니다.</string>
     <string name="dav_invalid">HTTPS 폴더와 인증 정보를 확인하세요.</string>
     <string name="dav_error">폴더, 권한, 백업 비밀번호를 확인하세요. 다시 시도하기 전에 버전 목록을 확인하세요.</string>
     <string name="dav_conflict">이미 있는 버전이므로 덮어쓰지 않았습니다.</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">선택한 부분만 교체합니다. 참조하는 노드와 그룹이 이 기기에 있어야 합니다.</string>
     <string name="backup_scenes_note">네트워크별 설정과 도메인 정책을 포함합니다. 임시 예외와 신뢰하는 Wi-Fi 식별자는 전송하지 않습니다.</string>
     <string name="net_select">수동 선택</string>
-    <string name="net_select_info">다음 연결의 노드를 선택하세요. 수동 그룹에서는 고정 멤버만 사용할 수 있습니다.</string>
     <string name="overlay_title">Clash 경로 가져오기</string>
     <string name="overlay_instructions">노드를 가져온 뒤 YAML을 붙여넣으세요. 고유한 이름으로 연결하며 기존 규칙이 우선합니다. 외부 참조와 스크립트는 무시합니다.</string>
     <string name="overlay_omitted">지원하지 않거나 모호한 항목 %1$d개를 건너뛰었습니다</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">DNS 캐시를 지웠습니다</string>
     <string name="net_dns_failed">현재 VPN에서 결과가 없습니다</string>
     <string name="net_dns_live">현재 VPN · 적용된 설정만</string>
-    <string name="net_check_ai">이 노드에서 %1$s 테스트</string>
     <string name="net_check_game">UDP 지원 확인</string>
     <string name="net_udp_advertised">노드가 UDP 지원을 표시합니다. 실제 게임 트래픽은 테스트하지 않았습니다.</string>
     <string name="net_udp_unknown">UDP 지원 미확인</string>
     <string name="net_ai_checked">%1$s · HTTPS 응답 %2$d ms. 로그인과 지역 권한은 확인하지 않았습니다.</string>
     <string name="net_ai_failed">%1$s · 이 노드에서 정상 응답을 받지 못했습니다</string>
+    <string name="batch_route">일괄 설정 · %1$d</string>
+    <string name="batch_all">전체</string>
+    <string name="batch_other">기타</string>
+    <string name="schedule_from">시작</string>
+    <string name="schedule_until">종료</string>
+    <string name="merge_local">병합 · 기기 우선</string>
+    <string name="merge_incoming">병합 · 백업 우선</string>
+    <string name="merge_count">앱 경로와 로컬 규칙만 병합 · 충돌 %1$d개</string>
+    <string name="dav_sync">무제한 네트워크에서 6시간마다 동기화</string>
+    <string name="dav_consent">두 비밀번호를 기기에 암호화해 저장하고 변경 사항을 업로드합니다. 받은 백업은 확인 후 복원합니다.</string>
+    <string name="dav_pending">받은 백업 미리 보기</string>
+    <string name="dav_stop">동기화 중지 및 인증 정보 삭제</string>
+    <string name="dav_info">백업과 WebDAV에 다른 비밀번호를 사용하세요. 수동 전송 시 인증 정보를 저장하지 않습니다.</string>
+    <string name="dns_watch">연속 확인 · 10초 간격 12회</string>
+    <string name="dns_changes">응답 변경 · %1$d회</string>
+    <string name="dn_stop">중지</string>
+    <string name="quota_every">사용 중인 구독 갱신 · %1$d</string>
+    <string name="quota_left">남음 · %1$s</string>
+    <string name="compare_ai">%1$s 비교 · 노드 %2$d개</string>
+    <string name="udp_observed">현재 양방향 UDP 연결 · %1$d개</string>
+    <string name="net_select_info">다음 연결에서 우선할 경로를 선택하세요.</string>
 </resources>

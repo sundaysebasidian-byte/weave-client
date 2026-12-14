@@ -22,6 +22,19 @@ class ManualProxyAndQuotaTest {
         }
     }
 
+    @Test fun transportsRoundTripWithoutDroppingNestedOptions() {
+        fun draft(transport: String, path: String, host: String = "") =
+            ManualProxyDraft(ManualProtocol.TROJAN, "sample", "example.org", "443", "", "test", true,
+                "", "", transport, path, host, true)
+        for (item in listOf(draft("grpc", "demo"), draft("ws", "/demo", "example.org"))) {
+            val raw = item.materialize()
+            assertEquals(raw, ManualNodeDraft.read(raw)!!.materialize())
+            assertNull(ManualNodeDraft.read(raw + ("unknown" to true)))
+        }
+        assertThrows(IllegalArgumentException::class.java) { draft("ws", "/path\nnext").materialize() }
+        assertThrows(IllegalArgumentException::class.java) { draft("grpc", "demo", "example.org").materialize() }
+    }
+
     @Test fun quotaOnlyRefreshRequiresCompleteCounters() {
         assertNull(SubscriptionUsage.parse("expire=123", true))
         assertNull(SubscriptionUsage.parse("upload=1;download=x;total=300", true))

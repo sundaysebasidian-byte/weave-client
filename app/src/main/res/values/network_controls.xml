@@ -18,7 +18,7 @@
     <string name="net_url">HTTPS test URL · optional</string>
     <string name="net_hysteresis">Switch threshold</string>
     <string name="net_sample">Download sample limit per test</string>
-    <string name="net_quiet">Probe every 15 min at night (23–07)</string>
+    <string name="net_quiet">Probe every 15 min at night</string>
     <string name="net_domain">Domain and subdomains</string>
     <string name="net_package">Find an app</string>
     <string name="net_conflict">This app is blocked or shares an identity. Select another app.</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">Upload new version</string>
     <string name="dav_list">Versions</string>
     <string name="dav_empty">No Weave snapshots found</string>
-    <string name="dav_info">Encrypt with the backup password above. Use a separate WebDAV password. No credentials are saved.</string>
     <string name="dav_invalid">Check the HTTPS folder and credentials.</string>
     <string name="dav_error">Check the folder, access and backup password. Check versions before retrying.</string>
     <string name="dav_conflict">Version exists. No overwrite requested.</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">Only this section will be replaced. Referenced nodes and groups must exist on this device.</string>
     <string name="backup_scenes_note">Includes network scenes and domain overrides. Temporary exceptions and trusted Wi-Fi identities stay on this device.</string>
     <string name="net_select">Manual</string>
-    <string name="net_select_info">Pick a member for the next connection. Manual groups use fixed members only.</string>
     <string name="overlay_title">Import Clash routes</string>
     <string name="overlay_instructions">Paste YAML after importing nodes. Groups match unique names. Existing rules stay first. Provider links and scripts are ignored.</string>
     <string name="overlay_omitted">Unsupported or ambiguous items skipped · %1$d</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">DNS cache cleared</string>
     <string name="net_dns_failed">No result from the current VPN</string>
     <string name="net_dns_live">Current VPN · saved settings only</string>
-    <string name="net_check_ai">Check %1$s via this node</string>
     <string name="net_check_game">Check UDP support</string>
     <string name="net_udp_advertised">Node advertises UDP. Game traffic has not been tested.</string>
     <string name="net_udp_unknown">UDP support unconfirmed</string>
     <string name="net_ai_checked">%1$s · HTTPS response %2$d ms. Sign-in and region access unverified.</string>
     <string name="net_ai_failed">%1$s · No successful response from this node</string>
+    <string name="batch_route">Route all · %1$d</string>
+    <string name="batch_all">All</string>
+    <string name="batch_other">Other</string>
+    <string name="schedule_from">From</string>
+    <string name="schedule_until">Until</string>
+    <string name="merge_local">Merge · keep local</string>
+    <string name="merge_incoming">Merge · prefer backup</string>
+    <string name="merge_count">Merge app routes and local rules only · conflicts %1$d</string>
+    <string name="dav_sync">Sync every 6 h on unmetered networks</string>
+    <string name="dav_consent">Sync encrypts both passwords on this device and uploads changed backups. Apply downloads after review.</string>
+    <string name="dav_pending">Preview downloaded backup</string>
+    <string name="dav_stop">Stop sync and erase saved login</string>
+    <string name="dav_info">Use separate backup and WebDAV passwords. Manual transfers do not save credentials.</string>
+    <string name="dns_watch">Watch · 12 × 10 s</string>
+    <string name="dns_changes">Answer changes · %1$d</string>
+    <string name="dn_stop">Stop</string>
+    <string name="quota_every">Refresh enabled subscriptions · %1$d</string>
+    <string name="quota_left">Remaining · %1$s</string>
+    <string name="compare_ai">Compare %1$s · %2$d nodes</string>
+    <string name="udp_observed">Live bidirectional UDP flows · %1$d</string>
+    <string name="net_select_info">Pick the first choice for your next connection.</string>
 </resources>

@@ -58,6 +58,7 @@ data class BackupPreview(
     val ruleSets: Int,
     val groups: Int,
     val policyPacks: Int = 0,
+    val routingConflicts: Int = 0,
 )
 
 /**
@@ -67,7 +68,7 @@ class WeaveBackup(
     private val context: Context,
     private val repository: SubscriptionRepository,
 ) {
-    internal enum class Scope { ALL, LOCAL_RULES, ROUTES }
+    internal enum class Scope { ALL, LOCAL_RULES, ROUTES, MERGE_LOCAL, MERGE_BACKUP }
     private val scenes by lazy { NetworkProfileStore(context) }
     private val settings = RuntimeSettingsStore(context)
     private val routes = AppRouteStore(context)
@@ -80,9 +81,19 @@ class WeaveBackup(
         val groups: List<CustomProxyGroup>, val localRules: List<LocalRouteRule>,
         val ruleSets: List<Pair<RemoteRuleSet, List<String>>>, val routes: List<AppRoute>,
         val settings: JSONObject, val policies: List<PolicyPack>)
-    internal class RestorePlan(val content: Content, val fingerprint: String, val transfer: PreparedTransfer?) {
-        val preview get() = content.preview
+    internal class RestorePlan(
+        val content: Content, val fingerprint: String, val transfer: PreparedTransfer?, conflicts: Int,
+    ) {
+        val preview = content.preview.copy(routingConflicts = conflicts)
     }
+
+    internal suspend fun changedSnapshot(passphrase: CharArray, previous: String?): Pair<String, ByteArray?> =
+        withContext(Dispatchers.IO) {
+            val entries = exportEntries()
+            val digest = contentDigest(entries - MANIFEST)
+            val bytes = if (digest == previous) null else BackupCodec.encrypt(entries, passphrase, formatVersion = 2)
+            digest to bytes
+        }
 
     suspend fun export(passphrase: CharArray): ByteArray = withContext(Dispatchers.IO) {
         BackupCodec.encrypt(exportEntries(), passphrase, formatVersion = 2)
@@ -192,12 +203,22 @@ class WeaveBackup(
 
     internal suspend fun prepareRestore(entries: Map<String, String>): RestorePlan = withContext(Dispatchers.IO) {
         val content = decode(entries)
-        val fingerprint = ProfileStorage.fingerprint(context)
+        val (fingerprint, conflicts) = ProfileStorage.access(context) {
+            val currentRoutes = routes.snapshot().associateBy { it.packageName }
+            val currentRules = localRules.snapshot().associateBy { it.type to it.value }
+            val routeConflicts = content.routes.count { incoming ->
+                currentRoutes[incoming.packageName]?.let { it.target != incoming.target } == true
+            }
+            val ruleConflicts = content.localRules.count { incoming ->
+                currentRules[incoming.type to incoming.value]?.let { it != incoming.copy(id = it.id) } == true
+            }
+            ProfileStorage.fingerprint(context) to (routeConflicts + ruleConflicts)
+        }
         val transfer = content.subscriptions.takeIf { it.isNotEmpty() }?.let {
             repository.prepareTransfer(it, preserveIds = true, offline = true)
         }
         currentCoroutineContext().ensureActive()
-        RestorePlan(content, fingerprint, transfer)
+        RestorePlan(content, fingerprint, transfer, conflicts)
     }
 
     suspend fun restore(entries: Map<String, String>) = restore(prepareRestore(entries))
@@ -213,14 +234,22 @@ class WeaveBackup(
             if (scope != Scope.ALL) {
                 profiles = scenes.read().profiles
                 val existing = groups.snapshot()
-                if (scope == Scope.ROUTES) {
-                    validateRestoreReferences(existing, content.routes.asSequence().map { it.target },
+                val merging = scope == Scope.MERGE_LOCAL || scope == Scope.MERGE_BACKUP
+                val preferBackup = scope == Scope.MERGE_BACKUP
+                if (scope == Scope.ROUTES || merging) {
+                    val next = if (!merging) content.routes else mergeBySelector(routes.snapshot(), content.routes,
+                        preferBackup, { it.packageName }) { old, incoming -> old.copy(target = incoming.target) }
+                    validateRestoreReferences(existing, next.asSequence().map { it.target },
                         { repository.loadMetadata().mapTo(hashSetOf()) { it.id } }, repository::loadNodes,
                         { context.getString(io.weave.client.R.string.advanced_group_invalid) })
-                    routes.save(content.routes)
-                } else {
-                    require(content.localRules.all { rule -> rule.groupId == null || existing.any { it.id == rule.groupId } })
-                    localRules.save(content.localRules)
+                    routes.save(next)
+                }
+                if (scope == Scope.LOCAL_RULES || merging) {
+                    val next = if (!merging) content.localRules else mergeBySelector(localRules.snapshot(), content.localRules,
+                        preferBackup, { it.type to it.value }) { old, incoming -> incoming.copy(id = old.id) }
+                    require(next.size <= LocalRouteRuleValidator.MAX_RULES && next.distinctBy { it.id }.size == next.size)
+                    require(next.all { rule -> rule.groupId == null || existing.any { it.id == rule.groupId } })
+                    localRules.save(next)
                 }
                 coroutine.ensureActive()
                 return@applyRestore

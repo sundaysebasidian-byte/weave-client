@@ -34,6 +34,8 @@ internal object NetworkProfileCodec {
         put("url", p.healthUrl)
         put("tolerance", p.tolerance)
         put("night", p.quietHours)
+        put("quietStart", p.quietStart)
+        put("quietEnd", p.quietEnd)
         put("sample", p.sampleMiB)
     }
 
@@ -61,6 +63,8 @@ internal object NetworkProfileCodec {
                 DnsOverride(item.getString("domain"), item.resolver("resolver"), item.getBoolean("real"))
             },
             value.getString("url"), value.getInt("tolerance"), value.getBoolean("night"), value.getInt("sample"),
+            if (value.has("quietStart")) value.getInt("quietStart") else 23,
+            if (value.has("quietEnd")) value.getInt("quietEnd") else 7,
         )
     }
 

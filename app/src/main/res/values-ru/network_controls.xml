@@ -18,7 +18,7 @@
     <string name="net_url">HTTPS-адрес проверки · необязательно</string>
     <string name="net_hysteresis">Порог переключения</string>
     <string name="net_sample">Лимит загрузки за один тест</string>
-    <string name="net_quiet">Ночью проверять раз в 15 минут (23–07)</string>
+    <string name="net_quiet">Ночью проверять раз в 15 минут</string>
     <string name="net_domain">Домен и поддомены</string>
     <string name="net_package">Найти приложение</string>
     <string name="net_conflict">Приложение заблокировано или использует общий идентификатор. Выберите другое.</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">Загрузить новую версию</string>
     <string name="dav_list">Версии</string>
     <string name="dav_empty">Резервных копий Weave нет</string>
-    <string name="dav_info">Для шифрования используется указанный выше пароль резервной копии. Для WebDAV задайте другой пароль. Данные для входа не сохраняются.</string>
     <string name="dav_invalid">Проверьте папку HTTPS и данные для входа.</string>
     <string name="dav_error">Проверьте папку, права доступа и пароль копии. Перед повтором проверьте версии.</string>
     <string name="dav_conflict">Такая версия уже есть. Перезаписи не было.</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">Будет заменён только выбранный раздел. Нужные узлы и группы уже должны быть на устройстве.</string>
     <string name="backup_scenes_note">Включает сетевые профили и правила доменов. Временные исключения и идентификаторы доверенных сетей Wi-Fi не переносятся.</string>
     <string name="net_select">Вручную</string>
-    <string name="net_select_info">Выберите выход для следующего подключения. В ручных группах допустимы только фиксированные участники.</string>
     <string name="overlay_title">Импорт маршрутов Clash</string>
     <string name="overlay_instructions">После импорта узлов вставьте YAML. Сопоставление по уникальным именам. Местные правила имеют приоритет. Внешние ссылки и скрипты пропускаются.</string>
     <string name="overlay_omitted">Пропущено неоднозначных или неподдерживаемых элементов: %1$d</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">Кеш DNS очищен</string>
     <string name="net_dns_failed">Текущая VPN не вернула результат</string>
     <string name="net_dns_live">Текущая VPN · только применённые настройки</string>
-    <string name="net_check_ai">Проверить %1$s через этот узел</string>
     <string name="net_check_game">Проверить поддержку UDP</string>
     <string name="net_udp_advertised">Узел заявляет о поддержке UDP. Игровой трафик не проверялся.</string>
     <string name="net_udp_unknown">Поддержка UDP не подтверждена</string>
     <string name="net_ai_checked">%1$s · Ответ HTTPS за %2$d мс. Вход и региональный доступ не проверялись.</string>
     <string name="net_ai_failed">%1$s · Нет успешного ответа через этот узел</string>
+    <string name="batch_route">Назначить всем · %1$d</string>
+    <string name="batch_all">Все</string>
+    <string name="batch_other">Другие</string>
+    <string name="schedule_from">Начало</string>
+    <string name="schedule_until">Конец</string>
+    <string name="merge_local">Объединить · локальные</string>
+    <string name="merge_incoming">Объединить · копия</string>
+    <string name="merge_count">Только маршруты приложений и локальные правила · конфликтов %1$d</string>
+    <string name="dav_sync">Каждые 6 ч в безлимитной сети</string>
+    <string name="dav_consent">Оба пароля хранятся на устройстве в зашифрованном виде. Изменения отправляются автоматически. Восстановление после проверки.</string>
+    <string name="dav_pending">Просмотр загруженной копии</string>
+    <string name="dav_stop">Остановить и удалить данные входа</string>
+    <string name="dav_info">Используйте разные пароли. При ручной передаче данные входа не сохраняются.</string>
+    <string name="dns_watch">Наблюдать · 12 × 10 с</string>
+    <string name="dns_changes">Изменения ответа · %1$d</string>
+    <string name="dn_stop">Стоп</string>
+    <string name="quota_every">Обновить активные подписки · %1$d</string>
+    <string name="quota_left">Остаток · %1$s</string>
+    <string name="compare_ai">Сравнить %1$s · узлов %2$d</string>
+    <string name="udp_observed">Активные двусторонние потоки UDP · %1$d</string>
+    <string name="net_select_info">Выберите приоритетный выход для следующего подключения.</string>
 </resources>

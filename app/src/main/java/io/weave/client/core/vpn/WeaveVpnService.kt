@@ -128,11 +128,7 @@ class WeaveVpnService : VpnService() {
         timedChange?.cancel()
         val now = ZonedDateTime.now()
         val expiry = prepared.activeProfile.rules.map { it.until }.filter { it > now.toInstant().toEpochMilli() }.minOrNull()
-        val boundary = if (prepared.profiles.quietHours) {
-            val hour = if (now.hour in 7..22) 23 else 7
-            val day = if (now.hour >= 23) now.plusDays(1) else now
-            day.withHour(hour).withMinute(0).withSecond(0).withNano(0).toInstant().toEpochMilli()
-        } else null
+        val boundary = prepared.profiles.nextBoundary(now)
         val next = listOfNotNull(expiry, boundary).minOrNull() ?: return
         timedChange = serviceScope.launch {
             delay((next - System.currentTimeMillis()).coerceAtLeast(1))

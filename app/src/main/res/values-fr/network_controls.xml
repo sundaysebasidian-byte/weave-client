@@ -18,7 +18,7 @@
     <string name="net_url">URL de test HTTPS · facultative</string>
     <string name="net_hysteresis">Seuil de bascule</string>
     <string name="net_sample">Limite de téléchargement par test</string>
-    <string name="net_quiet">Test toutes les 15 min la nuit (23 h–7 h)</string>
+    <string name="net_quiet">Test toutes les 15 min la nuit</string>
     <string name="net_domain">Domaine et sous-domaines</string>
     <string name="net_package">Rechercher une appli</string>
     <string name="net_conflict">Cette appli est bloquée ou partage un identifiant. Choisissez-en une autre.</string>
@@ -61,7 +61,6 @@
     <string name="dav_upload">Envoyer une nouvelle version</string>
     <string name="dav_list">Versions</string>
     <string name="dav_empty">Aucune sauvegarde Weave</string>
-    <string name="dav_info">Chiffrement avec le mot de passe de sauvegarde ci-dessus. Utilisez un autre mot de passe pour WebDAV. Les identifiants ne sont pas enregistrés.</string>
     <string name="dav_invalid">Vérifiez le dossier HTTPS et les identifiants.</string>
     <string name="dav_error">Vérifiez le dossier, les droits et le mot de passe de sauvegarde. Consultez les versions avant de réessayer.</string>
     <string name="dav_conflict">Cette version existe déjà. Aucun écrasement.</string>
@@ -73,7 +72,6 @@
     <string name="restore_only_note">Seule cette section sera remplacée. Les nœuds et groupes référencés doivent exister sur cet appareil.</string>
     <string name="backup_scenes_note">Inclut les profils réseau et les règles de domaine. Les exceptions temporaires et les identifiants des réseaux Wi-Fi de confiance restent sur cet appareil.</string>
     <string name="net_select">Manuel</string>
-    <string name="net_select_info">Choisissez la sortie de la prochaine connexion. Les groupes manuels ne prennent en charge que les membres fixes.</string>
     <string name="overlay_title">Importer les routes Clash</string>
     <string name="overlay_instructions">Collez le YAML après avoir importé les nœuds. Les noms doivent être uniques. Les règles existantes restent prioritaires. Les liens externes et les scripts sont ignorés.</string>
     <string name="overlay_omitted">Éléments non pris en charge ou ambigus ignorés : %1$d</string>
@@ -93,10 +91,30 @@
     <string name="net_dns_cleared">Cache DNS vidé</string>
     <string name="net_dns_failed">Aucun résultat du VPN actuel</string>
     <string name="net_dns_live">VPN actuel · réglages appliqués uniquement</string>
-    <string name="net_check_ai">Tester %1$s via ce nœud</string>
     <string name="net_check_game">Vérifier la prise en charge UDP</string>
     <string name="net_udp_advertised">Ce nœud déclare prendre en charge UDP. Le trafic de jeu n’a pas été testé.</string>
     <string name="net_udp_unknown">Prise en charge UDP non confirmée</string>
     <string name="net_ai_checked">%1$s · Réponse HTTPS en %2$d ms. Connexion au compte et accès régional non vérifiés.</string>
     <string name="net_ai_failed">%1$s · Aucune réponse positive via ce nœud</string>
+    <string name="batch_route">Tout acheminer · %1$d</string>
+    <string name="batch_all">Tout</string>
+    <string name="batch_other">Autres</string>
+    <string name="schedule_from">Début</string>
+    <string name="schedule_until">Fin</string>
+    <string name="merge_local">Fusion · local</string>
+    <string name="merge_incoming">Fusion · sauvegarde</string>
+    <string name="merge_count">Fusion des routes d’applis et règles locales · conflits %1$d</string>
+    <string name="dav_sync">Synchroniser toutes les 6 h sur réseau non limité</string>
+    <string name="dav_consent">Les deux mots de passe sont chiffrés sur cet appareil. Les changements sont envoyés. Vérifiez avant de restaurer.</string>
+    <string name="dav_pending">Aperçu de la sauvegarde reçue</string>
+    <string name="dav_stop">Arrêter et effacer les identifiants</string>
+    <string name="dav_info">Utilisez des mots de passe distincts. Les transferts manuels ne conservent pas vos identifiants.</string>
+    <string name="dns_watch">Suivre · 12 × 10 s</string>
+    <string name="dns_changes">Changements de réponse · %1$d</string>
+    <string name="dn_stop">Arrêter</string>
+    <string name="quota_every">Actualiser les abonnements actifs · %1$d</string>
+    <string name="quota_left">Reste · %1$s</string>
+    <string name="compare_ai">Comparer %1$s · %2$d nœuds</string>
+    <string name="udp_observed">Flux UDP bidirectionnels actifs · %1$d</string>
+    <string name="net_select_info">Choisissez la sortie prioritaire à la prochaine connexion.</string>
 </resources>

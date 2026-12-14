@@ -732,7 +732,7 @@ fun WeaveApp(
         onSensitiveSurfaceChanged(sensitiveSurfaceVisible)
     }
 
-    val appPickerSessionOpen = showAppPicker || editingRoute?.app != null
+    val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty()
     LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration) {
         if (appPickerSessionOpen || showProxyMigration || destination == Destination.SUBSCRIPTIONS) {
             viewModel.ensureInstalledAppsLoaded()
@@ -815,6 +815,7 @@ fun WeaveApp(
         var routesReselectRevision by remember { mutableIntStateOf(0) }
         var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
+        val televisionContent = if (isTelevision()) remember { androidx.compose.ui.focus.FocusRequester() } else null
         Scaffold(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             containerColor = Color.Transparent,
@@ -822,7 +823,10 @@ fun WeaveApp(
             snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
             bottomBar = {
                 val highlightedTab = pagerState.targetPage
-                WeaveNavigationDock(
+                if (isTelevision()) {
+                    TelevisionNavigation(visibleDestinations, visibleDestinations.getOrElse(highlightedTab) { destination },
+                        content = televisionContent, onSelect = ::navigateTo)
+                } else WeaveNavigationDock(
                     destinations = visibleDestinations,
                     selected = visibleDestinations.getOrElse(highlightedTab) { destination },
                     highlighted = highlightedTab,
@@ -887,10 +891,12 @@ fun WeaveApp(
                         alpha = arriving
                         translationX = tabMotion.direction * (1f - arriving) * TabJumpShift.toPx()
                     }
+                    .televisionContent(televisionContent)
                     .testTag("navigation-content"),
                 // Only the visible page is composed: composing neighbours puts a second copy of their
                 // text in the semantics tree, which screen readers and single-match lookups would find.
                 beyondViewportPageCount = 0,
+                userScrollEnabled = televisionContent == null,
                 key = { page -> visibleDestinations[page].name },
             ) { page ->
             val shown = visibleDestinations[page]
@@ -1510,6 +1516,7 @@ fun WeaveApp(
     }
 
     appPickerEpoch?.let { epoch ->
+        val pickerResources = androidx.compose.ui.platform.LocalResources.current
         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
         val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
         val routes by viewModel.routes.collectAsStateWithLifecycle()
@@ -1531,6 +1538,13 @@ fun WeaveApp(
                         appPickerEpoch = null
                     }
                 },
+                onBatch = { apps ->
+                    if (!routePickerSaving) {
+                        appPickerEpoch = null
+                        editingRoute = AppRouteSelection(epoch, apps.take(3).joinToString(" · ") { it.label },
+                            pickerResources.getString(R.string.batch_route, apps.size), newApps = apps)
+                    }
+                },
                 onSelect = onSelectApp@{ packageName ->
                     if (!routePickerSaving) {
                         val app = unroutedApps.firstOrNull { it.packageName == packageName } ?: return@onSelectApp
@@ -1545,7 +1559,7 @@ fun WeaveApp(
                             }
                         } else {
                             appPickerEpoch = null
-                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, app = app)
+                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, newApps = listOf(app))
                         }
                     }
                 },
@@ -1568,7 +1582,7 @@ fun WeaveApp(
             appName = route.appName,
             packageName = route.packageName,
             selectedTarget = route.target,
-            proxyOnly = route.app != null && categoryPicker,
+            proxyOnly = route.newApps.isNotEmpty() && categoryPicker && categoryTarget == null,
             subscriptions = subscriptions,
             nodes = nodes,
             health = subscriptionHealth,
@@ -1577,7 +1591,7 @@ fun WeaveApp(
             onDismiss = {
                 if (!routePickerSaving) {
                     editingRoute = null
-                    if (route.app != null) appPickerEpoch = route.epoch
+                    if (route.newApps.isNotEmpty()) appPickerEpoch = route.epoch
                 }
             },
             customGroups = customGroups,
@@ -1586,16 +1600,15 @@ fun WeaveApp(
                     routePickerSaving = true
                     val completed: (Result<Unit>) -> Unit = { result ->
                         finishRouteChoice(result) {
-                            if (route.app != null) appPickerState.removeState("route-app-picker")
+                            if (route.newApps.isNotEmpty()) appPickerState.removeState("route-app-picker")
                             editingRoute = null
                         }
                     }
-                    val app = route.app
-                    if (app == null) viewModel.setRouteTarget(route.epoch, route.packageName, target, completed)
-                    else viewModel.addAppRoute(route.epoch, app, target, completed)
+                    if (route.newApps.isEmpty()) viewModel.setRouteTarget(route.epoch, route.packageName, target, completed)
+                    else viewModel.addAppRoutes(route.epoch, route.newApps, target, completed)
                 }
             },
-            onDelete = if (route.app != null) null else {
+            onDelete = if (route.newApps.isNotEmpty()) null else {
                 {
                     if (!routePickerSaving) {
                         routePickerSaving = true
@@ -1828,7 +1841,7 @@ private data class AppRouteSelection(
     val packageName: String,
     val appName: String,
     val target: RouteTarget? = null,
-    val app: InstalledApp? = null,
+    val newApps: List<InstalledApp> = emptyList(),
 )
 
 /**

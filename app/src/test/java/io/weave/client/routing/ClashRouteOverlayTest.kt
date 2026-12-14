@@ -38,4 +38,26 @@ class ClashRouteOverlayTest {
         assertTrue(ambiguous.groups.isEmpty())
         assertEquals(1, ambiguous.rules.size)
     }
+
+    @Test fun nestedGroupOrderAndTypedConditionsSurviveImport() {
+        val source = """
+            proxy-groups:
+              - {name: Top, type: select, proxies: [Leaf]}
+              - {name: Leaf, type: fallback, proxies: [primary]}
+              - {name: A, type: select, proxies: [B]}
+              - {name: B, type: select, proxies: [A]}
+            rules:
+              - NETWORK,UDP,Top
+              - DST-PORT,443-444,Leaf
+              - IP-CIDR,192.0.2.0/24,DIRECT,no-resolve
+              - DST-PORT,443|tcp,DIRECT
+              - NETWORK,SCTP,REJECT
+              - NETWORK,TCP,A
+        """.trimIndent()
+        val plan = ClashRouteOverlay.parse(source, listOf(node), NetworkPreferences())
+        assertEquals(listOf("Top", "Leaf"), plan.groups.map { it.name })
+        assertEquals(listOf(plan.groups.last().id), plan.groups.first().childGroups)
+        assertEquals(listOf("udp", "port:443-444", "192.0.2.0/24"), plan.rules.map { it.value })
+        assertEquals(5, plan.omitted)
+    }
 }

@@ -693,7 +693,7 @@ private fun CustomGroupEditor(
                 }
             }
             TextButton(
-                enabled = !saving && (strategy != CustomGroupStrategy.SELECT || mode == GroupMode.FIXED && !chained) &&
+                enabled = !saving && (strategy != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained) &&
                     name.isNotBlank() && currentCount in 1..CustomProxyGroupValidator.MAX_MEMBERS && (mode != GroupMode.FIXED || !chained || entry != null),
                 modifier = Modifier.testTag("save-custom-group"),
                 onClick = {
@@ -732,7 +732,7 @@ private fun CustomGroupEditor(
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CustomGroupStrategy.entries.forEach { option ->
-                        val selectable = option != CustomGroupStrategy.SELECT || mode == GroupMode.FIXED && !chained
+                        val selectable = option != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained
                         FilterChip(selected = strategy == option, enabled = !saving && selectable, onClick = { strategy = option }, label = {
                             if (option == CustomGroupStrategy.SELECT) Text(stringResource(R.string.net_select), translate = false)
                             else Text(option.label)
@@ -743,12 +743,22 @@ private fun CustomGroupEditor(
             item {
                 if (strategy == CustomGroupStrategy.SELECT) {
                     Text(stringResource(R.string.net_select_info), translate = false, style = MaterialTheme.typography.bodySmall)
-                    val first = members.firstOrNull()
+                    if (mode == GroupMode.NESTED && children.isNotEmpty()) {
+                        ChoiceChips(children, children.first(), { id -> otherGroups.firstOrNull { it.id == id }?.name ?: "—" }) { id ->
+                            if (!saving) children = listOf(id) + (children - id)
+                        }
+                    }
+                    val first = members.firstOrNull()?.takeIf { mode == GroupMode.FIXED }
                     if (first != null) ChoiceChips(members.toList(), first, { namesByRef[it]?.toString() ?: "—" }) { ref ->
                         if (!saving) members = linkedSetOf(ref) + members
                     }
                 }
-                GroupMembershipEditor(!saving && strategy != CustomGroupStrategy.SELECT, mode, { mode = it }, subscriptions, filter, { filter = it }, otherGroups, children, { id ->
+                GroupMembershipEditor(!saving, mode, {
+                    mode = it
+                    if (mode == GroupMode.FILTER && strategy == CustomGroupStrategy.SELECT) {
+                        strategy = CustomGroupStrategy.LOWEST_LATENCY
+                    }
+                }, subscriptions, filter, { filter = it }, otherGroups, children, { id ->
                     children = if (id in children) children - id else children + id
                 })
                 if (preview != null && preview.examples.isNotEmpty()) {
@@ -1182,16 +1192,25 @@ internal fun BackupScreen(
                                 add(WeaveBackup.Scope.ALL)
                                 if (preview.routes > 0) add(WeaveBackup.Scope.ROUTES)
                                 if (preview.localRules > 0) add(WeaveBackup.Scope.LOCAL_RULES)
+                                if (preview.routes + preview.localRules > 0) {
+                                    add(WeaveBackup.Scope.MERGE_LOCAL)
+                                    if (preview.routingConflicts > 0) add(WeaveBackup.Scope.MERGE_BACKUP)
+                                }
                             }
                             if (scopes.size > 1) ChoiceChips(scopes, scope, { option ->
                                 stringResource(when (option) {
                                     WeaveBackup.Scope.ALL -> R.string.restore_all_scope
                                     WeaveBackup.Scope.LOCAL_RULES -> R.string.restore_rules_scope
                                     WeaveBackup.Scope.ROUTES -> R.string.restore_apps_scope
+                                    WeaveBackup.Scope.MERGE_LOCAL -> R.string.merge_local
+                                    WeaveBackup.Scope.MERGE_BACKUP -> R.string.merge_incoming
                                 })
                             }) { if (!busy) scope = it }
                         }
-                        if (scope != WeaveBackup.Scope.ALL) Text(stringResource(R.string.restore_only_note),
+                        if (scope == WeaveBackup.Scope.MERGE_LOCAL || scope == WeaveBackup.Scope.MERGE_BACKUP) {
+                            Text(stringResource(R.string.merge_count, preview.routingConflicts), translate = false,
+                                style = MaterialTheme.typography.bodySmall)
+                        } else if (scope != WeaveBackup.Scope.ALL) Text(stringResource(R.string.restore_only_note),
                             translate = false, style = MaterialTheme.typography.bodySmall)
                         else Text(
                             "订阅、规则集和策略包按标识合并；应用分流、策略组、本地规则和设置会被替换。",

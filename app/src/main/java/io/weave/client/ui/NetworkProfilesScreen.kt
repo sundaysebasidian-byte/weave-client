@@ -366,7 +366,22 @@ private fun ProbeSettings(profiles: NetworkProfiles, update: (NetworkProfiles) -
         label = { Text(stringResource(R.string.net_url), translate = false) })
     Text(stringResource(R.string.net_hysteresis), translate = false)
     ChoiceChips(listOf(30, 80, 150, 300), profiles.tolerance, { "$it ms" }) { update(profiles.copy(tolerance = it)) }
-    ControlSwitch(stringResource(R.string.net_quiet), profiles.quietHours) { update(profiles.copy(quietHours = it)) }
+    ControlSwitch(stringResource(R.string.net_quiet), profiles.quietHours) {
+        update(profiles.copy(quietHours = it))
+    }
+    if (profiles.quietHours) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (first in listOf(true, false)) {
+                val hours = (0..23).filter { it != if (first) profiles.quietEnd else profiles.quietStart }
+                Box(Modifier.weight(1f)) {
+                    ScenePicker(stringResource(if (first) R.string.schedule_from else R.string.schedule_until), hours, if (first) profiles.quietStart else profiles.quietEnd,
+                        { "%02d:00".format(it) }) {
+                        update(if (first) profiles.copy(quietStart = it) else profiles.copy(quietEnd = it))
+                    }
+                }
+            }
+        }
+    }
     Text(stringResource(R.string.net_sample), translate = false)
     ChoiceChips(listOf(0, 1, 2, 4), profiles.sampleMiB, { if (it == 0) stringResource(R.string.net_off) else "$it MiB" }) {
         update(profiles.copy(sampleMiB = it))

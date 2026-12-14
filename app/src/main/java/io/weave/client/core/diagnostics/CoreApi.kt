@@ -39,6 +39,10 @@ data class CoreConnection(
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
 
+internal fun CoreConnection.bidirectionalUdpOn(terminal: String): Boolean =
+    network.equals("udp", ignoreCase = true) && hasMeasuredCounters &&
+        observedTerminal == terminal && uploadBytes > 0L && downloadBytes > 0L
+
 @Immutable
 data class CoreConnectionsSnapshot(
     val connections: List<CoreConnection>,
