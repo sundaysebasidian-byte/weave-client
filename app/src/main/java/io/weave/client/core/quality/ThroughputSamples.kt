@@ -1,0 +1,48 @@
+package io.weave.client.core.quality
+
+import io.weave.client.core.diagnostics.CoreConnection
+import io.weave.client.core.diagnostics.DownloadMeasurement
+import io.weave.client.core.engine.ManualScenario
+import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.Subscription
+
+/** Short-lived measurements only. A DEFAULT label or the current selection cannot prove a path. */
+internal object ThroughputSamples {
+    private data class Key(val subscription: String, val node: String, val network: ProbeTransport)
+    private val samples = LinkedHashMap<Key, List<DownloadMeasurement>>()
+
+    fun identify(rows: List<CoreConnection>, uid: Int, nodes: List<ProxyNode>): ProxyNode? {
+        val connection = rows.singleOrNull {
+            it.uid == uid && it.destination in setOf("speed.cloudflare.com:443", "speed.cloudflare.com")
+        } ?: return null
+        val fixed = connection.chain.singleOrNull { it.startsWith("node.") } ?: return null
+        return nodes.singleOrNull { fixed == "node.${it.subscriptionId}.${it.id}" }
+    }
+
+    @Synchronized fun record(node: ProxyNode, network: ProbeTransport, measurement: DownloadMeasurement) {
+        if (network == ProbeTransport.ALL || measurement.bodyMegabitsPerSecond == null) return
+        val key = Key(node.subscriptionId, node.id, network)
+        val recent = samples.remove(key).orEmpty().filter { measurement.measuredAt - it.measuredAt in 0..ManualScenario.FRESH_MS }
+        samples[key] = recent.takeLast(3) + measurement
+        while (samples.size > 64) samples.remove(samples.keys.first())
+    }
+
+    data class Choice(val node: ProxyNode, val mbps: Double, val count: Int, val expires: Long)
+
+    @Synchronized fun choose(subscription: Subscription, nodes: List<ProxyNode>, network: ProbeTransport,
+        scenario: ManualScenario, now: Long): Choice? {
+        if (scenario != ManualScenario.VIDEO && scenario != ManualScenario.DOWNLOAD) return null
+        samples.entries.removeAll { (_, values) -> values.none { now - it.measuredAt in 0 until ManualScenario.FRESH_MS } }
+        val byId = samples.filterKeys { it.subscription == subscription.id && it.network == network }
+        if (byId.isEmpty()) return null
+        return nodes.asSequence().filter { it.subscriptionId == subscription.id }.mapNotNull { node ->
+            val current = byId[Key(node.subscriptionId, node.id, network)].orEmpty().filter {
+                now - it.measuredAt in 0 until ManualScenario.FRESH_MS && it.measuredAt >= (subscription.updatedAtMillis ?: 0)
+            }
+            val rates = current.mapNotNull { it.bodyMegabitsPerSecond }
+            if (rates.isEmpty() || (scenario == ManualScenario.VIDEO && rates.size < 2)) return@mapNotNull null
+            val rate = if (scenario == ManualScenario.VIDEO) rates.min() else rates.average()
+            Choice(node, rate, rates.size, current.minOf { it.measuredAt } + ManualScenario.FRESH_MS)
+        }.maxByOrNull { it.mbps }
+    }
+}

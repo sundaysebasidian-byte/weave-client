@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.core.quality.AndroidProbeHistory
 import io.weave.client.core.quality.ProbeHistory
+import io.weave.client.core.quality.ProbeTransport
 import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import java.io.IOException
@@ -46,11 +47,12 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
     var busy by remember(subscriptionId, node.id) { mutableStateOf(false) }
     var refresh by remember(subscriptionId, node.id) { mutableStateOf(0) }
     var removal by remember(subscriptionId, node.id) { mutableStateOf<HistoryRemoval?>(null) }
-    LaunchedEffect(subscriptionId, node.id, checkTime, refresh) {
+    var link by remember { mutableStateOf(ProbeTransport.ALL) }
+    LaunchedEffect(subscriptionId, node.id, checkTime, refresh, link) {
         val snapshot = try {
             withContext(Dispatchers.IO) {
                 ProbeHistoryView(archive.consent()?.days ?: 0, archive.daily(
-                    AndroidProbeHistory.today(), System.currentTimeMillis(), subscriptionId, node.id,
+                    AndroidProbeHistory.today(), System.currentTimeMillis(), subscriptionId, node.id, link,
                 ).orEmpty())
             }
         } catch (_: IOException) { null }
@@ -141,6 +143,14 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
                                 Text(stringResource(R.string.probe_history_off_detail), translate = false,
                                     style = MaterialTheme.typography.bodySmall)
                             } else {
+                                ChoiceChips(ProbeTransport.entries, link, { category ->
+                                    stringResource(when (category) {
+                                        ProbeTransport.ALL -> R.string.net_any
+                                        ProbeTransport.WIFI -> R.string.net_wifi
+                                        ProbeTransport.MOBILE -> R.string.net_cell
+                                    })
+                                }) { link = it }
+                                ProbeSparkline(current.rows, AndroidProbeHistory.today())
                                 for (entry in current.rows) {
                                     Column(Modifier.testTag("probe-day-${entry.day}")) {
                                         Text(LocalDate.ofEpochDay(entry.day).toString(), translate = false,

@@ -3,6 +3,7 @@ package io.weave.client.ui
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
@@ -865,6 +866,7 @@ internal fun SubscriptionManagerDialog(
     onDelete: () -> Unit,
     onPreviewCheckpoint: ((String) -> Unit)? = null,
     onEditManualNode: (() -> Unit)? = null,
+    onCopyNode: ((ProxyNode) -> Unit)? = null,
 ) {
     val editor = state.editor
     val copy = rememberAppOwnedCopy()
@@ -997,7 +999,7 @@ internal fun SubscriptionManagerDialog(
                         } else {
                             Text(
                                 when {
-                                    subscription.manualNode -> copy("手动 SOCKS5 节点")
+                                    subscription.manualNode -> stringResource(R.string.net_manual)
                                     editor == null || editor.sourceKind == SubscriptionSourceKind.UNKNOWN -> copy("来源未知")
                                     else -> copy("来源：${copy(editor.sourceKind.label)}")
                                 },
@@ -1312,6 +1314,7 @@ internal fun SubscriptionManagerDialog(
                                 health = healthByName[node.name],
                                 checked = health.checkedAtMillis != null,
                                 onHistory = { historyNode = node },
+                                onCopy = onCopyNode?.takeUnless { state.running }?.let { copyNode -> { copyNode(node) } },
                             )
                         }
                     }
@@ -1351,6 +1354,7 @@ private fun SubscriptionNodeRow(
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
     onHistory: () -> Unit,
+    onCopy: (() -> Unit)?,
 ) {
     // Same structure as the route picker: full-width name, then one wrapping line with the
     // protocol and exact probe evidence. The old four-letter badge only repeated the protocol.
@@ -1374,6 +1378,9 @@ private fun SubscriptionNodeRow(
                     health = health,
                     checked = checked,
                 )
+            }
+            if (onCopy != null) IconButton(onClick = onCopy) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.net_copy_node, node.name))
             }
             IconButton(onClick = onHistory, modifier = Modifier.testTag("probe-history-${node.id}")) {
                 Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.probe_history_node, node.name))

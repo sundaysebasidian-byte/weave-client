@@ -290,7 +290,7 @@ class SubscriptionSecretStore(
                 val fingerprint = nodeKey(node.name, node.protocol)
                 val occurrence = occurrences.getOrDefault(fingerprint, 0)
                 occurrences[fingerprint] = occurrence + 1
-                val manualId = if (old?.manualNode == true && entry.source == MANUAL_SOCKS_SOURCE && entry.parsed.nodes.size == 1) old.nodes.single().id else null
+                val manualId = if (old?.manualNode == true && entry.source.isManualSource() && entry.parsed.nodes.size == 1) old.nodes.single().id else null
                 StoredNode(manualId ?: reusable[fingerprint]?.removeFirstOrNull()?.id ?: subscriptionNodeId(ids, fingerprint, occurrence),
                     node.name, node.protocol)
             }
@@ -302,6 +302,7 @@ class SubscriptionSecretStore(
         // Local history is opt-in. A different source cannot inherit its contents.
         // One locked generation backs checkpoints, alert receipts and tags; decrypt its URL at most once.
         val sameSource by lazy(LazyThreadSafetyMode.NONE) { old != null && entry.source == readUrl(entry.id, snapshot) }
+        if (snapshot.contains(key(entry.id, "cycle_day")) && !sameSource) editor.remove(key(entry.id, "cycle_day"))
         val keepSaved = savedFiles.isNotEmpty() && sameSource
         if (!keepSaved) CHECKPOINT_SLOTS.forEach { writeCheckpoint(editor, entry.id, it, null) }
         if (old != null && snapshot.contains(key(entry.id, "last_alert")) && !sameSource) {
@@ -322,7 +323,7 @@ class SubscriptionSecretStore(
         val payload = writePayloadCandidate(entry.id, generation, encryptedPayload)
         val updated = System.currentTimeMillis()
         editor.putString(key(entry.id, "name"), name)
-            .putBoolean(key(entry.id, "manual_node"), entry.source == MANUAL_SOCKS_SOURCE)
+            .putBoolean(key(entry.id, "manual_node"), entry.source.isManualSource())
             .putString(key(entry.id, "url"), encryptedSource)
             .putInt(key(entry.id, "nodes"), entry.parsed.nodeCount)
             .putString(key(entry.id, "import_counts"), entry.counts?.let { "${it.root},${it.providers},${it.collections},${it.imported}" })
@@ -337,7 +338,7 @@ class SubscriptionSecretStore(
             nodes.sortedByFoldedName { it.name }, true,
             if (entry.metadata != null) entry.metadata.usage else old?.usage, updated,
             if (entry.metadata != null) entry.metadata.updateIntervalHours else old?.updateIntervalHours,
-            manualNode = entry.source == MANUAL_SOCKS_SOURCE)
+            manualNode = entry.source.isManualSource())
         return StagedSave(record, payload, obsolete)
     }
 
@@ -410,7 +411,7 @@ class SubscriptionSecretStore(
             check(id in ids && row.epoch == epoch && p.getBoolean(key(id, "manual_node"), false) &&
                 p.getString(key(id, "payload_generation"), null) == row.generation &&
                 p.getLong(key(id, "local_tag_revision"), 0L) == row.labelRevision &&
-                readUrl(id, p) == MANUAL_SOCKS_SOURCE)
+                readUrl(id, p).isManualSource())
             val node = readNodeMetadata(id, p).single()
             check(node.id == row.nodeId && node.name == row.name)
             val oldTags = readNodeTags(id, p)
@@ -425,13 +426,13 @@ class SubscriptionSecretStore(
             if (row.name != name) {
                 val root = ClashYamlCodec.read(readPayload(id, p))
                 val raw = ManualSocksNode.singleEntry(root)
-                check(raw["name"] == row.name && ManualSocksNode.read(raw) != null)
+                check(raw["name"] == row.name && ManualNodeDraft.read(raw) != null)
                 // The complete mapping survives; change only its name. Never round-trip credentials through UI.
                 val payload = ClashYamlCodec.write(mapOf("proxies" to listOf(raw + ("name" to name))))
                 val parsed = parser.parse(payload)
                 check(parsed.nodeCount == 1 && parsed.nodes.single().name == name)
                 val title = checkNotNull(p.getString(key(id, "name"), null))
-                writes += SaveEntry(id, if (title == row.name) name else title, MANUAL_SOCKS_SOURCE,
+                writes += SaveEntry(id, if (title == row.name) name else title, readUrl(id, p),
                     payload, parsed, importCounts(id, p), null)
             }
         }
@@ -447,10 +448,21 @@ class SubscriptionSecretStore(
         Unit
     }
 
+    internal fun copyNode(id: String, nodeId: String): Pair<ManualNodeDraft, String> = locked {
+        withUpdatePayload(id, preferences) { body, current ->
+            val name = current.record.nodes.single { it.id == nodeId }.name
+            val raw = SubscriptionPayloadParser().runtimeNodes(body).single { it["name"] == name }
+            val draft = checkNotNull(ManualNodeDraft.read(raw))
+            check(raw.keys.none { it == "ip-version" || it == "interface-name" })
+            draft.materialize()
+            draft to current.revision
+        }
+    }
+
     internal fun manualNodeSnapshot(id: String): Pair<String, StoredSubscriptionSnapshot> = locked {
         val snapshot = preferences
         withUpdatePayload(id, snapshot) { body, current ->
-            require(current.record.manualNode && current.source == MANUAL_SOCKS_SOURCE)
+            require(current.record.manualNode && current.source.isManualSource())
             body to current
         }
     }
@@ -630,6 +642,30 @@ class SubscriptionSecretStore(
         } else {
             editor.remove(key(id, "update_interval_hours"))
         }
+    }
+
+    internal class QuotaSnapshot(val id: String, val source: String, val version: String, val usage: String?)
+
+    internal fun quotaSnapshot(id: String): QuotaSnapshot = locked {
+        val data = preferences
+        check(id in data.getStringSet(KEY_IDS, emptySet()).orEmpty())
+        QuotaSnapshot(id, readUrl(id, data), data.getString(key(id, "url"), null)!!, data.getString(key(id, "usage"), null))
+    }
+
+    internal fun saveQuota(expected: QuotaSnapshot, usage: SubscriptionUsage, coroutine: CoroutineContext) = locked {
+        val data = preferences
+        val id = expected.id
+        check(data.getString(key(id, "url"), null) == expected.version && data.getString(key(id, "usage"), null) == expected.usage)
+        coroutine.ensureActive()
+        check(data.edit().putString(key(id, "usage"), usage.encode()).commit())
+    }
+
+    internal fun cycleDay(id: String): Int = locked { preferences.getInt(key(id, "cycle_day"), 0) }
+
+    internal fun setCycleDay(id: String, day: Int) = locked {
+        require(day in 0..31)
+        check(id in preferences.getStringSet(KEY_IDS, emptySet()).orEmpty())
+        check(preferences.edit().putInt(key(id, "cycle_day"), day).commit())
     }
 
     internal data class SourceAlerts(val epoch: String, val enabled: Boolean)
@@ -1079,6 +1115,7 @@ class SubscriptionSecretStore(
             "payload_generation",
             "import_counts",
             "usage",
+            "cycle_day",
             "updated_at",
             "update_interval_hours",
             "local_cadence",

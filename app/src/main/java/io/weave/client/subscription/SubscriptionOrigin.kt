@@ -11,6 +11,6 @@ internal fun subscriptionOrigin(source: String): SubscriptionSourceKind = when {
     source.startsWith("https://", ignoreCase = true) -> SubscriptionSourceKind.REMOTE
     source == LOCAL_IMPORT_SOURCE -> SubscriptionSourceKind.LOCAL_FILE
     source == QR_IMPORT_SOURCE -> SubscriptionSourceKind.QR_CODE
-    source == INLINE_IMPORT_SOURCE || source == MANUAL_SOCKS_SOURCE -> SubscriptionSourceKind.INLINE
+    source == INLINE_IMPORT_SOURCE || source.isManualSource() -> SubscriptionSourceKind.INLINE
     else -> SubscriptionSourceKind.UNKNOWN
 }

@@ -419,7 +419,7 @@ private fun ManualNodeButton(onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Text(
-            "新建 SOCKS5 节点", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+            androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), translate = false, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
             modifier = Modifier.background(scheme.surfaceVariant, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }

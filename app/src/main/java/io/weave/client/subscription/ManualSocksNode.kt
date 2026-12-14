@@ -4,13 +4,14 @@ internal const val MANUAL_SOCKS_SOURCE = "local://weave-manual-socks5-v1"
 
 /** Version 1 intentionally supports TCP SOCKS5, not arbitrary proxy dictionaries. */
 internal class ManualSocksNode(
-    val name: String,
-    val host: String,
-    val port: String,
-    val user: String,
-    val password: String,
-) {
-    fun materialize(previous: Map<String, Any?> = emptyMap()): Map<String, Any?> {
+    override val name: String,
+    override val host: String,
+    override val port: String,
+    override val user: String,
+    override val password: String,
+) : ManualNodeDraft {
+    override val protocol = ManualProtocol.SOCKS
+    override fun materialize(previous: Map<String, Any?>): Map<String, Any?> {
         require(name.isNotBlank() && name.length <= 64 && validText(name))
         val labels = host.split('.')
         require(host.length in 1..253 && labels.all { HOST_LABEL.matches(it) })

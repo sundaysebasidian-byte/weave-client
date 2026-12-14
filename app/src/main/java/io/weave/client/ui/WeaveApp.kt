@@ -524,6 +524,7 @@ fun WeaveApp(
     }
     var managedSubscriptionId by remember { mutableStateOf<String?>(null) }
     var showManualBatch by remember { mutableStateOf(false) }
+    var copyNodeId by remember { mutableStateOf<String?>(null) }
     var manualNodeAction by remember { mutableStateOf<String?>(null) }
     var disclosureMode by rememberSaveable { mutableStateOf<VpnDisclosureMode?>(null) }
     var showRouteLens by remember { mutableStateOf(false) }
@@ -1057,6 +1058,8 @@ fun WeaveApp(
                         showCustomGroups = true
                     },
                     onOpenBackup = { showBackup = true },
+                    quotaSources = { viewModel.subscriptions.collectAsStateWithLifecycle().value },
+                    refreshQuota = viewModel::refreshQuota,
                     onOpenLanTransfer = { showLanTransferDialog = true },
                     onGuideConnect = { destination = Destination.HOME },
                     onGuideRoutes = { destination = Destination.ROUTES },
@@ -1750,11 +1753,12 @@ fun WeaveApp(
     }
     manualNodeAction?.let { rawId ->
         val id = rawId.takeIf(String::isNotEmpty)
-        ManualSocksNodeDialog(
-            id = id,
-            load = { viewModel.readManualSocks(checkNotNull(id)) },
-            save = { expected, draft -> viewModel.saveManualSocks(id, expected, draft) },
-            close = { manualNodeAction = null },
+        val copy = copyNodeId
+        ManualNodeDialog(
+            id = id, copying = copy != null,
+            load = { viewModel.readManualNode(checkNotNull(id), copy) },
+            save = { expected, draft -> viewModel.saveManualNode(id, copy != null, expected, draft) },
+            close = { manualNodeAction = null; copyNodeId = null },
         )
     }
 
@@ -1786,6 +1790,7 @@ fun WeaveApp(
                 },
                 onPreviewCheckpoint = { generation -> viewModel.previewSubscriptionCheckpoint(subscriptionId, generation) },
                 onEditManualNode = { manualNodeAction = subscriptionId },
+                onCopyNode = { node -> copyNodeId = node.id; manualNodeAction = subscriptionId },
                 onRename = { name ->
                     viewModel.renameSubscription(subscriptionId, name)
                 },

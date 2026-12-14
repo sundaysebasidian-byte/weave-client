@@ -50,6 +50,7 @@ internal class ProbeHistory(private val dir: File) {
     @Synchronized fun record(
         token: String, measuredDay: Long, today: Long, time: Long, subscriptionId: String,
         measurements: List<NodeHealthSnapshot>, catalog: List<ProxyNode>,
+        transport: ProbeTransport = ProbeTransport.ALL,
     ) {
         val cfg = consent()?.takeIf { it.token == token } ?: return
         prune(today, cfg.days)
@@ -60,9 +61,14 @@ internal class ProbeHistory(private val dir: File) {
         }
         val digest = MessageDigest.getInstance("SHA-256")
         // Newest first: stop decoding measurements once the distinct daily limit is reached.
-        val entries = measurements.asReversed().asSequence().mapNotNull { row ->
-            val id = keys[row.name] ?: return@mapNotNull null
-            Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs).takeIf { valid(it, knownKey = true) }
+        val entries = measurements.asReversed().asSequence().flatMap { row ->
+            val id = keys[row.name] ?: return@flatMap emptyList<Run>()
+            val sample = Run(time, key(subscriptionId, id, digest), row.samples, row.successfulSamples, row.latencyMs)
+            when {
+                !valid(sample, knownKey = true) -> emptyList()
+                transport == ProbeTransport.ALL -> listOf(sample)
+                else -> listOf(sample, sample.copy(key = key(subscriptionId, id, digest, transport)))
+            }
         }.iterator()
         if (!entries.hasNext()) return
         val file = File(dir, "day-$measuredDay")
@@ -85,10 +91,11 @@ internal class ProbeHistory(private val dir: File) {
         })
     }
 
-    @Synchronized fun daily(today: Long, now: Long, subscriptionId: String, nodeId: String): List<Daily>? {
+    @Synchronized fun daily(today: Long, now: Long, subscriptionId: String, nodeId: String,
+        transport: ProbeTransport = ProbeTransport.ALL): List<Daily>? {
         val cfg = consent() ?: return null
         prune(today, cfg.days)
-        val key = key(subscriptionId, nodeId)
+        val key = key(subscriptionId, nodeId, transport = transport)
         return (today downTo today - cfg.days + 1).mapNotNull { day ->
             var runs = 0
             var successes = 0
@@ -113,8 +120,11 @@ internal class ProbeHistory(private val dir: File) {
         }
     }
 
-    private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256")): String =
-        digest.digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
+    private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256"),
+        transport: ProbeTransport = ProbeTransport.ALL): String {
+        val namespace = if (transport == ProbeTransport.ALL) "" else transport.name
+        return digest.digest("$namespace${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
+    }
 
     private fun valid(row: Run, knownKey: Boolean) =
         row.time >= 0 && (knownKey || row.key.all { it in '0'..'9' || it in 'a'..'f' }) &&

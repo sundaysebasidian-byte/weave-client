@@ -1,0 +1,336 @@
+package io.weave.client.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.weave.client.R
+import io.weave.client.apps.InstalledApp
+import io.weave.client.apps.InstalledAppRepository
+import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.core.vpn.WeaveVpnService
+import io.weave.client.data.AppRouteStore
+import io.weave.client.data.NetworkProfileStore
+import io.weave.client.data.TrustedLanStore
+import io.weave.client.domain.*
+import io.weave.client.routing.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class NetworkChoices(
+    val apps: List<InstalledApp>, val groups: List<CustomProxyGroup>,
+    val blocked: Set<String>, val trusted: Boolean,
+)
+
+@Composable
+internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val store = remember(app) { NetworkProfileStore(app) }
+    var snapshot by remember { mutableStateOf<NetworkProfileStore.Snapshot?>(null) }
+    var choices by remember { mutableStateOf<NetworkChoices?>(null) }
+    var draft by remember { mutableStateOf(NetworkProfiles()) }
+    var url by remember { mutableStateOf("") }
+    var failure by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    val pager = rememberPagerState { 4 }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(app) {
+        try {
+            val (loaded, options) = withContext(Dispatchers.IO) {
+                store.read() to NetworkChoices(
+                    InstalledAppRepository(app).listLaunchableApps().filterNot { it.packageName == app.packageName },
+                    CustomProxyGroupStore(app).list(),
+                    AppRouteStore(app).load().filter { it.target.kind == RouteKind.BLOCK }.mapTo(hashSetOf()) { it.packageName },
+                    TrustedLanStore(app).policy().wifi != null,
+                )
+            }
+            choices = options
+            snapshot = loaded
+            draft = loaded.profiles.copy(appRules = loaded.profiles.appRules.filter { it.until == 0L || it.until > System.currentTimeMillis() })
+            url = draft.healthUrl
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { failure = R.string.net_error }
+    }
+    fun save() {
+        val expected = snapshot ?: return
+        if (saving || saved) return
+        saving = true
+        failure = 0
+        val next = draft
+        val address = url.trim()
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val config = next.copy(healthUrl = address)
+                    for (name in config.appRules.map { it.app }.distinct()) {
+                        val uid = app.packageManager.getPackageUid(name, 0)
+                        if (name in requireNotNull(choices).blocked || app.packageManager.getPackagesForUid(uid)?.singleOrNull() != name) {
+                            throw AppIdentityConflict()
+                        }
+                    }
+                    store.save(expected, config)
+                }
+                saved = true
+                if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) WeaveVpnService.reload(app)
+                close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: AppIdentityConflict) {
+                failure = R.string.net_conflict
+            } catch (_: Exception) {
+                failure = if (saved) R.string.net_reconnect else R.string.net_error
+            } finally { saving = false }
+        }
+    }
+    WeaveToolScreen(stringResource(R.string.network_profiles), onDismiss = { if (!saving) close() }, secure = true,
+        actions = {
+            TextButton(onClick = ::save, enabled = snapshot != null && !saving && !saved &&
+                (snapshot?.profiles != draft || url.trim() != draft.healthUrl), modifier = Modifier.testTag("profile-save")) {
+                Text(stringResource(R.string.net_save), translate = false)
+            }
+        },
+    ) {
+        if (failure != 0) Text(stringResource(failure), Modifier.padding(horizontal = 20.dp),
+            color = MaterialTheme.colorScheme.error, translate = false)
+        val options = choices ?: return@WeaveToolScreen
+        val labels = listOf(stringResource(R.string.net_scene), stringResource(R.string.net_apps), "DNS", stringResource(R.string.net_probes))
+        PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+            labels.forEachIndexed { index, label ->
+                Tab(pager.currentPage == index, { scope.launch { pager.animateScrollToPage(index) } },
+                    modifier = Modifier.testTag("network-page-$index"), text = { Text(label, translate = false) })
+            }
+        }
+        if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+        HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { index ->
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val change: (NetworkProfiles) -> Unit = { draft = it; failure = 0 }
+                when (index) {
+                    0 -> SceneSettings(base, options.trusted, draft, change)
+                    1 -> AppExceptions(options, draft, change)
+                    2 -> ResolverRules(draft, change)
+                    3 -> ProbeSettings(draft, change, url) { url = it }
+                }
+            }
+        }
+    }
+}
+
+private class AppIdentityConflict : Exception()
+
+@Composable
+private fun linkTitle(link: LinkClass) = stringResource(when (link) {
+    LinkClass.WIFI -> R.string.net_wifi
+    LinkClass.METERED -> R.string.net_metered
+    LinkClass.CELLULAR -> R.string.net_cell
+    LinkClass.TRUSTED -> R.string.net_trusted
+    else -> R.string.net_any
+})
+
+@Composable
+internal fun NetworkRow(label: String, value: String, onRemove: (() -> Unit)? = null) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, translate = false)
+                Text(value, translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            if (onRemove != null) TextButton(onClick = onRemove) { Text(stringResource(R.string.net_delete), translate = false) }
+        }
+    }
+}
+
+@Composable
+internal fun ControlSwitch(title: String, active: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), translate = false)
+        Switch(checked = active, onCheckedChange = change)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> ChoiceChips(choices: List<T>, current: T, label: @Composable (T) -> String, select: (T) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (value in choices) FilterChip(current == value, { select(value) }, label = { Text(label(value), translate = false) })
+    }
+}
+
+private fun links(trusted: Boolean) = buildList {
+    add(LinkClass.WIFI)
+    add(LinkClass.CELLULAR)
+    add(LinkClass.METERED)
+    if (trusted) add(LinkClass.TRUSTED)
+}
+
+@Composable
+private fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+    var key by remember { mutableStateOf(LinkClass.WIFI) }
+    val scene = profiles.scenes[key]
+    val owned = rememberAppOwnedCopy()
+    val current = stringResource(R.string.net_current)
+    val color = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.tertiary
+    Canvas(Modifier.fillMaxWidth().height(76.dp)) {
+        repeat(13) { i ->
+            val height = size.height
+            val y = height * (0.1f + i / 15f)
+            val line = Path().apply {
+                moveTo(0f, height * 0.55f)
+                cubicTo(size.width * 0.33f, y, size.width * 0.50f, height - y, size.width * 0.88f, y)
+            }
+            val tint = androidx.compose.ui.graphics.lerp(color, secondary, i / 12f)
+            drawPath(line, tint.copy(alpha = 0.65f), style = Stroke(0.8.dp.toPx()))
+            drawCircle(tint, 1.6.dp.toPx(), Offset(size.width * 0.88f, y))
+        }
+    }
+    ChoiceChips(links(trusted || LinkClass.TRUSTED in profiles.scenes), key, { linkTitle(it) }) { key = it }
+    fun put(item: NetworkScene?) = update(profiles.copy(scenes = if (item == null) profiles.scenes - key else profiles.scenes + (key to item)))
+    ControlSwitch(stringResource(R.string.net_scene_active), scene != null) {
+        put(if (it) NetworkScene(base.automaticStrategy, null, base.strategyScope, base.domesticDirect, 0) else null)
+    }
+    Text(stringResource(if (key == LinkClass.TRUSTED) R.string.net_pinned else R.string.net_scene_detail),
+        style = MaterialTheme.typography.bodySmall, translate = false)
+    if (scene != null) {
+        ChoiceChips(AutomaticStrategy.entries, scene.strategy, { owned(it.label) }) { put(scene.copy(strategy = it)) }
+        ChoiceChips(StrategyScope.entries, scene.scope, { owned(it.label) }) { put(scene.copy(scope = it)) }
+        ControlSwitch(owned("国内智能直连"), scene.domesticDirect) { put(scene.copy(domesticDirect = it)) }
+        Text("DNS")
+        ChoiceChips(listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, scene.dns,
+            { it?.let { value -> owned(value.label) } ?: current }) { put(scene.copy(dns = it)) }
+        Text(stringResource(R.string.net_interval), translate = false)
+        ChoiceChips(listOf(0, 60, 180, 300, 900), scene.intervalSeconds, { if (it == 0) current else "$it s" }) {
+            put(scene.copy(intervalSeconds = it))
+        }
+    }
+}
+
+@Composable
+private fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var app by remember { mutableStateOf<InstalledApp?>(null) }
+    var domain by remember { mutableStateOf("") }
+    var all by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf(LinkClass.ANY) }
+    var target by remember { mutableStateOf(DestinationAction.DEFAULT) }
+    var group by remember { mutableStateOf(options.groups.firstOrNull()?.id) }
+    var mins by remember { mutableIntStateOf(0) }
+    Text(stringResource(R.string.net_rule_detail), translate = false, style = MaterialTheme.typography.bodySmall)
+    val names = remember(options) { options.apps.associate { it.packageName to it.label } }
+    val actions = mapOf(
+        DestinationAction.DEFAULT to stringResource(R.string.net_auto),
+        DestinationAction.DIRECT to stringResource(R.string.net_direct),
+        DestinationAction.REJECT to stringResource(R.string.net_block),
+        DestinationAction.GROUP to rememberAppOwnedCopy()("自定义策略组"),
+    )
+    val chosen = app
+    if (chosen == null) {
+        OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.net_package), translate = false) })
+        if (query.isNotBlank()) {
+            val found = remember(options, query) {
+                options.apps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) }.take(12)
+            }
+            for (item in found) {
+                Column(Modifier.fillMaxWidth().clickable { app = item }.padding(8.dp)) {
+                    Text(item.label, translate = false)
+                    Text(item.packageName, style = MaterialTheme.typography.bodySmall, translate = false)
+                }
+            }
+        }
+    } else {
+        NetworkRow(chosen.label, chosen.packageName) { app = null }
+        if (chosen.packageName in options.blocked) {
+            Text(stringResource(R.string.net_conflict), translate = false)
+        } else {
+            ControlSwitch(stringResource(R.string.net_all_hosts), all) { all = it }
+            if (!all) DomainField(domain) { domain = it }
+            ChoiceChips(listOf(LinkClass.ANY) + links(options.trusted), link, { linkTitle(it) }) { link = it }
+            ChoiceChips(actions.keys.filter { it != DestinationAction.GROUP || group != null }, target,
+                { actions.getValue(it) }) { target = it }
+            if (target == DestinationAction.GROUP) {
+                ChoiceChips(options.groups.map { it.id }, group, { key -> options.groups.first { it.id == key }.name }) { group = it }
+            }
+            ChoiceChips(listOf(0, 15, 60), mins, { if (it == 0) stringResource(R.string.net_hold) else "$it min" }) { mins = it }
+            val host = if (all) "" else remember(domain) { runCatching { normalizedSuffix(domain) }.getOrNull() }
+            Button(enabled = host != null && profiles.appRules.size < 256, onClick = {
+                val rule = AppDomainRule(chosen.packageName, requireNotNull(host), target, link,
+                    group.takeIf { target == DestinationAction.GROUP }, if (mins == 0) 0 else System.currentTimeMillis() + mins * 60_000L)
+                val rest = profiles.appRules.filterNot { it.app == rule.app && it.domain == host && it.link == link }
+                update(profiles.copy(appRules = rest + rule))
+                app = null
+                query = ""
+                domain = ""
+                all = false
+            }) { Text(stringResource(R.string.net_add), translate = false) }
+        }
+    }
+    for (row in profiles.appRules) {
+        val name = options.groups.find { it.id == row.group }?.name ?: actions.getValue(row.action)
+        val end = if (row.until == 0L) "" else " · " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.until))
+        NetworkRow(names[row.app] ?: row.app, "${row.domain.ifBlank { "*" }} → $name · ${linkTitle(row.link)}$end") {
+            update(profiles.copy(appRules = profiles.appRules - row))
+        }
+    }
+}
+
+@Composable
+private fun DomainField(domain: String, change: (String) -> Unit) {
+    OutlinedTextField(domain, { change(it.take(253)) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(R.string.net_domain), translate = false) }, placeholder = { Text("example.org", translate = false) })
+}
+
+@Composable
+private fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+    var domain by remember { mutableStateOf("") }
+    var real by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<DnsProfile?>(null) }
+    val current = stringResource(R.string.net_current)
+    val owned = rememberAppOwnedCopy()
+    DomainField(domain) { domain = it }
+    ControlSwitch(stringResource(R.string.net_real), real) { real = it }
+    ChoiceChips(listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, selected,
+        { it?.let { value -> owned(value.label) } ?: current }) { selected = it }
+    val host = remember(domain) { runCatching { normalizedSuffix(domain) }.getOrNull() }
+    Button(enabled = host != null && (real || selected != null) && profiles.dns.size < 64, onClick = {
+        val rule = DnsOverride(requireNotNull(host), selected, real)
+        update(profiles.copy(dns = profiles.dns.filterNot { it.domain == host } + rule))
+        domain = ""
+    }) { Text(stringResource(R.string.net_add), translate = false) }
+    for (row in profiles.dns) {
+        val name = row.resolver?.let { owned(it.label) } ?: current
+        NetworkRow(row.domain, if (row.realAddress) "$name · IP" else name) { update(profiles.copy(dns = profiles.dns - row)) }
+    }
+}
+
+@Composable
+private fun ProbeSettings(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit, url: String, setUrl: (String) -> Unit) {
+    OutlinedTextField(url, { setUrl(it.take(256)) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(R.string.net_url), translate = false) })
+    Text(stringResource(R.string.net_hysteresis), translate = false)
+    ChoiceChips(listOf(30, 80, 150, 300), profiles.tolerance, { "$it ms" }) { update(profiles.copy(tolerance = it)) }
+    ControlSwitch(stringResource(R.string.net_quiet), profiles.quietHours) { update(profiles.copy(quietHours = it)) }
+    Text(stringResource(R.string.net_sample), translate = false)
+    ChoiceChips(listOf(0, 1, 2, 4), profiles.sampleMiB, { if (it == 0) stringResource(R.string.net_off) else "$it MiB" }) {
+        update(profiles.copy(sampleMiB = it))
+    }
+}

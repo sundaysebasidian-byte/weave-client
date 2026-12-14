@@ -103,6 +103,7 @@ class SafeSubscriptionFetcher(
 
     suspend fun fetch(
         rawUrl: String, adaptMainSubscription: Boolean = true, allowRedirects: Boolean = true,
+        headersOnly: Boolean = false,
     ): SubscriptionFetchResult {
         var current = urlPolicy.validate(rawUrl)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
@@ -122,14 +123,14 @@ class SafeSubscriptionFetcher(
             // the user's selected tunnel. Never silently bypass another VPN during import.
             val remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
             if (remainingMillis <= 0) throw SubscriptionImportException("订阅下载超时")
-            val response = fetchHop(current, remainingMillis)
+            val response = fetchHop(current, remainingMillis, headersOnly)
             when (response.status) {
                 HttpURLConnection.HTTP_OK -> {
                     return SubscriptionFetchResult(
                         body = requireNotNull(response.body),
                         finalUri = current,
                         contentType = response.contentType,
-                        usage = SubscriptionUsage.parse(response.userInfo),
+                        usage = SubscriptionUsage.parse(response.userInfo, requireCounters = headersOnly),
                         updateIntervalHours = ProfileUpdateInterval.parse(response.updateInterval),
                     )
                 }
@@ -169,8 +170,8 @@ class SafeSubscriptionFetcher(
         val updateInterval: String? = null,
     )
 
-    private suspend fun fetchHop(uri: URI, remainingMillis: Long): HopResponse = try {
-        executeHop(uri, remainingMillis)
+    private suspend fun fetchHop(uri: URI, remainingMillis: Long, headersOnly: Boolean): HopResponse = try {
+        executeHop(uri, remainingMillis, headersOnly)
     } catch (error: SocketTimeoutException) {
         throw SubscriptionImportException("订阅服务器连接超时，请检查当前网络或暂时关闭其他 VPN 后重试", error)
     } catch (error: IOException) {
@@ -178,8 +179,8 @@ class SafeSubscriptionFetcher(
         throw SubscriptionImportException("无法连接订阅服务器，请检查当前网络或暂时关闭其他 VPN 后重试", error)
     }
 
-    private suspend fun executeHop(uri: URI, remainingMillis: Long): HopResponse = suspendCancellableCoroutine { continuation ->
-        val request = Request.Builder().url(uri.toString())
+    private suspend fun executeHop(uri: URI, remainingMillis: Long, headersOnly: Boolean): HopResponse = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder().url(uri.toString()).apply { if (headersOnly) head() }
             .header("Accept", "application/yaml, text/yaml, text/plain, application/json, */*")
             .header("Accept-Encoding", "identity")
             .header("User-Agent", SubscriptionClientIdentity.USER_AGENT)
@@ -198,7 +199,9 @@ class SafeSubscriptionFetcher(
                 try {
                     val result = response.use {
                         if (!continuation.isActive) return
-                        readHop(it)
+                        if (headersOnly && it.code == HttpURLConnection.HTTP_OK) {
+                            HopResponse(it.code, body = "", userInfo = it.header("subscription-userinfo"))
+                        } else readHop(it)
                     }
                     continuation.resume(result)
                 } catch (error: Exception) {

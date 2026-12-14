@@ -73,6 +73,7 @@ class MihomoConfigAssembler(
         additionalSubscriptionIds: Set<String> = emptySet(),
         trustedShareAddresses: List<String>? = null,
         hotspotOnlyShare: Boolean = false,
+        profile: io.weave.client.routing.ActiveNetworkProfile = io.weave.client.routing.ActiveNetworkProfile(),
     ): AssembledMihomoConfig = secretStore.withRuntimeSnapshot { catalog ->
         val subscriptions = catalog.records()
         val usable = subscriptions.filter { it.hasPayload }
@@ -116,7 +117,9 @@ class MihomoConfigAssembler(
         }
         val customGroups = expanded?.mapValues { it.value.group } ?: savedGroups.associateBy(CustomProxyGroup::id)
         val localDraft = readRuntimeLocalRules(mode, localRuleStore::snapshot)
-        val ruleGroups = localDraft.asSequence().filter { it.enabled }.mapNotNull { it.groupId }.distinct().mapNotNull { id ->
+        val exceptions = if (mode == RoutingMode.RULE) profile.rules else emptyList()
+        val groupRefs = localDraft.filter { it.enabled }.mapNotNull { it.groupId } + exceptions.mapNotNull { it.group }
+        val ruleGroups = groupRefs.distinct().mapNotNull { id ->
             val target = RouteTarget(RouteKind.GROUP, "", groupId = id)
             try { validateTarget("", target, byId, customGroups, ::nodesOf); target }
             catch (_: IllegalArgumentException) { null }
@@ -224,12 +227,17 @@ class MihomoConfigAssembler(
         val ruleSets = ruleSetStore.active()
         val ipMode = networkPreferences.ipv6Mode
         val ipv6Enabled = ipMode.ipv6Enabled
-        val automaticGroupConfig = MihomoFeatureCompiler.automaticGroup(
-            networkPreferences.automaticStrategy,
-        )
+        val automaticGroupConfig = profile.tune(MihomoFeatureCompiler.automaticGroup(networkPreferences.automaticStrategy))
+        val checkUrl = profile.url.takeIf { it.isNotBlank() }?.let(::yamlString) ?: HEALTH_CHECK_URL
         val dnsPolicy = MihomoFeatureCompiler.nameserverPolicy(networkPreferences)
         val dnsCompatibilityFallbacks = MihomoFeatureCompiler.dnsCompatibilityFallbacks(networkPreferences)
         val policyServers = MihomoFeatureCompiler.encryptedNameServers(networkPreferences) + dnsCompatibilityFallbacks
+        val blocked = effectiveRoutes.filter { it.target.kind == RouteKind.BLOCK }.mapTo(hashSetOf()) { it.packageName }
+        val exceptionGroups = ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId }
+        val exceptionRules = exceptions.mapNotNull { rule ->
+            val uid = packageUids[rule.app] ?: return@mapNotNull null
+            if (rule.app in blocked) null else rule.compile(uid, exceptionGroups)
+        }
         val leadingRules = MihomoFeatureCompiler.leadingRules(networkPreferences)
         val shareRules = shareTargets.mapNotNull { (user, target) ->
             when (target?.kind) {
@@ -312,7 +320,7 @@ class MihomoConfigAssembler(
             // process scanner in that common/newcomer path to reduce wakeups and retained process
             // metadata; strict discovery is enabled only when app-routing fallbacks need it.
             appendLine(
-                "find-process-mode: ${if (effectiveRoutes.isEmpty()) "off" else "strict"}",
+                "find-process-mode: ${if (effectiveRoutes.isEmpty() && exceptionRules.isEmpty()) "off" else "strict"}",
             )
             appendLine("profile:")
             appendLine("  store-selected: false")
@@ -325,7 +333,8 @@ class MihomoConfigAssembler(
                 appendLine("  fake-ip-range: 198.18.0.1/16")
                 appendLine("  fake-ip-filter-mode: blacklist")
                 appendLine("  fake-ip-filter:")
-                MihomoFeatureCompiler.fakeIpFilter(networkPreferences).forEach { entry ->
+                val exceptionsForDns = profile.dns.filter { it.realAddress }.map { "+." + it.domain }
+                (MihomoFeatureCompiler.fakeIpFilter(networkPreferences) + exceptionsForDns).distinct().forEach { entry ->
                     appendLine("    - ${yamlString(entry)}")
                 }
             } else {
@@ -341,14 +350,20 @@ class MihomoConfigAssembler(
             // QUIC flow. The real-IP CN exception makes the GEOIP fallback effective while the
             // VPN TUN still captures the connection. Overseas domains remain fake-IP so their
             // original host is available to the proxy rules.
-            if (dnsPolicy.isNotEmpty()) {
+            val customPolicies = profile.dns.filter { it.resolver != null }.sortedByDescending { it.domain.length }
+            if (dnsPolicy.isNotEmpty() || customPolicies.isNotEmpty()) {
                 appendLine("  nameserver-policy:")
+                customPolicies.forEach { item ->
+                    appendLine("    " + yamlString("+." + item.domain) + ":")
+                    val dns = networkPreferences.copy(dnsProfile = requireNotNull(item.resolver))
+                    dnsServers(MihomoFeatureCompiler.policyNameServers(dns), "      ")
+                }
                 dnsPolicy.forEach { (rule, endpoints) ->
                     appendLine("    $rule:")
                     dnsServers(endpoints, "      ")
                 }
                 appendLine("  direct-nameserver:")
-                dnsServers(dnsPolicy.values.first())
+                dnsServers(dnsPolicy.values.firstOrNull() ?: policyServers)
                 appendLine("  direct-nameserver-follow-policy: true")
             }
             appendLine("  default-nameserver:")
@@ -428,7 +443,7 @@ class MihomoConfigAssembler(
                 // Use the same lightweight HTTP connectivity probe as CMFA. The probe itself is
                 // sent through the selected proxy; HTTPS here adds a second TLS/DNS failure mode
                 // on mainland/mobile networks and can evict an otherwise healthy node.
-                appendLine("    url: $HEALTH_CHECK_URL")
+                appendLine("    url: $checkUrl")
                 // Keep the automatic choice fresh without probing continuously. A bounded
                 // timeout and a low failure threshold make dead nodes leave the candidate set
                 // quickly, while lazy=true avoids waking unused subscriptions.
@@ -452,7 +467,7 @@ class MihomoConfigAssembler(
                 activeSubscriptions.filterNot(StoredSubscription::manualNode).forEach { subscription ->
                     appendLine("      - ${yamlString(mihomoProviderName(subscription.id))}")
                 }
-                appendLine("    url: $HEALTH_CHECK_URL")
+                appendLine("    url: $checkUrl")
                 appendLine("    interval: ${automaticGroupConfig.intervalSeconds}")
                 appendLine("    timeout: ${automaticGroupConfig.timeoutMs}")
                 appendLine("    max-failed-times: ${automaticGroupConfig.maxFailedTimes}")
@@ -475,13 +490,13 @@ class MihomoConfigAssembler(
                 }
             activeGroups.forEach { group ->
                 requiredNodeGroups += CustomProxyGroupValidator.groupName(group.id)
-                val config = MihomoFeatureCompiler.automaticGroup(
+                val config = profile.tune(MihomoFeatureCompiler.automaticGroup(
                     when (group.strategy) {
                         CustomGroupStrategy.LOWEST_LATENCY -> io.weave.client.domain.AutomaticStrategy.LOWEST_LATENCY
                         CustomGroupStrategy.FAILOVER -> io.weave.client.domain.AutomaticStrategy.FAILOVER
                         CustomGroupStrategy.LOAD_BALANCE -> io.weave.client.domain.AutomaticStrategy.LOAD_BALANCE
                     },
-                )
+                ))
                 if (group.entry != null) {
                     val candidates = group.entryCandidates
                     appendLine("  - name: ${yamlString(MihomoChain.entryGroup(group))}")
@@ -489,7 +504,7 @@ class MihomoConfigAssembler(
                     appendLine("    proxies:")
                     candidates.indices.forEach { appendLine("      - ${yamlString(MihomoChain.entryAlias(group, it))}") }
                     if (candidates.size > 1) {
-                        appendLine("    url: $HEALTH_CHECK_URL")
+                        appendLine("    url: $checkUrl")
                         appendLine("    interval: 45")
                         appendLine("    timeout: 5000")
                         appendLine("    expected-status: 204")
@@ -519,7 +534,7 @@ class MihomoConfigAssembler(
                         appendLine("    filter: ${yamlString("^(?:" + names.joinToString("|") + ")$")}")
                     }
                 }
-                appendLine("    url: $HEALTH_CHECK_URL")
+                appendLine("    url: $checkUrl")
                 appendLine("    interval: ${config.intervalSeconds}")
                 appendLine("    timeout: ${config.timeoutMs}")
                 appendLine("    max-failed-times: ${config.maxFailedTimes}")
@@ -566,7 +581,7 @@ class MihomoConfigAssembler(
                 RoutingMode.RULE -> routeCompiler.compileRules(
                     effectiveRoutes,
                     packageUids,
-                    leadingRules,
+                    leadingRules + exceptionRules,
                     offlinePolicyRules + shareRules + localRules + RuleSetCompiler.rules(ruleSets) + domesticDirectRules,
                     automaticGroupName = { subscriptionId ->
                         if (plan.usesCrossSubscriptionGroup) {
