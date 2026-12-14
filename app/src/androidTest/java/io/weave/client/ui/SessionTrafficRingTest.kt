@@ -47,6 +47,10 @@ class SessionTrafficRingTest {
         compose.onNodeWithContentDescription("1.5 MB").assertIsDisplayed()
         compose.runOnIdle { state.value = sample.state.copy(sessionTraffic = SessionTraffic(524288, 2097152)) }
         compose.onNodeWithText("2.0 MB", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").assertHasClickAction().performClick()
+        compose.onNodeWithTag("session-breakdown").assertDoesNotExist()
+        ring.performClick()
+        compose.onNodeWithTag("session-breakdown").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(connectionState = ConnectionState.DISCONNECTED) }
         compose.onNodeWithTag("session-breakdown").assertDoesNotExist()
         ring.assertDoesNotExist()

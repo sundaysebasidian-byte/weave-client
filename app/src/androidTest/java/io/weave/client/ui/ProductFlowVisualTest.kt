@@ -42,7 +42,14 @@ class ProductFlowVisualTest {
         body.performTouchInput { swipeUp() }
         compose.onNodeWithTag("navigation-tab-ROUTES").assertIsSelected()
         dock.performTouchInput { swipe(Offset(width * .38f, centerY), Offset(width * .88f, centerY)) }
-        compose.onNodeWithTag("navigation-tab-SETTINGS").assertIsSelected()
+        val settings = compose.onNodeWithTag("navigation-tab-SETTINGS").assertIsSelected()
+        val categories = compose.onNodeWithTag("settings-pager")
+        categories.performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("settings-jump-routing").assertIsSelected()
+        settings.assertIsSelected()
+        categories.performTouchInput { swipeRight() }
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
+        settings.assertIsSelected()
         dock.performTouchInput {
             down(Offset(width * .88f, centerY))
             moveTo(Offset(width * .15f, centerY))

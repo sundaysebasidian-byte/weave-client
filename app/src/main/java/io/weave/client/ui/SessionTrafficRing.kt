@@ -2,6 +2,7 @@ package io.weave.client.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,37 +18,40 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as MaterialText
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -64,6 +68,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.weave.client.domain.SessionTraffic
 import io.weave.client.domain.TrafficFormat
 import java.text.DecimalFormatSymbols
@@ -91,7 +98,7 @@ internal fun trafficRingDiameter(width: Dp): Dp {
         with(density) { maxOf(titleWidth.toDp(), widestStatus.toDp() + 26.dp) }
     }
     val available = width - 60.dp - needed
-    return if (available >= 92.dp) minOf(112.dp, available) else 0.dp
+    return if (available >= 92.dp) minOf(100.dp, available) else 0.dp
 }
 
 @Composable
@@ -111,8 +118,36 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
     val total = trafficReading(traffic.totalBytes)
     val label = rememberAppOwnedCopy()("本次总流量")
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
-    val download = if (dark) Color(0xFF80E6CF) else Color(0xFF15736F)
-    val upload = if (dark) Color(0xFFD0B5FF) else Color(0xFF7258A6)
+    val download = weaveLiveTone()
+    val upload = lerp(MaterialTheme.colorScheme.primary, if (dark) Color(0xFFB7BFF3) else Color(0xFF646A9E), 0.6f)
+    val motion = homeMotionAllowed()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phase = remember { mutableFloatStateOf(0f) }
+    val pulse = remember { mutableFloatStateOf(0f) }
+    val bytes by rememberUpdatedState(traffic.totalBytes)
+    // One clock drives both sizes. Only drawing reads it, and the cumulative counters
+    // remain the sole source of the amounts and the angular split.
+    LaunchedEffect(motion, lifecycle) {
+        if (!motion) {
+            pulse.floatValue = 0f
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var last = 0L
+            var previous = bytes
+            while (true) {
+                withInfiniteAnimationFrameNanos { now ->
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+                    last = now
+                    val sample = bytes
+                    pulse.floatValue = if (sample > previous) 1f else (pulse.floatValue - dt * 0.85f).coerceAtLeast(0f)
+                    previous = sample
+                    phase.floatValue = (phase.floatValue + dt * (10f + pulse.floatValue * 24f)) % 720f
+                }
+            }
+        }
+    }
+    val restingAngle = remember(expanded) { phase.floatValue }
     Box(
         modifier.size(diameter).testTag("home-session-total")
             .pressScale(interaction, 0.94f)
@@ -121,7 +156,9 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
             .clickable(interaction, WeaveIndication, role = Role.Button) { expanded = true },
     ) {
         Box(Modifier.clearAndSetSemantics {}) {
-            TrafficRing(traffic.downloadShare, total, diameter, download, upload, dark)
+            TrafficRing(traffic.downloadShare, total, diameter, download, upload, dark,
+                phase = { if (expanded) restingAngle else phase.floatValue },
+                pulse = { if (expanded) 0f else pulse.floatValue })
         }
     }
     if (expanded) {
@@ -131,22 +168,32 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
         val toggle: (Direction) -> Unit = { focus = if (focus == it) null else it }
         WeaveDialog(
             onDismissRequest = close,
-            confirmButton = { TextButton(onClick = close) { Text("关闭") } },
+            confirmButton = {},
             text = {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("session-breakdown"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    MaterialText(
-                        label, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
-                    )
-                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        MaterialText(
+                            label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
+                        )
+                        IconButton(onClick = close) {
+                            Icon(Icons.Rounded.Close, rememberAppOwnedCopy()("关闭"), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TrafficRing(share, total, minOf(maxWidth, 206.dp), download, upload, dark, focus)
+                        TrafficRing(share, total, minOf(maxWidth, 190.dp), download, upload, dark,
+                            phase = { phase.floatValue }, pulse = { pulse.floatValue }, focus = focus)
                     }
                     Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         DirectionAmount(
                             Direction.DOWN, traffic.downloadedBytes, download, focus, toggle,
                             Modifier.weight(1f), enabled = share != null,
@@ -177,7 +224,7 @@ private fun DirectionAmount(
     val selected = direction == focus
     Column(
         modifier.heightIn(min = WeaveUiTokens.minTouchTarget).clip(RoundedCornerShape(16.dp))
-            .background(ink.copy(alpha = if (selected) 0.13f else 0.055f))
+            .background(ink.copy(alpha = if (selected) 0.14f else 0f))
             .selectable(selected, enabled = enabled, role = Role.Button) { onSelect(direction) }
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -202,6 +249,8 @@ private fun TrafficRing(
     download: Color,
     upload: Color,
     dark: Boolean,
+    phase: () -> Float,
+    pulse: () -> Float,
     focus: Direction? = null,
 ) {
     val empty = share == null
@@ -227,50 +276,53 @@ private fun TrafficRing(
         Modifier.size(diameter).drawWithCache {
             val radius = size.minDimension * 0.5f
             val center = Offset(size.width / 2, size.height / 2)
-            val threads = wovenContours(radius, center)
-            val line = Stroke(width = radius * 0.009f)
-            val gleam = Brush.radialGradient(
-                0f to Color.White.copy(alpha = if (dark) 0.18f else 0.95f),
-                0.60f to download.copy(alpha = 0.055f), 1f to Color.Transparent,
-                center = center + Offset(-0.15f, -0.17f) * radius, radius = radius * 0.76f,
+            val downThreads = wovenContours(radius, center, 2)
+            val upThreads = wovenContours(radius, center, 3)
+            val line = Stroke(width = maxOf(0.5.dp.toPx(), radius * 0.0065f))
+            val rim = radius * 0.676f
+            val stroke = Stroke(radius * 0.021f, cap = StrokeCap.Round)
+            val corner = center - Offset(rim, rim)
+            val arcSize = Size(2 * rim, 2 * rim)
+            val mist = Brush.radialGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.08f else 0.7f),
+                0.74f to download.copy(alpha = 0.05f), 1f to Color.Transparent,
+                center = center, radius = radius,
             )
-            val sea = Brush.sweepGradient(listOf(download, Color(0xFF69CEBF), Color(0xFF558AB7), download), center)
-            val iris = Brush.sweepGradient(listOf(upload, Color(0xFFE6A6B5), Color(0xFF9795E0), upload), center)
-            val sector = Path()
-            val bounds = Rect(center, radius * 1.5f)
-            val rim = radius * 0.624f
-            val stroke = Stroke(radius * 0.024f)
+            fun silk(ink: Color) = Brush.sweepGradient(
+                0f to ink.copy(alpha = 0.3f), 0.24f to ink, 0.52f to ink.copy(alpha = 0.08f),
+                0.8f to ink.copy(alpha = 0.84f), 1f to ink.copy(alpha = 0.3f), center = center,
+            )
+            val sea = silk(download)
+            val sky = silk(upload)
+            val glow = Brush.radialGradient(
+                listOf(lerp(download, upload, 0.5f).copy(alpha = 0.64f), Color.Transparent),
+                center = center + Offset(radius * 0.84f, 0f), radius = radius * 0.2f,
+            )
             onDrawBehind {
-                drawCircle(gleam)
-                val fraction = progress.value
-                val sweep = fraction * 360f
-                rotate(-90f) {
-                    if (empty) {
-                        drawPath(threads, ink.copy(alpha = 0.26f), style = line)
-                        drawCircle(ink.copy(alpha = 0.14f), rim, style = stroke)
-                    } else {
-                        val downOpacity = downAlpha.value
-                        val upOpacity = upAlpha.value
-                        if (fraction > 0f && fraction < 1f) {
-                            sector.rewind()
-                            sector.moveTo(center.x, center.y)
-                            sector.arcTo(bounds, 0f, sweep, false)
-                            sector.close()
-                            clipPath(sector) { drawPath(threads, sea, downOpacity, style = line) }
-                            clipPath(sector, ClipOp.Difference) { drawPath(threads, iris, upOpacity, style = line) }
-                        } else if (fraction == 1f) {
-                            drawPath(threads, sea, downOpacity, style = line)
-                        } else {
-                            drawPath(threads, iris, upOpacity, style = line)
-                        }
-                        val corner = center - Offset(rim, rim)
-                        val arcSize = Size(2 * rim, 2 * rim)
-                        drawArc(download, 0f, sweep, false, corner, arcSize, alpha = downOpacity, style = stroke)
-                        drawArc(upload, sweep, 360f - sweep, false, corner, arcSize, alpha = upOpacity, style = stroke)
-                        val angle = fraction * 2 * PI
-                        val pearl = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * rim
-                        drawCircle(download.copy(alpha = 0.22f), radius * 0.102f, pearl)
-                        drawCircle(Color.White, radius * 0.051f, pearl)
+                val travel = phase()
+                val beat = pulse()
+                val sweep = progress.value * 360f
+                val down = downAlpha.value
+                val up = upAlpha.value
+                drawCircle(mist)
+                // The two counter-rotating envelopes share the home weave's colours.
+                // Only the thin inner track carries quantitative information.
+                rotate(travel) {
+                    drawPath(downThreads, sea, if (empty) 0.28f else down * (0.72f + 0.23f * beat), style = line)
+                }
+                rotate(-travel * 0.5f) {
+                    drawPath(upThreads, sky, if (empty) 0.24f else up * (0.61f + 0.22f * beat), style = line)
+                }
+                if (empty) {
+                    drawCircle(ink.copy(alpha = 0.12f), rim, style = stroke)
+                } else {
+                    val gap = minOf(3f, sweep / 3f, (360f - sweep) / 3f)
+                    drawArc(download, -90f + gap / 2, sweep - gap, false, corner, arcSize, alpha = down, style = stroke)
+                    drawArc(upload, sweep - 90f + gap / 2, 360f - sweep - gap, false, corner, arcSize, alpha = up, style = stroke)
+                    if (beat > 0f) rotate(travel * 3f) {
+                        val point = center + Offset(radius * 0.84f, 0f)
+                        drawCircle(glow, radius * 0.2f, point, alpha = beat)
+                        drawCircle(Color.White, radius * 0.026f, point, alpha = beat)
                     }
                 }
             }
@@ -294,14 +346,14 @@ private fun TrafficRing(
                         Direction.UP -> upload
                         null -> ink
                     },
-                    fontSize = with(density) { (diameter * if (number.length > 5) 0.15f else 0.19f).toSp() },
+                    fontSize = with(density) { (diameter * if (number.length > 5) 0.15f else 0.18f).toSp() },
                     lineHeight = with(density) { (diameter * 0.222f).toSp() },
                     fontWeight = FontWeight.Medium, maxLines = 1,
                 )
                 MaterialText(
                     unit, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = with(density) { (diameter * 0.105f).toSp() },
+                    fontSize = with(density) { (diameter * 0.096f).toSp() },
                     lineHeight = with(density) { (diameter * 0.133f).toSp() },
                     fontWeight = FontWeight.Medium, letterSpacing = 1.sp,
                 )
@@ -310,13 +362,13 @@ private fun TrafficRing(
     }
 }
 
-/** Phase-shifted loops meet at varying angles, like strands twisted around a circular loom. */
-private fun wovenContours(radius: Float, center: Offset): Path = Path().apply {
-    for (thread in 0..19) {
-        val phase = (thread / 19.0 - 0.5) * PI
-        for (point in 0..144) {
-            val a = point * 2.0 * PI / 144
-            val r = radius * (0.812 + 0.097 * sin(3 * a + phase) + 0.064 * cos(2 * a - phase * 1.45))
+/** Draw each bundle once per size. Its crossings change as the two cached paths drift. */
+private fun wovenContours(radius: Float, center: Offset, lobes: Int): Path = Path().apply {
+    for (thread in 0..8) {
+        val offset = (thread / 8.0 - 0.5) * PI
+        for (point in 0..128) {
+            val a = point * 2.0 * PI / 128
+            val r = radius * (0.843 + 0.092 * sin(lobes * a + offset) + 0.035 * cos(a + offset * 1.5))
             val x = center.x + (r * cos(a)).toFloat()
             val y = center.y + (r * sin(a)).toFloat()
             if (point == 0) moveTo(x, y) else lineTo(x, y)

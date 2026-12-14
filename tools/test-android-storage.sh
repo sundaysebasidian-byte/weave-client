@@ -129,6 +129,8 @@ routing_classes+=,io.weave.client.ui.WeaveAdaptiveControlsTest
 routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions
+routing_classes+=,io.weave.client.ui.ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled
+routing_classes+=,io.weave.client.ui.SessionTrafficRingTest#totalFollowsTheTunnelAndTheBreakdownTracksBothDirections
 routing_classes+=,io.weave.client.ui.ExternalImportOwnershipUiTest#pastedSubscriptionNameNeverCommitsHalfAnEmoji
 routing_classes+=,io.weave.client.ui.WeaveEntranceDeviceTest
 routing_classes+=,io.weave.client.ui.NetworkSettingsSaveIntegrationTest
@@ -150,7 +152,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the multiline-draft and stale-error regression in SubscriptionPickerUnavailableTest.
-expected_routing_tests=38
+expected_routing_tests=40
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
