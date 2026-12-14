@@ -478,7 +478,7 @@ dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop
   const noticeLink=q('#notice a');
   if(latestHeading&&document.getElementById(latestHeading.hash.slice(1))?.closest('.entry')===androidLatest){
     const version=latestHeading.textContent.trim();
-    noticeLink.hash=latestHeading.hash;
+    noticeLink.setAttribute('href',latestHeading.hash);
     q('[data-notice-zh]').textContent='Android '+version+' 已发布。';
     q('[data-notice-en]').textContent='Android '+version+' is available.';
   }
