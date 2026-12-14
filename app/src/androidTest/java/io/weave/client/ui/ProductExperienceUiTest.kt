@@ -149,7 +149,7 @@ class ProductExperienceUiTest {
     @Test fun protectionIndicatorIdentifiesOnlyTheEnabledControls() {
         val preferences = mutableStateOf(NetworkPreferences(reconnectAfterBoot = true, blockUdpStun = false))
         compose.setContent { settings(preferences = preferences.value) }
-        val protection = scrollSettings("安全保护")
+        val protection = compose.onNodeWithTag("settings-jump-protection").performScrollTo().assertIsDisplayed()
         protection.assert(hasStateDescription(label("重启解锁后尝试重连")))
         compose.runOnIdle {
             preferences.value = preferences.value.copy(reconnectAfterBoot = false, blockUdpStun = true)
@@ -161,23 +161,24 @@ class ProductExperienceUiTest {
 
     @Test fun switchingSiblingCategoriesKeepsOneLevelOfBackAndPaletteIsDirectlyReachable() {
         compose.setContent { settings() }
-        scrollSettings("连接进阶").performClick()
+        compose.onNodeWithTag("settings-jump-connection-advanced").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
         compose.onNodeWithTag("settings-jump-diagnostics").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-diagnostics").assertIsSelected()
         scrollSettings("内核日志").assertIsDisplayed()
-        compose.onNodeWithTag("settings-category-back").performClick()
-        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-palette-shortcut"))
-        compose.onNodeWithTag("settings-palette-shortcut").assertIsDisplayed().performClick()
-        compose.onNodeWithText(label("深色模式")).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(label("取消")).performClick()
+        compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()
+        compose.onNodeWithTag("settings-jump-connection-advanced").performScrollTo().performClick()
+        scrollSettings("DNS").assertIsDisplayed()
         compose.onNodeWithTag("settings-category-back").assertDoesNotExist()
     }
 
     @Test fun advancedSettingsStayReachableAndExpandedAfterStateRestore() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { settings() }
-        scrollSettings("连接进阶").performClick()
+        compose.onNodeWithTag("settings-jump-connection-advanced").performScrollTo().performClick()
         scrollSettings("直连应用绕过 VPN").assertIsDisplayed()
         capture("settings-advanced")
         restoration.emulateSavedInstanceStateRestore()

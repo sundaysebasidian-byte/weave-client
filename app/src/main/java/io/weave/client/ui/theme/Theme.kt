@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.weave.client.domain.WeavePalette
 
-private data class PaletteTokens(
+internal data class PaletteTokens(
     val ink: Color,
     val accent: Color,
     val lavender: Color,
@@ -30,7 +30,7 @@ private data class PaletteTokens(
     val good: Color,
 )
 
-private fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens = when (palette) {
+internal fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens = when (palette) {
     WeavePalette.MINIMAL_PAPER -> PaletteTokens(
         ink = Color(0xFF171717), accent = Color(0xFF252525), lavender = Color(0xFFF0F0F0),
         coral = Color(0xFF555555), canvas = Color.White, paper = Color(0xFFFAFAFA),

@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,8 +38,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -153,43 +153,49 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("自动节点策略").assertIsDisplayed()
         compose.onNodeWithText("Weave Share").assertIsDisplayed()
         compose.onNodeWithText("自动更新订阅").assertIsDisplayed()
-        compose.onNodeWithText("直连应用绕过 VPN").assertDoesNotExist()
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
+        compose.onNodeWithTag("settings-about").assertDoesNotExist()
+        compose.onNodeWithTag("settings-category-connection-advanced").assertDoesNotExist()
         compose.onNodeWithText("应用更新").assertDoesNotExist()
         capture("settings")
-        compose.onNodeWithTag("settings-about").assertIsDisplayed()
+        compose.onNodeWithTag("settings-jump-help").performScrollTo().assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("应用更新").assertIsDisplayed()
-        compose.onNodeWithText("开源许可与第三方组件").assertIsDisplayed().performClick()
+        compose.onNodeWithText("应用更新").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("开源许可与第三方组件").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Weave").assertExists()
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
         )
         compose.onNodeWithText("VPN 数据路径说明").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, disclosures) }
-        compose.onNodeWithText("减弱引导动画").assertDoesNotExist()
+        compose.onNodeWithText("减弱引导动画").performScrollTo().assertIsDisplayed()
         capture("settings-about")
-        compose.onNodeWithTag("settings-category-back").performClick()
-        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-category-appearance"))
-        compose.onNodeWithTag("settings-category-appearance").performClick()
+        compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
+        compose.onNodeWithText("外观与语言").assertDoesNotExist()
+        compose.onNodeWithText("极简风").assertDoesNotExist()
+        compose.onNodeWithText("艺术风").assertDoesNotExist()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_LIGHT").assertIsSelected()
         compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("外观").performScrollTo().performClick()
-        compose.onNodeWithText("深色模式").assertIsDisplayed()
-        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithTag("settings-swatch-WATER_LILIES").assertIsSelected()
+        compose.onNodeWithText("跟随系统外观").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(WeavePalette.WATER_LILIES), palettes) }
-        compose.onNodeWithText("外观").performClick()
-        compose.onNodeWithText("深色模式").performClick()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").assertIsSelected()
         compose.runOnIdle {
             assertEquals(listOf(WeavePalette.WATER_LILIES, WeavePalette.MINIMAL_DARK), palettes)
         }
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
-        compose.onNodeWithTag("settings-category-back").performClick()
-        // Return restores the hub near the appearance row instead of jumping to the top.
-        compose.onNodeWithTag("settings-category-appearance").assertIsDisplayed()
+        compose.onNodeWithText("跟随系统外观").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(WeavePalette.MINIMAL_SYSTEM, palettes.last()) }
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").performScrollTo().performClick()
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
         compose.onNodeWithTag("settings-list").performScrollToIndex(0)
         capture("settings-dark")
 
-        // A match inside a folded advanced group shows without expanding it.
+        // Searching spans all categories, regardless of the selected tab.
         compose.onNodeWithTag("settings-search").performTextInput("vpn")
         compose.onNodeWithText("直连应用绕过 VPN").assertIsDisplayed()
         compose.onNodeWithText("语言").assertDoesNotExist()
@@ -232,7 +238,7 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("VPN 数据路径说明").assertDoesNotExist()
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("更新　应用")
-        compose.onNodeWithText("应用更新").assertIsDisplayed()
+        compose.onNodeWithText("应用更新").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("语言").assertDoesNotExist()
         listOf("许可证", "許可證", "版本", "版本號", "license", "version").forEach { query ->
             compose.onNodeWithTag("settings-search").performTextClearance()
@@ -246,24 +252,22 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextInput("zzz")
         compose.onNodeWithTag("settings-no-match").assertIsDisplayed()
         compose.onNodeWithTag("settings-search").performTextClearance()
-        // Directory rows push their page in; the back action returns to the main list.
-        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-category-connection-advanced"))
-        compose.onNodeWithTag("settings-category-connection-advanced").performClick()
+        // The category control remains reachable above the scrolled contents.
         compose.onNodeWithText("DNS").assertIsDisplayed()
-        compose.onNodeWithText("直连应用绕过 VPN").performScrollTo().assertIsDisplayed()
-        val backBounds = compose.onNodeWithTag("settings-category-back").fetchSemanticsNode().boundsInRoot
-        val titleBounds = compose.onNodeWithTag("settings-category-title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val listBounds = compose.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot
-        assertTrue("Title overlaps back", backBounds.right <= titleBounds.left || titleBounds.right <= backBounds.left)
-        assertTrue("List overlaps header", maxOf(titleBounds.bottom, backBounds.bottom) <= listBounds.top)
+        val toggle = compose.onNodeWithText("直连应用绕过 VPN").performScrollTo().assertIsDisplayed()
+        val tabs = compose.onNodeWithTag("settings-tabs").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Pinned tabs overlap toggle", tabs.bottom <= toggle.fetchSemanticsNode().boundsInRoot.top)
         capture("settings-category-dark")
-        // The visible Back action stays reachable while scrolled.
-        compose.onNodeWithTag("settings-category-back").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("settings-category-connection-advanced").assertIsDisplayed()
-        // The app's Android back dispatcher must use the same navigation state.
-        compose.onNodeWithTag("settings-category-connection-advanced").performClick()
-        compose.onNodeWithText("DNS").assertIsDisplayed()
+        compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected()
+        compose.onNodeWithTag("settings-jump-diagnostics").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-diagnostics").assertIsSelected()
         compose.runOnIdle { backDispatcher.onBackPressed() }
-        compose.onNodeWithTag("settings-category-connection-advanced").assertIsDisplayed()
+        compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
+        compose.onNodeWithText("DNS").assertIsDisplayed()
+        compose.onNodeWithTag("settings-search").performTextInput("睡莲")
+        compose.onNodeWithText("外观").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-jump-appearance").assertIsSelected()
+        compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo().assertIsDisplayed()
     }
 }
