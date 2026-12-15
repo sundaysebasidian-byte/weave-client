@@ -1,0 +1,87 @@
+/* ===== 下载页与所有版本页 =====
+   颜色、字体、阴影、缓动都来自更新记录页的变量（--ink --sub --faint --line --lav --card --card-hover
+   --glass-edge --shadow --lift --accent --coral --serif --sans --mono --ease），这里只写布局和细节。 */
+
+.dl .layout{grid-template-columns:minmax(0,960px)}
+.dl .hero{padding-bottom:6px}
+
+/* 图标：下载完成后换成对勾 */
+.ic{width:16px;height:16px;flex:none}
+.ic-ok,.when-done{display:none}
+.started .ic-dl,.started .when-idle{display:none}
+.started .ic-ok{display:block;animation:ok-in .42s var(--ease)}
+.started .when-done{display:inline;animation:rise .3s var(--ease)}
+@keyframes ok-in{from{opacity:0;transform:scale(.4) rotate(-20deg)}60%{transform:scale(1.15)}}
+
+/* ----- 下载页 ----- */
+.gets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px}
+.get{position:relative;isolation:isolate;display:flex;flex-direction:column;padding:28px 28px 26px;border-radius:22px;
+  background:var(--card) radial-gradient(130% 100% at 0 0,color-mix(in srgb,var(--coral) 7%,transparent),transparent 58%);
+  border:1px solid var(--glass-edge);box-shadow:var(--shadow);
+  transition:transform .5s var(--ease),box-shadow .5s var(--ease),background-color .3s;
+  animation:reveal .7s var(--ease) backwards;animation-delay:calc(var(--i,0) * 90ms + 60ms)}
+/* 跟随指针的柔光 */
+.get::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .4s;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,0),color-mix(in srgb,var(--accent) 10%,transparent),transparent 62%)}
+@media(hover:hover){.get:hover{transform:translateY(-3px);box-shadow:var(--lift);background-color:var(--card-hover)}.get:hover::before{opacity:1}}
+
+.get h2{display:flex;align-items:center;gap:12px;margin:0;font:620 17px/1.2 var(--sans);letter-spacing:-.005em}
+.os{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;color:var(--ink);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 5%,transparent));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 40%,transparent)}
+.os .ic{width:20px;height:20px}
+
+.get-ver{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:28px 0 0}
+.get-ver b{font:500 46px/1 var(--serif);letter-spacing:-.025em;font-variant-numeric:lining-nums}
+.get-ver time,.rel time{color:var(--faint);font:12px/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+
+.specs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 30px;padding:0;list-style:none}
+.specs li{padding:0 9px;border-radius:7px;font:12px/24px var(--mono);color:var(--sub);font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,var(--ink) 4%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent)}
+
+.get-btn{position:relative;overflow:hidden;margin-top:auto;height:48px;border-radius:13px;gap:9px;font-size:15px;letter-spacing:.01em;
+  box-shadow:0 1px 0 color-mix(in srgb,#fff 12%,transparent) inset,0 8px 20px -10px color-mix(in srgb,var(--solid) 70%,transparent)}
+.get-btn .ic{width:18px;height:18px;transition:transform .35s var(--ease)}
+.get-btn::after{content:"";position:absolute;inset:0;pointer-events:none;transform:translateX(-110%);transition:transform .9s var(--ease);
+  background:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--on-solid) 16%,transparent) 50%,transparent 65%)}
+.get-btn:hover{opacity:1;filter:brightness(1.08)}
+.get-btn:hover::after{transform:translateX(110%)}
+.get-btn:hover .ic-dl{transform:translateY(2px)}
+
+/* ----- 所有版本页 ----- */
+.dl [role=tabpanel]{margin-top:22px}
+.rel-list{margin:0 -14px}
+.rel{position:relative;isolation:isolate;display:grid;grid-template-columns:250px minmax(0,1fr) auto;align-items:center;gap:10px 28px;
+  padding:17px 14px;border-top:1px solid var(--line);animation:rise .5s var(--ease) backwards;animation-delay:calc(var(--i,0) * 22ms)}
+.rel:last-child{border-bottom:1px solid var(--line)}
+.rel::before{content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:12px;background:var(--lav);opacity:0;transition:opacity .2s}
+.rel:hover::before{opacity:.75}
+.rel:target::before{opacity:1;background:color-mix(in srgb,var(--coral) 11%,transparent);animation:target-fade 2.6s 1s var(--ease) forwards}
+@keyframes target-fade{to{opacity:0}}
+
+.rel-ver{display:flex;align-items:center;gap:10px;min-width:0}
+.rel-ver .latest{order:0}
+.ver{display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none;font:500 22px/1.2 var(--serif);letter-spacing:-.012em;font-variant-numeric:lining-nums}
+.ver>span:first-child{background:linear-gradient(currentColor,currentColor) 0 100%/0 1px no-repeat;transition:background-size .4s var(--ease)}
+.ver .go{width:0;height:15px;margin-left:-6px;color:var(--faint);opacity:0;transform:translateX(-5px);transition:width .3s var(--ease),margin .3s var(--ease),opacity .2s,transform .35s var(--ease),color .2s}
+a.ver:hover>span:first-child,a.ver:focus-visible>span:first-child{background-size:100% 1px}
+a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;transform:none;color:var(--accent)}
+.pre{flex:none;font:600 10.5px/18px var(--sans);letter-spacing:.03em;padding:0 8px;border-radius:100px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+
+.rel ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.file{display:inline-flex;align-items:center;gap:10px;margin:-6px 0 -6px -10px;padding:6px 12px 6px 10px;border-radius:10px;
+  color:var(--ink);text-decoration:none;font-size:14.5px;transition:background-color .2s,color .2s}
+.file .ic{color:var(--faint);transition:color .2s,transform .35s var(--ease)}
+.file:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.file:hover .ic-dl{color:var(--accent);transform:translateY(1.5px)}
+.file.started .ic-ok{color:var(--good,var(--accent))}
+.rel time{text-align:right}
+
+@media(max-width:700px){
+  .get{padding:24px 22px 22px;border-radius:20px}
+  .get-ver b{font-size:40px}
+  .rel-list{margin:0 -8px}
+  .rel{grid-template-columns:minmax(0,1fr) auto;padding:15px 8px;gap:8px 16px}
+  .rel ul{grid-column:1/-1;grid-row:2}
+}
+@media(prefers-reduced-motion:reduce){.get,.rel{animation:none}}

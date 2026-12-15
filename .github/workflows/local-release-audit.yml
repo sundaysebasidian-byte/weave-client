@@ -23,5 +23,6 @@ jobs:
         run: |
           python3 tools/test-local-release-audit.py
           python3 tools/test-release-artifact.py
+          python3 tools/test-site-pages.py
       - name: Audit local-open-source distribution profile
         run: bash tools/audit-local-release.sh

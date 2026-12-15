@@ -68,7 +68,7 @@ Weave 的各平台客户端放在同一个仓库，但**各自编号、各自发
 3. 构建、签名，并运行 `bash tools/audit-local-release.sh`。生成对应源码包和第三方声明包。
 4. 用 `gh release create <tag> --draft --verify-tag --title "Weave Next for Android X.Y.Z · Build N"` 建草稿，上传 APK、`…-ARM64-Corresponding-Source.zip`、`…-ARM64-Notices.zip`，按模板写说明。
 5. 下载草稿中的 APK 重新核对 SHA-256，再公开（`gh release edit <tag> --draft=false --latest`）。公开后旧版用户会收到应用内更新。
-6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。
+6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文），再运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页，三个文件一起提交。
 
 ## Windows 发布步骤
 
@@ -77,7 +77,7 @@ Weave 的各平台客户端放在同一个仓库，但**各自编号、各自发
 1. 标签用 `windows-vX.Y.Z`，安装包文件名必须是 `Weave-Windows-X.Y.Z-x64-Setup.exe`（客户端按此拼下载地址）。
 2. 创建发布时关闭 Latest：`gh release create windows-vX.Y.Z --latest=false …`，或在网页上取消勾选「Set as the latest release」。
 3. 读回并核对公开资产的哈希之后，才把新的 `windows/releases/stable.txt` 合并到 main。
-4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，并更新 [windows/README.md](../windows/README.md) 中的版本号。
+4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页，并更新 [windows/README.md](../windows/README.md) 中的版本号。
 
 ## 更新记录页
 
@@ -89,6 +89,15 @@ Weave 的各平台客户端放在同一个仓库，但**各自编号、各自发
 - 页面脚本会根据条目自动生成统计、目录和「最新」标记，不需要手工维护。
 
 同时在 [CHANGELOG.md](../CHANGELOG.md) 对应平台的表格顶部加一行。
+
+## 下载页
+
+`gh-pages` 上的 `index.html`（下载）和 `releases.html`（所有版本）由 [tools/pages/](../tools/pages/) 根据 GitHub 上已公开的发布生成，不要手工修改：
+
+- 下载页给每个平台的最新正式版（不含候选版和草稿），按钮直接下载安装包；所有版本页列出每个版本的安装包，版本号链接到更新记录里的同名条目。
+- 每个平台各自取最新正式版，不依赖 GitHub 仓库唯一的「Latest」标记，所以 Windows 发布关闭 Latest 不影响它出现在下载页。
+- 发布转正式、更新记录条目加好之后运行 `tools/pages/update-site.sh <gh-pages 检出目录>`。它会同步三页的顶部导航，并列出更新记录里找不到条目的版本。
+- 改样式改 `tools/pages/pages.css`，改交互改 `pages.js`；颜色、字体和页头沿用 `quality-log.html`。改完运行 `python3 tools/test-site-pages.py`。
 
 ## 发布后检查
 

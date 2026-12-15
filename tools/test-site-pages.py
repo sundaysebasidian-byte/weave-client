@@ -1,0 +1,99 @@
+"""tools/pages/build_pages.py 的回归测试：用一个最小的更新记录页和假发布数据生成两页，核对关键行为。"""
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('build_pages', Path(__file__).with_name('pages') / 'build_pages.py')
+pages = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pages)
+
+CHANGELOG = '''<!doctype html><html><head><style>:root{--ink:#000}</style></head><body>
+<svg hidden><defs><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol></defs></svg>
+<header class="chrome"><nav class="navlinks" aria-label="Weave"><a href="old.html">旧页面</a></nav>
+<div class="actions"><button class="search-open" id="find">搜索</button><a class="pill primary" href="https://github.com/x/releases/latest">下载</a></div></header>
+<section class="hero" aria-labelledby="overview"><h1 id="overview">更新记录</h1></section>
+<article id="rc2" class="entry" data-tab="android"><div class="card"><h3>候选版</h3></div></article>
+<article id="v1-0-0" class="entry" data-tab="android"><div class="card"><h3>正式版</h3></div></article>
+<article id="win-v1-0-0" class="entry" data-tab="windows"><div class="card"><h3>Windows 正式版</h3></div></article>
+</body></html>'''
+
+
+def release(tag, when, assets, prerelease=False, draft=False):
+    base = 'https://github.com/sundaysebasidian-byte/weave-client/releases/download'
+    return {'tag_name': tag, 'published_at': when, 'prerelease': prerelease, 'draft': draft,
+            'html_url': f'https://github.com/sundaysebasidian-byte/weave-client/releases/tag/{tag}',
+            'assets': [{'name': n, 'size': 21_900_000, 'browser_download_url': f'{base}/{tag}/{n}'} for n in assets]}
+
+
+RELEASES = [
+    release('weave-next-v1.1.0', '2026-12-20T00:00:00Z', ['Weave-Next-1.1.0-build9-arm64-v8a.apk'], draft=True),
+    release('weave-next-v1.1.0-rc2', '2026-12-18T00:00:00Z', ['Weave-Next-1.1.0-rc2-build8-arm64-v8a.apk'], prerelease=True),
+    release('weave-next-v1.0.0', '2026-12-10T16:30:00Z', ['Weave-Next-1.0.0-build7-arm64-v8a.apk', 'Weave-Next-1.0.0-Notices.zip']),
+    release('weave-next-v0.9.0', '2026-11-01T00:00:00Z', ['Weave-Next-0.9.0-build6-arm64-v8a.apk']),
+    release('windows-v1.0.0', '2026-12-01T00:00:00Z', ['Weave-Windows-1.0.0-x64-Setup.exe']),
+]
+
+
+class SitePagesTest(unittest.TestCase):
+    def build(self, releases_text=None):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / 'quality-log.html').write_text(CHANGELOG, encoding='utf-8')
+        data = tmp / 'releases.json'
+        data.write_text(releases_text or json.dumps(RELEASES), encoding='utf-8')
+        with contextlib.redirect_stdout(io.StringIO()):
+            missing = pages.main(tmp, data)
+        read = lambda name: (tmp / name).read_text(encoding='utf-8')
+        return tmp, missing, read
+
+    def test_changelog_ids_match_entry_ids(self):
+        cases = {'weave-next-v0.5.2': 'v0-5-2', 'weave-next-v0.4.0-rc15': 'rc15', 'v0.4.0-alpha1': 'alpha1',
+                 'v0.4.0-experience-preview5': 'preview5', 'windows-v0.5.1': 'win-v0-5-1', 'windows-v0.5.0-rc2.1': 'win-rc2-1'}
+        for tag, expected in cases.items():
+            self.assertEqual(expected, pages.changelog_id(tag), tag)
+
+    def test_download_page_offers_latest_stable_per_platform(self):
+        _, _, read = self.build()
+        index = read('index.html')
+        self.assertIn('Weave-Next-1.0.0-build7-arm64-v8a.apk" download', index)
+        self.assertIn('Weave-Windows-1.0.0-x64-Setup.exe" download', index)
+        self.assertNotIn('rc2', index)                      # 候选版不上下载页
+        self.assertNotIn('1.1.0-build9', index)             # 草稿不公开
+        self.assertIn('2026-12-11', index)                  # 日期按北京时间
+
+    def test_releases_page_links_versions_to_changelog(self):
+        _, missing, read = self.build()
+        rel = read('releases.html')
+        self.assertIn('href="quality-log.html#v1-0-0"', rel)
+        self.assertIn('href="quality-log.html#rc2"', rel)
+        self.assertIn('href="quality-log.html#win-v1-0-0"', rel)
+        self.assertIn('<span class="ver"><span>v0.9.0</span></span>', rel)   # 没有条目就不加链接
+        self.assertEqual(['weave-next-v0.9.0'], missing)
+        self.assertNotIn('Notices.zip', rel)                # 只列安装包
+        self.assertLess(rel.index('v1.1.0-rc2'), rel.index('v1.0.0'))  # 新版本在前
+
+    def test_navigation_is_shared_and_rebuild_is_stable(self):
+        site, _, read = self.build()
+        for name in ('index.html', 'releases.html', 'quality-log.html'):
+            doc = read(name)
+            self.assertIn('href="index.html"', doc)
+            self.assertIn('href="releases.html"', doc)
+            self.assertNotIn('old.html', doc)
+            self.assertIn(f'<a href="{name}" aria-current="page">', doc)
+        first = {n: read(n) for n in ('index.html', 'releases.html', 'quality-log.html')}
+        with contextlib.redirect_stdout(io.StringIO()):
+            pages.main(site, site / 'releases.json')
+        self.assertEqual(first, {n: read(n) for n in first})
+
+    def test_reads_multi_page_api_output(self):
+        text = json.dumps(RELEASES[:2]) + '\n' + json.dumps(RELEASES[2:])
+        self.assertEqual(RELEASES, pages.parse_releases(text))
+        _, _, read = self.build(text)
+        self.assertIn('Weave-Windows-1.0.0-x64-Setup.exe', read('releases.html'))
+
+
+if __name__ == '__main__':
+    unittest.main()
