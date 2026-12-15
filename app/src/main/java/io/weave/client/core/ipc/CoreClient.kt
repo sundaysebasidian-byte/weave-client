@@ -16,11 +16,16 @@ import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.ipc.CoreIpc.lockdown
+import io.weave.client.core.vpn.ConnectionGuard
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -230,6 +235,9 @@ object CoreClient {
                 val decoded = CoreIpc.decodeState(data)
                 if (!stateMirror.accept(decoded.revision)) return
                 lockdownEnabled = data.lockdown()
+                connection?.let {
+                    ProcessExitObserver.observe(it.context, data.getBinder(CoreIpc.KEY_PROCESS), data.getInt(CoreIpc.KEY_PID))
+                }
                 // The first state after (re)binding replays what :vpn already had.
                 VpnRuntimeState.mirror(decoded.copy(replayed = !connected.value))
                 connected.value = true
@@ -242,6 +250,41 @@ object CoreClient {
         val failed = Bundle().apply { putString(CoreIpc.KEY_ERROR, "VPN 进程已停止，请重新连接") }
         pending.forEach { (requestId, response) ->
             if (pending.remove(requestId, response)) response.complete(failed)
+        }
+    }
+}
+
+/**
+ * One passive death callback while the UI process survives. No binding, timer or second
+ * service is kept running when the Activity goes away. Android may freeze or kill us too.
+ */
+private object ProcessExitObserver {
+    private var token: IBinder? = null
+    private var callback: IBinder.DeathRecipient? = null
+
+    // State messages and token replacement are serialized on the main thread.
+    fun observe(app: Context, next: IBinder?, pid: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 30 || token === next) return
+        callback?.let { token?.unlinkToDeath(it, 0) }
+        token = null
+        callback = null
+        if (next == null || pid <= 0) return
+        val recipient = IBinder.DeathRecipient {
+            CoroutineScope(Dispatchers.Main).launch {
+                if (token !== next) return@launch
+                token = null
+                callback = null
+                // Give the platform's sticky restart priority.
+                delay(2_500)
+                if (token == null) launch(Dispatchers.IO) { ConnectionGuard(app).retryLostProcess(pid) }
+            }
+        }
+        try {
+            next.linkToDeath(recipient, 0)
+            token = next
+            callback = recipient
+        } catch (_: RemoteException) {
+            // Already gone before this state could be observed.
         }
     }
 }

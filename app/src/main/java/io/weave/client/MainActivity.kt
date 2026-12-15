@@ -353,6 +353,13 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            io.weave.client.core.vpn.TrimBudget.isPressure(level)
+        ) io.weave.client.ui.releaseRouteIcons()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshNotificationStatus()

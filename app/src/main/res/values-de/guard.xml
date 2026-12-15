@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">Verbindungsschutz</string>
+    <string name="guard_always">Dauerhaftes VPN</string>
+    <string name="guard_block">Mit Sperre</string>
+    <string name="guard_enabled">An</string>
+    <string name="guard_off">Aus</string>
+    <string name="guard_check">Prüfen</string>
+    <string name="guard_bg">Hintergrundnutzung</string>
+    <string name="guard_limited">Eingeschränkt</string>
+    <string name="guard_clear">Nicht begrenzt</string>
+    <string name="guard_battery">Akkuoptimierung</string>
+    <string name="guard_exempt">Ausgenommen</string>
+    <string name="guard_managed">System</string>
+    <string name="guard_last">Letzte Unterbrechung</string>
+    <string name="guard_memory">Android beendete das VPN wegen Speichermangels</string>
+    <string name="guard_crash">VPN abgestürzt oder ohne Reaktion</string>
+    <string name="guard_stop">Android hat eine Stoppanforderung erfasst</string>
+    <string name="guard_network">Kein Netz verfügbar</string>
+    <string name="guard_revoked">VPN-Zugriff entzogen oder anderes VPN aktiv</string>
+    <string name="guard_unknown">Ursache unbekannt</string>
+    <string name="guard_guide">Hintergrund einrichten</string>
+    <string name="guard_vivo">Hohen Akkuverbrauch im Hintergrund und Autostart erlauben. Weave in der Übersicht sperren.</string>
+    <string name="guard_xiaomi">Akkuverbrauch nicht begrenzen, Autostart erlauben und Weave in der Übersicht sperren.</string>
+    <string name="guard_oppo">Hintergrundaktivität in den Akkuoptionen und Autostart in der App-Verwaltung erlauben.</string>
+    <string name="guard_huawei">Weave unter App-Start manuell verwalten. Autostart und Hintergrundaktivität erlauben.</string>
+    <string name="guard_samsung">Weave in den Grenzen der Hintergrundnutzung zu den nie schlafenden Apps hinzufügen.</string>
+    <string name="guard_android">In den VPN-Einstellungen Weave dauerhaft aktivieren. Falls nicht verfügbar, Akkuverbrauch im Hintergrund erlauben.</string>
+    <string name="guard_limits">Herstelleroptionen manuell prüfen. Ab Android 14 versucht Weave nach einer bestätigten Update-Unterbrechung eine neue Verbindung. Nur die Systemsperre für Verbindungen ohne VPN verhindert direkten Datenverkehr.</string>
+    <string name="guard_no_settings">Weave in den Systemeinstellungen suchen</string>
+</resources>

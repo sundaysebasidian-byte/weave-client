@@ -156,6 +156,26 @@ class ProductExperienceUiTest {
         }
     }
 
+    @Test fun guardHasOneBootSwitchAndAnExpandableDeviceGuide() {
+        val boot = mutableStateOf(false)
+        var changes = 0
+        compose.setContent {
+            WeaveTheme {
+                ConnectionGuardDialog(boot.value, true, { changes++; boot.value = it }, {}, {})
+            }
+        }
+        compose.onNodeWithTag("guard-boot").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithTag("guard-boot").assertIsOn()
+        compose.onNodeWithTag("guard-guide").performScrollTo().performClick()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithText(context.getString(io.weave.client.R.string.guard_limits))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("guard-guide").performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(io.weave.client.R.string.guard_limits)).assertDoesNotExist()
+        compose.onNodeWithTag("guard-boot").performScrollTo().assertIsOn()
+        assertEquals(1, changes)
+    }
+
     @Test fun protectionIndicatorIdentifiesOnlyTheEnabledControls() {
         val preferences = mutableStateOf(NetworkPreferences(reconnectAfterBoot = true, blockUdpStun = false))
         compose.setContent { settings(preferences = preferences.value) }

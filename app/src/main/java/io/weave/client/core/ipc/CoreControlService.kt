@@ -2,6 +2,7 @@ package io.weave.client.core.ipc
 
 import android.app.Service
 import android.content.Intent
+import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -13,6 +14,7 @@ import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.MihomoEngineAdapter
 import io.weave.client.core.ipc.CoreIpc.putLockdown
 import io.weave.client.core.vpn.SystemVpnProtection
+import io.weave.client.core.vpn.TrafficNotificationPolicy
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,6 +25,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+
+// Independent of the Service and its Handler. Holding this token cannot retain a dead Service.
+private val processLifetime = Binder()
 
 /**
  * Bound control surface of the `:vpn` process. The UI mirrors runtime state and asks for engine
@@ -83,7 +88,11 @@ class CoreControlService : Service() {
                 reply(replyTo, requestId) { CoreIpc.encodeTrace(entries) }
             } else Unit
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
-                CoreIpc.encodeRuntime(engine.queryRuntime(includeSessionTotal = true)).apply {
+                // A still-bound dashboard can outlive screen-off. Do not sample the native
+                // group, speed and totals for a frame the user cannot see.
+                val visible = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+                val runtime = TrafficNotificationPolicy.dashboardSample(visible) { engine.queryRuntime(includeSessionTotal = true) }
+                CoreIpc.encodeRuntime(runtime).apply {
                     putLockdown(SystemVpnProtection.lockdownEnabled())
                 }
             }
@@ -121,7 +130,12 @@ class CoreControlService : Service() {
         val snapshot = VpnRuntimeState.snapshot.value
         val managed = snapshot.state != ConnectionState.DISCONNECTED && SystemVpnProtection.hasSystemManagedSession()
         return CoreIpc.encodeState(snapshot.copy(systemManagedSession = managed),
-            SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn())
+            SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn()).apply {
+            if (snapshot.state == ConnectionState.CONNECTED && !managed) {
+                putBinder(CoreIpc.KEY_PROCESS, processLifetime)
+                putInt(CoreIpc.KEY_PID, android.os.Process.myPid())
+            }
+        }
     }
 
     private fun broadcastState() {

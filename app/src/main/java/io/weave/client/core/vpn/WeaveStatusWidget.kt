@@ -55,16 +55,23 @@ class WeaveStatusWidget : AppWidgetProvider() {
         private const val REQUEST_DISCONNECT = 22
         private const val REQUEST_SYSTEM_SETTINGS = 23
 
+        private val display = kotlinx.coroutines.flow.MutableStateFlow(true)
+
+        internal fun interactive(value: Boolean) {
+            display.value = value
+        }
+
         /** Starts one process-wide observer; later calls are no-ops. */
         fun observe(context: Context) {
             if (!observing.compareAndSet(false, true)) return
             val app = context.applicationContext
             scope.launch {
-                combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges) { snapshot, exit, _ ->
-                    Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
-                }
-                    .distinctUntilChanged()
-                    .collect { refresh(app) }
+                combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges, display) {
+                    snapshot, exit, _, interactive ->
+                    // Never defer a terminal state. The next screen-on publishes the most recent exit.
+                    if (!interactive && snapshot.state == ConnectionState.CONNECTED) null
+                    else Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
+                }.distinctUntilChanged().collect { if (it != null) refresh(app) }
             }
         }
 

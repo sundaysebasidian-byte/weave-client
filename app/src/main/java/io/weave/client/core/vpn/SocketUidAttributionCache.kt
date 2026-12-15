@@ -60,6 +60,14 @@ internal class SocketUidAttributionCache(
         expiryWindow.clear()
     }
 
+    // Live entries are routing state. Keep them even under pressure.
+    @Synchronized
+    fun trimExpired(): Int {
+        val before = entries.size
+        trim(nowMillis())
+        return before - entries.size
+    }
+
     private fun trim(now: Long) {
         if (expiryWindow.needsSweep(now, ttlMillis)) {
             expiryWindow.clear()

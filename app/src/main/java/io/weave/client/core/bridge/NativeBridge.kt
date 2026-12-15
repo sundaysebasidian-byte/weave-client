@@ -140,6 +140,10 @@ object NativeBridge {
         if (initialized) nativeStopTun()
     }
 
+    internal fun releaseIdleMemory() {
+        if (initialized) nativeReleaseIdleMemory()
+    }
+
     internal fun resetDnsTransports() {
         if (initialized) nativeResetDnsTransports()
     }
@@ -323,6 +327,7 @@ object NativeBridge {
         callback: NativeTunCallback,
     ): Int
     private external fun nativeStopTun()
+    private external fun nativeReleaseIdleMemory()
     private external fun nativeResetDnsTransports()
     private external fun nativeNotifyInstalledAppsChanged(apps: String)
     private external fun nativeQueryTraffic(total: Boolean): LongArray

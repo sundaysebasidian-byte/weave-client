@@ -531,6 +531,11 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         if (state.value == ConnectionState.CONNECTED && current()) NativeBridge.resetDnsTransports()
     }
 
+    internal suspend fun trimMemory() = lifecycleMutex.withLock {
+        LIVE_EXIT_CACHE.clear()
+        if (state.value == ConnectionState.CONNECTED) NativeBridge.releaseIdleMemory()
+    }
+
     override suspend fun stop() = stopNative(preserveValidation = false)
 
     /** Candidate configuration was validated immediately before stopping the previous tunnel. */
