@@ -33,6 +33,19 @@ class SafeSubscriptionFetcherTest {
         assertEquals("group=all", requests.last().url.encodedQuery)
     }
 
+    @Test fun queryOnlyRedirectsKeepEscapedPathsAndReplaceTheWholeQuery() = runBlocking<Unit> {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request().also { requests += it }
+            response(request, if (requests.size == 1) 307 else 200, "proxies: []", "?next=a%2Fb+z&next=x")
+        }.build()
+        val result = SafeSubscriptionFetcher(resolver = dns, client = client)
+            .fetch("https://example.test/profile/a%2Fb?old=1")
+        assertEquals("https://example.test/profile/a%2Fb?next=a%2Fb+z&next=x", result.finalUri.toString())
+        assertEquals(result.finalUri.toString(), requests.last().url.toString())
+        assertEquals(2, requests.size)
+    }
+
     @Test fun `unsafe redirects never open the destination`() = runBlocking<Unit> {
         for (target in listOf("http://127.0.0.1/private", "https://[64:ff9b::7f00:1]/", "https://2130706433/", "https://198.18.0.1/")) {
             var opened = 0

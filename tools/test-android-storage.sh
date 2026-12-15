@@ -151,8 +151,8 @@ routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointS
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-# Includes the multiline-draft and stale-error regression in SubscriptionPickerUnavailableTest.
-expected_routing_tests=40
+# Includes the new narrowing/no-flash case in the full LargeNodePickerIntegrationTest class.
+expected_routing_tests=41
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -230,6 +230,9 @@ quality_cases=(
   io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
+  io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
+  io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
+  io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable

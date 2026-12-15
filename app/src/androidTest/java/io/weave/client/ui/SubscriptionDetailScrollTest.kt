@@ -51,6 +51,27 @@ class SubscriptionDetailScrollTest {
         }
     }
 
+    @Test fun pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults() {
+        val pending = mutableStateOf(true)
+        val editor = EditableSubscription("fixture", "Original", SubscriptionSourceKind.REMOTE, "https://example.test/fixture")
+        val rows = listOf(ProxyNode("id", "Fresh catalog", "", "fixture", "http", null))
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Original", 1), if (pending.value) emptyList() else rows,
+                SubscriptionEditorState(editor = editor), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {}, nodesPending = pending.value)
+        } }
+        val name = compose.onNodeWithText("订阅名称")
+        name.performTextReplacement("Draft")
+        val list = compose.onNodeWithTag("subscription-detail-list")
+        list.performScrollToIndex(0)
+        compose.onNodeWithTag("subscription-nodes-loading").assertExists()
+        compose.onNodeWithText("没有匹配的节点").assertDoesNotExist()
+        compose.runOnIdle { pending.value = false }
+        name.assertTextContains("Draft")
+        list.performScrollToNode(hasText("Fresh catalog"))
+        compose.onNodeWithText("Fresh catalog").assertIsDisplayed()
+    }
+
     @Test fun cancellingDeleteReturnsToTheSameNodeInTheDetailList() {
         val nodes = (1..50).map { ProxyNode("id-$it", "end-fixture-$it", "", "fixture", "http", null) }
         compose.setContent { WeaveTheme {

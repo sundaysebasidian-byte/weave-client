@@ -20,6 +20,7 @@ internal class UnderlyingNetworkMonitor(
     private val onUnavailable: (List<Network>) -> Unit,
     private val onPathChanged: (Network) -> Unit = {},
     private val onBackupAvailable: () -> Unit = {},
+    private val onProfileChanged: () -> Unit = {},
 ) {
     private val paths = NetworkPathChanges<Network, List<String>>()
     private val tracker = NetworkAvailabilityTracker<Network>()
@@ -68,7 +69,7 @@ internal class UnderlyingNetworkMonitor(
     }
 
     private fun createCallback() = object : ConnectivityManager.NetworkCallback() {
-        private inline fun event(action: () -> Unit) = synchronized(this@UnderlyingNetworkMonitor) {
+        private inline fun event(action: () -> Unit): Unit = synchronized(this@UnderlyingNetworkMonitor) {
             if (listener === this) action()
         }
 
@@ -81,8 +82,14 @@ internal class UnderlyingNetworkMonitor(
             network: Network,
             networkCapabilities: NetworkCapabilities,
         ) = event {
-            rememberCapabilities(network, networkCapabilities)
-            update(network, networkCapabilities.isEligible() && !isBlocked(network))
+            val previous = rememberCapabilities(network, networkCapabilities)
+            val preferredBefore = lastPublished.firstOrNull()
+            val preferredNow = update(network, networkCapabilities.isEligible() && !isBlocked(network)).firstOrNull()
+            // Android can mark the same Wi-Fi as metered without changing the route or any link
+            // property. Refresh the chosen scene only; a physical handover is unnecessary.
+            if (network == preferredBefore && network == preferredNow && previous != null &&
+                previous.profileLink() != networkCapabilities.profileLink()
+            ) onProfileChanged()
         }
 
         override fun onLost(network: Network) = event {
@@ -223,9 +230,9 @@ internal class UnderlyingNetworkMonitor(
     private fun snapshotIfVisible(network: Network): NetworkCapabilities? =
         try { connectivityManager.getNetworkCapabilities(network) } catch (_: SecurityException) { null }
 
-    private fun update(network: Network, eligible: Boolean) {
+    private fun update(network: Network, eligible: Boolean): List<Network> {
         recordEligibility(network, eligible)
-        publishCurrent()
+        return publishCurrent()
     }
 
     private fun recordEligibility(network: Network, eligible: Boolean) {
@@ -289,9 +296,8 @@ internal class UnderlyingNetworkMonitor(
             .thenByDescending { it.validated }.thenBy { it.preference }.thenBy { it.network.networkHandle }
     }
 
-    private fun rememberCapabilities(network: Network, value: NetworkCapabilities) {
-        synchronized(capabilityLock) { capabilities[network] = value }
-    }
+    private fun rememberCapabilities(network: Network, value: NetworkCapabilities): NetworkCapabilities? =
+        synchronized(capabilityLock) { capabilities.put(network, value) }
 
     private fun capabilitiesFor(network: Network): NetworkCapabilities? =
         synchronized(capabilityLock) { capabilities[network] }

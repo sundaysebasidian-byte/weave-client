@@ -3,6 +3,16 @@ package io.weave.client.subscription
 import java.net.URI
 import java.net.InetAddress
 
+/** RFC 3986 §5.2.2: a query-only reference replaces the query, not the last path segment.
+ * URI.resolve can resolve it against the parent directory instead. Preserve raw escaped bytes.
+ * Callers must still validate the resolved destination with SubscriptionUrlPolicy.
+ */
+internal fun URI.resolveSubscriptionReference(reference: String): URI = when {
+    reference.startsWith('?') -> URI.create(toString().substringBefore('#').substringBefore('?') + reference)
+    reference.isEmpty() -> this
+    else -> resolve(reference)
+}
+
 class SubscriptionUrlPolicy(
     private val allowPrivateNetwork: Boolean = false,
 ) {

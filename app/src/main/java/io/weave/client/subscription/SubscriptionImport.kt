@@ -285,7 +285,7 @@ class SubscriptionPayloadParser {
 
     private fun uriPayload(input: String): String {
         val payload = documentText(input)
-        return if (payload.lineSequence().any(::looksLikeProxyUri)) payload else decodeBase64(payload)
+        return if (':' in payload && payload.lineSequence().any(::looksLikeProxyUri)) payload else decodeBase64(payload)
     }
 
     private data class YamlScalar(val value: String, val quoted: Boolean = true)
@@ -300,21 +300,17 @@ class SubscriptionPayloadParser {
     private fun uriSpecs(payload: String): List<ProxySpec> = payload.lineSequence()
         .map(String::trim)
         .filter { it.isNotEmpty() && !it.startsWith("#") }
-        .map { value ->
-            val scheme = proxyScheme(value)
-                ?: throw SubscriptionImportException("订阅包含暂不支持的节点协议，未导入任何节点")
-            parseUriSpec(value, scheme)
-        }
+        .map(::parseUriSpec)
         .toList()
         .also { if (it.isEmpty()) throw SubscriptionImportException("未识别到可转换的节点协议") }
 
-    private fun parseUriSpec(value: String, scheme: String): ProxySpec {
+    private fun parseUriSpec(value: String): ProxySpec {
+        val (base, rawFragment) = splitUriAndFragment(value)
+        val uri = runCatching { URI(base) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()?.takeIf { it in SUPPORTED_URI_SCHEMES }
+            ?: throw SubscriptionImportException("订阅包含暂不支持的节点协议，未导入任何节点")
         if (scheme == "vmess") return parseVmess(value)
         if (scheme == "ssr") return parseShadowsocksR(value)
-        val (base, rawFragment) = splitUriAndFragment(value)
-        val uri = runCatching { URI(base) }.getOrElse {
-            throw SubscriptionImportException("$scheme 节点地址格式无效")
-        }
         val name = decodePart(rawFragment).ifBlank { "$scheme 节点" }
         if (scheme == "ss") return parseShadowsocks(value, name)
         val host = uri.host?.removeSurrounding("[", "]") ?: uri.rawAuthority?.substringAfterLast('@')?.substringBefore(':')
@@ -412,19 +408,22 @@ class SubscriptionPayloadParser {
             val uuid = jsonString(json, "id").orEmpty()
             if (uuid.isBlank()) throw SubscriptionImportException("$name 缺少 UUID")
             fields["uuid"] = YamlScalar(uuid)
-            fields["alterId"] = YamlScalar((jsonInt(json, "aid") ?: 0).toString(), quoted = false)
-            jsonString(json, "scy")?.takeIf(String::isNotBlank)?.let { fields["cipher"] = YamlScalar(it) }
+            addVmessOptions(jsonInt(json, "aid"), jsonString(json, "scy"))
             jsonString(json, "tls")?.takeIf(String::isNotBlank)?.let {
                 fields["tls"] = YamlScalar(it.equals("tls", true).toString(), quoted = false)
             }
-            jsonString(json, "sni")?.takeIf(String::isNotBlank)?.let { fields["servername"] = YamlScalar(it) }
-            jsonString(json, "net")?.takeIf(String::isNotBlank)?.let { network ->
+            jsonString(json, "sni")?.takeIf(String::isNotBlank)?.let { fields[serverNameKey] = YamlScalar(it) }
+            jsonString(json, "net")?.takeIf(String::isNotBlank)?.lowercase()?.let { network ->
                 fields["network"] = YamlScalar(network)
                 if (network == "ws") {
                     val ws = linkedMapOf<String, YamlScalar>()
                     jsonString(json, "path")?.takeIf(String::isNotBlank)?.let { ws["path"] = YamlScalar(it) }
                     jsonString(json, "host")?.let(::yamlHostHeader)?.let { ws["headers"] = YamlScalar(it, quoted = false) }
                     if (ws.isNotEmpty()) nested["ws-opts"] = ws
+                } else if (network == "grpc") {
+                    jsonString(json, "path")?.takeIf(String::isNotBlank)?.let {
+                        nested["grpc-opts"] = linkedMapOf("grpc-service-name" to YamlScalar(it))
+                    }
                 }
             }
         }
@@ -574,8 +573,7 @@ class SubscriptionPayloadParser {
                     if (uuid.isBlank()) throw SubscriptionImportException("$name 缺少 UUID")
                     fields["uuid"] = YamlScalar(uuid)
                     if (mappedType == "vmess") {
-                        fields["alterId"] = YamlScalar((jsonInt(user, "alterId") ?: 0).toString(), quoted = false)
-                        jsonString(user, "security")?.let { fields["cipher"] = YamlScalar(it) }
+                        addVmessOptions(jsonInt(user, "alterId"), jsonString(user, "security"))
                     } else {
                         jsonString(user, "encryption")?.let { fields["encryption"] = YamlScalar(it) }
                         jsonString(user, "flow")?.let { fields["flow"] = YamlScalar(it) }
@@ -602,14 +600,14 @@ class SubscriptionPayloadParser {
             if (security == "tls" || security == "reality") {
                 fields["tls"] = YamlScalar("true", quoted = false)
                 val tls = jsonObject(stream, "tlsSettings")
-                jsonString(tls, "serverName")?.let { fields["servername"] = YamlScalar(it) }
+                jsonString(tls, "serverName")?.let { fields[serverNameKey] = YamlScalar(it) }
                 jsonString(tls, "fingerprint")?.let { fields["client-fingerprint"] = YamlScalar(it) }
                 if (jsonBoolean(tls, "allowInsecure") == true) {
                     fields["skip-cert-verify"] = YamlScalar("true", quoted = false)
                 }
                 if (security == "reality") {
                     val reality = jsonObject(stream, "realitySettings")
-                    jsonString(reality, "serverName")?.let { fields["servername"] = YamlScalar(it) }
+                    jsonString(reality, "serverName")?.let { fields[serverNameKey] = YamlScalar(it) }
                     jsonString(reality, "fingerprint")?.let { fields["client-fingerprint"] = YamlScalar(it) }
                     val realityOpts = nested.getOrPut("reality-opts") { linkedMapOf() }
                     jsonString(reality, "publicKey")?.let { realityOpts["public-key"] = YamlScalar(it) }
@@ -649,17 +647,32 @@ class SubscriptionPayloadParser {
             fields["server"] = YamlScalar(host)
             fields["port"] = YamlScalar(port.toString(), quoted = false)
             when (mappedType) {
-                "vless", "vmess" -> fields["uuid"] = YamlScalar(required("uuid"))
+                "vless", "vmess" -> {
+                    fields["uuid"] = YamlScalar(required("uuid"))
+                    if (mappedType == "vmess") {
+                        addVmessOptions(jsonInt(outbound, "alter_id"), jsonString(outbound, "security"))
+                    } else {
+                        jsonString(outbound, "flow")?.takeIf(String::isNotBlank)?.let { fields["flow"] = YamlScalar(it) }
+                    }
+                }
                 "trojan" -> fields["password"] = YamlScalar(required("password"))
                 "tuic" -> {
                     fields["uuid"] = YamlScalar(required("uuid"))
                     fields["password"] = YamlScalar(required("password"))
+                    jsonString(outbound, "congestion_control")?.let { fields["congestion-controller"] = YamlScalar(it) }
+                    jsonString(outbound, "udp_relay_mode")?.let { fields["udp-relay-mode"] = YamlScalar(it) }
                 }
                 "ss" -> {
                     fields["cipher"] = YamlScalar(required("method"))
                     fields["password"] = YamlScalar(required("password"))
                 }
-                "hysteria2" -> fields["password"] = YamlScalar(required("password"))
+                "hysteria2" -> {
+                    fields["password"] = YamlScalar(required("password"))
+                    jsonObject(outbound, "obfs")?.let { obfs ->
+                        jsonString(obfs, "type")?.let { fields["obfs"] = YamlScalar(it) }
+                        jsonString(obfs, "password")?.let { fields["obfs-password"] = YamlScalar(it) }
+                    }
+                }
                 "socks5", "http" -> {
                     jsonString(outbound, "username")?.takeIf(String::isNotBlank)?.let { fields["username"] = YamlScalar(it) }
                     jsonString(outbound, "password")?.takeIf(String::isNotBlank)?.let { fields["password"] = YamlScalar(it) }
@@ -668,7 +681,7 @@ class SubscriptionPayloadParser {
             val tls = jsonObject(outbound, "tls")
             if (jsonBoolean(tls, "enabled") == true) {
                 fields["tls"] = YamlScalar("true", quoted = false)
-                jsonString(tls, "server_name")?.takeIf(String::isNotBlank)?.let { fields["servername"] = YamlScalar(it) }
+                jsonString(tls, "server_name")?.takeIf(String::isNotBlank)?.let { fields[serverNameKey] = YamlScalar(it) }
                 if (jsonBoolean(tls, "insecure") == true) fields["skip-cert-verify"] = YamlScalar("true", quoted = false)
                 jsonObject(tls, "reality")?.takeUnless { jsonBoolean(it, "enabled") == false }?.let { reality ->
                     val realityOpts = nested.getOrPut("reality-opts") { linkedMapOf() }
@@ -702,11 +715,24 @@ class SubscriptionPayloadParser {
         }
     }
 
+    // Mihomo requires both VMess fields even when the source format makes them optional.
+    private fun ProxySpec.addVmessOptions(alterId: Int?, cipher: String?) {
+        fields["alterId"] = YamlScalar((alterId ?: 0).toString(), quoted = false)
+        fields["cipher"] = YamlScalar(cipher?.takeIf(String::isNotBlank) ?: "auto")
+    }
+
+    // The core adapters do not treat the two keys as aliases.
+    private val ProxySpec.serverNameKey: String
+        get() = when (type) {
+            "http", "trojan", "anytls", "tuic", "hysteria2" -> "sni"
+            else -> "servername"
+        }
+
     private fun ProxySpec.addCommonTls(query: Map<String, String>) {
         query["security"]?.takeIf { it == "tls" || it == "reality" }?.let {
             fields["tls"] = YamlScalar("true", quoted = false)
         }
-        query["sni"]?.let { fields["servername"] = YamlScalar(it) }
+        query["sni"]?.let { fields[serverNameKey] = YamlScalar(it) }
         query["fp"]?.let { fields["client-fingerprint"] = YamlScalar(it) }
         query["pbk"]?.let { nested.getOrPut("reality-opts") { linkedMapOf() }["public-key"] = YamlScalar(it) }
         query["sid"]?.let { nested.getOrPut("reality-opts") { linkedMapOf() }["short-id"] = YamlScalar(it) }

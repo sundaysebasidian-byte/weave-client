@@ -1329,14 +1329,14 @@ fun WeaveApp(
     val updatePreview by viewModel.updatePreview.collectAsStateWithLifecycle()
     updatePreview?.let { preview ->
         val currentRoutes by viewModel.routes.collectAsStateWithLifecycle()
-        val currentDashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+        val defaultTarget = viewModel.exitPickerStatus().defaultTarget
         var accepted by remember(preview.token) { mutableStateOf(false) }
         val affected = remember(currentRoutes, preview.subscriptionId, preview.removedNodeIds) {
             affectedPreviewApps(currentRoutes, preview.subscriptionId, preview.removedNodeIds)
         }
         val addedNames = remember(preview.addedNames) { preview.addedNames.take(100) }
         val removedNames = remember(preview.removedNames) { preview.removedNames.take(100) }
-        val defaultAffected = currentDashboard.defaultRouteTarget?.let {
+        val defaultAffected = defaultTarget?.let {
             it.subscriptionId == preview.subscriptionId && it.nodeId in preview.removedNodeIds } == true
         WeaveDialog(onDismissRequest = viewModel::discardUpdatePreview,
             title = { Text("订阅更新预览") },
@@ -1792,20 +1792,23 @@ fun WeaveApp(
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val editorState by viewModel.editorState.collectAsStateWithLifecycle()
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
-        val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+        val exitStatus = viewModel.exitPickerStatus()
         val routes by viewModel.routes.collectAsStateWithLifecycle()
-        val subscription = subscriptions.firstOrNull { it.id == subscriptionId }
-        val subscriptionNodes = remember(nodes, subscriptionId) { nodes.filter { it.subscriptionId == subscriptionId } }
+        val subscription = remember(subscriptions, subscriptionId) { subscriptions.firstOrNull { it.id == subscriptionId } }
+        // Don't scan an entire multi-provider catalog on the UI thread just to open one editor.
+        val selectNodes = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId)::get }
+        val subscriptionNodes = rememberNodeProjection(nodes.size, selectNodes, selectNodes)
         val affectedRoutes = remember(routes, subscriptionId) { routes.count { it.target.subscriptionId == subscriptionId } }
         if (subscription != null) {
             SubscriptionManagerDialog(
                 subscription = subscription,
-                nodes = subscriptionNodes,
+                nodes = subscriptionNodes.orEmpty(),
+                nodesPending = subscriptionNodes == null,
                 state = editorState,
                 health = subscriptionHealth.takeIf {
                     it.subscriptionId == subscriptionId
                 } ?: SubscriptionHealthState(subscriptionId = subscriptionId),
-                vpnConnected = dashboard.connectionState == ConnectionState.CONNECTED,
+                vpnConnected = exitStatus.vpnConnected,
                 onCheckHealth = { viewModel.checkSubscriptionHealth(subscriptionId) },
                 onDismiss = {
                     if (!editorState.running) {
@@ -1826,8 +1829,7 @@ fun WeaveApp(
                     viewModel.replaceSubscriptionFile(subscriptionId, name, uri)
                 },
                 affectedRouteCount = affectedRoutes,
-                isDefaultRoute = dashboard.defaultRouteTarget
-                    ?.subscriptionId == subscriptionId,
+                isDefaultRoute = exitStatus.defaultTarget?.subscriptionId == subscriptionId,
                 onDelete = {
                     viewModel.deleteSubscription(subscriptionId) { deleted ->
                         if (deleted && managedSubscriptionId == subscriptionId) {

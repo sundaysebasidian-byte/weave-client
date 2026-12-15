@@ -25,17 +25,22 @@ internal object ClashSubscriptionDocument {
     ): Map<String, Any?>? = readRoot(text, read)?.takeIf { it.containsKey(key) }
 
     fun readRoot(text: String, read: (String) -> Map<String, Any?> = ClashYamlCodec::read): Map<String, Any?>? {
-        if (!marker.containsMatchIn(text)) return null
+        if (!hasMarker(text)) return null
         return read(text)
     }
 
+    // Most non-YAML inputs are long Base64 envelopes or URI lists. Both keys contain
+    // this literal prefix; skip the full regular expression when it cannot match.
+    private fun hasMarker(text: String): Boolean =
+        ':' in text && "prox" in text && marker.containsMatchIn(text)
+
     fun unwrap(input: String): String {
         val plain = input.trim().removePrefix("\uFEFF")
-        if (marker.containsMatchIn(plain) || plain.contains(':')) return plain
+        if (':' in plain) return plain
         val decoded = runCatching {
             decodeWholeSubscriptionEnvelope(plain)
         }.getOrNull()?.trim()?.removePrefix("\uFEFF") ?: return plain
-        return decoded.takeIf { marker.containsMatchIn(it) } ?: plain
+        return decoded.takeIf(::hasMarker) ?: plain
     }
 }
 

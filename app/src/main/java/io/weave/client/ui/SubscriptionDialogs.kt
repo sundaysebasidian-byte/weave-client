@@ -867,6 +867,7 @@ internal fun SubscriptionManagerDialog(
     onPreviewCheckpoint: ((String) -> Unit)? = null,
     onEditManualNode: (() -> Unit)? = null,
     onCopyNode: ((ProxyNode) -> Unit)? = null,
+    nodesPending: Boolean = false,
 ) {
     val editor = state.editor
     val copy = rememberAppOwnedCopy()
@@ -986,7 +987,7 @@ internal fun SubscriptionManagerDialog(
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                    ) details@{
                         if (state.loading) {
                             Row(
                                 modifier = Modifier
@@ -1174,6 +1175,11 @@ internal fun SubscriptionManagerDialog(
                                 }
                             }
                             WeaveDivider()
+                            // Keep the rename form and its focus while the catalog is being scoped.
+                            if (nodesPending) {
+                                CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).testTag("subscription-nodes-loading"))
+                                return@details
+                            }
                             AdaptiveHeadingAction(
                                 heading = { headingModifier ->
                                     Text(
@@ -1290,7 +1296,7 @@ internal fun SubscriptionManagerDialog(
                         }
                     }
                 }
-                if (!state.loading) {
+                if (!state.loading && !nodesPending) {
                     if (orderedNodes == null || nameHints == null) {
                         item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
                     } else if (orderedNodes.isEmpty()) {

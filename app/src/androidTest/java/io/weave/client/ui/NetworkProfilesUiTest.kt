@@ -71,10 +71,13 @@ class NetworkProfilesUiTest {
             io.weave.client.apps.InstalledApp("org.example.app$index", label, "A", 0L,
                 category = if (index == 3) 3 else 0)
         }
+        val catalog = apps + List(1_024) { index ->
+            io.weave.client.apps.InstalledApp("org.example.extra$index", "App $index", "A", 0L, category = 3)
+        }
         var batch = emptyList<io.weave.client.apps.InstalledApp>()
         compose.setContent {
             WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
-                AppPickerDialog(apps, {}, {}, onBatch = { batch = it })
+                AppPickerDialog(catalog, {}, {}, onBatch = { batch = it })
             }
         }
         compose.onNodeWithTag("app-batch").assertDoesNotExist()
