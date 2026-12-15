@@ -232,6 +232,7 @@ quality_cases=(
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
+  io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable

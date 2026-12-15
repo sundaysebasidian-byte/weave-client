@@ -87,6 +87,7 @@ class WeaveVpnService : VpnService() {
                         engine.state.value == ConnectionState.ERROR)
                 ) scheduleOutboundRecovery()
             },
+            onProfileChanged = ::reconsiderProfile,
             onPathChanged = { network ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) checkBackgroundPath(network, changed = true)
             },
@@ -99,15 +100,11 @@ class WeaveVpnService : VpnService() {
 
     private fun resolveProfile(profiles: NetworkProfiles, network: Network?): ActiveNetworkProfile {
         val caps = network?.let(connectivityManager::getNetworkCapabilities)
-        val link = when {
-            caps == null -> LinkClass.OTHER
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> LinkClass.CELLULAR
-            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> LinkClass.OTHER
-            observedTrustedLinks.any { it.networkHandle == network.networkHandle && it.id == sceneWifi } -> LinkClass.TRUSTED
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> LinkClass.METERED
-            else -> LinkClass.WIFI
-        }
-        return profiles.resolve(link, System.currentTimeMillis(), ZonedDateTime.now().hour)
+        val link = caps?.profileLink() ?: LinkClass.OTHER
+        val trusted = network != null && (link == LinkClass.WIFI || link == LinkClass.METERED) &&
+            observedTrustedLinks.any { it.networkHandle == network.networkHandle && it.id == sceneWifi }
+        val resolvedLink = if (trusted) LinkClass.TRUSTED else link
+        return profiles.resolve(resolvedLink, System.currentTimeMillis(), ZonedDateTime.now().hour)
     }
 
     @Synchronized private fun reconsiderProfile() {

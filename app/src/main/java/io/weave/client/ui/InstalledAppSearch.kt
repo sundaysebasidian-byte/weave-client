@@ -25,15 +25,24 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
     // Publish a completed selective prefix only. Never retain another near-full catalog.
     @Volatile private var prefix: Pair<String, List<InstalledApp>>? = null
 
-    fun matching(term: String, checkActive: () -> Unit): List<InstalledApp> {
-        if (apps.size <= 512 || term.isEmpty()) return matchingInstalledApps(apps, term, checkActive)
-        val prior = prefix
-        val result = if (prior != null && term.startsWith(prior.first, ignoreCase = true)) {
-            if (prior.first.length == term.length) prior.second else matchingInstalledApps(prior.second, term, checkActive)
-        } else fullSearch(term, checkActive)
-        checkActive()
-        if (result.size <= apps.size / 4 && !term.last().isHighSurrogate()) prefix = term to result
-        return result
+    fun query(term: String): Query = Query(term)
+
+    inner class Query(private val term: String) {
+        private val large = apps.size > 512 && term.isNotEmpty()
+        // Capture the completed subset once, so the UI's timing and the worker agree about cost.
+        private val narrowed = if (large) prefix?.takeIf { term.startsWith(it.first, ignoreCase = true) } else null
+        val debounceMillis: Long = if ((narrowed?.second?.size ?: apps.size) <= 512) 0 else 90
+
+        fun run(checkActive: () -> Unit): List<InstalledApp> {
+            if (!large) return matchingInstalledApps(apps, term, checkActive)
+            val result = if (narrowed != null) {
+                if (narrowed.first.length == term.length) narrowed.second
+                else matchingInstalledApps(narrowed.second, term, checkActive)
+            } else fullSearch(term, checkActive)
+            checkActive()
+            if (result.size <= apps.size / 4 && !term.last().isHighSurrogate()) prefix = term to result
+            return result
+        }
     }
 
     private fun fullSearch(term: String, checkActive: () -> Unit): List<InstalledApp> {

@@ -124,10 +124,10 @@ internal fun AppPickerDialog(
         else -> {
             // Search a large installed-app catalog away from the keyboard's UI thread.
             val scope = remember(candidates, term) { Any() }
-            val search = remember(scope) {
-                { checkActive: () -> Unit -> catalogSearch.matching(term, checkActive) }
-            }
-            rememberNodeProjection(apps.size, scope, search, debounceMillis = 90)
+            val queryPlan = remember(scope) { catalogSearch.query(term) }
+            val search = remember(queryPlan) { queryPlan::run }
+            // The selected category may be small even when the full app catalog is large.
+            rememberNodeProjection(candidates.size, scope, search, debounceMillis = queryPlan.debounceMillis)
         }
     }
 

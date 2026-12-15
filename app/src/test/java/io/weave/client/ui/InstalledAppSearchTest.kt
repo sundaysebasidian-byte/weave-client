@@ -7,6 +7,24 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class InstalledAppSearchTest {
+    private fun InstalledAppSearch.matching(term: String, check: () -> Unit) = query(term).run(check)
+
+    @Test fun onlyBroadSearchesWaitAndAQueryKeepsItsOriginalScope() {
+        val apps = List(2_048) { i -> InstalledApp("fixture.app.$i", "Editor $i", "E", 0) }
+        val full = InstalledAppSearch(apps)
+        assertEquals(90L, full.query("fixture").debounceMillis)
+        full.query("Editor 180").run {}
+        val refine = full.query("eDITor 1801")
+        assertEquals(0L, refine.debounceMillis)
+        assertEquals(90L, full.query("Editor 18").debounceMillis)
+        full.query("Editor 445").run {} // Replace the shared prefix before the planned refinement runs.
+        assertEquals(listOf(apps[1801]), refine.run {})
+        val category = InstalledAppSearch(listOf(apps[18], apps[180]))
+        val scoped = category.query("app.18")
+        assertEquals(0L, scoped.debounceMillis)
+        assertEquals(listOf(apps[18], apps[180]), scoped.run {})
+    }
+
     @Test fun matchesLabelAndPackageWithoutReorderingLargeCatalog() {
         val apps = List(2048) { InstalledApp("fixture.app$it", "Fixture $it", "F", 0) }.toMutableList()
         apps[1023] = InstalledApp("fixture.target", "Anything", "A", 0)
