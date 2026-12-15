@@ -5,17 +5,22 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.weave.client.MainActivity
+import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.RoutingMode
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -65,6 +70,139 @@ class BootVpnReconnectDeviceTest {
         settings.setIpv6Mode(Ipv6Mode.DUAL_STACK)
         ActivityScenario.launch(MainActivity::class.java).use { connected(it) }
         assertTrue(settings.canResumeAfterBoot())
+    }
+
+    @Test(timeout = 170_000)
+    fun removingUiTaskKeepsTheVpnRunning() = runBlocking<Unit> {
+        val settings = disposableSettings("weaveTaskRemoval")
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        fun route() = cm.activeNetwork?.takeIf {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        check(route() == null) { "Start disconnected on a disposable emulator" }
+        val oldMode = settings.routingMode()
+        settings.setRoutingMode(RoutingMode.DIRECT)
+        var started = false
+        var attached = false
+        try {
+            // Launch without waiting for an idle queue (the home screen has an animation).
+            onMainBounded {
+                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            withTimeout(15_000) {
+                while (!onMainBounded { resumedWeaveActivity() }) delay(100)
+            }
+            onMainBounded {
+                CoreClient.attach(context)
+                attached = true
+            }
+            check(CoreClient.awaitConnected(5_000))
+            val previous = VpnRuntimeState.snapshot.value
+            check(previous.state == ConnectionState.DISCONNECTED)
+            onMainBounded {
+                WeaveVpnService.start(context)
+                started = true
+            }
+            val state = awaitNewConnection(previous.revision, 40_000)
+            assertEquals(state.message, ConnectionState.CONNECTED, state.state)
+            check(state.systemAlwaysOn == false && !state.systemManagedSession)
+            val before = checkNotNull(route())
+            onMainBounded {
+                // Do not keep a test binding to :vpn while the task is gone.
+                CoreClient.detach()
+                attached = false
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single().finishAndRemoveTask()
+            }
+            withTimeout(10_000) {
+                while (CoreClient.connectionReady.value || onMainBounded { resumedWeaveActivity() }) delay(50)
+            }
+            repeat(12) {
+                delay(250)
+                assertEquals("a healthy TUN must not be torn down on swipe", before, route())
+            }
+            val api = CoreApi(context)
+            assertTrue("controller unavailable without UI", api.controllerReady())
+            InstrumentationRegistry.getArguments().getString("weaveBackgroundFixturePort")?.let {
+                verifyBackgroundHandover(cm, api, it.toInt())
+            }
+        } finally {
+            try {
+                if (attached) onMainBounded { CoreClient.detach() }
+                if (started) {
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) { while (route() != null) delay(100) }
+                    delay(2_500)
+                    assertTrue("task removal undid a manual disconnect", route() == null)
+                }
+            } finally {
+                settings.setRoutingMode(oldMode)
+            }
+        }
+    }
+
+    /**
+     * Opt-in ranchu only. Host loopback sends "weave-fixture\n" on accept and waits for EOF.
+     * Each leg must create a new flow in the local core, not merely reach the host outside VPN.
+     */
+    @Suppress("DEPRECATION")
+    private suspend fun verifyBackgroundHandover(cm: ConnectivityManager, api: CoreApi, port: Int) {
+        check(port in 1024..65535)
+        fun physical(transport: Int) = cm.allNetworks.any { network ->
+            cm.getNetworkCapabilities(network)?.let {
+                it.hasTransport(transport) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } == true
+        }
+        suspend fun wifi(enable: Boolean) = withContext(Dispatchers.IO) {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val command = if (enable) "svc wifi enable" else "svc wifi disable"
+            ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
+        }
+        val seen = mutableSetOf<String>()
+        suspend fun exchange(transport: Int) {
+            withTimeout(30_000) {
+                while (!physical(transport) ||
+                    (transport == NetworkCapabilities.TRANSPORT_CELLULAR && physical(NetworkCapabilities.TRANSPORT_WIFI)) ||
+                    cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true
+                ) delay(100)
+            }
+            delay(2_500)
+            assertFalse("UI must remain detached", CoreClient.connectionReady.value)
+            withContext(Dispatchers.IO) {
+                Socket(Proxy.NO_PROXY).use { socket ->
+                    socket.soTimeout = 5_000
+                    socket.connect(InetSocketAddress("10.0.2.2", port), 5_000)
+                    socket.getOutputStream().write(1)
+                    assertEquals("weave-fixture", socket.getInputStream().bufferedReader().readLine())
+                    withTimeout(4_000) {
+                        while (true) {
+                            val flow = api.connections().connections.firstOrNull {
+                                it.destination == "10.0.2.2:$port" && it.network.equals("tcp", ignoreCase = true) &&
+                                    it.id !in seen && it.downloadBytes > 0L
+                            }
+                            if (flow != null) {
+                                seen += flow.id
+                                break
+                            }
+                            delay(100)
+                        }
+                    }
+                }
+            }
+            Log.i("WeaveAcceptance", "BACKGROUND_HANDOVER transport=$transport fresh-core-flow")
+        }
+        check(physical(NetworkCapabilities.TRANSPORT_WIFI)) { "Start the disposable guest on Wi-Fi" }
+        exchange(NetworkCapabilities.TRANSPORT_WIFI)
+        try {
+            wifi(false)
+            exchange(NetworkCapabilities.TRANSPORT_CELLULAR)
+        } finally {
+            wifi(true)
+        }
+        exchange(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     @Test(timeout = 115_000)

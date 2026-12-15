@@ -96,6 +96,15 @@ object VpnRuntimeState {
         mutableSnapshot.value = current.copy(revision = current.revision + 1, pathStatus = status)
     }
 
+    @Synchronized internal fun pathRestored(revision: Long) {
+        val current = mutableSnapshot.value
+        if (current.revision != revision || current.state != ConnectionState.CONNECTED ||
+            current.pathStatus != NetworkPathStatus.RECOVERING) return
+        mutableSnapshot.value = current.copy(
+            revision = revision + 1, pathStatus = NetworkPathStatus.TUN_READY, message = null,
+        )
+    }
+
     @Synchronized fun acceptsEvidence(revision: Long): Boolean = mutableSnapshot.value.isCurrentTun(revision)
 
     fun confirmReachable(revision: Long) {

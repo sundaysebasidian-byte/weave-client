@@ -1,5 +1,6 @@
 package io.weave.client.core.vpn
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -10,6 +11,31 @@ internal class AutomaticVpnStart {
     private val changes = MutableStateFlow(0L)
 
     fun changed() { changes.update { it + 1 } }
+
+    // A recreated sticky service can establish a TUN before Android publishes its route.
+    // A radio gap belongs to await() above the retry loop, not to the broken-profile counter.
+    suspend fun <T : Any> startOnStableRoute(
+        automatic: Boolean,
+        current: () -> Boolean,
+        hasNetwork: () -> Boolean,
+        stopPartial: suspend () -> Unit,
+        launch: suspend () -> T,
+    ): T? {
+        val delays = NetworkRecoveryPolicy.retryDelays()
+        var retry = 0
+        while (current() && hasNetwork()) {
+            try {
+                return launch()
+            } catch (failure: RuntimeFailureException) {
+                if (failure.failure == RuntimeFailure.UNDERLYING_NETWORK) return null
+                if (!automatic || failure.failure != RuntimeFailure.VPN_ROUTE_NOT_READY ||
+                    retry == delays.size) throw failure
+                stopPartial()
+                delay(delays[retry++])
+            }
+        }
+        return null
+    }
 
     suspend fun <T : Any> await(
         current: () -> Boolean,

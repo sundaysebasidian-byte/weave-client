@@ -120,6 +120,7 @@
              drop the VPN. Both services below must stay in the same process. -->
         <service
             android:name=".core.vpn.WeaveVpnService"
+            android:stopWithTask="false"
             android:process=":vpn"
             android:exported="false"
             android:foregroundServiceType="specialUse"

@@ -88,6 +88,42 @@ class AutomaticVpnStartTest {
         assertEquals("connected", withTimeout(2000) { start.await() })
     }
 
+    @Test fun stickyRestartRetriesLateSystemRouteWithoutReopeningTheActivity() = runBlocking {
+        var attempts = 0
+        var stopped = 0
+        val gate = AutomaticVpnStart()
+        val result = gate.startOnStableRoute(true, { true }, { true }, { stopped++ }) {
+            if (++attempts == 1) fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
+            "connected"
+        }
+        assertEquals("connected", result)
+        assertEquals(2, attempts)
+        assertEquals(1, stopped)
+    }
+
+    @Test fun revokeDuringStickyBackoffDisarmsRetry() = runBlocking {
+        var authorized = true
+        var attempts = 0
+        val result = AutomaticVpnStart().startOnStableRoute<String>(true, { authorized }, { true },
+            { authorized = false }) {
+            attempts++
+            fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
+        }
+        assertNull(result)
+        assertEquals(1, attempts)
+    }
+
+    @Test fun invalidProfileAndManualRouteFailuresAreNotRetried() = runBlocking {
+        for ((automatic, failure) in listOf(true to RuntimeFailure.NODE_CONFIGURATION,
+            false to RuntimeFailure.VPN_ROUTE_NOT_READY)) {
+            val error = runCatching {
+                AutomaticVpnStart().startOnStableRoute<String>(automatic, { true }, { true },
+                    { error("unexpected retry") }) { fail(failure) }
+            }.exceptionOrNull()
+            assertEquals(failure, (error as RuntimeFailureException).failure)
+        }
+    }
+
     @Test fun invalidConfigurationIsNotRetried() = runBlocking {
         val gate = AutomaticVpnStart()
         var attempts = 0

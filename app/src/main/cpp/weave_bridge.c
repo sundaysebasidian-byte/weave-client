@@ -25,6 +25,7 @@ extern int startTun(
 );
 extern void stopTun(void);
 extern void notifyInstalledAppsChanged(c_string uids);
+extern void notifyDnsChanged(c_string dns_list);
 extern void queryNow(uint64_t *upload, uint64_t *download);
 extern void queryTotal(uint64_t *upload, uint64_t *download);
 extern char *queryGroup(c_string name, c_string sort_mode);
@@ -550,6 +551,18 @@ Java_io_weave_client_core_bridge_NativeBridge_nativeStopTun(
     (void) env;
     (void) instance;
     stopTun();
+}
+
+JNIEXPORT void JNICALL
+Java_io_weave_client_core_bridge_NativeBridge_nativeResetDnsTransports(
+    JNIEnv *env,
+    jobject instance
+) {
+    (void) env;
+    (void) instance;
+    // CMFA's network-change hook resets pooled DoH/DoT/DoQ transports as well as the
+    // cache. Weave supplies its own resolvers in the profile; never import carrier DNS.
+    notifyDnsChanged("");
 }
 
 JNIEXPORT void JNICALL

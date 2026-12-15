@@ -34,6 +34,22 @@ class VpnRuntimeStateTest {
         assertEquals(NetworkPathStatus.VERIFIED, VpnRuntimeState.snapshot.value.pathStatus)
     }
 
+    @Test fun `background restoration is revision bound and never claims internet verification`() {
+        VpnRuntimeState.update(ConnectionState.CONNECTED, "offline")
+        VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        val old = VpnRuntimeState.snapshot.value.revision
+        VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        VpnRuntimeState.pathRestored(old)
+        assertEquals(NetworkPathStatus.RECOVERING, VpnRuntimeState.snapshot.value.pathStatus)
+        val revision = VpnRuntimeState.snapshot.value.revision
+        VpnRuntimeState.pathRestored(revision)
+        assertEquals(NetworkPathStatus.TUN_READY, VpnRuntimeState.snapshot.value.pathStatus)
+        assertNull(VpnRuntimeState.snapshot.value.message)
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        VpnRuntimeState.pathRestored(revision)
+        assertEquals(NetworkPathStatus.INACTIVE, VpnRuntimeState.snapshot.value.pathStatus)
+    }
+
     @Test fun `old probes cannot verify a new network or reconnect`() {
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         VpnRuntimeState.update(ConnectionState.CONNECTED)
