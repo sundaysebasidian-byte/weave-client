@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.4) | 2026-12-16 | 节点与应用搜索提速，订阅详情编辑和导入更稳定，同一 Wi-Fi 计费状态变化后重新匹配网络场景。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-4-notes) |
 | [v0.5.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.3) | 2026-12-15 | 连接守护整合系统状态、厂商后台设置与中断原因。符合条件的覆盖升级会尝试重连，熄屏和内存压力下减少非必要工作。 |
 | [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.2) | 2026-12-15 | 修复部分后台切换 Wi-Fi 与移动数据后无法自动恢复的问题，并改善从最近任务划掉界面后的连接保留。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-2-notes) |
 | [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.1) | 2026-12-15 | 冷启动过渡、深色开屏白闪修复、节点名称辨识及首页标签生成优化。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-1-notes) |
