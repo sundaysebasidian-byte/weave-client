@@ -155,10 +155,8 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         }
         try {
             NativeBridge.initialize(appContext).getOrThrow()
-            profileFile.withProfile(config) { directory ->
-                withTimeout(CONFIG_OPERATION_TIMEOUT_MS) {
-                    NativeBridge.validateConfiguration(directory).getOrThrow()
-                }
+            profileFile.withTimedProfile(config, CONFIG_OPERATION_TIMEOUT_MS) { directory ->
+                NativeBridge.validateConfiguration(directory).getOrThrow()
             }
             validatedConfig = config
             Result.success(Unit)
@@ -200,10 +198,8 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             try {
                 // Other adapter instances share this directory. Check the actual file under the
                 // lifecycle lock, not only the caller's copy of the configuration.
-                profileFile.withProfile(config) { directory ->
-                    withTimeout(CONFIG_OPERATION_TIMEOUT_MS) {
-                        NativeBridge.loadConfiguration(directory).getOrThrow()
-                    }
+                profileFile.withTimedProfile(config, CONFIG_OPERATION_TIMEOUT_MS) { directory ->
+                    NativeBridge.loadConfiguration(directory).getOrThrow()
                 }
                 // Inline providers are validated and loaded synchronously by the pinned core.
                 // Never present COMPATIBLE (a synthetic DIRECT fallback) as a connected proxy.
@@ -528,6 +524,11 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             latest = querySubscriptionHealthUnlocked(subscriptionId, observedOnly = true)
         }
         return latest
+    }
+
+    /** Retire DNS transports tied to the old radio without dropping unrelated TCP flows. */
+    internal suspend fun resetDnsAfterHandover(current: () -> Boolean) = lifecycleMutex.withLock {
+        if (state.value == ConnectionState.CONNECTED && current()) NativeBridge.resetDnsTransports()
     }
 
     override suspend fun stop() = stopNative(preserveValidation = false)

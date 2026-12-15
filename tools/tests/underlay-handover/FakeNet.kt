@@ -17,6 +17,7 @@ class NetworkCapabilities(private val transport: Int, private val caps: Set<Int>
         const val TRANSPORT_CELLULAR = 0
         const val TRANSPORT_WIFI = 1
         const val TRANSPORT_ETHERNET = 3
+        const val TRANSPORT_VPN = 4
     }
 }
 
@@ -32,6 +33,13 @@ class LinkProperties(val interfaceName: String, val mtu: Int = 1500,
 
 class ConnectivityManager {
     lateinit var callbacks: NetworkCallback
+    var defaultCallback: NetworkCallback? = null
+    var allowDefaultCallback = true
+    fun registerDefaultNetworkCallback(callback: NetworkCallback) {
+        if (!allowDefaultCallback) throw SecurityException("not available")
+        check(defaultCallback == null)
+        defaultCallback = callback
+    }
     val snapshots = mutableMapOf<Network, NetworkCapabilities>()
     var activeNetwork: Network? = null
     val allNetworks get() = snapshots.keys.toTypedArray()
@@ -44,7 +52,9 @@ class ConnectivityManager {
     fun registerNetworkCallback(@Suppress("UNUSED_PARAMETER") request: NetworkRequest, callback: NetworkCallback) {
         callbacks = callback
     }
-    fun unregisterNetworkCallback(callback: NetworkCallback) { check(callbacks === callback) }
+    fun unregisterNetworkCallback(callback: NetworkCallback) {
+        if (callback === defaultCallback) defaultCallback = null else check(callbacks === callback)
+    }
 
     open class NetworkCallback {
         open fun onAvailable(network: Network) {}

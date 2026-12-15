@@ -140,6 +140,10 @@ object NativeBridge {
         if (initialized) nativeStopTun()
     }
 
+    internal fun resetDnsTransports() {
+        if (initialized) nativeResetDnsTransports()
+    }
+
     fun notifyInstalledAppsChanged(apps: String) {
         if (initialized) nativeNotifyInstalledAppsChanged(apps)
     }
@@ -319,6 +323,7 @@ object NativeBridge {
         callback: NativeTunCallback,
     ): Int
     private external fun nativeStopTun()
+    private external fun nativeResetDnsTransports()
     private external fun nativeNotifyInstalledAppsChanged(apps: String)
     private external fun nativeQueryTraffic(total: Boolean): LongArray
     private external fun nativeQueryGroup(name: String): String?

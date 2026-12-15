@@ -128,6 +128,11 @@ class CoreApi(private val context: Context) {
         LanShareTopology.read(JSONObject(request("GET", "/connections/share", MAX_RESPONSE_BYTES)))
     }
 
+    /** Local socket only; a version response proves controller liveness, not internet access. */
+    internal suspend fun controllerReady(): Boolean = withContext(Dispatchers.IO) {
+        controllerAction("GET", "/version")
+    }
+
     internal suspend fun flushDnsCache(): Boolean = withContext(Dispatchers.IO) {
         controllerAction("POST", "/cache/dns/flush")
     }

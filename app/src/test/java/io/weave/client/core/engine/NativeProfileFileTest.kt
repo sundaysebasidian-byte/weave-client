@@ -2,8 +2,15 @@ package io.weave.client.core.engine
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +58,41 @@ class NativeProfileFileTest {
             profiles.withProfile("private") { throw CancellationException("timeout") }
         }.exceptionOrNull() is CancellationException)
         assertEquals(listOf(sibling), cache.listFiles().orEmpty().toList())
+    }
+
+    @Test fun `local native timeout is a failure and the active worker can retry`() = runBlocking {
+        var attempts = 0
+        val result = runCatching {
+            profiles.withTimedProfile("private", 40) {
+                attempts++
+                awaitCancellation()
+            }
+        }
+        assertTrue(result.exceptionOrNull() is TimeoutException)
+        assertTrue(isActive)
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+        profiles.withTimedProfile("retry", 5_000) { attempts++ }
+        assertEquals(2, attempts)
+    }
+
+    @Test fun `outer deadline and service stop still cancel timed profile operations`() = runBlocking {
+        val result = withTimeoutOrNull(40) {
+            profiles.withTimedProfile("deadline", 5_000) { awaitCancellation() }
+            true
+        }
+        assertEquals(null, result)
+        var cancelled = false
+        val worker = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                profiles.withTimedProfile("service", 5_000) { awaitCancellation() }
+            } catch (stop: CancellationException) {
+                cancelled = true
+                throw stop
+            }
+        }
+        worker.cancelAndJoin()
+        assertTrue(cancelled)
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
     }
 
     @Test fun `startup cleanup removes old active and rollback files`() {

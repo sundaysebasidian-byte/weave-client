@@ -38,6 +38,35 @@ internal class UnderlyingNetworkMonitor(
     private val lostDuringStartup = mutableSetOf<Network>()
     private var listener: ConnectivityManager.NetworkCallback? = null
 
+    private var routeObserver: ConnectivityManager.NetworkCallback? = null
+
+    // The INTERNET + NOT_VPN callback cannot tell us that Android dropped the app's VPN
+    // default while its physical uplink stayed usable. Observe that edge independently;
+    // never add the VPN to the underlay list or do synchronous OS queries in callbacks.
+    private fun observeVpnRoute() = object : ConnectivityManager.NetworkCallback() {
+        private var tunnel: Network? = null
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+            synchronized(this@UnderlyingNetworkMonitor) {
+                if (routeObserver !== this) return@synchronized
+                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    tunnel = network
+                } else {
+                    lostTunnel()
+                }
+            }
+
+        override fun onLost(network: Network) = synchronized(this@UnderlyingNetworkMonitor) {
+            if (routeObserver === this && network == tunnel) lostTunnel()
+        }
+
+        private fun lostTunnel() {
+            if (tunnel == null) return
+            tunnel = null
+            lastPublished.firstOrNull()?.let(onPathChanged)
+        }
+    }
+
     private fun createCallback() = object : ConnectivityManager.NetworkCallback() {
         private inline fun event(action: () -> Unit) = synchronized(this@UnderlyingNetworkMonitor) {
             if (listener === this) action()
@@ -117,6 +146,16 @@ internal class UnderlyingNetworkMonitor(
             listener = null
             throw error
         }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val observer = observeVpnRoute()
+            routeObserver = observer
+            try {
+                connectivityManager.registerDefaultNetworkCallback(observer)
+            } catch (_: RuntimeException) {
+                // An OEM may deny a second callback. Physical handovers still run the same check.
+                routeObserver = null
+            }
+        }
         // Callbacks deliver their initial state asynchronously. Seed it synchronously so the
         // first proxy socket cannot race ahead of validated-network discovery.
         initialNetworks().forEach { network ->
@@ -137,6 +176,9 @@ internal class UnderlyingNetworkMonitor(
         registered = false
         val retired = listener
         listener = null
+        val retiredObserver = routeObserver
+        routeObserver = null
+        retiredObserver?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
         retired?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
         tracker.clear()
         paths.clear()

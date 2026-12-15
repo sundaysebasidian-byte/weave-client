@@ -1,5 +1,7 @@
 package io.weave.client.core.vpn
 
+import io.weave.client.core.vpn.NetworkRecoveryPolicy.PathCheck
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +27,79 @@ class NetworkRecoveryPolicyTest {
             NetworkRecoveryPolicy.runtimeForRetry(previouslyInstalled, true) { error("profile temporarily unavailable") }
         }.isFailure)
         assertEquals("normal-vpn", NetworkRecoveryPolicy.runtimeForRetry("normal-vpn", false) { error("no grant reads") })
+    }
+
+    @Test fun healthyTunnelIsNotRebuiltAndOneTransientRouteMissIsTolerated() = runBlocking {
+        val waits = mutableListOf<Long>()
+        val first = NetworkRecoveryPolicy.checkPath({ true }, { true }, { waits += it })
+        assertEquals(PathCheck.READY, first)
+        assertEquals(listOf(500L), waits)
+        waits.clear()
+        var checks = 0
+        val second = NetworkRecoveryPolicy.checkPath({ true }, { ++checks == 2 }, { waits += it })
+        assertEquals(PathCheck.READY, second)
+        assertEquals(listOf(500L, 1_500L), waits)
+    }
+
+    @Test fun persistentMissingSystemRouteRequestsOneRecovery() = runBlocking {
+        var checks = 0
+        val result = NetworkRecoveryPolicy.checkPath({ true }, { checks++; false }, {})
+        assertEquals(PathCheck.RECONNECT, result)
+        assertEquals(2, checks)
+    }
+
+    @Test fun controllerTimeoutIsNotAReasonToDropAHealthyTunnel() = runBlocking {
+        // The production decision deliberately takes no controller or diagnostics dependency.
+        val result = NetworkRecoveryPolicy.checkPath({ true }, { true }, {})
+        assertEquals(PathCheck.READY, result)
+        assertEquals(PathCheck.READY, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { true })
+        assertEquals(PathCheck.UNKNOWN, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { null })
+        assertEquals(PathCheck.UNKNOWN, NetworkRecoveryPolicy.checkPath({ true }, { null }, {}))
+    }
+
+    @Test fun aRouteThatReturnedDuringQueueBackoffOrValidationCancelsReplacement() = runBlocking {
+        var route = false
+        assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.checkPath({ true }, { route }, {}))
+        assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { route })
+        route = true
+        assertEquals(PathCheck.READY, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { route })
+        var current = true
+        assertEquals(PathCheck.STALE, NetworkRecoveryPolicy.beforeReplacement({ current }, false) {
+            current = false
+            false
+        })
+        assertEquals(PathCheck.STALE, NetworkRecoveryPolicy.beforeReplacement({ false }, true) { false })
+        // Native socket protection failure is different from losing the local status endpoint.
+        assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.beforeReplacement({ true }, true) { true })
+    }
+
+    @Test fun failedStartupKeepsTheReplacementDescriptorUntilTheNextHandoverOrStop() = runBlocking {
+        val events = mutableListOf<String>()
+        val handover = NetworkRecoveryPolicy.Handover<java.io.Closeable>()
+        val first = java.io.Closeable { events += "close1" }
+        val second = java.io.Closeable { events += "close2" }
+        val start = runCatching {
+            handover.takeOver(first, { events += "stop old core" }) { error("startup failed") }
+        }
+        assertTrue(start.isFailure)
+        assertEquals(listOf("stop old core"), events)
+        events += "replacement established"
+        handover.takeOver(second, { events += "retire failed core" }) { events += "core receives fd" }
+        assertEquals(listOf("stop old core", "replacement established", "close1",
+            "retire failed core", "core receives fd"), events)
+        handover.close()
+        handover.close()
+        assertEquals(listOf("close1", "close2"), events.filter { it.startsWith("close") })
+    }
+
+    @Test fun supersededChecksCannotRebuildOrClaimSuccess() = runBlocking {
+        for (ready in listOf(false, true)) {
+            var current = true
+            val during = NetworkRecoveryPolicy.checkPath({ current }, { current = false; ready }, {})
+            assertEquals(PathCheck.STALE, during)
+            val before = NetworkRecoveryPolicy.checkPath({ false }, { error("stale request") }, {})
+            assertEquals(PathCheck.STALE, before)
+        }
     }
 
     @Test

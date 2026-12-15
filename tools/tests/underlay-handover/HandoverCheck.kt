@@ -153,5 +153,54 @@ fun main() {
         retired.onLost(wifi); latest(wifi)
         retired.onCapabilitiesChanged(cell, caps(cell)); latest(wifi)
     }
+    test("both handover directions, radio gap and bursty callbacks work without a foreground activity") {
+        capabilities(wifi)
+        repeat(3) { capabilities(cell) }
+        lost(wifi)
+        capabilities(wifi)
+        lost(cell)
+        lost(wifi)
+        capabilities(cell)
+        capabilities(wifi)
+        check(updates == listOf(wifi, cell, wifi, null, cell, wifi)) { "missed transition: $updates" }
+    }
+    test("VPN disappearing behind a stable cellular path signals a single background check") {
+        capabilities(wifi); capabilities(cell); lost(wifi)
+        val default = checkNotNull(cm.defaultCallback) { "no observer for a lost VPN route" }
+        val tunnel = Network(42)
+        default.onCapabilitiesChanged(tunnel, C(C.TRANSPORT_VPN, emptySet()))
+        default.onLost(tunnel)
+        default.onCapabilitiesChanged(cell, caps(cell))
+        default.onLost(tunnel)
+        check(pathChanges == listOf(cell)) { "recovery hints: $pathChanges" }
+        latest(cell)
+    }
+    test("default switched directly to physical; delayed old VPN loss cannot invalidate its replacement") {
+        capabilities(wifi)
+        val default = checkNotNull(cm.defaultCallback) { "no default network observer" }
+        val tunnel = Network(42); val newer = Network(43)
+        default.onCapabilitiesChanged(tunnel, C(C.TRANSPORT_VPN, emptySet()))
+        default.onCapabilitiesChanged(newer, C(C.TRANSPORT_VPN, emptySet()))
+        default.onLost(tunnel)
+        check(pathChanges.isEmpty())
+        default.onCapabilitiesChanged(wifi, caps(wifi))
+        default.onLost(newer)
+        check(pathChanges == listOf(wifi))
+    }
+    test("stopping unregisters both callbacks and rejects retired VPN events") {
+        capabilities(wifi)
+        val old = checkNotNull(cm.defaultCallback)
+        old.onCapabilitiesChanged(Network(42), C(C.TRANSPORT_VPN, emptySet()))
+        monitor.stop()
+        check(cm.defaultCallback == null)
+        monitor.start()
+        old.onLost(Network(42))
+        check(pathChanges.isEmpty())
+        monitor.stop()
+        cm.allowDefaultCallback = false
+        monitor.start(); latest(wifi)
+        lost(wifi); capabilities(cell); latest(cell)
+        monitor.stop()
+    }
     check(failures.isEmpty()) { "Failing cases: $failures" }
 }
