@@ -64,6 +64,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # Build the namespace-isolated picker pair on CI, never on the signing host.
+      - name: Build namespace-isolated ARM64 backup picker APKs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          [[ $("$aapt" dump packagename "$debug") == io.weave.client.next.acceptance ]]
+          [[ $("$aapt" dump packagename "$test") == io.weave.client.next.acceptance.test ]]
+      - name: Preserve namespace-isolated ARM64 backup picker APKs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Android-ARM64-backup-picker
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+
   storage-on-disposable-emulator:
     # Daily UX uses the release runner/image after an empty API 35 guest hit a SystemUI ANR.
     # Non-daily UX comparisons retain API 35; both UX paths keep the paired startup check.
