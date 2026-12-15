@@ -56,7 +56,7 @@ const groups=[
 [["DNS & connection","DNS 与连接"],[
 ["stack","DNS","DNS","dns",{end:tr(...choices.dns[s.dns])}],["globe","IPv4 / IPv6","IPv4 / IPv6","ip",{end:tr(...choices.ip[s.ip])}],["meter","Automatic node strategy","自动选节点策略","strategy",{sub:tr(...choices.strategy[s.strategy])}],["shield","Always-on VPN","始终开启 VPN","always",{}]]],
 [["Tools","工具"],[
-["globe","Network & privacy checks","网络与隐私检测","diagnostics",{}],["history","Recovery center","恢复中心","recovery",{}],["log","About","关于","about",{end:"0.4.9"}]]]
+["globe","Network & privacy checks","网络与隐私检测","diagnostics",{}],["history","Recovery center","恢复中心","recovery",{}],["log","About","关于","about",{end:"v0.4.9"}]]]
 ];
 let html=groups.map(([g,es])=>{es=filter(es);return es.length?'<h2 class="label">'+tr(...g)+'</h2><div class="panel">'+es.map(([ic,en,zh,act,opt,extra])=>row(ic,tr(en,zh),act,opt)+(extra??"")).join("")+'</div>':""}).join("");
 D.getElementById("settings-groups").innerHTML=html||'<p class="label">'+tr("No matching settings","没有匹配的设置")+'</p>'
@@ -129,7 +129,7 @@ let words=simple[s.detail], on=s.connection==="on", title=tr(...words), body="";
 if(s.detail==="connections")body=ev(tr("Demo connection","示例连接"),on?exitText():tr("Not connected","尚未连接"));
 if(s.detail==="logs")body=s.events.length?s.events.map(e=>'<p class="record">'+esc(tr(...e))+'</p>').join(""):'<p class="sub">'+tr("No log entries","暂无日志")+'</p>';
 if(s.detail==="recovery")body=ev(tr("Connection state","连接状态"),on?tr("Connected","已连接"):tr("Disconnected","未连接"))+primary(tr("Network & privacy checks","网络与隐私检测"),"diagnostics");
-if(s.detail==="about")body='<div class="panel pad"><strong>Weave Next</strong><p class="sub">0.4.9 · Android demo</p></div>';
+if(s.detail==="about")body='<div class="panel pad"><strong>Weave Next</strong><p class="sub">v0.4.9 · Android demo</p></div>';
 return detailHead(title)+'<div class="detailbody">'+body+'</div>'
 }
 function render(change=false){
