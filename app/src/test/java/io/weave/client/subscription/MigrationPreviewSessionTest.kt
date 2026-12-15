@@ -133,7 +133,7 @@ class MigrationPreviewSessionTest {
         val node = ClashYamlCodec.nodes(ClashYamlCodec.read(prepared(body).first)).single()
         assertEquals("trojan", node["type"])
         assertEquals("synthetic-secret", node["password"])
-        assertEquals("example.test", node["servername"])
+        assertEquals("example.test", node["sni"])
     }
 
     @Test fun `v2ray multiple servers and users cannot silently discard entries`() = runBlocking<Unit> {

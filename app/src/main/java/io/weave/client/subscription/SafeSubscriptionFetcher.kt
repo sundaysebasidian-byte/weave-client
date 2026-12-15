@@ -147,7 +147,7 @@ class SafeSubscriptionFetcher(
                     val location = response.location
                         ?: throw SubscriptionImportException("订阅重定向缺少目标地址")
                     val redirected = try {
-                        current.resolve(location)
+                        current.resolveSubscriptionReference(location)
                     } catch (_: IllegalArgumentException) {
                         throw SubscriptionImportException("订阅重定向地址无效")
                     }

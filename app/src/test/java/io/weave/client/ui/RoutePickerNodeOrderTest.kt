@@ -147,6 +147,61 @@ class RoutePickerNodeOrderTest {
         }
     }
 
+    @Test fun typedExtensionsReuseOnlyMatchingRowsOfThisRankingIncludingProtocolHits() {
+        val rows = List(10_000) { i ->
+            when (i % 100) {
+                0 -> node("n$i", "Tokyo-$i")
+                1 -> node("p$i", "Beta").copy(protocol = "TOKYO")
+                else -> node("a$i", "Alpha")
+            }
+        }
+        val scope = Any()
+        val picker = RankedPickerNodes(scope, rows)
+        for (term in listOf("Tok", "Toky", "Tokyo", "Tokyo-1", "To", "TOK", "Beta", "不存在", "不存在1", "")) {
+            val query = picker.Search(term)
+            if (term == "Toky") assertEquals(200, query.size)
+            if (term == "To" || term == "TOK" || term == "Beta") assertEquals(rows.size, query.size)
+            val expected = rows.filter { it.name.contains(term, true) || it.protocol.contains(term, true) }
+            assertEquals(expected, query.run {})
+        }
+        picker.Search("Tok").run {}
+        val newOrder = RankedPickerNodes(scope, rows.reversed())
+        assertEquals(rows.size, newOrder.Search("Tokyo").size)
+        assertEquals(picker.Search("Tokyo").run {}.reversed(), newOrder.Search("Tokyo").run {})
+    }
+
+    @Test fun cancellationWideQueriesAndSplitSurrogatesDoNotSeedPrefixReuse() {
+        val rows = List(1024) { node("$it", if (it == 0) "𐐀 Special" else "Common") }
+        val picker = RankedPickerNodes(Any(), rows)
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            picker.Search("Spec").run { if (++checks == 9) throw CancellationException() }
+        }
+        assertEquals(rows.size, picker.Search("Special").size)
+        picker.Search("Com").run {}
+        assertEquals(rows.size, picker.Search("Common").size)
+        picker.Search("𐐀".take(1)).run {}
+        assertEquals(rows.size, picker.Search("𐐀").size)
+        assertEquals(rows.take(1), picker.Search("𐐀").run {})
+    }
+
+    @Test fun unmeasuredStarsPartitionStablyAndStayCancellable() {
+        val rows = List(1025) { node("id-$it", "tie", if (it % 5 == 0) "old/provider" else "p") }
+        for (stars in listOf(setOf("p/id-7", "p/id-1"), setOf("old/provider/id-10"), setOf("absent/x"),
+            rows.map { "${it.subscriptionId}/${it.id}" }.toSet())) {
+            for (only in listOf(false, true)) {
+                assertEquals(previous(rows, stars, only, "") { null },
+                    orderNamedPickerNodes(rows, stars, only, {}, null))
+            }
+        }
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            orderNamedPickerNodes(rows, setOf("p/id-1"), false, {
+                if (++checks == 2) throw CancellationException()
+            }, null)
+        }
+    }
+
     private fun previous(
         nodes: List<ProxyNode>, favorites: Set<String>, favoritesOnly: Boolean, query: String, scoreFor: (String) -> Int?,
     ): List<ProxyNode> = nodes.filter {

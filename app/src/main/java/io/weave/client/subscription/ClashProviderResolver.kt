@@ -72,7 +72,7 @@ internal class ClashProviderResolver(
                 "http" -> {
                     val url = provider["url"] as? String
                         ?: throw SubscriptionImportException("节点集合缺少 HTTPS 地址")
-                    val resolved = runCatching { URI(source).resolve(url).toString() }
+                    val resolved = runCatching { URI(source).resolveSubscriptionReference(url).toString() }
                         .getOrElse { throw SubscriptionImportException("节点集合地址格式无效") }
                     val uri = urlPolicy.validate(resolved)
                     requireImport(uri.toString() != source, "节点集合不能引用订阅自身")

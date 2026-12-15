@@ -13,7 +13,27 @@ import kotlinx.coroutines.withContext
 
 private const val PACKED_RANKING_LIMIT = 16384
 
-internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>)
+internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>) {
+    // Keep at most one small, completed subset for this exact ranking. A new catalog, health
+    // order or favorites order gets its own owner. No global query history or shared row cache.
+    @Volatile private var prefix: Pair<String, List<ProxyNode>>? = null
+
+    inner class Search(private val term: String) {
+        // Exact extension only. Supplementary text keeps the platform's code-point matching.
+        private val reusable = rows.size > 512 && term.isNotEmpty() && term.none(Char::isSurrogate)
+        private val input = if (!reusable) rows else prefix?.takeIf { term.startsWith(it.first) }?.second ?: rows
+        val size: Int get() = input.size
+
+        fun run(checkActive: () -> Unit): List<ProxyNode> {
+            val matches = filterNamedPickerRows(input, term, checkActive)
+            checkActive()
+            if (reusable && matches.size < input.size && matches.size <= minOf(rows.size / 4, 4096)) {
+                prefix = term to matches
+            }
+            return matches
+        }
+    }
+}
 
 @Composable
 internal fun rememberFixedExitDisplayName(
@@ -72,12 +92,12 @@ internal fun rememberFilteredPickerNodes(ranked: RankedPickerNodes?, query: Stri
     val term = query.trim()
     if (term.isEmpty()) return ranked.rows
     val scope = remember(ranked.scope, term) { Any() }
-    val filter = remember(ranked, term) {
-        { checkActive: () -> Unit ->
-            filterNamedPickerRows(ranked.rows, term, checkActive)
-        }
-    }
-    return rememberNodeProjection(ranked.rows.size, scope, filter, debounceMillis = 90)
+    val search = remember(ranked, term) { ranked.Search(term) }
+    val filter = remember(search) { search::run }
+    // Skip the wait for a narrow prefix, not the async scope: a health/priority change can
+    // replace the ranking and its prefix cache without invalidating the visible choices.
+    val delayMs = if (search.size <= 512) 0L else 90L
+    return rememberNodeProjection(ranked.rows.size, scope, filter, debounceMillis = delayMs)
 }
 
 @Composable
@@ -169,13 +189,28 @@ internal fun orderNamedPickerNodes(
 ): List<ProxyNode> {
     if (favorites.isEmpty() && !favoritesOnly && scoreFor == null) return byName
     val favoriteKey = favoritePickerKeys(favorites)
+    if (scoreFor == null) {
+        // Without measurements the name order is final within each tier. A stable partition
+        // avoids sorting the whole catalog for every star toggle, and keeps ties in input order.
+        val starred = ArrayList<ProxyNode>()
+        val ordinary = if (favoritesOnly) null else ArrayList<ProxyNode>(byName.size)
+        byName.forEachIndexed { rank, node ->
+            if (rank % 128 == 0) checkActive()
+            if (favoriteKey(node)) starred.add(node) else ordinary?.add(node)
+        }
+        checkActive()
+        if (ordinary == null || ordinary.isEmpty()) return starred
+        if (starred.isEmpty()) return byName
+        ordinary.addAll(0, starred)
+        return ordinary
+    }
     val keys = LongArray(byName.size)
     var count = 0
     byName.forEachIndexed { rank, node ->
         if (rank % 128 == 0) checkActive()
         val favorite = favoriteKey(node)
         if (!favoritesOnly || favorite) {
-            val score = scoreFor?.invoke(node.name)?.let { it.toLong() - Int.MIN_VALUE }
+            val score = scoreFor(node.name)?.let { it.toLong() - Int.MIN_VALUE }
                 ?: (1L shl 32)
             keys[count++] = (if (favorite) 0L else 1L shl 62) or (score shl 29) or rank.toLong()
         }

@@ -14,6 +14,33 @@ import org.junit.Test
 class LargeNodePickerIntegrationTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList() {
+        val nodes = List(3_000) { i ->
+            ProxyNode("$i", "Node ${i.toString().padStart(4, '0')}", "", "first", "HTTP", null)
+        }
+        val health = mutableStateOf(NodeHealthIndex(emptyList()))
+        val term = mutableStateOf("Node 01")
+        var monitor = false
+        var emptyFrames = 0
+        compose.setContent {
+            val rows = rememberFilteredPickerNodes(rememberRankedPickerNodes(nodes, health.value), term.value)
+            SideEffect { if (monitor && rows == null) emptyFrames++ }
+            Text(rows?.firstOrNull()?.name ?: "Waiting")
+        }
+        fun awaitFirst(name: String) = compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(name).fetchSemanticsNodes().size == 1
+        }
+        awaitFirst("Node 0100") // A completed 100-row prefix.
+        compose.runOnIdle { term.value = "Node 012" }
+        awaitFirst("Node 0120")
+        compose.runOnIdle {
+            monitor = true
+            health.value = NodeHealthIndex(listOf(NodeHealthSnapshot("Node 0129", "HTTP", 10)))
+        }
+        awaitFirst("Node 0129")
+        compose.runOnIdle { assertEquals(0, emptyFrames) }
+    }
+
     @Test fun reRankingKeepsRowsVisibleAndSwitchingProvidersInvalidatesThem() {
         val nodes = List(6_000) { index ->
             val provider = if (index < 3_000) "first" else "second"

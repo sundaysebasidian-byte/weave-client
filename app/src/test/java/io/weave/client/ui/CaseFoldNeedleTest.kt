@@ -7,6 +7,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaseFoldNeedleTest {
+    @Test fun concurrentFirstUseStillMatchesPlatformIncludingTheZeroSentinel() {
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val checks = List(4) {
+                workers.submit {
+                    for (code in 0..0xffff) {
+                        val ch = code.toChar()
+                        val folded = ch.uppercaseChar().lowercaseChar().toString()
+                        val text = ch.toString()
+                        assertEquals(text.contains(folded, ignoreCase = true), CaseFoldNeedle(folded).foundIn(text))
+                    }
+                }
+            }
+            checks.forEach { it.get() }
+        } finally {
+            workers.shutdownNow()
+        }
+        for (needle in listOf("", "0", "000", "09", "٠٩", "０９", "\u0000")) {
+            for (name in listOf("", "𝟘𝟡", "A0009", "09", "٠٩", "０９", "A\u0000B")) {
+                assertEquals(name.contains(needle, true), CaseFoldNeedle(needle).foundIn(name))
+            }
+        }
+    }
+
     @Test fun agreesWithPlatformIgnoreCaseOnSpecialLetters() {
         val alphabet = "aAbBkKiIİısSſσΣςµμÿŸéÉǅǆǄKΩωΩ香港节点日本-_ 01".toCharArray()
         val random = Random(17)
