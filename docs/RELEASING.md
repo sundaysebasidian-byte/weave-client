@@ -69,7 +69,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 3. 构建、签名，并运行 `bash tools/audit-local-release.sh`。生成对应源码包和第三方声明包。
 4. 用 `gh release create <tag> --draft --verify-tag --title "Weave Next for Android vX.Y.Z"` 建草稿，上传 APK、`…-ARM64-Corresponding-Source.zip`、`…-ARM64-Notices.zip`，按模板写说明。
 5. 下载草稿中的 APK 重新核对 SHA-256，再公开（`gh release edit <tag> --draft=false --latest`）。公开后旧版用户会收到应用内更新。
-6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。正式版需同步更新页顶的默认提示和跳转锚点，以及 `index.html` 的版本号、安装包下载地址、发布页链接和 SHA-256。
+6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。正式版需同步更新页顶的默认提示和跳转锚点，再运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页（版本号、下载地址和发布页链接都来自 GitHub 发布，不再手改 `index.html`），三个文件一起提交。
 
 ## Windows 发布步骤
 
@@ -78,7 +78,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 1. 标签用 `windows-vX.Y.Z`，安装包文件名必须是 `Weave-Windows-X.Y.Z-x64-Setup.exe`（客户端按此拼下载地址）。
 2. 创建发布时关闭 Latest：`gh release create windows-vX.Y.Z --title "Weave for Windows vX.Y.Z" --latest=false …`，或在网页上取消勾选「Set as the latest release」。
 3. 读回并核对公开资产的哈希之后，才把新的 `windows/releases/stable.txt` 合并到 main。
-4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，并确认 [Windows 安装说明](../windows/README.md) 的发布列表入口仍可用。
+4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页，并确认 [Windows 安装说明](../windows/README.md) 的发布列表入口仍可用。
 
 ## 更新记录页
 
@@ -91,9 +91,18 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 同时在 [CHANGELOG.md](../CHANGELOG.md) 对应平台的表格顶部加一行。
 
+## 下载页
+
+`gh-pages` 上的 `index.html`（下载）和 `releases.html`（所有版本）由 [tools/pages/](../tools/pages/) 根据 GitHub 上已公开的发布生成，不要手工修改：
+
+- 下载页给每个平台的最新正式版（不含候选版和草稿），按钮直接下载安装包；所有版本页列出每个版本的安装包，版本号链接到更新记录里的同名条目。
+- 每个平台各自取最新正式版，不依赖 GitHub 仓库唯一的「Latest」标记，所以 Windows 发布关闭 Latest 不影响它出现在下载页。
+- 发布转正式、更新记录条目加好之后运行 `tools/pages/update-site.sh <gh-pages 检出目录>`。它会同步三页的顶部导航，并列出更新记录里找不到条目的版本。
+- 改样式改 `tools/pages/pages.css`，改交互改 `pages.js`；颜色、字体和页头沿用 `quality-log.html`。改完运行 `python3 tools/test-site-pages.py`。
+
 ## 发布后检查
 
 - 发布页标题、标签、资产名符合上表；只有 Android 发布带「Latest」。
-- README 的下载链接指向正确平台；`releases/latest` 仍指向 Android 正式版。官网提供的安装包、校验值和发布说明应属于同一版本。
+- README 的下载链接指向正确平台；`releases/latest` 仍指向 Android 正式版。官网下载页每个平台显示的版本和安装包与该平台最新正式版一致，所有版本页里的新版本号能跳到更新记录里的对应条目。
 - 上一版客户端能在应用内发现并安装更新。
 - 完整发布前检查清单见 [OPEN_SOURCE_RELEASE_CHECKLIST.md](OPEN_SOURCE_RELEASE_CHECKLIST.md)。
