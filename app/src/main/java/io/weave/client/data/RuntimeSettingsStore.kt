@@ -225,6 +225,8 @@ class RuntimeSettingsStore(context: Context) {
         preferences.edit(commit = true) { putBoolean(KEY_BOOT_RECONNECT, enabled) }
     }
 
+    internal fun hasResumableConnection(): Boolean = preferences.getBoolean(KEY_RESUMABLE_CONNECTION, false)
+
     internal fun canResumeAfterBoot(): Boolean = preferences.let {
         it.getBoolean(KEY_BOOT_RECONNECT, false) && it.getBoolean(KEY_RESUMABLE_CONNECTION, false)
     }

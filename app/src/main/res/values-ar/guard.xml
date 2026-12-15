@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">حماية الاتصال</string>
+    <string name="guard_always">VPN دائم</string>
+    <string name="guard_block">مع الحظر</string>
+    <string name="guard_enabled">مفعّل</string>
+    <string name="guard_off">متوقف</string>
+    <string name="guard_check">تحقق</string>
+    <string name="guard_bg">عمل الخلفية</string>
+    <string name="guard_limited">مقيّد</string>
+    <string name="guard_clear">بلا قيود</string>
+    <string name="guard_battery">تحسين البطارية</string>
+    <string name="guard_exempt">مستثنى</string>
+    <string name="guard_managed">يديره النظام</string>
+    <string name="guard_last">آخر انقطاع</string>
+    <string name="guard_memory">أوقف النظام VPN بسبب نقص الذاكرة</string>
+    <string name="guard_crash">تعطلت خدمة VPN أو لم تستجب</string>
+    <string name="guard_stop">سجّل النظام طلب إيقاف</string>
+    <string name="guard_network">لم تتوفر شبكة</string>
+    <string name="guard_revoked">أُلغي الإذن أو حل محله VPN آخر</string>
+    <string name="guard_unknown">السبب غير معروف</string>
+    <string name="guard_guide">إعدادات الخلفية</string>
+    <string name="guard_vivo">اسمح باستهلاك الطاقة في الخلفية والتشغيل التلقائي وثبّت Weave في التطبيقات الأخيرة.</string>
+    <string name="guard_xiaomi">أزل قيود البطارية واسمح بالتشغيل التلقائي وثبّت Weave في التطبيقات الأخيرة.</string>
+    <string name="guard_oppo">اسمح بالنشاط في الخلفية والتشغيل التلقائي في إعدادات التطبيقات.</string>
+    <string name="guard_huawei">أدر تشغيل Weave يدويًا واسمح بالتشغيل التلقائي والعمل في الخلفية.</string>
+    <string name="guard_samsung">أضف Weave إلى التطبيقات التي لا تدخل في وضع السكون ضمن حدود استخدام الخلفية.</string>
+    <string name="guard_android">فعّل الاتصال الدائم لخدمة Weave في إعدادات VPN. إن تعذر ذلك اسمح باستخدام البطارية في الخلفية.</string>
+    <string name="guard_limits">تحقق من إعدادات الشركة يدويًا. بدءًا من Android 14 يحاول Weave إعادة الاتصال عند تأكيد انقطاعه بسبب التحديث. وحده خيار النظام لحظر الاتصال دون VPN يمنع الاتصال المباشر.</string>
+    <string name="guard_no_settings">ابحث عن Weave في إعدادات النظام</string>
+</resources>

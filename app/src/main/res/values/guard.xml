@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">Connection guard</string>
+    <string name="guard_always">Always-on VPN</string>
+    <string name="guard_block">On with blocking</string>
+    <string name="guard_enabled">On</string>
+    <string name="guard_off">Off</string>
+    <string name="guard_check">Check</string>
+    <string name="guard_bg">Background limits</string>
+    <string name="guard_limited">Restricted</string>
+    <string name="guard_clear">Unrestricted</string>
+    <string name="guard_battery">Battery optimization</string>
+    <string name="guard_exempt">Exempt</string>
+    <string name="guard_managed">System managed</string>
+    <string name="guard_last">Last interruption</string>
+    <string name="guard_memory">Android reclaimed VPN memory</string>
+    <string name="guard_crash">The VPN process crashed or stopped responding</string>
+    <string name="guard_stop">Android recorded a stop request</string>
+    <string name="guard_network">No network was available</string>
+    <string name="guard_revoked">VPN access was revoked or another VPN took over</string>
+    <string name="guard_unknown">The cause could not be determined</string>
+    <string name="guard_guide">Background settings</string>
+    <string name="guard_vivo">Allow high background power use and auto-start for Weave. Lock it in Recents.</string>
+    <string name="guard_xiaomi">Set battery use to No restrictions, allow background auto-start and lock Weave in Recents.</string>
+    <string name="guard_oppo">Allow background activity in battery settings and auto-launch in app management.</string>
+    <string name="guard_huawei">Manage Weave manually in App launch. Allow auto-launch and background activity.</string>
+    <string name="guard_samsung">Add Weave to Never sleeping apps under Background usage limits.</string>
+    <string name="guard_android">Select Weave in VPN settings and enable Always-on. If unavailable, allow background battery use in App info.</string>
+    <string name="guard_limits">Check vendor options manually. On Android 14 and later, Weave tries to reconnect after a confirmed update interruption. Only the system option to block connections without VPN prevents direct traffic during an outage.</string>
+    <string name="guard_no_settings">Find Weave in system settings</string>
+</resources>

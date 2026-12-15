@@ -321,7 +321,12 @@ internal fun SettingsScreen(
             ),
         )
     }
+    val guardTitle = stringResource(R.string.guard_title)
+    val guardBackground = stringResource(R.string.guard_bg)
+    val guardBattery = stringResource(R.string.guard_battery)
+    val guardVpn = stringResource(R.string.guard_always)
     val protectionSection = remember(
+        guardTitle, guardBackground, guardBattery, guardVpn,
         preferences.reconnectAfterBoot, preferences.blockUdpStun, onOpenPrivacyObservatory, onBlockUdpStunChanged,
     ) {
         SettingsSection(
@@ -342,9 +347,12 @@ internal fun SettingsScreen(
                 ),
                 LinkEntry(
                     Icons.Rounded.Bolt,
-                    "Always-on 与断网保护",
+                    guardTitle,
                     if (preferences.reconnectAfterBoot) "重启解锁后尝试重连" else null,
-                    keywords = listOf("Always-on", "kill-switch", "boot", "reconnect", "lockdown"),
+                    keywords = listOf(
+                        "Always-on 与断网保护", guardBackground, guardBattery, guardVpn,
+                        "Always-on", "kill-switch", "boot", "reconnect", "lockdown", "battery", "background",
+                    ),
                 ) { showAlwaysOn = true },
                 LinkEntry(
                     Icons.Rounded.Security,
@@ -884,34 +892,12 @@ internal fun SettingsScreen(
         )
     }
     if (showAlwaysOn) {
-        WeaveDialog(
-            onDismissRequest = { showAlwaysOn = false },
-            title = { Text("Always-on 与断网保护") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("在 Android 的 VPN 设置中选择 Weave 和始终开启。可同时启用无 VPN 时阻止连接。")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = WeaveUiTokens.minTouchTarget)
-                            .toggleable(
-                                value = preferences.reconnectAfterBoot,
-                                role = Role.Switch,
-                                onValueChange = onReconnectAfterBootChanged,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("重启解锁后尝试重连", modifier = Modifier.weight(1f))
-                        WeaveSwitch(checked = preferences.reconnectAfterBoot, onCheckedChange = null)
-                    }
-                    Text("系统没有始终开启选项时，可尝试恢复上次连接。手动断开后不会恢复。系统限制重连时，也不会阻止其他网络流量。")
-                }
-            },
-            confirmButton = { TextButton(onClick = onOpenVpnSettings) { Text("打开 VPN 设置") } },
-            dismissButton = { TextButton(onClick = { showAlwaysOn = false }) { Text("完成") } },
+        ConnectionGuardDialog(
+            boot = preferences.reconnectAfterBoot,
+            reducedMotion = quickStartReducedMotion,
+            onBoot = onReconnectAfterBootChanged,
+            onVpn = onOpenVpnSettings,
+            onClose = { showAlwaysOn = false },
         )
     }
     if (showDnsSettings) {

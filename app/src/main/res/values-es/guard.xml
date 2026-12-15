@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">Protección de conexión</string>
+    <string name="guard_always">VPN siempre activa</string>
+    <string name="guard_block">Con bloqueo</string>
+    <string name="guard_enabled">Sí</string>
+    <string name="guard_off">No</string>
+    <string name="guard_check">Revisar</string>
+    <string name="guard_bg">Uso en segundo plano</string>
+    <string name="guard_limited">Restringido</string>
+    <string name="guard_clear">Sin límites</string>
+    <string name="guard_battery">Optimización de batería</string>
+    <string name="guard_exempt">Exenta</string>
+    <string name="guard_managed">Sistema</string>
+    <string name="guard_last">Última interrupción</string>
+    <string name="guard_memory">Android cerró la VPN por falta de memoria</string>
+    <string name="guard_crash">La VPN falló o dejó de responder</string>
+    <string name="guard_stop">Android registró una solicitud de parada</string>
+    <string name="guard_network">Sin redes disponibles</string>
+    <string name="guard_revoked">Permiso revocado u otra VPN activa</string>
+    <string name="guard_unknown">Causa desconocida</string>
+    <string name="guard_guide">Ajustes en segundo plano</string>
+    <string name="guard_vivo">Permite el consumo alto en segundo plano y el inicio automático. Fija Weave en Recientes.</string>
+    <string name="guard_xiaomi">Usa la batería sin restricciones, permite el inicio automático y fija Weave en Recientes.</string>
+    <string name="guard_oppo">Permite la actividad en segundo plano y el inicio automático en los ajustes de aplicaciones.</string>
+    <string name="guard_huawei">Gestiona Weave manualmente y permite el inicio automático y la actividad en segundo plano.</string>
+    <string name="guard_samsung">Añade Weave a las apps sin suspensión en los límites de segundo plano.</string>
+    <string name="guard_android">Activa la VPN siempre activa para Weave. Si no aparece, permite usar batería en segundo plano.</string>
+    <string name="guard_limits">Comprueba los ajustes del fabricante. Desde Android 14, Weave intenta reconectar si confirma que una actualización interrumpió la conexión. Solo el bloqueo de conexiones sin VPN del sistema impide el tráfico directo.</string>
+    <string name="guard_no_settings">Busca Weave en los ajustes del sistema</string>
+</resources>

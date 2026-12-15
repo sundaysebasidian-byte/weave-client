@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">कनेक्शन सुरक्षा</string>
+    <string name="guard_always">हमेशा चालू VPN</string>
+    <string name="guard_block">ब्लॉक सहित चालू</string>
+    <string name="guard_enabled">चालू</string>
+    <string name="guard_off">बंद</string>
+    <string name="guard_check">जाँचें</string>
+    <string name="guard_bg">बैकग्राउंड सीमा</string>
+    <string name="guard_limited">सीमित</string>
+    <string name="guard_clear">बिना सीमा</string>
+    <string name="guard_battery">बैटरी ऑप्टिमाइज़ेशन</string>
+    <string name="guard_exempt">छूट मिली</string>
+    <string name="guard_managed">सिस्टम के अधीन</string>
+    <string name="guard_last">पिछला व्यवधान</string>
+    <string name="guard_memory">मेमोरी कम होने पर Android ने VPN बंद किया</string>
+    <string name="guard_crash">VPN क्रैश हुआ या उसने जवाब देना बंद किया</string>
+    <string name="guard_stop">सिस्टम ने बंद करने का अनुरोध दर्ज किया</string>
+    <string name="guard_network">नेटवर्क उपलब्ध नहीं था</string>
+    <string name="guard_revoked">अनुमति हटाई गई या दूसरे VPN ने जगह ली</string>
+    <string name="guard_unknown">कारण पता नहीं चला</string>
+    <string name="guard_guide">बैकग्राउंड सेटिंग</string>
+    <string name="guard_vivo">Weave को बैकग्राउंड में अधिक बैटरी इस्तेमाल करने और अपने आप शुरू होने दें। हाल के ऐप में लॉक करें।</string>
+    <string name="guard_xiaomi">बैटरी की सीमा हटाएँ, अपने आप शुरू होने दें और हाल के ऐप में Weave को लॉक करें।</string>
+    <string name="guard_oppo">बैटरी सेटिंग में बैकग्राउंड गतिविधि और ऐप सेटिंग में अपने आप शुरू होने की अनुमति दें।</string>
+    <string name="guard_huawei">Weave को मैन्युअल रूप से प्रबंधित करें। अपने आप शुरू होने और बैकग्राउंड गतिविधि की अनुमति दें।</string>
+    <string name="guard_samsung">बैकग्राउंड सीमाओं में Weave को कभी स्लीप न होने वाले ऐप में जोड़ें।</string>
+    <string name="guard_android">VPN सेटिंग में Weave को हमेशा चालू रखें। विकल्प न हो तो बैकग्राउंड में बैटरी इस्तेमाल करने दें।</string>
+    <string name="guard_limits">निर्माता की सेटिंग खुद जाँचें। Android 14 से अपडेट के कारण कनेक्शन टूटने की पुष्टि होने पर Weave दोबारा जुड़ने की कोशिश करता है। सीधे ट्रैफ़िक को सिर्फ़ सिस्टम का बिना VPN कनेक्शन रोकने वाला विकल्प रोक सकता है।</string>
+    <string name="guard_no_settings">सिस्टम सेटिंग में Weave खोजें</string>
+</resources>

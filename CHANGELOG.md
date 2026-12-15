@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.3) | 2026-12-15 | 连接守护整合系统状态、厂商后台设置与中断原因。符合条件的覆盖升级会尝试重连，熄屏和内存压力下减少非必要工作。 |
 | [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.2) | 2026-12-15 | 修复部分后台切换 Wi-Fi 与移动数据后无法自动恢复的问题，并改善从最近任务划掉界面后的连接保留。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-2-notes) |
 | [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.1) | 2026-12-15 | 冷启动过渡、深色开屏白闪修复、节点名称辨识及首页标签生成优化。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-1-notes) |
 | [v0.5.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.0) | 2026-12-15 | 按网络切换策略、节点实测推荐、应用批量分流、Clash 路由导入、WebDAV 加密同步、手动节点、DNS 观察、用量月历及 Android TV 支持。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-0-notes) |
