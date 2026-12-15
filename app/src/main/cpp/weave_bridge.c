@@ -13,6 +13,7 @@ typedef const char *c_string;
 
 extern void coreInit(c_string home, c_string version_name, c_string git_version, int sdk_version);
 extern void reset(void);
+extern void forceGc(void);
 extern void load(void *completion, c_string path);
 extern void validateConfiguration(void *completion, c_string path);
 extern int startTun(
@@ -551,6 +552,13 @@ Java_io_weave_client_core_bridge_NativeBridge_nativeStopTun(
     (void) env;
     (void) instance;
     stopTun();
+}
+
+JNIEXPORT void JNICALL
+Java_io_weave_client_core_bridge_NativeBridge_nativeReleaseIdleMemory(JNIEnv *env, jobject instance) {
+    (void) env;
+    (void) instance;
+    forceGc();
 }
 
 JNIEXPORT void JNICALL

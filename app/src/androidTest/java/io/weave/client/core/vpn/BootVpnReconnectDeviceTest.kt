@@ -196,13 +196,37 @@ class BootVpnReconnectDeviceTest {
         }
         check(physical(NetworkCapabilities.TRANSPORT_WIFI)) { "Start the disposable guest on Wi-Fi" }
         exchange(NetworkCapabilities.TRANSPORT_WIFI)
-        try {
-            wifi(false)
-            exchange(NetworkCapabilities.TRANSPORT_CELLULAR)
-        } finally {
-            wifi(true)
+        val exerciseSleep = InstrumentationRegistry.getArguments().getString("weaveGuardSleep") == "true"
+        suspend fun display(on: Boolean) {
+            val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val key = if (on) "KEYCODE_WAKEUP" else "KEYCODE_SLEEP"
+            ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand("input keyevent $key")).use { it.readBytes() }
+            val power = InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(android.os.PowerManager::class.java)
+            withTimeout(10_000) { while (power.isInteractive != on) delay(100) }
         }
-        exchange(NetworkCapabilities.TRANSPORT_WIFI)
+        try {
+            if (exerciseSleep) {
+                display(false)
+                exchange(NetworkCapabilities.TRANSPORT_WIFI)
+            }
+            try {
+                wifi(false)
+                exchange(NetworkCapabilities.TRANSPORT_CELLULAR)
+            } finally {
+                wifi(true)
+                if (exerciseSleep) {
+                    // A sleeping emulator can defer discovery beyond the handover window.
+                    delay(1_000)
+                    val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+                    ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("cmd wifi start-scan")).use { it.readBytes() }
+                }
+            }
+            exchange(NetworkCapabilities.TRANSPORT_WIFI)
+        } finally {
+            if (exerciseSleep) display(true)
+        }
+        if (exerciseSleep) exchange(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     @Test(timeout = 115_000)

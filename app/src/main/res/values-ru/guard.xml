@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">Защита подключения</string>
+    <string name="guard_always">Постоянная VPN</string>
+    <string name="guard_block">С блокировкой</string>
+    <string name="guard_enabled">Вкл.</string>
+    <string name="guard_off">Выкл.</string>
+    <string name="guard_check">Проверить</string>
+    <string name="guard_bg">Фоновая работа</string>
+    <string name="guard_limited">Ограничена</string>
+    <string name="guard_clear">Без ограничений</string>
+    <string name="guard_battery">Оптимизация батареи</string>
+    <string name="guard_exempt">Исключение</string>
+    <string name="guard_managed">Системная</string>
+    <string name="guard_last">Последний разрыв</string>
+    <string name="guard_memory">Android завершил VPN из-за нехватки памяти</string>
+    <string name="guard_crash">Сбой или зависание VPN</string>
+    <string name="guard_stop">Android получил запрос на остановку</string>
+    <string name="guard_network">Сеть была недоступна</string>
+    <string name="guard_revoked">Разрешение отозвано или включена другая VPN</string>
+    <string name="guard_unknown">Причина неизвестна</string>
+    <string name="guard_guide">Настройки фоновой работы</string>
+    <string name="guard_vivo">Разрешите повышенное энергопотребление в фоне и автозапуск. Закрепите Weave в недавних приложениях.</string>
+    <string name="guard_xiaomi">Снимите ограничения батареи, разрешите автозапуск и закрепите Weave в недавних приложениях.</string>
+    <string name="guard_oppo">Разрешите фоновую работу и автозапуск в настройках приложений.</string>
+    <string name="guard_huawei">Выберите ручное управление запуском Weave. Разрешите автозапуск и работу в фоне.</string>
+    <string name="guard_samsung">Добавьте Weave в список приложений, не переходящих в спящий режим.</string>
+    <string name="guard_android">Включите постоянную VPN для Weave. Если такого пункта нет, разрешите расход батареи в фоне.</string>
+    <string name="guard_limits">Проверьте настройки производителя вручную. Начиная с Android 14 Weave пытается восстановить соединение после подтверждённого разрыва при обновлении. Только системная блокировка соединений без VPN исключает прямой трафик.</string>
+    <string name="guard_no_settings">Найдите Weave в настройках системы</string>
+</resources>

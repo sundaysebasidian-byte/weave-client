@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
 /** Rendered launcher icons and negative missing markers, keyed by package and pixel size. */
 private val appIcons = RouteIconCache()
 
+internal fun releaseRouteIcons() = appIcons.evictAll()
+
 // Rendered by loadPickerIcon into an ARGB_8888 software bitmap at <= 160px.
 // Also charge a minimum per entry so absent/tiny icons cannot fill the process heap with keys.
 internal class RouteIconCache : LruCache<String, Any>(2 * 1024 * 1024) {

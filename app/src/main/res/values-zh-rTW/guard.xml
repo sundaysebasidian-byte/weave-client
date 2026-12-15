@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">連線守護</string>
+    <string name="guard_always">一律開啟 VPN</string>
+    <string name="guard_block">已開啟並封鎖</string>
+    <string name="guard_enabled">已開啟</string>
+    <string name="guard_off">已關閉</string>
+    <string name="guard_check">去確認</string>
+    <string name="guard_bg">系統背景限制</string>
+    <string name="guard_limited">受限</string>
+    <string name="guard_clear">未限制</string>
+    <string name="guard_battery">電池最佳化</string>
+    <string name="guard_exempt">已排除</string>
+    <string name="guard_managed">系統管理</string>
+    <string name="guard_last">上次中斷</string>
+    <string name="guard_memory">系統因記憶體不足回收了 VPN</string>
+    <string name="guard_crash">VPN 處理程序當機或無回應</string>
+    <string name="guard_stop">系統記錄了一次停止要求</string>
+    <string name="guard_network">可用網路暫時中斷</string>
+    <string name="guard_revoked">VPN 授權已撤銷或其他 VPN 已接管</string>
+    <string name="guard_unknown">無法確認中斷原因</string>
+    <string name="guard_guide">背景設定指南</string>
+    <string name="guard_vivo">允許 Weave 在背景高耗電及自動啟動，並在最近使用的應用程式鎖定它。</string>
+    <string name="guard_xiaomi">將 Weave 的省電模式設為無限制，允許背景自動啟動，並在最近使用的應用程式鎖定它。</string>
+    <string name="guard_oppo">允許背景活動，並在啟動管理允許自動啟動。</string>
+    <string name="guard_huawei">在應用程式啟動管理手動管理 Weave，開啟自動啟動和背景活動。</string>
+    <string name="guard_samsung">在背景使用限制中將 Weave 加入永不休眠的應用程式。</string>
+    <string name="guard_android">在 VPN 設定選擇 Weave 並一律開啟。若無此選項，請允許背景耗電。</string>
+    <string name="guard_limits">請手動確認廠商選項。Android 14 以上確認因更新中斷後會嘗試重新連線。僅系統「無 VPN 時封鎖連線」可阻止斷線時直連。</string>
+    <string name="guard_no_settings">請在系統設定尋找 Weave</string>
+</resources>
