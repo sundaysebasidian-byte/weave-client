@@ -1,0 +1,30 @@
+<resources>
+    <string name="guard_title">连接守护</string>
+    <string name="guard_always">始终开启 VPN</string>
+    <string name="guard_block">已开启并阻断</string>
+    <string name="guard_enabled">已开启</string>
+    <string name="guard_off">已关闭</string>
+    <string name="guard_check">去确认</string>
+    <string name="guard_bg">系统后台限制</string>
+    <string name="guard_limited">受限</string>
+    <string name="guard_clear">未限制</string>
+    <string name="guard_battery">电池优化</string>
+    <string name="guard_exempt">已豁免</string>
+    <string name="guard_managed">系统管理</string>
+    <string name="guard_last">上次中断</string>
+    <string name="guard_memory">系统因内存不足回收了 VPN</string>
+    <string name="guard_crash">VPN 进程崩溃或无响应</string>
+    <string name="guard_stop">系统记录了一次停止请求</string>
+    <string name="guard_network">可用网络暂时中断</string>
+    <string name="guard_revoked">VPN 授权被撤销或由其他 VPN 接管</string>
+    <string name="guard_unknown">无法确认中断原因</string>
+    <string name="guard_guide">后台设置指南</string>
+    <string name="guard_vivo">在电池设置中允许 Weave 后台高耗电，允许自启动，并在最近任务中锁定应用。</string>
+    <string name="guard_xiaomi">将 Weave 的省电策略设为无限制，允许后台自启动，并在最近任务中锁定应用。</string>
+    <string name="guard_oppo">在 Weave 的耗电管理中允许后台活动，并在应用启动管理中允许自启动。</string>
+    <string name="guard_huawei">在应用启动管理中手动管理 Weave，开启自启动和后台活动。</string>
+    <string name="guard_samsung">在电池的后台使用限制中，将 Weave 加入从不休眠的应用。</string>
+    <string name="guard_android">在系统 VPN 设置中选择 Weave，优先开启始终连接。若没有此选项，可在应用信息中允许后台用电。</string>
+    <string name="guard_limits">厂商选项需手动核对。Android 14 及以上确认更新中断了连接后会尝试重连。仅系统的「无 VPN 时阻止连接」可阻止断线时直连。</string>
+    <string name="guard_no_settings">请在系统设置中查找 Weave</string>
+</resources>

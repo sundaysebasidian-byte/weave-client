@@ -60,6 +60,9 @@ internal class TrafficNotificationPolicy(
     }
 
     companion object {
+        inline fun <T> dashboardSample(interactive: Boolean, read: () -> T): T? =
+            if (interactive) read() else null
+
         const val ACTIVE_INTERVAL_MS = 3_000L
         const val IDLE_INTERVAL_MS = 15_000L
 

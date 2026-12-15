@@ -13,6 +13,7 @@ import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.MihomoEngineAdapter
 import io.weave.client.core.ipc.CoreIpc.putLockdown
 import io.weave.client.core.vpn.SystemVpnProtection
+import io.weave.client.core.vpn.TrafficNotificationPolicy
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import java.util.concurrent.CopyOnWriteArrayList
@@ -83,7 +84,11 @@ class CoreControlService : Service() {
                 reply(replyTo, requestId) { CoreIpc.encodeTrace(entries) }
             } else Unit
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
-                CoreIpc.encodeRuntime(engine.queryRuntime(includeSessionTotal = true)).apply {
+                // A still-bound dashboard can outlive screen-off. Do not sample the native
+                // group, speed and totals for a frame the user cannot see.
+                val visible = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+                val runtime = TrafficNotificationPolicy.dashboardSample(visible) { engine.queryRuntime(includeSessionTotal = true) }
+                CoreIpc.encodeRuntime(runtime).apply {
                     putLockdown(SystemVpnProtection.lockdownEnabled())
                 }
             }

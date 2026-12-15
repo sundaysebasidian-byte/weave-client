@@ -9,16 +9,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** An opt-in resume attempt after unlock. Android alone provides always-on/lockdown guarantees. */
+/** No alarms or polling. Only system broadcasts can request these two distinct recoveries. */
 class BootVpnReconnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val trigger = when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED -> ResumeTrigger.BOOT
+            Intent.ACTION_MY_PACKAGE_REPLACED -> ResumeTrigger.UPDATE
+            else -> return
+        }
         val result = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (RuntimeSettingsStore(app).canResumeAfterBoot() && VpnService.prepare(app) == null) {
-                    WeaveVpnService.resumeAfterBoot(app)
+                val store = RuntimeSettingsStore(app)
+                val requested = if (trigger == ResumeTrigger.BOOT) store.canResumeAfterBoot()
+                    else store.hasResumableConnection()
+                if (requested && ConnectionGuard(app).permitsResume(trigger) && VpnService.prepare(app) == null) {
+                    WeaveVpnService.resume(app, trigger)
                 }
             } catch (_: IllegalStateException) {
                 // Some devices disallow foreground launches at boot. Android settings remain available.

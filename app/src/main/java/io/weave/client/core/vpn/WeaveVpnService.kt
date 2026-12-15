@@ -67,6 +67,8 @@ class WeaveVpnService : VpnService() {
     private val engine by lazy { MihomoEngineAdapter(this) }
     private val configAssembler by lazy { MihomoConfigAssembler(this) }
     private val routeStore by lazy { AppRouteStore(this) }
+    private val guard by lazy { ConnectionGuard(this) }
+    private var offlineRecord: Job? = null
     private val settingsStore by lazy { RuntimeSettingsStore(this) }
     private val recoveryVault by lazy { RecoveryVault(this) }
     private val connectivityManager by lazy {
@@ -193,6 +195,7 @@ class WeaveVpnService : VpnService() {
         if (reload) launchRuntimeWork { reloadRuntime() }
     }
 
+    private val trimBudget = TrimBudget()
     private val uidAttributionCache = SocketUidAttributionCache()
     private val lifecycleLock = Any()
     private val automaticStart = AutomaticVpnStart()
@@ -234,8 +237,15 @@ class WeaveVpnService : VpnService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> stopTrafficNotification()
-                Intent.ACTION_SCREEN_ON, WeaveStatusWidget.ACTION_INSTANCES_CHANGED,
+                Intent.ACTION_SCREEN_OFF -> {
+                    WeaveStatusWidget.interactive(false)
+                    stopTrafficNotification()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    WeaveStatusWidget.interactive(true)
+                    startTrafficNotification()
+                }
+                WeaveStatusWidget.ACTION_INSTANCES_CHANGED,
                 NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED,
                 NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED,
                 NotificationManager.ACTION_NOTIFICATION_CHANNEL_GROUP_BLOCK_STATE_CHANGED -> startTrafficNotification()
@@ -250,6 +260,7 @@ class WeaveVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         cachedLanguage = WeaveLanguage.fromSystem(resources.configuration.locales[0])
+        WeaveStatusWidget.interactive(getSystemService(PowerManager::class.java)?.isInteractive != false)
         WeaveStatusWidget.observe(this)
         ContextCompat.registerReceiver(
             this,
@@ -322,13 +333,20 @@ class WeaveVpnService : VpnService() {
             outboundRecoveryJob?.cancel()
             serviceScope.launch {
                 runCatching { settingsStore.setResumableConnection(false) }
+                guard.disconnected(revoked = false)
                 shutdown("已断开", stopGeneration)
             }
             return START_NOT_STICKY
         }
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
-        val bootResume = action == ACTION_RESUME_AFTER_BOOT
-        val automatic = bootResume || action == null || explicitSystemStart || systemManaged
+        val resume = when {
+            systemManaged || explicitSystemStart -> null
+            action == ACTION_RESUME_AFTER_BOOT -> ResumeTrigger.BOOT
+            action == ACTION_RESUME_AFTER_UPDATE -> ResumeTrigger.UPDATE
+            action == null -> ResumeTrigger.RECREATE
+            else -> null
+        }
+        val automatic = resume != null || explicitSystemStart || systemManaged
         val connected = lastSuccessfulRuntime != null &&
             VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
@@ -411,7 +429,7 @@ class WeaveVpnService : VpnService() {
                     } else {
                         if (!shutdownRequested) {
                             finished = true
-                            startRuntime(automatic = automatic, bootResume = bootResume)
+                            startRuntime(automatic = automatic, resume = resume)
                         }
                     }
                 } finally {
@@ -447,10 +465,20 @@ class WeaveVpnService : VpnService() {
         outboundRecoveryJob?.cancel()
         serviceScope.launch {
             runCatching { settingsStore.setResumableConnection(false) }
+            guard.disconnected(revoked = true)
             shutdown("系统或其他 VPN 已接管连接；请关闭其他 VPN 或代理应用后重试", revokeGeneration)
         }
         // VpnService's default implementation calls stopSelf() immediately. Our shutdown
         // must first disarm boot-resume and release resources; it calls stopSelf() itself.
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!trimBudget.acquire(level, android.os.SystemClock.elapsedRealtime())) return
+        serviceScope.launch {
+            uidAttributionCache.trimExpired()
+            if (!shutdownRequested && lastSuccessfulRuntime != null) engine.trimMemory()
+        }
     }
 
     override fun onDestroy() {
@@ -464,6 +492,7 @@ class WeaveVpnService : VpnService() {
             screenReceiverRegistered = false
         }
         stopTrafficNotification()
+        WeaveStatusWidget.interactive(true)
         SystemVpnProtection.detach(this)
         io.weave.client.core.diagnostics.AppConnectionTrace.stop()
         underlyingNetworkMonitor.stop()
@@ -599,6 +628,14 @@ class WeaveVpnService : VpnService() {
             return
         }
         preferredUnderlyingNetwork = preferred
+        offlineRecord?.cancel()
+        if (preferred == null && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
+            val generation = commandGeneration
+            offlineRecord = serviceScope.launch {
+                delay(NetworkRecoveryPolicy.debounceMs)
+                guard.offline { !shutdownRequested && commandGeneration == generation && preferredUnderlyingNetwork == null }
+            }
+        }
         if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED &&
             (preferred == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
             VpnRuntimeState.pathChanged(if (preferred == null) NetworkPathStatus.WAITING_NETWORK
@@ -793,7 +830,7 @@ class WeaveVpnService : VpnService() {
         if (reserved) worker.start() else worker.cancel()
     }
 
-    private suspend fun startRuntime(automatic: Boolean = false, bootResume: Boolean = false) {
+    private suspend fun startRuntime(automatic: Boolean = false, resume: ResumeTrigger? = null) {
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         uidAttributionCache.clear()
         // Stable stage identifiers survive R8 and never contain a server, node name or token.
@@ -803,8 +840,15 @@ class WeaveVpnService : VpnService() {
         try {
             if (recoveryVault.snapshot().safeMode) fail(RuntimeFailure.SAFE_MODE)
             if (!engine.isAvailable) fail(RuntimeFailure.CORE_UNAVAILABLE)
-            fun permitted() = prepare(this) == null && (!bootResume ||
-                startOwnership.isSystemManaged(platformAlwaysOn()) || settingsStore.canResumeAfterBoot())
+            val recoverable = resume == null || guard.permitsResume(resume)
+            fun permitted(): Boolean {
+                if (prepare(this) != null) return false
+                if (resume == null || startOwnership.isSystemManaged(platformAlwaysOn())) return true
+                return recoverable && when (resume) {
+                    ResumeTrigger.BOOT -> settingsStore.canResumeAfterBoot()
+                    ResumeTrigger.RECREATE, ResumeTrigger.UPDATE -> settingsStore.hasResumableConnection()
+                }
+            }
             suspend fun attempt(): PreparedRuntime? = automaticStart.startOnStableRoute(
                 automatic = automatic,
                 current = { current() && permitted() },
@@ -842,6 +886,7 @@ class WeaveVpnService : VpnService() {
             if (!current()) return
             lastSuccessfulRuntime = prepared
             runCatching { settingsStore.setResumableConnection(true, ::current) }
+            guard.connected(::current, updated = resume == ResumeTrigger.UPDATE)
             recoveryVault.recordHealthy("${prepared.assembled.usableSubscriptions} subscriptions")
             publishConnected(prepared, null, tunGeneration)
         } catch (cancelled: CancellationException) {
@@ -1479,6 +1524,7 @@ class WeaveVpnService : VpnService() {
         const val ACTION_RELOAD = "io.weave.client.action.RELOAD"
         internal const val ACTION_SERVICE_STARTED = "io.weave.client.action.VPN_SERVICE_STARTED"
         private const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
+        private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
@@ -1566,10 +1612,11 @@ class WeaveVpnService : VpnService() {
             )
         }
 
-        internal fun resumeAfterBoot(context: Context) {
+        internal fun resume(context: Context, trigger: ResumeTrigger) {
+            val action = if (trigger == ResumeTrigger.UPDATE) ACTION_RESUME_AFTER_UPDATE else ACTION_RESUME_AFTER_BOOT
             ContextCompat.startForegroundService(
                 context,
-                Intent(context, WeaveVpnService::class.java).setAction(ACTION_RESUME_AFTER_BOOT),
+                Intent(context, WeaveVpnService::class.java).setAction(action),
             )
         }
 
