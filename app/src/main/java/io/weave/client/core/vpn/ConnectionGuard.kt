@@ -30,6 +30,10 @@ internal data class GuardSession(
 ) {
     fun sameBoot(current: Int) = boot >= 0 && boot == current
 
+    fun recentLoss(expectedPid: Int, currentBoot: Int, exitTime: Long, now: Long): Boolean =
+        pid > 0 && pid == expectedPid && sameBoot(currentBoot) && exitTime >= started &&
+            now - exitTime in 0L..30_000L
+
     fun interrupted(exit: GuardEvent?, currentBoot: Int, replacing: Boolean): GuardEvent? {
         if (pid == 0) return last
         if (exit != null && exit.time >= started) return exit
@@ -96,6 +100,20 @@ internal class ConnectionGuard(context: Context) {
             it.pid == session.pid && it.processName == app.packageName + ":vpn"
         } == false
         return session.interrupted(exitFor(session), bootCount(), replacing = missing)
+    }
+
+    // Some systems unbind the VPN before scheduling a sticky restart. Only act on
+    // a confirmed recent foreground process loss, never after a stop or a crash loop.
+    @androidx.annotation.RequiresApi(30)
+    fun retryLostProcess(pid: Int) {
+        val session = ProfileStorage.access(app) { read() }
+        if (session.pid != pid) return
+        val exit = previousExit(session) ?: return
+        if (!session.recentLoss(pid, bootCount(), exit.timestamp, System.currentTimeMillis())) return
+        if (exit.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) return
+        val killed = exit.reason == ApplicationExitInfo.REASON_SIGNALED && exit.status == android.system.OsConstants.SIGKILL
+        if (!killed && exit.reason != ApplicationExitInfo.REASON_LOW_MEMORY) return
+        BootVpnReconnectReceiver.tryResume(app, ResumeTrigger.RECREATE)
     }
 
     fun permitsResume(trigger: ResumeTrigger): Boolean {

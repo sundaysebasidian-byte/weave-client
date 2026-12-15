@@ -6,6 +6,16 @@ import org.junit.Test
 class ConnectionGuardTest {
     private val active = GuardSession(pid = 45, started = 200L, boot = 4)
 
+    @Test fun delayedProcessLossCannotRestartAStoppedOrDifferentSession() {
+        assertTrue(active.recentLoss(45, 4, 210, 30_210))
+        assertFalse(active.recentLoss(45, 4, 210, 30_211))
+        assertFalse(active.recentLoss(45, 4, 199, 220))
+        assertFalse(active.recentLoss(45, 4, 221, 220))
+        assertFalse(active.recentLoss(45, 5, 210, 220))
+        assertFalse(active.recentLoss(46, 4, 210, 220))
+        assertFalse(GuardSession().recentLoss(0, 4, 210, 220))
+    }
+
     @Test fun recoveryRequiresTheRightOsEvent() {
         assertFalse(active.permitsResume(ResumeTrigger.BOOT, 4, null, false))
         assertTrue(active.permitsResume(ResumeTrigger.BOOT, 5, null, false))

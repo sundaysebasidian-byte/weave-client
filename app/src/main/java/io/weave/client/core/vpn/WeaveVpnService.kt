@@ -343,7 +343,7 @@ class WeaveVpnService : VpnService() {
             systemManaged || explicitSystemStart -> null
             action == ACTION_RESUME_AFTER_BOOT -> ResumeTrigger.BOOT
             action == ACTION_RESUME_AFTER_UPDATE -> ResumeTrigger.UPDATE
-            action == null -> ResumeTrigger.RECREATE
+            action == null || action == ACTION_RECOVER_PROCESS -> ResumeTrigger.RECREATE
             else -> null
         }
         val automatic = resume != null || explicitSystemStart || systemManaged
@@ -1524,6 +1524,7 @@ class WeaveVpnService : VpnService() {
         const val ACTION_RELOAD = "io.weave.client.action.RELOAD"
         internal const val ACTION_SERVICE_STARTED = "io.weave.client.action.VPN_SERVICE_STARTED"
         private const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
+        private const val ACTION_RECOVER_PROCESS = "io.weave.client.action.RECOVER_PROCESS"
         private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
@@ -1613,7 +1614,11 @@ class WeaveVpnService : VpnService() {
         }
 
         internal fun resume(context: Context, trigger: ResumeTrigger) {
-            val action = if (trigger == ResumeTrigger.UPDATE) ACTION_RESUME_AFTER_UPDATE else ACTION_RESUME_AFTER_BOOT
+            val action = when (trigger) {
+                ResumeTrigger.BOOT -> ACTION_RESUME_AFTER_BOOT
+                ResumeTrigger.UPDATE -> ACTION_RESUME_AFTER_UPDATE
+                ResumeTrigger.RECREATE -> ACTION_RECOVER_PROCESS
+            }
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, WeaveVpnService::class.java).setAction(action),

@@ -2,6 +2,7 @@ package io.weave.client.core.ipc
 
 import android.app.Service
 import android.content.Intent
+import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -24,6 +25,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+
+// Independent of the Service and its Handler. Holding this token cannot retain a dead Service.
+private val processLifetime = Binder()
 
 /**
  * Bound control surface of the `:vpn` process. The UI mirrors runtime state and asks for engine
@@ -126,7 +130,12 @@ class CoreControlService : Service() {
         val snapshot = VpnRuntimeState.snapshot.value
         val managed = snapshot.state != ConnectionState.DISCONNECTED && SystemVpnProtection.hasSystemManagedSession()
         return CoreIpc.encodeState(snapshot.copy(systemManagedSession = managed),
-            SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn())
+            SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn()).apply {
+            if (snapshot.state == ConnectionState.CONNECTED && !managed) {
+                putBinder(CoreIpc.KEY_PROCESS, processLifetime)
+                putInt(CoreIpc.KEY_PID, android.os.Process.myPid())
+            }
+        }
     }
 
     private fun broadcastState() {
