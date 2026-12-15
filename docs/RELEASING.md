@@ -103,6 +103,6 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 ## 发布后检查
 
 - 发布页标题、标签、资产名符合上表；只有 Android 发布带「Latest」。
-- README 的下载链接指向正确平台；`releases/latest` 仍指向 Android 正式版。官网提供的安装包、校验值和发布说明应属于同一版本。
+- README 的下载链接指向正确平台；`releases/latest` 仍指向 Android 正式版。官网下载页每个平台显示的版本和安装包与该平台最新正式版一致，所有版本页里的新版本号能跳到更新记录里的对应条目。
 - 上一版客户端能在应用内发现并安装更新。
 - 完整发布前检查清单见 [OPEN_SOURCE_RELEASE_CHECKLIST.md](OPEN_SOURCE_RELEASE_CHECKLIST.md)。
