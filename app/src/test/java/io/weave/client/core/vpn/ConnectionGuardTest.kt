@@ -1,10 +1,33 @@
 package io.weave.client.core.vpn
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionGuardTest {
     private val active = GuardSession(pid = 45, started = 200L, boot = 4)
+
+    @Test fun updateCanOutrunTheExitRecordAndOldNetworkTeardown() = runBlocking {
+        val waits = mutableListOf<Long>()
+        var checks = 0
+        assertTrue(awaitUpgradeHandoff({ true }, { ++checks == 3 }) { waits.add(it) })
+        assertEquals(3, checks)
+        assertEquals(listOf(350L, 750L, 1_500L), waits)
+        waits.clear()
+        assertTrue(awaitUpgradeHandoff({ true }, { true }) { waits.add(it) })
+        assertEquals(listOf(350L), waits)
+    }
+
+    @Test fun handoffHonorsStopAndNeverWaitsIndefinitelyForAnotherVpn() = runBlocking {
+        var active = true
+        var checks = 0
+        assertFalse(awaitUpgradeHandoff({ active }, { ++checks > 1 }) { if (checks > 0) active = false })
+        assertEquals(1, checks)
+        var elapsed = 0L
+        assertFalse(awaitUpgradeHandoff({ true }, { false }) { elapsed += it })
+        assertEquals(2_600L, elapsed)
+        assertFalse(awaitUpgradeHandoff({ false }, { error("already stopped") }) { fail() })
+    }
 
     @Test fun delayedProcessLossCannotRestartAStoppedOrDifferentSession() {
         assertTrue(active.recentLoss(45, 4, 210, 30_210))

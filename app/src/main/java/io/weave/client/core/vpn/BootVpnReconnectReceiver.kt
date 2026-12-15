@@ -6,12 +6,30 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
+import android.util.Log
 import io.weave.client.data.RuntimeSettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** No alarms or polling. Only system broadcasts can request these two distinct recoveries. */
+// MY_PACKAGE_REPLACED can race both the old network's teardown and the exit record.
+// Only wait for readiness within the broadcast. Never repeat a service start.
+internal suspend fun awaitUpgradeHandoff(
+    requested: () -> Boolean,
+    ready: () -> Boolean,
+    pause: suspend (Long) -> Unit = { delay(it) },
+): Boolean {
+    if (!requested()) return false
+    for (wait in listOf(350L, 750L, 1_500L)) {
+        pause(wait)
+        if (!requested()) return false
+        if (ready()) return true
+    }
+    return false
+}
+
 class BootVpnReconnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val trigger = when (intent.action) {
@@ -32,23 +50,25 @@ class BootVpnReconnectReceiver : BroadcastReceiver() {
 
     internal companion object {
         @Suppress("DEPRECATION") // Android still exposes networks visible to this UID.
-        fun tryResume(app: Context, trigger: ResumeTrigger) {
+        suspend fun tryResume(app: Context, trigger: ResumeTrigger) {
             try {
                 val store = RuntimeSettingsStore(app)
-                val requested = if (trigger == ResumeTrigger.BOOT) store.canResumeAfterBoot()
-                    else store.hasResumableConnection()
-                if (!requested || !ConnectionGuard(app).permitsResume(trigger)) return
+                val guard = ConnectionGuard(app)
                 val manager = app.getSystemService(ConnectivityManager::class.java) ?: return
-                if (manager.allNetworks.any {
-                        manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                    }) return
-                if (VpnService.prepare(app) == null) {
-                    WeaveVpnService.resume(app, trigger)
+                fun ready(): Boolean = guard.permitsResume(trigger) && manager.allNetworks.none {
+                    manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 }
+                val allowed = when (trigger) {
+                    ResumeTrigger.UPDATE -> Build.VERSION.SDK_INT >= 34 &&
+                        awaitUpgradeHandoff(store::hasResumableConnection, ::ready)
+                    ResumeTrigger.BOOT -> store.canResumeAfterBoot() && ready()
+                    ResumeTrigger.RECREATE -> store.hasResumableConnection() && ready()
+                }
+                if (allowed && VpnService.prepare(app) == null) WeaveVpnService.resume(app, trigger)
             } catch (_: IllegalStateException) {
-                // Some devices disallow foreground launches at boot. Android settings remain available.
+                Log.i("ConnectionGuard", "System declined background start")
             } catch (_: SecurityException) {
-                // VPN consent or the system's permission to launch this service changed.
+                Log.i("ConnectionGuard", "VPN or background permission unavailable")
             }
         }
     }

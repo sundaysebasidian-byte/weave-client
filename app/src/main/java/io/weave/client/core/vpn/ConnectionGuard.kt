@@ -105,7 +105,7 @@ internal class ConnectionGuard(context: Context) {
     // Some systems unbind the VPN before scheduling a sticky restart. Only act on
     // a confirmed recent foreground process loss, never after a stop or a crash loop.
     @androidx.annotation.RequiresApi(30)
-    fun retryLostProcess(pid: Int) {
+    suspend fun retryLostProcess(pid: Int) {
         val session = ProfileStorage.access(app) { read() }
         if (session.pid != pid) return
         val exit = previousExit(session) ?: return
