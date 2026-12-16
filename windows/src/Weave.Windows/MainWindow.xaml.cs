@@ -526,6 +526,7 @@ public sealed partial class MainWindow : Window
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
         args.Handled = true;
@@ -821,6 +822,7 @@ public sealed partial class MainWindow : Window
         _shuttingDown = true;
         SavePreferences();
         _closed = true;
+        if (ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
         _tray?.Dispose();

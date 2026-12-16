@@ -539,6 +539,17 @@
                                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"/>
                                         <ToggleSwitch x:Name="StunToggle" Grid.Column="2" VerticalAlignment="Center" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/>
                                     </Grid>
+                                    <Button Margin="0,4,0,4" AutomationProperties.AutomationId="NetworkScenePreview" Content="{Binding NetworkScenePreviewLabel, Source={StaticResource UiText}}" Click="NetworkScenePreview_Click"/>
+                                    <StackPanel x:Name="ScenePreviewPanel" Visibility="Collapsed" Spacing="8">
+                                        <TextBlock x:Name="ScenePreviewIntro" TextWrapping="Wrap"/>
+                                        <RadioButtons x:Name="ScenePreviewDns" Header="DNS" SelectionChanged="ScenePreviewChoice_Changed"/>
+                                        <RadioButtons x:Name="ScenePreviewDirect" SelectionChanged="ScenePreviewChoice_Changed"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="ScenePreviewRun" Click="ScenePreviewRun_Click"/>
+                                            <Button x:Name="ScenePreviewClose" Click="ScenePreviewClose_Click"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="ScenePreviewStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </ContentControl>
 

@@ -351,7 +351,11 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
                         throw new IOException(L.T("W-S01：无法连接受保护的核心服务。请重新运行 Weave 安装程序，完成服务安装后重试。"), error);
                     }
                     _broker = broker;
-                    broker.Exited += (_, _) => { if (ReferenceEquals(_broker, broker)) CoreExited(); };
+                    broker.Exited += (_, _) =>
+                    {
+                        _networkScenePreview.Retire(broker);
+                        if (ReferenceEquals(_broker, broker)) CoreExited();
+                    };
                     var profile = BrokerProfile.FromLocal(subscriptions, routes, subscriptionId, nodeId, options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
@@ -372,7 +376,11 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
                         options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
-                    process.Exited += (_, _) => { if (ReferenceEquals(_process, process)) CoreExited(); };
+                    process.Exited += (_, _) =>
+                    {
+                        _networkScenePreview.Retire(process);
+                        if (ReferenceEquals(_process, process)) CoreExited();
+                    };
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
@@ -392,6 +400,8 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
                 Status = Health != ConnectionHealthState.Reachable ? "内核运行中 · 网络待确认" :
                     options.RoutingMode == RoutingMode.Direct ? "直连 · 不经过代理节点" : options.EnableTun ? "已连接 · TUN + 系统代理" : "已连接 · 系统代理";
+                if (ScenePreviewBackend is { } sceneBackend)
+                    _networkScenePreview.Commit(endpoint, sceneBackend, options);
                 StatusChanged?.Invoke(this, EventArgs.Empty);
             }
             catch
@@ -424,6 +434,7 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
 
     private async Task StopCoreAsync()
     {
+        _networkScenePreview.Retire();
         ActiveConnection = null;
         var broker = _broker;
         if (broker is not null)
@@ -456,6 +467,7 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
         try
         {
             _previewConnected = false;
+            _networkScenePreview.Retire();
             Interlocked.Increment(ref _networkRevision);
             Exception? recoveryError = null;
             try { _systemProxy.Recover(); } catch (Exception error) { recoveryError = error; }
@@ -522,7 +534,11 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
 
     public void InvalidateNetworkEvidence()
     {
+#if WEAVE_SCENE_OWNER_PROBE
         Interlocked.Increment(ref _networkRevision);
+#else
+        _networkScenePreview.InvalidateOlderThan(Interlocked.Increment(ref _networkRevision));
+#endif
         if (!IsConnected) return;
         Health = ConnectionHealthState.Unchecked;
         Status = "网络已变化，等待重新确认";

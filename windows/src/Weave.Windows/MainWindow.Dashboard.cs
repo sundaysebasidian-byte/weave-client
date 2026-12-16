@@ -353,6 +353,7 @@ public sealed partial class MainWindow
     private void NavigateTo(string page)
     {
         if (_page == page) return;
+        if (_page == "3" && ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         _scrollOffsets[_page] = ContentScroll.VerticalOffset;
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;
