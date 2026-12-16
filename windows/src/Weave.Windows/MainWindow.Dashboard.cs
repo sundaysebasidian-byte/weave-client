@@ -21,6 +21,9 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
+    private NodeRow[]? _rankedNodeCatalog, _lastMatchedNodeRows;
+    private string _lastMatchedRegion = "*", _lastMatchedQuery = "";
+    private bool _nodeCatalogTested;
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
     private string _nodeQuery = "";
@@ -473,6 +476,8 @@ public sealed partial class MainWindow
     private void RebuildRows()
     {
         _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _rankedNodeCatalog = _lastMatchedNodeRows = null;
+        _nodeCatalogTested = _allNodeRows.Any(row => row.Tested);
         RebuildRegionChips();
         ApplyNodeFilter();
     }
@@ -503,14 +508,27 @@ public sealed partial class MainWindow
 
     private void ApplyNodeFilter()
     {
-        IEnumerable<NodeRow> rows = _allNodeRows;
+        // Reuse this catalog's ordered matches only when the new query cannot widen them.
+        // Otherwise prefer a complete order only if the unfiltered view already built one.
+        // In a narrowed view, a health refresh must not force a full-catalog sort.
+        var narrowsPrevious = _lastMatchedNodeRows is not null
+            && (_lastMatchedRegion == "*" || _lastMatchedRegion == _regionFilter)
+            && (_lastMatchedQuery.Length == 0 || !char.IsHighSurrogate(_lastMatchedQuery[^1]))
+            && _nodeQuery.StartsWith(_lastMatchedQuery, StringComparison.Ordinal);
+        var ordered = narrowsPrevious ? _lastMatchedNodeRows : _rankedNodeCatalog;
+        IEnumerable<NodeRow> rows = ordered ?? _allNodeRows;
         if (_regionFilter != "*") rows = rows.Where(row => row.Region == _regionFilter);
         if (_nodeQuery.Length > 0)
             rows = rows.Where(row => row.Name.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) ||
                 row.Protocol.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) || row.Region.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase));
         // Once something has been measured the fastest lead; until then the subscription's own order.
-        rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
+        if (ordered is null)
+            rows = _nodeCatalogTested ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
         var list = rows.ToArray();
+        if (_regionFilter == "*" && _nodeQuery.Length == 0) _rankedNodeCatalog = list;
+        _lastMatchedNodeRows = list;
+        _lastMatchedRegion = _regionFilter;
+        _lastMatchedQuery = _nodeQuery;
         SubscriptionNodesList.ItemsSource = list;
         if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
