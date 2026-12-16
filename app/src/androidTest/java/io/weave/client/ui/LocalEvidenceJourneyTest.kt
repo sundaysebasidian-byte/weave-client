@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +30,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 class LocalEvidenceJourneyTest {
+    // The journal suspends on IO. Queue its continuation on the Compose test clock.
     @get:Rule val compose = createComposeRule()
 
     @Test fun hostsPreviewIsDiscardedOnEditAndDismissal() {
@@ -57,16 +61,39 @@ class LocalEvidenceJourneyTest {
         val state = DnsProbeState(results=mapOf(preset to row),completedAtMs=System.currentTimeMillis())
         val data = File(dir,"weave-resolver-runs-v1")
         try {
-            compose.setContent { CompositionLocalProvider(LocalContext provides wrapped) { ResolverHistoryPanel(state) } }
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides wrapped) { ResolverHistoryPanel(state) }
+            }
             compose.onNodeWithTag("resolver-history-toggle").performClick()
             val empty = app.getString(R.string.local_evidence_empty)
-            compose.waitUntil(8_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(empty)).fetchSemanticsNodes().isNotEmpty() }
+            val saved = app.getString(R.string.local_dns_saved)
+            val save = compose.onNodeWithTag("resolver-history-save")
+            val clear = compose.onNodeWithTag("resolver-history-clear")
+            fun awaitLabel(label: String) {
+                compose.waitUntil(8_000) {
+                    compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+
+            awaitLabel(empty)
             assertFalse(data.exists())
-            compose.onNodeWithTag("resolver-history-save").performClick()
-            compose.waitUntil(8_000) { data.isFile }
-            assertFalse(data.readText().contains("fixture"))
-            compose.waitUntil(8_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(app.getString(R.string.local_dns_saved))).fetchSemanticsNodes().isNotEmpty() }; compose.onNodeWithTag("resolver-history-clear").performClick()
-            compose.waitUntil(8_000) { !data.exists() }
+            clear.assertIsNotEnabled()
+            save.assertIsEnabled().performClick()
+
+            // A file can appear before the UI has consumed the asynchronous result.
+            awaitLabel(saved)
+            save.assertIsNotEnabled()
+            assertTrue(data.isFile)
+            val encoded = data.readText()
+            assertFalse(encoded.contains("fixture"))
+            assertEquals(ResolverJournal.from(state), ResolverJournal.decode(encoded))
+            clear.assertIsEnabled().performClick()
+
+            // Do not tear down the fixture while the clearing coroutine is still returning.
+            awaitLabel(empty)
+            save.assertIsEnabled()
+            clear.assertIsNotEnabled()
+            assertFalse(data.exists())
         } finally { dir.deleteRecursively() }
     }
 
