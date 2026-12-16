@@ -21,6 +21,14 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
+    private IReadOnlyDictionary<ProxyNode, string> _shownNodeLabels = NodePickerLabels.Empty;
+    // Current providers replace their node list wholesale on refresh. A weak catalog key avoids
+    // either recalculating labels on each health update or retaining old subscriptions.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ProxyNode>, IReadOnlyDictionary<ProxyNode, string>>
+        _nodePickerLabelCache = new();
+
+    private IReadOnlyDictionary<ProxyNode, string> PickerLabelsFor(IReadOnlyList<ProxyNode> catalog) =>
+        _nodePickerLabelCache.GetValue(catalog, NodePickerLabels.Build);
     private NodeRow[]? _rankedNodeCatalog, _lastMatchedNodeRows;
     private string _lastMatchedRegion = "*", _lastMatchedQuery = "";
     private bool _nodeCatalogTested;
@@ -374,7 +382,7 @@ public sealed partial class MainWindow
         // With a library the import form folds away behind the + button; with none it is the whole point of the page.
         ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
         UpdateListHeights();
-        if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
+        if (!any) ShowNodes(null);
         UpdateDashboard();
     }
 
@@ -404,10 +412,10 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node)
+    private NodeRow RowFor(ProxyNode node, IReadOnlyDictionary<ProxyNode, string> pickerLabels)
     {
         var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id));
+        return new NodeRow(node, tested, last, _history.Samples(node.Id), pickerLabel: pickerLabels.GetValueOrDefault(node));
     }
 
     private void RefreshHealthRings()
@@ -433,7 +441,8 @@ public sealed partial class MainWindow
                 .Select(item => item.Node).Take(5).ToList();
             if (current is not null && ranked.Count > 0 && !ranked.Contains(current)) ranked[^1] = current;
             var rows = new List<NodeRow> { new(null, isAuto: true) };
-            rows.AddRange(ranked.Select(RowFor));
+            var pickerLabels = PickerLabelsFor(record.Nodes);
+            rows.AddRange(ranked.Select(node => RowFor(node, pickerLabels)));
             QuickNodes.ItemsSource = rows;
         }
         finally { _syncingQuick = previous; }
@@ -469,13 +478,15 @@ public sealed partial class MainWindow
 
     private void ShowNodes(IEnumerable<ProxyNode>? nodes)
     {
-        _shownNodes = nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        var catalog = nodes as IReadOnlyList<ProxyNode> ?? nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        _shownNodes = catalog.ToArray();
+        _shownNodeLabels = PickerLabelsFor(catalog);
         RebuildRows();
     }
 
     private void RebuildRows()
     {
-        _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _allNodeRows = _shownNodes.Select(node => RowFor(node, _shownNodeLabels)).ToArray();
         _rankedNodeCatalog = _lastMatchedNodeRows = null;
         _nodeCatalogTested = _allNodeRows.Any(row => row.Tested);
         RebuildRegionChips();
