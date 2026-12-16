@@ -24,6 +24,7 @@ internal sealed class WindowsNetworkScenePolicy
         private readonly object _observationGate = new();
         private long _latestRevision;
         private ObservationFacts _latestFacts;
+        private bool _hasCurrentObservation;
 
         internal long Generation { get; }
         internal CancellationToken Lifetime { get; }
@@ -47,6 +48,36 @@ internal sealed class WindowsNetworkScenePolicy
             // Record ambiguous facts too, to invalidate a prior proposal without
             // suggesting a new one. There is no OS trust check in this passive API.
             internal bool RecordLatest(long revision, ObservationFacts facts) => Owner.RecordLatest(revision, facts);
+
+            // Fence old evidence before acquisition: read-only platform calls can
+            // complete out of order. An exception/cancellation leaves no evidence.
+            // A null receipt means no current evidence was accepted.
+            internal long? Sample(Func<ObservationFacts> read, CancellationToken token)
+            {
+                ArgumentNullException.ThrowIfNull(read);
+                long revision;
+                lock (Owner._observationGate)
+                {
+                    if (Owner.Lifetime.IsCancellationRequested || token.IsCancellationRequested) return null;
+                    revision = checked(Owner._latestRevision + 1);
+                    Owner._latestRevision = revision;
+                    Owner._latestFacts = default;
+                    Owner._hasCurrentObservation = false;
+                }
+
+                if (Owner.Lifetime.IsCancellationRequested || token.IsCancellationRequested) return null;
+                // Never invoke OS APIs or caller code while holding the gate.
+                var facts = read();
+
+                lock (Owner._observationGate)
+                {
+                    if (Owner._latestRevision != revision || Owner.Lifetime.IsCancellationRequested ||
+                        token.IsCancellationRequested) return null;
+                    Owner._latestFacts = facts;
+                    Owner._hasCurrentObservation = true;
+                    return revision;
+                }
+            }
         }
 
         private Connection(long generation, CancellationToken lifetime)
@@ -62,6 +93,7 @@ internal sealed class WindowsNetworkScenePolicy
             lock (_observationGate)
             {
                 if (Lifetime.IsCancellationRequested || revision <= _latestRevision) return false;
+                _hasCurrentObservation = true;
                 _latestFacts = facts;
                 _latestRevision = revision;
                 return true;
@@ -72,7 +104,7 @@ internal sealed class WindowsNetworkScenePolicy
         {
             lock (_observationGate)
             {
-                if (Lifetime.IsCancellationRequested || revision <= 0 || revision != _latestRevision)
+                if (Lifetime.IsCancellationRequested || !_hasCurrentObservation || revision <= 0 || revision != _latestRevision)
                 {
                     facts = default;
                     return false;
