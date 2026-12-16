@@ -121,8 +121,7 @@ secs.forEach(s => secIo.observe(s));
 const visIo = new IntersectionObserver(es => es.forEach(e => {
   seen.set(e.target, e.isIntersecting);
   e.target.classList.toggle('idle', !e.isIntersecting);
-  const svg = q('svg.fl, svg.sh', e.target);
-  if (svg && !still) e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations();
+  if (!still) all('svg.fl, svg.sh', e.target).forEach(svg => e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations());
 }));
 all('.fx-vis').forEach(v => visIo.observe(v));
 if (still) all('svg.fl, svg.sh').forEach(s => s.pauseAnimations());

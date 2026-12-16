@@ -13,7 +13,7 @@ spec.loader.exec_module(pages)
 
 CHANGELOG = '''<!doctype html><html><head><style>:root{--ink:#000}</style></head><body>
 <svg hidden><defs><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol></defs></svg>
-<header class="chrome"><nav class="navlinks" aria-label="Weave"><a href="old.html">旧页面</a></nav>
+<header class="chrome"><a class="brand" href="index.html" aria-label="Weave Next">Weave</a><nav class="navlinks" aria-label="Weave"><a href="old.html">旧页面</a></nav>
 <div class="actions"><button class="search-open" id="find">搜索</button><a class="pill primary" href="https://github.com/x/releases/latest">下载</a></div></header>
 <section class="hero" aria-labelledby="overview"><h1 id="overview">更新记录</h1></section>
 <article id="rc2" class="entry" data-tab="android"><div class="card"><h3>候选版</h3></div></article>
@@ -79,7 +79,7 @@ class SitePagesTest(unittest.TestCase):
         site, _, read = self.build()
         for name in ('features.html', 'index.html', 'releases.html', 'quality-log.html'):
             doc = read(name)
-            self.assertIn('href="features.html"', doc)
+            self.assertIn('<a class="brand" href="features.html"', doc)   # 标志指向功能页
             self.assertIn('href="index.html"', doc)
             self.assertIn('href="releases.html"', doc)
             self.assertNotIn('old.html', doc)
@@ -96,7 +96,8 @@ class SitePagesTest(unittest.TestCase):
         self.assertIn('<span class="zh">连接</span><span class="en" lang="en">Connect</span>', doc)
         self.assertIn('<use href="#i-route"/>', doc)
         self.assertIn('<symbol id="i-route"', doc)
-        self.assertLess(doc.index('href="features.html"'), doc.index('href="index.html"'))  # 功能在下载前面
+        nav = doc[doc.index('<nav class="navlinks"'):]
+        self.assertLess(nav.index('href="features.html"'), nav.index('href="index.html"'))  # 功能在下载前面
 
     def test_reads_multi_page_api_output(self):
         text = json.dumps(RELEASES[:2]) + '\n' + json.dumps(RELEASES[2:])

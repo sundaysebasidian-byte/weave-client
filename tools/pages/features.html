@@ -105,7 +105,7 @@
   <header class="fx-side" data-r><span class="fx-no">02</span><h2 id="h-routing">{{分流|Routing}}</h2></header>
   <div class="fx-body">
     <figure class="fx-vis vis-flow" data-r>
-      <svg class="fl" viewBox="0 0 800 250" role="img" aria-label="按应用分流示意：代理、直连、阻止" data-aria-zh="按应用分流示意：代理、直连、阻止" data-aria-en="Per-app routing: proxy, direct or block">
+      <svg class="fl wide" viewBox="0 0 800 250" role="img" aria-label="按应用分流示意：代理、直连、阻止" data-aria-zh="按应用分流示意：代理、直连、阻止" data-aria-en="Per-app routing: proxy, direct or block">
         <defs>
           <path id="fl1" d="M96 55C240 55 260 125 400 125S560 55 680 55"/>
           <path id="fl2" d="M96 125H680"/>
@@ -119,10 +119,10 @@
         </g>
         <g class="fl-dots">
           <circle r="4.5" class="d1"><animateMotion dur="3.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fl1"/></animateMotion></circle>
-          <circle r="4.5" class="d1"><animateMotion dur="3.4s" begin="1.7s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fl1"/></animateMotion></circle>
-          <circle r="4.5" class="d2"><animateMotion dur="3s" begin=".6s" repeatCount="indefinite"><mpath href="#fl2"/></animateMotion></circle>
-          <circle r="4.5" class="d2"><animateMotion dur="3s" begin="2.1s" repeatCount="indefinite"><mpath href="#fl2"/></animateMotion></circle>
-          <circle r="4.5" class="d3"><animateMotion dur="2.8s" begin="1.1s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fl3"/></animateMotion><animate attributeName="opacity" dur="2.8s" begin="1.1s" repeatCount="indefinite" values="1;1;0" keyTimes="0;.86;1"/></circle>
+          <circle r="4.5" class="d1"><animateMotion dur="3.4s" begin="-1.7s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fl1"/></animateMotion></circle>
+          <circle r="4.5" class="d2"><animateMotion dur="3s" begin="-.6s" repeatCount="indefinite"><mpath href="#fl2"/></animateMotion></circle>
+          <circle r="4.5" class="d2"><animateMotion dur="3s" begin="-2.1s" repeatCount="indefinite"><mpath href="#fl2"/></animateMotion></circle>
+          <circle r="4.5" class="d3"><animateMotion dur="2.8s" begin="-1.1s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fl3"/></animateMotion><animate attributeName="opacity" dur="2.8s" begin="-1.1s" repeatCount="indefinite" values="1;1;0" keyTimes="0;.86;1"/></circle>
         </g>
         <g class="fl-hub" transform="translate(400 125)"><circle r="30"/><use href="#i-brand" x="-14" y="-14" width="28" height="28"/></g>
         <g class="fl-wall"><path d="M622 176v38"/></g>
@@ -132,7 +132,33 @@
           <g transform="translate(736 195)" class="t3"><rect x="-52" y="-18" width="104" height="36" rx="18"/><text class="zh" y="5">阻止</text><text class="en" lang="en" y="5">Block</text></g>
         </g>
       </svg>
-      <ul class="fx-legend" role="list" aria-hidden="true"><li class="k1">{{代理|Proxy}}</li><li class="k2">{{直连|Direct}}</li><li class="k3">{{阻止|Block}}</li></ul>
+      <svg class="fl tall" viewBox="0 0 340 400" role="img" aria-label="按应用分流示意：代理、直连、阻止" data-aria-zh="按应用分流示意：代理、直连、阻止" data-aria-en="Per-app routing: proxy, direct or block">
+        <defs>
+          <path id="fv1" d="M70 72C70 150 170 130 170 205S70 260 70 340"/>
+          <path id="fv2" d="M170 72V340"/>
+          <path id="fv3" d="M270 72C270 150 170 130 170 205S270 250 270 300"/>
+        </defs>
+        <g class="fl-lanes"><use href="#fv1"/><use href="#fv2"/><use href="#fv3"/></g>
+        <g class="fl-apps">
+          <g transform="translate(70 46)"><rect x="-26" y="-26" width="52" height="52" rx="15"/><use href="#i-globe" x="-12" y="-12" width="24" height="24"/></g>
+          <g transform="translate(170 46)"><rect x="-26" y="-26" width="52" height="52" rx="15"/><use href="#i-tv" x="-12" y="-12" width="24" height="24"/></g>
+          <g transform="translate(270 46)"><rect x="-26" y="-26" width="52" height="52" rx="15"/><use href="#i-device" x="-12" y="-12" width="24" height="24"/></g>
+        </g>
+        <g class="fl-dots">
+          <circle r="4.5" class="d1"><animateMotion dur="3.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fv1"/></animateMotion></circle>
+          <circle r="4.5" class="d1"><animateMotion dur="3.4s" begin="-1.7s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fv1"/></animateMotion></circle>
+          <circle r="4.5" class="d2"><animateMotion dur="3s" begin="-.6s" repeatCount="indefinite"><mpath href="#fv2"/></animateMotion></circle>
+          <circle r="4.5" class="d2"><animateMotion dur="3s" begin="-2.1s" repeatCount="indefinite"><mpath href="#fv2"/></animateMotion></circle>
+          <circle r="4.5" class="d3"><animateMotion dur="2.8s" begin="-1.1s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#fv3"/></animateMotion><animate attributeName="opacity" dur="2.8s" begin="-1.1s" repeatCount="indefinite" values="1;1;0" keyTimes="0;.86;1"/></circle>
+        </g>
+        <g class="fl-hub" transform="translate(170 205)"><circle r="30"/><use href="#i-brand" x="-14" y="-14" width="28" height="28"/></g>
+        <g class="fl-wall"><path d="M248 312H292"/></g>
+        <g class="fl-tags">
+          <g transform="translate(70 372)"><rect x="-46" y="-18" width="92" height="36" rx="18"/><text class="zh" y="5">代理</text><text class="en" lang="en" y="5">Proxy</text></g>
+          <g transform="translate(170 372)" class="t2"><rect x="-46" y="-18" width="92" height="36" rx="18"/><text class="zh" y="5">直连</text><text class="en" lang="en" y="5">Direct</text></g>
+          <g transform="translate(270 372)" class="t3"><rect x="-46" y="-18" width="92" height="36" rx="18"/><text class="zh" y="5">阻止</text><text class="en" lang="en" y="5">Block</text></g>
+        </g>
+      </svg>
     </figure>
     <div class="fx-grid">
       <article class="fx-card" data-r><span class="os">{{icon:i-route}}</span><h3>{{按应用分流|Per-app routing}}</h3><p>{{先选应用，再选订阅和节点；代理、直连或阻止，去向清楚。|Pick an app, then a subscription and node. Proxy, direct or block, with every route in view.}}</p></article>
@@ -201,7 +227,7 @@
   <header class="fx-side" data-r><span class="fx-no">05</span><h2 id="h-share">Weave Share</h2></header>
   <div class="fx-body">
     <figure class="fx-vis vis-share" data-r>
-      <svg class="sh" viewBox="0 0 800 250" role="img" aria-label="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-zh="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-en="Weave Share: each shared device gets its own exit, speed limit and expiration">
+      <svg class="sh wide" viewBox="0 0 800 250" role="img" aria-label="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-zh="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-en="Weave Share: each shared device gets its own exit, speed limit and expiration">
         <defs>
           <path id="sh1" d="M130 60C260 60 280 125 400 125"/>
           <path id="sh2" d="M130 190C260 190 280 125 400 125"/>
@@ -211,9 +237,9 @@
         <g class="sh-lines"><use href="#sh1"/><use href="#sh2"/><use href="#sh3"/><use href="#sh4"/></g>
         <g class="sh-dots">
           <circle r="4"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#sh1"/></animateMotion></circle>
-          <circle r="4"><animateMotion dur="2.6s" begin=".9s" repeatCount="indefinite"><mpath href="#sh2"/></animateMotion></circle>
-          <circle r="4"><animateMotion dur="2.6s" begin=".4s" repeatCount="indefinite"><mpath href="#sh3"/></animateMotion></circle>
-          <circle r="4"><animateMotion dur="2.6s" begin="1.5s" repeatCount="indefinite"><mpath href="#sh4"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-.9s" repeatCount="indefinite"><mpath href="#sh2"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-.4s" repeatCount="indefinite"><mpath href="#sh3"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-1.5s" repeatCount="indefinite"><mpath href="#sh4"/></animateMotion></circle>
         </g>
         <g class="sh-node" transform="translate(96 60)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-laptop" x="-13" y="-13" width="26" height="26"/></g>
         <g class="sh-node" transform="translate(96 190)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-tv" x="-13" y="-13" width="26" height="26"/></g>
@@ -227,7 +253,32 @@
           <g transform="translate(572 216)"><rect x="-44" y="-15" width="88" height="30" rx="15"/><text class="zh" y="4.5">独立凭据</text><text class="en" lang="en" y="4.5">Credentials</text></g>
         </g>
       </svg>
-      <ul class="fx-legend" role="list" aria-hidden="true"><li>{{出口|Exit}}</li><li>{{限速|Speed limit}}</li><li>{{到期断开|Expiration}}</li><li>{{独立凭据|Credentials}}</li></ul>
+      <svg class="sh tall" viewBox="0 0 340 420" role="img" aria-label="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-zh="Weave Share：共享设备分别设置出口、限速和到期时间" data-aria-en="Weave Share: each shared device gets its own exit, speed limit and expiration">
+        <defs>
+          <path id="sv1" d="M70 76C70 150 170 140 170 210"/>
+          <path id="sv2" d="M70 344C70 270 170 280 170 210"/>
+          <path id="sv3" d="M270 76C270 150 170 140 170 210"/>
+          <path id="sv4" d="M270 344C270 270 170 280 170 210"/>
+        </defs>
+        <g class="sh-lines"><use href="#sv1"/><use href="#sv2"/><use href="#sv3"/><use href="#sv4"/></g>
+        <g class="sh-dots">
+          <circle r="4"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#sv1"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-.9s" repeatCount="indefinite"><mpath href="#sv2"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-.4s" repeatCount="indefinite"><mpath href="#sv3"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="-1.5s" repeatCount="indefinite"><mpath href="#sv4"/></animateMotion></circle>
+        </g>
+        <g class="sh-node" transform="translate(70 50)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-laptop" x="-13" y="-13" width="26" height="26"/></g>
+        <g class="sh-node" transform="translate(70 370)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-tv" x="-13" y="-13" width="26" height="26"/></g>
+        <g class="sh-node" transform="translate(270 50)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-device" x="-13" y="-13" width="26" height="26"/></g>
+        <g class="sh-node" transform="translate(270 370)"><rect x="-30" y="-26" width="60" height="52" rx="15"/><use href="#i-laptop" x="-13" y="-13" width="26" height="26"/></g>
+        <g class="sh-hub" transform="translate(170 210)"><circle class="ring" r="44"/><circle r="32"/><use href="#i-brand" x="-15" y="-15" width="30" height="30"/></g>
+        <g class="sh-tags">
+          <g transform="translate(56 186)"><rect x="-44" y="-15" width="88" height="30" rx="15"/><text class="zh" y="4.5">出口</text><text class="en" lang="en" y="4.5">Exit</text></g>
+          <g transform="translate(56 234)"><rect x="-44" y="-15" width="88" height="30" rx="15"/><text class="zh" y="4.5">限速</text><text class="en" lang="en" y="4.5">Speed limit</text></g>
+          <g transform="translate(284 186)"><rect x="-44" y="-15" width="88" height="30" rx="15"/><text class="zh" y="4.5">到期断开</text><text class="en" lang="en" y="4.5">Expiration</text></g>
+          <g transform="translate(284 234)"><rect x="-44" y="-15" width="88" height="30" rx="15"/><text class="zh" y="4.5">独立凭据</text><text class="en" lang="en" y="4.5">Credentials</text></g>
+        </g>
+      </svg>
     </figure>
     <div class="fx-grid">
       <article class="fx-card" data-r><span class="os">{{icon:i-share}}</span><h3>{{局域网共享|LAN sharing}}</h3><p>{{HTTP / SOCKS5 混合接入、地址识别、二维码配对和活动连接拓扑。|Mixed HTTP/SOCKS5 access, address detection, QR pairing and a live connection view.}}</p></article>

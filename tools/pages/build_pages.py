@@ -156,9 +156,11 @@ def nav_html(current):
 
 
 def with_nav(doc, current):
-    """换掉页头导航，并让页头的「下载」按钮指向下载页。"""
+    """换掉页头导航，让左上角标志指向功能页、页头的「下载」按钮指向下载页。"""
     doc, n = re.subn(r'<nav class="navlinks" aria-label="Weave">.*?</nav>', nav_html(current), doc, count=1, flags=re.S)
     assert n == 1, '更新记录页里找不到顶部导航'
+    doc, n = re.subn(r'<a class="brand" href="[^"]*"', '<a class="brand" href="features.html"', doc, count=1)
+    assert n == 1, '更新记录页里找不到左上角标志'
     doc, n = re.subn(r'<a class="pill primary" href="[^"]*">', '<a class="pill primary" href="index.html">', doc, count=1)
     assert n == 1, '更新记录页里找不到页头的下载按钮'
     return doc
