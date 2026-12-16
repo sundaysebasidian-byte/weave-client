@@ -2,7 +2,7 @@
 
 ## 安装与升级
 
-支持 Windows 10 22H2 和 Windows 11 的 Intel/AMD x64 设备。在 [Windows 发布列表](https://github.com/sundaysebasidian-byte/weave-client/releases?q=windows-v&expanded=true)中选择最新正式版，下载以 `x64-Setup.exe` 结尾的安装包，核对发布页上的 SHA-256。安装包使用项目签名，Windows 可能提示未知发布者。
+支持 Windows 10 22H2 和 Windows 11 的 Intel/AMD x64 设备。在[官网下载页](https://sundaysebasidian-byte.github.io/weave-client/#get-windows)下载最新正式版的安装包（以 `x64-Setup.exe` 结尾），再对照 [Windows 发布列表](https://github.com/sundaysebasidian-byte/weave-client/releases?q=windows-v&expanded=true)里同一版本发布页上的 SHA-256 核对。安装包使用项目签名，Windows 可能提示未知发布者。
 
 从 v0.5.0-rc2.1 升级时，请手动运行正式版安装包。之后可在「设置」中检查更新、关闭自动检查，或在提示时确认下载和安装。安装和升级会请求 Windows 管理员授权，以便配置 TUN 所需的系统服务。[更新机制](releases/README.md)
 
