@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 181 && github.event.pull_request.base.ref == 'main' && github.head_ref == 'windows/receive-drafts-node-order-20261216' && 3 || 1 }}
       - name: Validate native installer storage boundary
         shell: pwsh
         env:
@@ -276,8 +278,31 @@ jobs:
         env:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
           WEAVE_PR_CROSS_VERSION: ${{ github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository }}
+          WEAVE_PR_181_CAPTURE_CANDIDATE: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 181 && github.event.pull_request.base.ref == 'main' && github.head_ref == 'windows/receive-drafts-node-order-20261216' }}
+          WEAVE_PR_181_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           $crossVersion = $env:WEAVE_PR_CROSS_VERSION -eq 'true'
+          Remove-Item Env:WEAVE_CROSS_VERSION_NATIVE_READBACK -ErrorAction SilentlyContinue
+          if ($crossVersion -and $env:WEAVE_PR_181_CAPTURE_CANDIDATE -eq 'true') {
+            $checkedMerge = & git rev-parse --verify HEAD
+            if ($LASTEXITCODE -ne 0 -or -not $checkedMerge -or $checkedMerge -cne $env:GITHUB_SHA) { throw 'Unexpected opt-in merge checkout.' }
+            $candidateHead = & git rev-parse --verify 'HEAD^2'
+            if ($LASTEXITCODE -ne 0 -or -not $candidateHead -or $candidateHead -cne $env:WEAVE_PR_181_EVENT_HEAD) { throw 'Unexpected opt-in PR head.' }
+            $parents = & git rev-list --parents -n 1 $candidateHead
+            if ($LASTEXITCODE -ne 0 -or -not $parents) { throw 'Cannot identify the opt-in diagnostic parent.' }
+            $parentFields = $parents -split ' '
+            if ($parentFields.Count -ne 2) { throw 'Opt-in diagnostic head must have one visible parent.' }
+            $candidateParent = $parentFields[1]
+            if ($candidateParent -ceq 'a45db40511b6c3f1d807a424e7b4e2b84de73904') {
+              $captureFixture = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/Test-CrossVersionInstallerFixture.ps1).Hash.ToLowerInvariant()
+              $captureProbe = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/WeaveOwnedBeforeImageFixture.cs).Hash.ToLowerInvariant()
+              if ($captureFixture -cne 'b9b0aaa1d6470470bdf7943b8315424e4ecaf74d048a46f40ce62f0b1585513d' -or
+                  $captureProbe -cne '9cd82e6242182d94a7559a48fb9bec5929d929835d1a93844e47859f675afa36') {
+                throw 'Unexpected opt-in readback fixture bytes.'
+              }
+              $env:WEAVE_CROSS_VERSION_NATIVE_READBACK = '1'
+            }
+          }
           ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA -CrossVersion:$crossVersion
       - name: Preserve installer acceptance evidence
         if: always()

@@ -192,6 +192,13 @@ function Invoke-CrossVersionInstallerFixture {
         $appsEvidence['baseline'] = [ordered]@{ activeImage = $previous; activeRelease = $oldId
             facts = (Get-FixedAppsRollbackFacts) }
         Save-FixedAppsRollbackFacts
+        if ($env:WEAVE_CROSS_VERSION_NATIVE_READBACK -ceq '1') {
+            # Capture-only diagnostic. The existing hosted PR/no-prior-install gate ran before this function.
+            Add-Type -Path (Join-Path $PSScriptRoot 'WeaveOwnedBeforeImageFixture.cs')
+            $nativeBeforeImage = [WeaveOwnedBeforeImageFixture]::Verify($oldId)
+            if ($nativeBeforeImage -cne 'PASS scoped-native-before-image-readback') { throw 'Unexpected native before-image diagnostic status.' }
+            $record['nativeBeforeImageReadback'] = $nativeBeforeImage
+        }
         $before = Get-UpgradeAppsSnapshot $oldVersion $oldGui
         $beforeShortcuts = @((Shortcut-Hashes $previous) | ForEach-Object Hash)
         $beforeFiles = @(Get-ReleasePayloadSnapshot $oldRelease)
