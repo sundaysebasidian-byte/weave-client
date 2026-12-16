@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
-import io.weave.client.ui.theme.LocalWeavePalette
 
 /**
  * The app's motion vocabulary. Motion is reserved for feedback: a state changed, a choice was
@@ -242,7 +241,7 @@ internal fun WeaveToolScreen(
                 }
                 .recordWeaveTouches(),
         ) {
-            MonetAtmosphere(palette = LocalWeavePalette.current, modifier = Modifier.fillMaxSize())
+            MonetAtmosphere(modifier = Modifier.fillMaxSize())
             // The screen is its own window, so it hosts its own notices above the content.
             DialogNoticeHost(
                 modifier = Modifier

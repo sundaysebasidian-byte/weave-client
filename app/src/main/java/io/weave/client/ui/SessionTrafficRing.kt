@@ -44,12 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -117,16 +113,19 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
     val interaction = remember { MutableInteractionSource() }
     val total = trafficReading(traffic.totalBytes)
     val label = rememberAppOwnedCopy()("本次总流量")
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
-    val download = weaveLiveTone()
-    val upload = lerp(MaterialTheme.colorScheme.primary, if (dark) Color(0xFFB7BFF3) else Color(0xFF646A9E), 0.6f)
+    // One ink for both directions, as on the stroke: download is the heavy part of the circle and
+    // upload the fine part. The live colour is only the glint that follows new traffic.
+    val download = MaterialTheme.colorScheme.primary
+    val upload = download.copy(alpha = download.alpha * 0.55f)
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+    val glint = weaveLiveTone().let { if (dark) it else lerp(it, Color.White, 0.2f) }
     val motion = homeMotionAllowed()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val phase = remember { mutableFloatStateOf(0f) }
     val pulse = remember { mutableFloatStateOf(0f) }
     val bytes by rememberUpdatedState(traffic.totalBytes)
     // One clock drives both sizes. Only drawing reads it, and the cumulative counters
-    // remain the sole source of the amounts and the angular split.
+    // remain the sole source of the amounts and the split between the heavy and fine parts.
     LaunchedEffect(motion, lifecycle) {
         if (!motion) {
             pulse.floatValue = 0f
@@ -140,9 +139,10 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
                     val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                     last = now
                     val sample = bytes
-                    pulse.floatValue = if (sample > previous) 1f else (pulse.floatValue - dt * 0.85f).coerceAtLeast(0f)
+                    // Traffic keeps the glint going; it finishes its pass a few seconds after the last byte.
+                    pulse.floatValue = if (sample > previous) 1f else (pulse.floatValue - dt * 0.25f).coerceAtLeast(0f)
                     previous = sample
-                    phase.floatValue = (phase.floatValue + dt * (10f + pulse.floatValue * 24f)) % 720f
+                    phase.floatValue = (phase.floatValue + dt) % ENSO_BREATH_SECONDS
                 }
             }
         }
@@ -156,7 +156,7 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
             .clickable(interaction, WeaveIndication, role = Role.Button) { expanded = true },
     ) {
         Box(Modifier.clearAndSetSemantics {}) {
-            TrafficRing(traffic.downloadShare, total, diameter, download, upload, dark,
+            TrafficRing(traffic.downloadShare, total, diameter, download, upload, glint,
                 phase = { if (expanded) restingAngle else phase.floatValue },
                 pulse = { if (expanded) 0f else pulse.floatValue })
         }
@@ -185,7 +185,7 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
                     }
                     Spacer(Modifier.height(8.dp))
                     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TrafficRing(share, total, minOf(maxWidth, 190.dp), download, upload, dark,
+                        TrafficRing(share, total, minOf(maxWidth, 190.dp), download, upload, glint,
                             phase = { phase.floatValue }, pulse = { pulse.floatValue }, focus = focus)
                     }
                     Spacer(Modifier.height(20.dp))
@@ -241,6 +241,13 @@ private fun DirectionAmount(
     }
 }
 
+/** The ensō's slow sway repeats over this many seconds; its glint passes ten times in one sway. */
+private const val ENSO_BREATH_SECONDS = 32f
+private const val ENSO_GLINT_SECONDS = ENSO_BREATH_SECONDS / 10f
+private const val ENSO_POINTS = 181
+/** The circle is left open by this share, as a brush lifts before it closes. */
+private const val ENSO_SWEEP = 0.92f
+
 @Composable
 private fun TrafficRing(
     share: Float?,
@@ -248,7 +255,7 @@ private fun TrafficRing(
     diameter: Dp,
     download: Color,
     upload: Color,
-    dark: Boolean,
+    glint: Color,
     phase: () -> Float,
     pulse: () -> Float,
     focus: Direction? = null,
@@ -265,7 +272,7 @@ private fun TrafficRing(
         val formatter = remember(tag) { NumberFormat.getPercentInstance(Locale.forLanguageTag(tag)) }
         formatter.format(if (focus == Direction.DOWN) share.toDouble() else 1.0 - share)
     } else null
-    val parts = remember(total) { total.trim('\u2066', '\u2069').replace('\u00a0', ' ') }
+    val parts = remember(total) { total.trim('⁦', '⁩').replace(' ', ' ') }
     val number = percent ?: parts.substringBeforeLast(' ')
     val unit = when (focus) {
         Direction.DOWN -> "↓"
@@ -274,56 +281,23 @@ private fun TrafficRing(
     }
     Box(
         Modifier.size(diameter).drawWithCache {
-            val radius = size.minDimension * 0.5f
-            val center = Offset(size.width / 2, size.height / 2)
-            val downThreads = wovenContours(radius, center, 2)
-            val upThreads = wovenContours(radius, center, 3)
-            val line = Stroke(width = maxOf(0.5.dp.toPx(), radius * 0.0065f))
-            val rim = radius * 0.676f
-            val stroke = Stroke(radius * 0.021f, cap = StrokeCap.Round)
-            val corner = center - Offset(rim, rim)
-            val arcSize = Size(2 * rim, 2 * rim)
-            val mist = Brush.radialGradient(
-                0f to Color.White.copy(alpha = if (dark) 0.08f else 0.7f),
-                0.74f to download.copy(alpha = 0.05f), 1f to Color.Transparent,
-                center = center, radius = radius,
-            )
-            fun silk(ink: Color) = Brush.sweepGradient(
-                0f to ink.copy(alpha = 0.3f), 0.24f to ink, 0.52f to ink.copy(alpha = 0.08f),
-                0.8f to ink.copy(alpha = 0.84f), 1f to ink.copy(alpha = 0.3f), center = center,
-            )
-            val sea = silk(download)
-            val sky = silk(upload)
-            val glow = Brush.radialGradient(
-                listOf(lerp(download, upload, 0.5f).copy(alpha = 0.64f), Color.Transparent),
-                center = center + Offset(radius * 0.84f, 0f), radius = radius * 0.2f,
-            )
+            val enso = Enso(size.minDimension, Offset(size.width / 2f, size.height / 2f), density)
             onDrawBehind {
-                val travel = phase()
-                val beat = pulse()
-                val sweep = progress.value * 360f
-                val down = downAlpha.value
-                val up = upAlpha.value
-                drawCircle(mist)
-                // The two counter-rotating envelopes share the home weave's colours.
-                // Only the thin inner track carries quantitative information.
-                rotate(travel) {
-                    drawPath(downThreads, sea, if (empty) 0.28f else down * (0.72f + 0.23f * beat), style = line)
-                }
-                rotate(-travel * 0.5f) {
-                    drawPath(upThreads, sky, if (empty) 0.24f else up * (0.61f + 0.22f * beat), style = line)
-                }
-                if (empty) {
-                    drawCircle(ink.copy(alpha = 0.12f), rim, style = stroke)
-                } else {
-                    val gap = minOf(3f, sweep / 3f, (360f - sweep) / 3f)
-                    drawArc(download, -90f + gap / 2, sweep - gap, false, corner, arcSize, alpha = down, style = stroke)
-                    drawArc(upload, sweep - 90f + gap / 2, 360f - sweep - gap, false, corner, arcSize, alpha = up, style = stroke)
-                    if (beat > 0f) rotate(travel * 3f) {
-                        val point = center + Offset(radius * 0.84f, 0f)
-                        drawCircle(glow, radius * 0.2f, point, alpha = beat)
-                        drawCircle(Color.White, radius * 0.026f, point, alpha = beat)
+                val t = phase()
+                val split = if (empty) null else 0.12f + 0.76f * progress.value
+                enso.shape(split)
+                // A sway of a couple of degrees, never a spin: the heavy part keeps its place.
+                rotate(2f * sin(2f * PI.toFloat() * t / ENSO_BREATH_SECONDS)) {
+                    if (empty) {
+                        drawPath(enso.heavy, download, alpha = 0.3f)
+                    } else {
+                        drawPath(enso.heavy, download, alpha = downAlpha.value)
+                        drawPath(enso.fine, upload, alpha = upAlpha.value)
                     }
+                    val cycle = (t % ENSO_GLINT_SECONDS) / ENSO_GLINT_SECONDS
+                    val strength = if (empty || focus != null || cycle >= 0.75f) 0f
+                        else pulse() * 0.85f * sin(PI.toFloat() * smootherStep(cycle / 0.75f))
+                    if (strength > 0.01f) enso.glint(this, smootherStep(cycle / 0.75f), glint, strength)
                 }
             }
         },
@@ -343,12 +317,12 @@ private fun TrafficRing(
                     style = TabularNumbers, fontFamily = FontFamily.Serif,
                     color = when (focus) {
                         Direction.DOWN -> download
-                        Direction.UP -> upload
+                        Direction.UP -> upload.copy(alpha = 1f)
                         null -> ink
                     },
-                    fontSize = with(density) { (diameter * if (number.length > 5) 0.15f else 0.18f).toSp() },
-                    lineHeight = with(density) { (diameter * 0.222f).toSp() },
-                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    fontSize = with(density) { (diameter * if (number.length > 5) 0.16f else 0.2f).toSp() },
+                    lineHeight = with(density) { (diameter * 0.23f).toSp() },
+                    fontWeight = FontWeight.Normal, maxLines = 1,
                 )
                 MaterialText(
                     unit, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
@@ -362,17 +336,90 @@ private fun TrafficRing(
     }
 }
 
-/** Draw each bundle once per size. Its crossings change as the two cached paths drift. */
-private fun wovenContours(radius: Float, center: Offset, lobes: Int): Path = Path().apply {
-    for (thread in 0..8) {
-        val offset = (thread / 8.0 - 0.5) * PI
-        for (point in 0..128) {
-            val a = point * 2.0 * PI / 128
-            val r = radius * (0.843 + 0.092 * sin(lobes * a + offset) + 0.035 * cos(a + offset * 1.5))
-            val x = center.x + (r * cos(a)).toFloat()
-            val y = center.y + (r * sin(a)).toFloat()
-            if (point == 0) moveTo(x, y) else lineTo(x, y)
+private fun smootherStep(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * An ensō: one brush circle, left open at the top. It starts heavy and stays heavy for the
+ * download share, then lifts into a fine line for upload and dries out where the brush leaves.
+ * Points are fixed per size; the two outlines are rebuilt only when the split changes.
+ */
+private class Enso(diameter: Float, center: Offset, density: Float) {
+    private val x = FloatArray(ENSO_POINTS)
+    private val y = FloatArray(ENSO_POINTS)
+    private val nx = FloatArray(ENSO_POINTS)
+    private val ny = FloatArray(ENSO_POINTS)
+    private val width = FloatArray(ENSO_POINTS)
+    /** Line weights follow the ring's size; the home ring is about 97 dp across. */
+    private val unit = diameter / (97f * density)
+    private val heavyWidth = 3.1f * density * unit
+    private val fineWidth = 0.75f * density * unit
+    private val glintExtra = 0.6f * density * unit
+    val heavy = Path()
+    val fine = Path()
+    private var built: Float? = -1f
+
+    init {
+        val radius = diameter / 2f - 5f * density * unit
+        val start = -PI.toFloat() / 2f - 0.2f
+        val sweep = 2f * PI.toFloat() * ENSO_SWEEP
+        for (i in 0 until ENSO_POINTS) {
+            val u = i.toFloat() / (ENSO_POINTS - 1)
+            val a = start + sweep * u
+            // The small unevenness of a hand-drawn circle.
+            val r = radius * (1f + 0.012f * sin(u * 7f + 1.3f) + 0.006f * sin(u * 19f))
+            x[i] = center.x + r * cos(a)
+            y[i] = center.y + r * sin(a)
+            nx[i] = cos(a)
+            ny[i] = sin(a)
         }
-        close()
+    }
+
+    fun shape(split: Float?) {
+        if (split == built) return
+        built = split
+        val s = split ?: 0f
+        for (i in 0 until ENSO_POINTS) {
+            val u = i.toFloat() / (ENSO_POINTS - 1)
+            // The brush lands with a press, carries the download share and lifts to a fine line.
+            val head = 0.55f + 0.45f * minOf(1f, u / 0.04f)
+            val lift = if (split == null) 0f else 1f - smootherStep((u - (s - 0.035f)) / 0.055f)
+            val full = heavyWidth * head * (0.86f + 0.14f * sin(PI.toFloat() * minOf(1f, u / s.coerceAtLeast(0.01f))))
+            val tail = Math.pow(minOf(1f, (1f - u) / 0.14f).toDouble(), 0.8).toFloat()
+            width[i] = (fineWidth + (full - fineWidth) * lift) * (tail + (1f - tail) * lift)
+        }
+        val k = if (split == null) ENSO_POINTS - 1 else (s * (ENSO_POINTS - 1)).toInt().coerceIn(1, ENSO_POINTS - 2)
+        outline(heavy, 0, k)
+        if (split != null) outline(fine, k, ENSO_POINTS - 1) else fine.rewind()
+    }
+
+    private fun outline(path: Path, i0: Int, i1: Int) {
+        path.rewind()
+        for (i in i0..i1) {
+            val h = width[i] / 2f
+            if (i == i0) path.moveTo(x[i] + nx[i] * h, y[i] + ny[i] * h) else path.lineTo(x[i] + nx[i] * h, y[i] + ny[i] * h)
+        }
+        for (i in i1 downTo i0) {
+            val h = width[i] / 2f
+            path.lineTo(x[i] - nx[i] * h, y[i] - ny[i] * h)
+        }
+        path.close()
+    }
+
+    /** A short run of light centred at [position] along the circle. */
+    fun glint(scope: androidx.compose.ui.graphics.drawscope.DrawScope, position: Float, color: Color, strength: Float) {
+        val half = 0.09f
+        for (i in 1 until ENSO_POINTS) {
+            val d = kotlin.math.abs(i.toFloat() / (ENSO_POINTS - 1) - position)
+            if (d > half) continue
+            val fade = cos(PI.toFloat() / 2f * d / half)
+            scope.drawLine(
+                color.copy(alpha = strength * fade * fade),
+                Offset(x[i - 1], y[i - 1]), Offset(x[i], y[i]),
+                strokeWidth = width[i] * 1.5f + glintExtra,
+            )
+        }
     }
 }

@@ -130,7 +130,7 @@ internal fun FixtureShell(
     ) {
         WeaveTheme(palette = palette, darkTheme = palette.forceDark) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                MonetAtmosphere(palette = palette, modifier = Modifier.fillMaxSize())
+                MonetAtmosphere(modifier = Modifier.fillMaxSize())
                 content()
             }
         }

@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -116,28 +115,6 @@ internal fun weaveStage(state: ConnectionState): WeaveStage = when (state) {
     ConnectionState.CONNECTING -> WeaveStage.WEAVING
     ConnectionState.CONNECTED -> WeaveStage.WOVEN
     ConnectionState.ERROR -> WeaveStage.FRAYED
-}
-
-/** A loop binds all flows, a fork splits them, a straight stitch passes through.
- * Connection state still controls whether a knot exists; routing is never proof of connectivity. */
-internal fun DrawScope.drawModeKnot(center: Offset, mode: RoutingMode, reveal: Float, ink: Color, ground: Color) {
-    val r = 9.dp.toPx() * reveal
-    val stroke = 2.dp.toPx() * reveal
-    drawCircle(ground, r + stroke, center)
-    when (mode) {
-        RoutingMode.GLOBAL -> {
-            drawCircle(ink, r, center, style = Stroke(stroke))
-            drawCircle(ink, stroke, center)
-        }
-        RoutingMode.RULE -> {
-            drawLine(ink, center - Offset(r, 0f), center, stroke, StrokeCap.Round)
-            drawLine(ink, center, center + Offset(r * 0.8f, -r * 0.72f), stroke, StrokeCap.Round)
-            drawLine(ink, center, center + Offset(r * 0.8f, r * 0.72f), stroke, StrokeCap.Round)
-        }
-        RoutingMode.DIRECT -> {
-            drawLine(ink, center - Offset(r, 0f), center + Offset(r, 0f), stroke, StrokeCap.Round)
-        }
-    }
 }
 
 /** Left-to-right order on the dial: global, rule, direct. */
