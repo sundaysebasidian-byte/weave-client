@@ -95,6 +95,8 @@ function themeVars() {
   const css = { canvas: v.canvas, paper: v.paper, ink: v.ink, muted: v.muted, good: v.good, coral: v.coral, primary: v.primary, "on-primary": v.onPrimary,
     container: v.container, "on-container": v.onContainer, sv: v.sv, line: v.line, outline: v.outline, glow1: v.glow1, glow2: v.glow2, sh1: sh[0], sh2: sh[1] };
   for (const [k, x] of Object.entries(css)) device.style.setProperty("--" + k, x);
+  const secondary = key === "light" ? "#4C6A61" : key === "green" ? "#2C6E16" : key === "paper" ? t.accent : key === "dark" ? t.good : darkUI ? t.lav : t.good;
+  Object.assign(WC, { primary: v.primary, secondary, ink: v.ink, ground: v.canvas, dark: darkUI, live: lifted(secondary, darkUI), reach: lifted(v.primary, darkUI) });
   device.dataset.dark = darkUI ? "1" : "0";
   root.classList.toggle("dark-stage", dark);
 }
@@ -173,7 +175,7 @@ function connectPage() {
     <p class="state ${tone === "progress" ? "progress" : tone === "ok" ? "ok" : ""}" id="h-state"><i></i><span>${d}</span></p>
     <h1 class="hero" id="h-hero"><span>${h}</span></h1>
     <p class="route-line">${esc(exitName())} · ${T(...MODES[s.mode])}</p>
-    <div class="weave" id="weave"><svg aria-hidden="true"><g class="grid"></g><g class="ths"><path class="th"/><path class="th"/><path class="th"/></g></svg></div>
+    <div class="weave" id="weave"><canvas aria-hidden="true"></canvas></div>
     <div class="metrics" id="metrics">${metricsHTML()}</div>
     <div class="card home-check">${row("globe", T("网络与隐私检测", "Network & privacy checks"), { act: "checks" })}</div>
     <div class="home-gap"></div></div>`;
@@ -188,29 +190,186 @@ function nodebarHTML() {
     <button class="power ${live ? "live" : ""} ${busy ? "busy" : ""}" type="button" data-act="power" aria-label="${live || busy ? T("断开", "Disconnect") : T("连接", "Connect")}" aria-pressed="${live}">${ico("power")}</button>`;
 }
 
-/* 编织线：三根线随时间起伏，连接后变色、加快 */
-let raf = 0, t0 = performance.now();
-function drawWeave(now) {
-  const box = $("#weave"); if (!box) { raf = 0; return }
-  const svg = box.firstElementChild, w = box.clientWidth, h = box.clientHeight;
-  if (svg.dataset.w != w || svg.dataset.h != h) {
-    svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.dataset.w = w; svg.dataset.h = h;
-    let g = ""; for (let x = 6; x < w; x += 13) g += `<line x1="${x}" x2="${x}" y1="0" y2="${h}"/>`;
-    svg.querySelector(".grid").innerHTML = g;
+/* 编织线：移植自 HomeWeaveField.kt（WeaveStrands）、WeaveStrandGeometry.kt 与 HomeAtmosphere.kt（LightWaves）。
+   未连接时三根浅线飘动；连接时两根主线带着梭子织过页面，在中心拉紧打结、回弹并发光，
+   之后按流量加快摆动；两根主线在交叉处轮流压过对方。 */
+const WC = { primary: "#2F4858", secondary: "#4C6A61", ink: "#1D252D", ground: "#F4F6F8", dark: false, live: "#4C6A61", reach: "#2F4858" };
+function lifted(h, dark) {
+  let [r, g, b] = hex(h).map(x => x / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let hue = 0, sat = mx ? d / mx : 0, val = mx;
+  if (sat < .06) return h; // 灰色配色没有色相可提，保持中性
+  if (d) hue = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  sat = Math.max(sat, dark ? .4 : .5);
+  val = dark ? Math.max(val, .84) : Math.min(.58, Math.max(.46, val));
+  const f = n => { const k = (n + hue) % 6; return val - val * sat * Math.max(0, Math.min(k, 4 - k, 1)) };
+  return "#" + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+}
+const rgba = (h, a) => { const [r, g, b] = hex(h); return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, a)).toFixed(3)})` };
+const lerpHex = (a, b, w) => mix(a, b, Math.max(0, Math.min(1, w)));
+const bez = (x1, y1, x2, y2) => {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  return x => {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) { const e = ((ax * t + bx) * t + cx) * t - x, d = (3 * ax * t + 2 * bx) * t + cx; if (Math.abs(e) < 1e-5 || Math.abs(d) < 1e-6) break; t -= e / d }
+    t = Math.max(0, Math.min(1, t)); return ((ay * t + by) * t + cy) * t;
+  };
+};
+const E_WEAVE = bez(.45, .05, .3, 1), E_FOS = bez(.4, 0, .2, 1), E_LOS = bez(0, 0, .2, 1);
+class Tw {
+  constructor(v) { this.a = this.b = v; this.t0 = 0; this.d = 0; this.e = E_FOS }
+  to(v, d, e, now) { if (v === this.b) return; this.a = this.val(now); this.b = v; this.t0 = now; this.d = reduce.matches ? 0 : d; this.e = e }
+  snap(v) { this.a = this.b = v; this.d = 0 }
+  val(now) { if (!this.d) return this.b; const p = Math.min(1, (now - this.t0) / this.d); return this.a + (this.b - this.a) * this.e(p) }
+}
+const TAU = Math.PI * 2;
+const GHOSTS = [[.8, .9, .05, 2.1, .12, 1.4, 0], [1.5, .62, .09, .7, .2, 1, 0], [2.4, .4, .15, 4, .18, .8, 1]]; // cycles, amplitude, speed, phase, alpha, width(dp), live
+const W = { stage: "idle", progress: new Tw(0), tension: new Tw(0), speed: new Tw(.35), knot: new Tw(0), liveB: new Tw(0), flash: new Tw(1),
+  pull: 0, pullV: 0, pullT0: -1, ready: false, clock: 0, boost: 0, last: 0, waves: [] };
+const stageOf = () => s.conn === "on" ? "woven" : s.conn === "connecting" ? "weaving" : "idle";
+function weaveStep(now) {
+  const st = stageOf();
+  if (st !== W.stage) {
+    if (st === "weaving") lightWave("action", WC.reach, 1, 1250, now);
+    W.stage = st;
+    W.progress.to(st === "idle" ? 0 : 1, st === "idle" ? 900 : 1700, st === "idle" ? E_FOS : E_WEAVE, now);
+    W.tension.to(st === "idle" ? 0 : st === "weaving" ? .78 : 1, 1400, E_WEAVE, now);
+    W.speed.to(st === "idle" ? .35 : st === "weaving" ? 1.7 : 1, 1600, E_FOS, now);
+    W.liveB.to(st === "woven" ? 1 : 0, 700, E_FOS, now);
   }
-  const t = reduce.matches ? 0 : (now - t0) / 1000, on = s.conn === "on", busy = s.conn === "connecting";
-  const speed = on ? 1.1 : busy ? 2.4 : .35, amp = on ? 30 : busy ? 24 : 20, mid = h * .5;
-  const ths = svg.querySelectorAll(".th");
-  [[.011, 0, 1], [.009, 2.1, -1], [.013, 4.2, 1]].forEach(([k, p, dir], i) => {
-    let d = "";
-    for (let x = -10; x <= w + 10; x += 8) {
-      const env = .55 + .45 * Math.sin(x / w * Math.PI);
-      const y = mid + Math.sin(x * k + t * speed * dir + p) * amp * env + Math.sin(x * .004 + t * .3 + i) * 8;
-      d += (x < 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+  const ready = st === "woven" && W.progress.val(now) > .98;
+  W.knot.to(ready ? 1 : 0, 140, E_FOS, now);
+  if (ready && !W.ready && !reduce.matches) { // 打结的一刻：一下拉紧、弹性回放、一圈光
+    W.flash.snap(0); W.flash.to(1, 1300, E_LOS, now);
+    W.pullT0 = now; W.pull = 0; W.pullV = 0;
+    lightWave("knot", WC.live, 1.15, 1400, now);
+  }
+  W.ready = ready;
+  const dt = W.last ? Math.min(.05, (now - W.last) / 1000) : 0; W.last = now;
+  if (W.pullT0 >= 0) {
+    const e = now - W.pullT0;
+    if (e < 190) W.pull = E_FOS(e / 190);
+    else { // spring(dampingRatio = 0.3, stiffness = 150) 回到 0
+      if (!W.spring) { W.spring = true; W.pull = 1; W.pullV = 0 }
+      for (let left = dt; left > 0; left -= .004) { const h = Math.min(.004, left), acc = -150 * W.pull - 2 * .3 * Math.sqrt(150) * W.pullV; W.pullV += acc * h; W.pull += W.pullV * h }
+      if (Math.abs(W.pull) < 1e-3 && Math.abs(W.pullV) < 1e-2) { W.pull = 0; W.pullV = 0; W.pullT0 = -1; W.spring = false }
     }
-    ths[i].setAttribute("d", d);
+  }
+  if (!reduce.matches) {
+    const rate = st === "woven" ? (s.dl + s.ul) * 1024 : 0;
+    const target = Math.max(0, Math.min(1, Math.log10(1 + rate / 1024) / 4));
+    W.boost += (target - W.boost) * Math.min(1, dt * 1.2);
+    W.clock = (W.clock + dt * (W.speed.val(now) + W.boost * 1.4)) % 100;
+  }
+}
+function fitCanvas(cv, w, h) {
+  const r = cv.getBoundingClientRect(), bw = Math.max(1, Math.round(r.width * devicePixelRatio)), bh = Math.max(1, Math.round(r.height * devicePixelRatio));
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh }
+  const ctx = cv.getContext("2d"); ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0); ctx.clearRect(0, 0, w, h);
+  return [ctx, bw / w];
+}
+const fade = (ctx, w, c, mid) => { const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, rgba(c[0], 0)); g.addColorStop(.14, rgba(c[0], c[1])); if (mid) g.addColorStop(.5, rgba(mid, c[1])); g.addColorStop(.86, rgba(c[0], c[1])); g.addColorStop(1, rgba(c[0], 0)); return g };
+function strokePath(ctx, pts, style, width, alpha = 1) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.globalAlpha = alpha; ctx.strokeStyle = style; ctx.lineWidth = width; ctx.stroke(); ctx.globalAlpha = 1;
+}
+function drawStrands(now) {
+  const box = $("#weave"), cv = box?.firstElementChild; if (!cv) return;
+  const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
+  const [ctx, px] = fitCanvas(cv, w, h), dp = 1 / .76; // 画布在缩放 0.76 的屏幕里：1dp = 1/0.76 个单位
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const cy = h / 2, ampMain = Math.min(h * .32, w * .2), step = 4 * dp, gridStep = 13 * dp, t = W.clock;
+  const ten = W.tension.val(now), squeeze = 1 - .7 * W.pull, burst = 1 - W.flash.val(now);
+  // 经线
+  const warp = ctx.createLinearGradient(0, 0, 0, h), wc = rgba(WC.ink, .055);
+  warp.addColorStop(0, rgba(WC.ink, 0)); warp.addColorStop(.22, wc); warp.addColorStop(.78, wc); warp.addColorStop(1, rgba(WC.ink, 0));
+  ctx.beginPath(); for (let x = gridStep / 2; x < w; x += gridStep) { ctx.moveTo(x, 0); ctx.lineTo(x, h) }
+  ctx.strokeStyle = warp; ctx.lineWidth = 1 / px; ctx.stroke();
+  // 背景浅线
+  const start = -w * .03;
+  GHOSTS.forEach(([cycles, ga, speed, phase0, alpha, width, live]) => {
+    const amp = ampMain * ga * (.34 + .66 * ten) * squeeze, k = TAU * cycles / w, ph = phase0 - TAU * speed * t, pts = [];
+    for (let x = start; ; x += step) { pts.push([x, cy + amp * Math.sin(k * x + ph)]); if (x >= w - start) break }
+    strokePath(ctx, pts, fade(ctx, w, [live ? WC.live : WC.primary, 1]), width * dp, alpha * (1.7 - .7 * ten));
   });
-  raf = reduce.matches || D.hidden ? 0 : requestAnimationFrame(drawWeave);
+  // 两根主线
+  const reveal = W.progress.val(now), span = w * 1.06, end = start + span * reveal;
+  const amp = ampMain * (.12 + .88 * ten) * squeeze, k = TAU * 2 / w, rk = TAU * 3 / w, rp = -TAU * .42 * t, ripple = amp * .12;
+  if (reveal > .001) {
+    const A = [], B = [];
+    for (let x = start; ; x = Math.min(x + step, end)) {
+      const wave = amp * Math.sin(k * x), off = ripple * Math.sin(rk * x + rp);
+      A.push([x, cy - wave + off]); B.push([x, cy + wave + off]);
+      if (!(x < end)) break;
+    }
+    const ca = [WC.primary, .86], lb = W.liveB.val(now), cb = [lerpHex(WC.secondary, WC.live, lb), .6 + .32 * lb];
+    const glow = .14 + .3 * burst;
+    strokePath(ctx, B, fade(ctx, w, cb), 8 * dp, glow * .8);
+    strokePath(ctx, A, fade(ctx, w, ca), 11 * dp, glow);
+    strokePath(ctx, B, fade(ctx, w, cb), 1.6 * dp);
+    strokePath(ctx, A, fade(ctx, w, ca, lerpHex(WC.primary, WC.live, .5)), 2.6 * dp);
+    // 织物而非折线图：第一个交叉 A 在上，第三个交叉 B 压回来
+    const cross = w * .75, half = 9 * dp;
+    if (end > cross + half) {
+      const seg = []; for (let x = cross - half; ; x = Math.min(x + step / 2, cross + half)) { seg.push([x, cy + amp * Math.sin(k * x) + ripple * Math.sin(rk * x + rp)]); if (x >= cross + half) break }
+      strokePath(ctx, seg, rgba(WC.ground, .92), 7.6 * dp);
+      strokePath(ctx, seg, rgba(cb[0], cb[1]), 1.6 * dp);
+    }
+    if (W.stage === "weaving" && reveal < .995) { // 带线穿过的梭子
+      const [x, y] = A[A.length - 1];
+      [[16, .12], [8, .28], [3.6, 1]].forEach(([r, a]) => { ctx.beginPath(); ctx.arc(x, y, r * dp, 0, TAU); ctx.fillStyle = rgba(WC.primary, a); ctx.fill() });
+    }
+  }
+  // 结：光晕、扩散环和运行模式的结形
+  const kn = W.knot.val(now);
+  if (kn > .001) {
+    const c = [w / 2, cy], bloom = Math.max(.01, 34 * dp * kn * (1 + 1.6 * burst));
+    const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], bloom);
+    g.addColorStop(0, rgba(WC.live, (.24 + .42 * burst) * kn)); g.addColorStop(1, rgba(WC.live, 0));
+    ctx.beginPath(); ctx.arc(c[0], c[1], bloom, 0, TAU); ctx.fillStyle = g; ctx.fill();
+    if (burst > 0) { ctx.beginPath(); ctx.arc(c[0], c[1], (12 + 160 * W.flash.val(now)) * dp, 0, TAU); ctx.strokeStyle = rgba(WC.live, .6 * burst); ctx.lineWidth = (.6 + 2.2 * burst) * dp; ctx.stroke() }
+    const r = 9 * dp * kn, sw = 2 * dp * kn, ink = WC.primary;
+    ctx.beginPath(); ctx.arc(c[0], c[1], r + sw, 0, TAU); ctx.fillStyle = WC.ground; ctx.fill();
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = sw;
+    if (s.mode === "global") { ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(c[0], c[1], sw, 0, TAU); ctx.fill() }
+    else if (s.mode === "rule") { ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0] + r * .8, c[1] - r * .72); ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + r * .8, c[1] + r * .72); ctx.stroke() }
+    else { ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0] + r, c[1]); ctx.stroke() }
+  }
+}
+/* 穿过整页的光波：开始连接时从连接按钮发出，打结时从结发出 */
+function devicePoint(el) {
+  const d = device.getBoundingClientRect(), r = el.getBoundingClientRect(), sc = d.width / device.offsetWidth;
+  return [(r.left + r.width / 2 - d.left) / sc, (r.top + r.height / 2 - d.top) / sc];
+}
+function lightWave(from, color, strength, ms, now) {
+  if (reduce.matches) return;
+  const el = from === "action" ? $(".power", nodebar) : $("#weave"); if (!el) return;
+  W.waves.push({ c: devicePoint(el), color, strength, ms, t0: now });
+}
+function drawLight(now) {
+  const cv = $("#lightwaves"); if (!cv) return;
+  W.waves = W.waves.filter(v => now - v.t0 < v.ms);
+  const w = device.offsetWidth, h = device.offsetHeight, [ctx] = fitCanvas(cv, w, h);
+  for (const v of W.waves) {
+    const p = E_LOS((now - v.t0) / v.ms), [cx, cy] = v.c;
+    const far = Math.max(Math.hypot(cx, cy), Math.hypot(w - cx, cy), Math.hypot(cx, h - cy), Math.hypot(w - cx, h - cy));
+    const r = Math.max(1, far * p), band = Math.min(150, r), a = v.strength * (1 - p), cl = x => Math.max(0, Math.min(.999, x));
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, rgba(v.color, .07 * a)); g.addColorStop(cl((r - band) / r), rgba(v.color, .05 * a)); g.addColorStop(cl((r - band * .28) / r), rgba(v.color, .34 * a)); g.addColorStop(1, rgba(v.color, 0));
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = g; ctx.fill();
+  }
+}
+let raf = 0;
+function drawWeave(now) {
+  raf = 0;
+  weaveStep(now);
+  const home = s.tab === "connect" && !s.page;
+  if (home) drawStrands(now);
+  drawLight(now);
+  const moving = W.waves.length || (home && !reduce.matches);
+  if (moving && !D.hidden) raf = requestAnimationFrame(drawWeave);
+  else W.last = 0;
 }
 const startWeave = () => { if (!raf) raf = requestAnimationFrame(drawWeave) };
 
@@ -376,7 +535,7 @@ function refreshConnect() {
   if (hero && hero.textContent !== h) hero.innerHTML = `<span>${h}</span>`;
   const m = $("#metrics"); if (m) m.innerHTML = metricsHTML();
   const rl = $(".route-line"); if (rl) rl.textContent = `${exitName()} · ${T(...MODES[s.mode])}`;
-  nodebar.innerHTML = nodebarHTML();
+  nodebar.innerHTML = nodebarHTML(); startWeave();
   device.classList.toggle("on", s.conn === "on");
 }
 
