@@ -77,16 +77,26 @@ class SitePagesTest(unittest.TestCase):
 
     def test_navigation_is_shared_and_rebuild_is_stable(self):
         site, _, read = self.build()
-        for name in ('index.html', 'releases.html', 'quality-log.html'):
+        for name in ('features.html', 'index.html', 'releases.html', 'quality-log.html'):
             doc = read(name)
+            self.assertIn('href="features.html"', doc)
             self.assertIn('href="index.html"', doc)
             self.assertIn('href="releases.html"', doc)
             self.assertNotIn('old.html', doc)
             self.assertIn(f'<a href="{name}" aria-current="page">', doc)
-        first = {n: read(n) for n in ('index.html', 'releases.html', 'quality-log.html')}
+        first = {n: read(n) for n in ('features.html', 'index.html', 'releases.html', 'quality-log.html')}
         with contextlib.redirect_stdout(io.StringIO()):
             pages.main(site, site / 'releases.json')
         self.assertEqual(first, {n: read(n) for n in first})
+
+    def test_features_page_expands_bilingual_text_and_icons(self):
+        _, _, read = self.build()
+        doc = read('features.html')
+        self.assertNotIn('{{', doc)
+        self.assertIn('<span class="zh">连接</span><span class="en" lang="en">Connect</span>', doc)
+        self.assertIn('<use href="#i-route"/>', doc)
+        self.assertIn('<symbol id="i-route"', doc)
+        self.assertLess(doc.index('href="features.html"'), doc.index('href="index.html"'))  # 功能在下载前面
 
     def test_reads_multi_page_api_output(self):
         text = json.dumps(RELEASES[:2]) + '\n' + json.dumps(RELEASES[2:])
