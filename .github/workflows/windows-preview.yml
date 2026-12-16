@@ -88,6 +88,32 @@ jobs:
             if ($results[$i] -cne $expected[$i]) { throw "Unexpected scene probe receipt at check $($i + 1)." }
           }
           $results | Write-Output
+      - name: Verify model stop ownership with injected effects
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $probe = 'windows/tests/Weave.SceneAppOwnerProbe/Weave.SceneAppOwnerProbe.csproj'
+          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw 'Expected model owner probe project is missing.' }
+
+          dotnet build $probe --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Model owner probe build failed.' }
+          $results = @(dotnet run --project $probe --configuration Release --no-build --no-restore)
+          if ($LASTEXITCODE -ne 0) { throw 'Model owner probe execution failed.' }
+
+          $expected = @(
+            'PASS real-model-probe-rejects-default-null-and-native-paths'
+            'PASS real-model-connect-commits-snapshot-rejects-old-exit'
+            'PASS real-model-stop-fences-start-and-queued-connect'
+            'PASS real-model-late-observation-cannot-propose-after-stop'
+            'PASS real-model-eof-and-ack-hold-retry'
+            'PASS real-model-hold-reasons-respect-owning-evidence'
+          )
+          if ($results.Count -ne $expected.Count) { throw 'Model probe did not report all six acceptance checks.' }
+          for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($results[$i] -cne $expected[$i]) { throw "Unexpected model probe receipt at check $($i + 1)." }
+          }
+          $results | Write-Output
       - name: Check packaged app starts
         shell: pwsh
         env:

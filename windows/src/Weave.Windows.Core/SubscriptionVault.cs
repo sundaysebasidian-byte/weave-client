@@ -23,7 +23,7 @@ public sealed class SubscriptionVault
 
     // Only the most recent reviewed replacement can be undone. Never persist a second
     // vault or keep the replaced profile's keys in plaintext between operations.
-    private (string Id, byte[] Previous, byte[] CurrentDigest)? _undo;
+    private (string Id, byte[] Previous, byte[] CurrentDigest, bool KeepCurrentName)? _undo;
     public string? UndoableId { get { lock (_gate) return _undo?.Id; } }
 
     public SubscriptionVault(string path, ISecretProtector protector)
@@ -104,6 +104,45 @@ public sealed class SubscriptionVault
         }
     }
 
+    public Task<string?> RenameAsync(SubscriptionRecord expected, string name, CancellationToken token = default) => Task.Run<string?>(() =>
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            var record = records.FirstOrDefault(item => item.Id == expected.Id);
+            if (record is null || !SameProfile(record, expected))
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            if (string.Equals(record.Name, name, StringComparison.Ordinal)) return null;
+            var renamed = name.Trim();
+            if (renamed.Length == 0) renamed = L.T("未命名订阅");
+            // Android caps the local name at 80 UTF-16 units without cutting a valid pair.
+            const int limit = 80;
+            if (renamed.Length > limit)
+            {
+                var end = char.IsSurrogatePair(renamed, limit - 1) ? limit - 1 : limit;
+                renamed = renamed[..end].TrimEnd();
+            }
+            if (string.Equals(record.Name, renamed, StringComparison.Ordinal)) return null;
+
+            // This object was just read from the vault; the displayed object is
+            // unchanged unless the atomically flushed replacement succeeds.
+            var undo = _undo;
+            var retainUndo = undo is { } checkpoint && checkpoint.Id == record.Id &&
+                CryptographicOperations.FixedTimeEquals(Fingerprint(record), checkpoint.CurrentDigest);
+            record.Name = renamed;
+            var newDigest = retainUndo ? Fingerprint(record) : null;
+            token.ThrowIfCancellationRequested();
+            SaveUnsafe(records, token);
+            if (undo is { } pending && pending.Id == record.Id)
+            {
+                if (newDigest is not null) _undo = (pending.Id, pending.Previous, newDigest, true);
+                else ForgetUndo(record.Id);
+            }
+            return renamed;
+        }
+    }, token);
+
     public void ReplaceReviewed(SubscriptionRecord expected, SubscriptionRecord replacement)
     {
         lock (_gate)
@@ -121,7 +160,7 @@ public sealed class SubscriptionVault
             try { SaveUnsafe(records); }
             catch { CryptographicOperations.ZeroMemory(previous); throw; }
             if (_undo is { } prior) ForgetUndo(prior.Id);
-            _undo = (replacement.Id, previous, digest);
+            _undo = (replacement.Id, previous, digest, false);
         }
     }
 
@@ -151,6 +190,8 @@ public sealed class SubscriptionVault
                 if (records[index].Nodes.Any(n => referencedNodeIds.Contains(n.Id) && !restored.Contains(n.Id)))
                     throw new InvalidOperationException(L.T("请先调整引用新节点的应用规则或代理链，再撤销更新"));
             }
+            // Undo only the reviewed node/config replacement, not a later explicit rename.
+            if (undo.KeepCurrentName) previous.Name = records[index].Name;
             records[index] = previous;
             SaveUnsafe(records);
             ForgetUndo(undo.Id);
@@ -191,7 +232,7 @@ public sealed class SubscriptionVault
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(json); }
     }
 
-    private void SaveUnsafe(List<SubscriptionRecord> records)
+    private void SaveUnsafe(List<SubscriptionRecord> records, CancellationToken token = default)
     {
         var parent = Path.GetDirectoryName(_path);
         if (!string.IsNullOrWhiteSpace(parent))
@@ -203,6 +244,9 @@ public sealed class SubscriptionVault
         byte[] encrypted;
         try { encrypted = _protector.Protect(json); }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(json); }
+        // Check after potentially slow protection. Once admitted, finish the
+        // atomic write even if cancellation arrives and report the commit.
+        token.ThrowIfCancellationRequested();
         AtomicFile.WriteAllBytes(_path, encrypted);
     }
 }

@@ -618,7 +618,7 @@ public sealed partial class MainWindow : Window
         if (SubscriptionListView.SelectedItems.Count != 1) { MessageText.Text = L.T("编辑时请只选择一份订阅"); return; }
         var record = (SubscriptionRecord)SubscriptionListView.SelectedItems[0];
         var name = new TextBox { Header = L.T("名称"), Text = record.Name };
-        var url = new TextBox { Header = L.T("订阅链接（保存后重新获取）"), Text = record.Source,
+        var url = new TextBox { Header = L.T("HTTPS 链接"), Text = record.Source,
             IsEnabled = record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) };
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(name); panel.Children.Add(url);
@@ -627,6 +627,16 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Primary };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             await RunCancellableAsync(async token => {
+                // Do not normalize or parse the source for this decision. A changed
+                // URL must take the existing fetch + review path, even if it canonicalizes identically.
+                if (string.Equals(url.Text, record.Source, StringComparison.Ordinal))
+                {
+                    if (await _model.RenameSubscriptionAsync(record, name.Text, token))
+                        Toast(L.T("订阅已保存"), MessageKind.Success);
+                    return;
+                }
+                if (!url.Text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(L.T("远程订阅只接受无用户信息的 HTTPS 地址"));
                 var result = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
                 (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(result);
                 if (result != ProfileRefreshResult.Declined) MessageText.Text = L.T(result == ProfileRefreshResult.Updated ? "订阅已保存" : "已是最新");

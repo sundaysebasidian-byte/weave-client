@@ -325,9 +325,9 @@
                                         <DataTemplate x:DataType="core:SubscriptionRecord">
                                             <Grid Height="60" Padding="12,0,10,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram}"/>
+                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram, Mode=OneWay}"/>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                                    <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                     <TextBlock Text="{x:Bind Meta, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap"/>
                                                 </StackPanel>
                                             </Grid>
