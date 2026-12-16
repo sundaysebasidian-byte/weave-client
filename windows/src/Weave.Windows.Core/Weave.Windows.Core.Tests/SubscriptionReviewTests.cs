@@ -264,6 +264,51 @@ public sealed class SubscriptionReviewTests
         Assert.Equal("original", vault.UndoReviewed(reviewed).Payload);
     }
 
+    [Fact]
+    public void TransferExitRebindUsesStableIdAndNeverConvertsMissingPinToAuto()
+    {
+        var incoming = Record("new transfer payload");
+        incoming.Nodes.Add(new ProxyNode { Id = "node-two", RawName = "Same label", Name = "Same label", Protocol = "ss" });
+        incoming.Nodes.Add(new ProxyNode { Id = "node-one", RawName = "Same label", Name = "Same label", Protocol = "ss" });
+        var retained = SubscriptionReconciliation.RebindFixedExit(incoming, "node-one");
+        Assert.Same(incoming.Nodes[1], retained.Node);
+        Assert.Null(retained.MissingId);
+        var removed = SubscriptionReconciliation.RebindFixedExit(incoming, "previous-id");
+        Assert.Null(removed.Node);
+        Assert.Equal("previous-id", removed.MissingId);
+        var automatic = SubscriptionReconciliation.RebindFixedExit(incoming, null);
+        Assert.Null(automatic.Node);
+        Assert.Null(automatic.MissingId);
+    }
+
+    [Fact]
+    public async Task TransferMergeCancelledAtProtectionLeavesAllOldRecordsAndUndoIntact()
+    {
+        using var temp = new VaultFixture();
+        using var cancellation = new CancellationTokenSource();
+        var protector = new FailingProtector();
+        var path = Path.Combine(temp.Dir, "cancel-transfer.vault");
+        var vault = new SubscriptionVault(path, protector);
+        var original = Record("before-review");
+        var current = Record("reviewed");
+        vault.Upsert(original);
+        vault.ReplaceReviewed(original, current);
+        var prior = File.ReadAllBytes(path);
+        protector.BeforeReturn = cancellation.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Run(() =>
+            vault.Merge([Record("received replacement"),
+                new SubscriptionRecord { Id = "incoming", Name = "local", Source = "inline://incoming",
+                                         Payload = "synthetic", ProviderYaml = "synthetic" }], cancellation.Token)));
+
+        Assert.Equal(prior, File.ReadAllBytes(path));
+        Assert.Equal("reviewed", Assert.Single(new SubscriptionVault(path, new TestProtector()).List()).Payload);
+        Assert.Equal("test", vault.UndoableId);
+        Assert.Empty(Directory.GetFiles(temp.Dir, "*.pending"));
+        protector.BeforeReturn = null;
+        Assert.Equal("before-review", vault.UndoReviewed(current).Payload);
+    }
+
     private sealed class FailingProtector : ISecretProtector
     {
         public bool Fail { get; set; }

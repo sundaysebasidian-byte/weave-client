@@ -60,10 +60,11 @@ public sealed class SubscriptionVault
         }
     }
 
-    public void Merge(IReadOnlyList<SubscriptionRecord> incoming)
+    public void Merge(IReadOnlyList<SubscriptionRecord> incoming, CancellationToken token = default)
     {
         lock (_gate)
         {
+            token.ThrowIfCancellationRequested();
             if (incoming.Count == 0) return;
             var records = ListUnsafe();
             var indices = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -73,7 +74,7 @@ public sealed class SubscriptionVault
                 if (indices.TryGetValue(record.Id, out var index)) records[index] = record;
                 else { indices.Add(record.Id, records.Count); records.Add(record); }
             }
-            SaveUnsafe(records);
+            SaveUnsafe(records, token);
             if (_undo is { } undo && incoming.Any(record => record.Id == undo.Id)) ForgetUndo(undo.Id);
         }
     }

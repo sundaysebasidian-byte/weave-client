@@ -165,7 +165,8 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
         return record;
     }
 
-    public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SubscriptionRecord>> StoreReceivedSubscriptionsAsync(
+        IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
@@ -175,8 +176,15 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
         if (merged.Select(item => item.Id).Distinct().Count() != merged.Length)
             throw new InvalidDataException(L.T("传输包包含重复订阅，请在发送端分别选择"));
         cancellationToken.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.Merge(merged));
-        foreach (var record in merged) ReplaceInCollection(record);
+        await Task.Run(() => _vault.Merge(merged, cancellationToken), cancellationToken);
+        return merged;
+    }
+
+    // Only after StoreReceivedSubscriptionsAsync returns a durable batch; caller owns
+    // the UI thread and can snapshot its latest selections immediately before publication.
+    public void PublishStoredTransfer(IReadOnlyList<SubscriptionRecord> stored)
+    {
+        foreach (var record in stored) ReplaceInCollection(record);
     }
 
     public bool Remove(string id)

@@ -187,7 +187,7 @@
                             <!-- Quick exit: pick the node without leaving this page. -->
                             <ContentControl x:Name="ExitCard" local:ResponsiveGrid.Weight="1.4" Style="{StaticResource Tile}">
                                 <Grid Padding="22,16,14,8" RowSpacing="8">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid ColumnSpacing="6" Margin="0,0,8,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Text="{Binding ExitLabel, Source={StaticResource UiText}}"/>
@@ -224,6 +224,9 @@
                                         <TextBlock Text="{Binding ImportASubscriptionFirst, Source={StaticResource UiText}}" Style="{StaticResource SecondaryText}" VerticalAlignment="Center"/>
                                         <Button Grid.Column="1" Style="{StaticResource SmallPillButton}" Tag="1" Click="Navigate_Click"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE710;" FontSize="13"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSubscription, Source={StaticResource UiText}}"/></StackPanel></Button>
                                     </Grid>
+                                    <TextBlock x:Name="MissingFixedExitText" Grid.Row="3" Margin="0,0,8,4" Visibility="Collapsed"
+                                               Style="{StaticResource CaptionText}" TextWrapping="Wrap" Foreground="{ThemeResource WeaveCautionBrush}"
+                                               AutomationProperties.LiveSetting="Polite"/>
                                     <!-- State holders: the quick grid above drives them, saved preferences and Connect read them. -->
                                     <ComboBox x:Name="NodeComboBox" Grid.Row="2" Visibility="Collapsed" DisplayMemberPath="DisplayName" PlaceholderText="{Binding AutomaticLowestLatency, Source={StaticResource UiText}}" SelectionChanged="DefaultNode_Changed"/>
                                     <Button x:Name="AutomaticNodeButton" Grid.Row="2" Visibility="Collapsed" Click="AutomaticNode_Click"/>

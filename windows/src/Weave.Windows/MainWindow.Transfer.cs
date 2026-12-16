@@ -80,6 +80,7 @@ public sealed partial class MainWindow
     private long _receiveDraftRevision;
     private bool _receivePreviewFromEarlierDraft;
     private bool _applyingReceivedSubscriptions;
+    private readonly HashSet<SubscriptionRecord> _reflectedLibrarySelection = new(ReferenceEqualityComparer.Instance);
 
     private void ReceivePreview_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateReceiveConfirmButton();
 
@@ -178,9 +179,11 @@ public sealed partial class MainWindow
             UpdateReceiveConfirmButton();
             try
             {
-                await _model.ImportTransferAsync(selected, token);
+                var stored = await _model.StoreReceivedSubscriptionsAsync(selected, token);
+                if (_closed) return; // The committed vault is authoritative on next launch.
+                PublishReceivedRowsPreservingExit(stored);
                 ClearReceivePreview();
-                MessageText.Text = L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。");
+                Toast(L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。"), MessageKind.Success);
             }
             finally
             {
@@ -189,6 +192,56 @@ public sealed partial class MainWindow
             }
         });
     }
+    private void PublishReceivedRowsPreservingExit(IReadOnlyList<SubscriptionRecord> stored)
+    {
+        if (stored.Count == 0) return;
+        // Capture now, not before parsing/saving: the user could have picked another
+        // exit (or Auto) from the connection page while storage was in progress.
+        var current = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
+        var requestedPin = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
+        var replacement = current is null ? null : stored.FirstOrDefault(row =>
+            string.Equals(row.Id, current.Id, StringComparison.Ordinal));
+        var selectedIds = SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>()
+            .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        var rebound = false;
+        _publishingStoredTransfer = true;
+        try
+        {
+            _model.PublishStoredTransfer(stored);
+            // ObservableCollection replacement can transiently clear selected objects.
+            // Reattach only the latest intent, never the first incoming subscription.
+            if (replacement is not null || !ReferenceEquals(SubscriptionComboBox.SelectedItem, current))
+            {
+                if ((replacement ?? current) is { } target) RestorePrimaryExitAfterReplacement(target, requestedPin);
+                else
+                {
+                    SubscriptionComboBox.SelectedItem = null;
+                    BindPrimaryExitCatalog(null);
+                    NodeComboBox.SelectedItem = null;
+                    ShowNodes(null);
+                    RefreshQuickNodes();
+                }
+                rebound = true;
+            }
+
+            // Keep the Library's pre-publication selection and replace selected old
+            // objects by ID only within the ListView's visible items.
+            var visibleSelected = SubscriptionListView.Items.OfType<SubscriptionRecord>()
+                .Where(row => selectedIds.Contains(row.Id)).ToHashSet();
+            foreach (var row in SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>().ToArray())
+                if (!visibleSelected.Contains(row)) SubscriptionListView.SelectedItems.Remove(row);
+            foreach (var row in visibleSelected)
+                if (!SubscriptionListView.SelectedItems.Contains(row)) SubscriptionListView.SelectedItems.Add(row);
+            // Snapshot this exact generation's restored object identities. A
+            // delayed Add for a different selection is never treated as input.
+            _reflectedLibrarySelection.Clear();
+            foreach (var row in SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>())
+                _reflectedLibrarySelection.Add(row);
+        }
+        finally { _publishingStoredTransfer = false; }
+        if (rebound) { UpdateDashboard(); MarkSettingsDirty(); }
+    }
+
     private async void QrFile_Click(object sender, RoutedEventArgs e)
     {
         await RunActionAsync(async () =>

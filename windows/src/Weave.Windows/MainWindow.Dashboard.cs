@@ -82,6 +82,8 @@ public sealed partial class MainWindow
     {
         var english = L.Language == "en";
         if (direct) return new(L.T("直连"), "DIRECT", "", null);
+        if (_missingFixedNodeId is not null)
+            return new(L.T("固定节点"), L.T("所选节点已不存在，请重新选择"), "", null);
         if (empty) return new(L.T("尚未连接"), L.T("请先导入订阅"), "", null);
         if (node is not null)
         {
@@ -207,6 +209,9 @@ public sealed partial class MainWindow
         var direct = RoutingSelector.SelectedIndex == 2;
         var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
         var exit = DescribeExit(direct, empty, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode);
+        var needsAnotherExit = !direct && _missingFixedNodeId is not null;
+        MissingFixedExitText.Text = needsAnotherExit ? L.T("原固定节点已移除，请重新选择；不会自动切换出口") : "";
+        MissingFixedExitText.Visibility = needsAnotherExit ? Visibility.Visible : Visibility.Collapsed;
 
         HeroCity.Text = exit.Title;
         FitHeroTitle();
@@ -225,6 +230,7 @@ public sealed partial class MainWindow
         // The pill is a polite live region, so it names the state only; live numbers stay out of it.
         StatusText.Text = state switch
         {
+            2 when needsAnotherExit => L.T("已连接"), // Existing session, not the unusable next selection.
             2 => exit.Title + (exit.Latency is { } latency ? $" · {latency} ms" : ""),
             3 => L.T("网络待确认"),
             1 => _model.Status,
@@ -458,14 +464,20 @@ public sealed partial class MainWindow
         try
         {
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
+            QuickNodes.SelectedItem = _missingFixedNodeId is not null ? null
+                : rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
         }
         finally { _syncingQuick = previous; }
     }
 
+    private bool OwnsCurrentExitNode(ProxyNode node) =>
+        SubscriptionComboBox.SelectedItem is SubscriptionRecord current && current.Nodes.Contains(node);
+
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingQuick || QuickNodes.SelectedItem is not NodeRow row) return;
+        if (_publishingStoredTransfer || _syncingQuick || QuickNodes.SelectedItem is not NodeRow row ||
+            !SelectionReportsCurrent(e, row) || !QuickNodes.Items.Contains(row) ||
+            (!row.IsAuto && (row.Node is not { } node || !OwnsCurrentExitNode(node)))) return;
         _missingFixedNodeId = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         var target = row.IsAuto ? null : row.Node;
