@@ -1,5 +1,6 @@
 // Weave 在线体验：按 Android 0.5.4 的界面重画，只用示例数据，不发任何网络请求。
 "use strict";
+import { install } from "./more.js?v=next-2";
 const D = document, root = D.documentElement;
 const $ = (s, r = D) => r.querySelector(s), $$ = (s, r = D) => [...r.querySelectorAll(s)];
 const device = $("#device"), screen = $("#screen"), dock = $("#dock"), nodebar = $("#nodebar"), layer = $("#layer"), toastEl = $("#toast");
@@ -70,11 +71,11 @@ const PAL = {
     fixed: { primary: "#E4E8ED", onPrimary: "#17181C", container: "#2A2D33", onContainer: "#ECEEF1", sv: "#212328", line: "#2B2D33", outline: "#555960", glow1: "#DCE6F2", glow2: "#7A98B4" } },
   paper: { zh: "素纸", en: "Plain paper", art: "p4", l: tok("#FFFFFF", "#FAFAFA", "#171717", "#606060", "#252525", "#353535", "#555555", "#F0F0F0"),
     fixed: { primary: "#252525", onPrimary: "#FFFFFF", container: "#ECECEC", onContainer: "#171717", sv: "#F2F2F2", line: "#E2E2E2", outline: "#767676", glow1: "#EDEDED", glow2: "#BDBDBD" } },
-  sunrise: { zh: "印象 · 日出", en: "Impression · Sunrise", art: "p5",
+  sunrise: { zh: "日出·印象", en: "Impression · Sunrise", art: "p5",
     l: tok("#F2ECE2", "#FFF9F0", "#3E5875", "#747986", "#A0BAB1", "#527C74", "#DF9A7D", "#B8AAC5"), d: tok("#172333", "#203047", "#EAE9E2", "#B5BDCB", "#8FBAB1", "#8CB9AE", "#F2A893", "#B9ABD0") },
   lilies: { zh: "睡莲", en: "Water Lilies", art: "p6",
     l: tok("#EDF1EE", "#FAFCF8", "#405D6B", "#6D7A83", "#97BDB5", "#4F7D75", "#D7A09A", "#AAA1C3"), d: tok("#17282B", "#203B40", "#EAF1ED", "#B7C6C7", "#8AB7AF", "#83B8AE", "#E7AAA3", "#B6ABD0") },
-  poppy: { zh: "罂粟花田", en: "Poppy Field", art: "p7",
+  poppy: { zh: "罂粟田", en: "Poppy Field", art: "p7",
     l: tok("#F3ECE3", "#FFF9F0", "#5A5260", "#7D7475", "#AAB8A0", "#647B67", "#D88970", "#B8A5BD"), d: tok("#28231F", "#3A302B", "#F4EDE2", "#C5B9AE", "#AFC39F", "#A6BE9A", "#E8A088", "#C7B2C8") },
   twilight: { zh: "暮色花园", en: "Twilight Garden", art: "p8",
     l: tok("#F0EBF0", "#FCF8F1", "#3C456E", "#76758A", "#9CAFC0", "#5B7780", "#D8947C", "#B59DBC"), d: tok("#1C2031", "#292F49", "#EFEAF2", "#BEC1D1", "#9FB4CC", "#9FBAC4", "#E9A18A", "#C3AED0") },
@@ -120,12 +121,20 @@ const APPS = [["Calendar", "com.google.android.calendar"], ["Camera", "com.andro
 const MODES = { global: ["全局", "Global"], rule: ["规则", "Rule"], direct: ["直连", "Direct"] };
 const PRESETS = [["大陆直连 · 海外代理", "Mainland direct · overseas proxy"], ["全部代理", "Proxy all traffic"]];
 
+function freshSet() {
+  const slot = { mode: "rule", smart: "on", strategy: "latency", scope: "sub" };
+  const scene = () => ({ on: false, dns: "cnpriv", strategy: "latency", apps: {} });
+  return { dns: "cnpriv", proto: "DoH", policy: "smart", fake: true, dnsView: "main", dnsDraft: null, dnsTest: null, strategy: "latency", ip: "dual", scope: "sub", boot: "cn",
+    upd: 0, updDraft: null, unmetered: true, notify: false, reconnect: false, autoCheck: true, share: false, shareTab: "pair", hotspot: false, pairing: false,
+    slot: "A", slots: { A: { ...slot }, B: { ...slot, mode: "global", smart: "off" } }, compare: false, scene: "wifi", sceneTab: "scene", scenes: { wifi: scene(), mobile: scene(), metered: scene() },
+    ltype: "suffix", lto: "follow", locals: [], remotes: [], rkind: "domain", rto: "direct", groups: [], gdraft: null, pack: false, onboard: 1, reduceMotion: false };
+}
 const fresh = () => ({
   tab: "connect", page: null, cat: "more", lang: (store.get("lang") || (navigator.language || "").toLowerCase()).startsWith("zh") ? "zh" : "en",
   palette: "light", match: true, conn: "off", since: 0, verified: false, mode: "rule", node: { sub: 0, i: 1 }, auto: false,
   subs: [{ zh: "示例订阅", en: "Sample subscription", remote: true, nodes: NODES.map(n => ({ ...n })), updated: Date.now() }],
-  tested: false, fav: new Set(["Hong Kong 01"]), rules: [], preset: 0, toggles: { bypass: false, http: false, stun: false, smart: true, reduceGuide: false, share: false, autoUpd: false },
-  source: "all", q: "", checks: null, history: [], dl: 0, ul: 0, lat: 0,
+  tested: false, fav: new Set(["Hong Kong 01"]), rules: [], preset: 0, toggles: { bypass: false, http: false, stun: false, smart: true, reduceGuide: false },
+  source: "all", q: "", checks: null, history: [], dl: 0, ul: 0, lat: 0, langFollow: !store.get("lang"), set: freshSet(),
 });
 let s = fresh();
 const T = (zh, en) => s.lang === "zh" ? zh : en;
@@ -260,33 +269,34 @@ function settingsPage() {
     <div class="cats" role="group">${cats}</div><div id="catbody">${catBody()}</div></div>`;
 }
 const off = () => T("未开启", "Off"), on_ = () => T("已开启", "On");
-const later = (title, sub, end) => row(null, title, { act: "later", sub, end });
+const open = (icon, title, k, end) => row(icon, title, { plain: !!icon, cls: icon ? "plain" : "", act: "m-open", attr: `data-k="${k}"`, end });
+const page = (icon, title, k) => row(icon, title, { plain: !!icon, cls: icon ? "plain" : "", act: "m-page", attr: `data-k="${k}"` });
 function catBody() {
   switch (s.cat) {
     case "more": return `<div class="quad">
-        <div class="quad-i"><button type="button" data-act="later"><b>DNS</b><small>${T("国内隐私", "Mainland privacy")}</small>${ART.dns}</button></div>
-        <div class="quad-i"><button type="button" data-act="later"><b>${T("自动节点策略", "Automatic node strategy")}</b><small>${T("最低延迟", "Lowest latency")}</small>${ART.strat}</button></div>
-        <div class="quad-i"><button type="button" data-act="toggle" data-key="share" role="switch" aria-checked="${s.toggles.share}"><b>Weave Share</b><small>${s.toggles.share ? on_() : off()}</small>${ART.share}</button></div>
-        <div class="quad-i"><button type="button" data-act="toggle" data-key="autoUpd" role="switch" aria-checked="${s.toggles.autoUpd}"><b>${T("自动更新订阅", "Auto-update subscriptions")}</b><small>${s.toggles.autoUpd ? on_() : off()}</small>${ART.upd}</button></div></div>
-      <div class="card">${row("globe", "IPv4 / IPv6", { plain: true, cls: "plain", act: "later", end: "IPv4 + IPv6" })}${row("sort", T("策略组范围", "Strategy group scope"), { plain: true, cls: "plain", act: "later", end: T("按订阅独立", "Per subscription") })}
-        ${row("server", T("引导 DNS", "Bootstrap DNS"), { plain: true, cls: "plain", act: "later", sub: T("中国大陆（阿里 / 腾讯）", "Mainland China (Alibaba / Tencent)") })}
+        <div class="quad-i"><button type="button" data-act="m-open" data-k="dns"><b>DNS</b><small>${M.labels.dns()}</small>${ART.dns}</button></div>
+        <div class="quad-i"><button type="button" data-act="m-open" data-k="strategy"><b>${T("自动节点策略", "Automatic node strategy")}</b><small>${M.labels.strategy()}</small>${ART.strat}</button></div>
+        <div class="quad-i"><button type="button" data-act="m-open" data-k="share"><b>Weave Share</b><small>${s.set.share ? on_() : off()}</small>${ART.share}</button></div>
+        <div class="quad-i"><button type="button" data-act="m-open" data-k="upd"><b>${T("自动更新订阅", "Auto-update subscriptions")}</b><small>${M.labels.upd()}</small>${ART.upd}</button></div></div>
+      <div class="card">${row("globe", "IPv4 / IPv6", { plain: true, cls: "plain", act: "m-open", attr: 'data-k="ip"', end: M.labels.ip() })}${row("sort", T("策略组范围", "Strategy group scope"), { plain: true, cls: "plain", act: "m-open", attr: 'data-k="scope"', end: M.labels.scope() })}
+        ${row("server", T("引导 DNS", "Bootstrap DNS"), { plain: true, cls: "plain", act: "m-open", attr: 'data-k="boot"', sub: M.labels.boot() })}
         ${toggleRow("grid", T("直连应用绕过 VPN", "Direct apps bypass the VPN"), "bypass")}${toggleRow("globe", T("系统 HTTP 代理", "System HTTP proxy"), "http")}</div>
-      <div class="card">${row("bell", T("连接通知", "Connection notification"), { plain: true, act: "later", sub: T("通知已关闭。隧道仍可运行，但通知栏可能无法显示状态和断开操作。", "Notifications are off. The tunnel can run, but its status and disconnect action may be hidden.") })}</div>`;
-    case "routing": return `<p class="label">${T("高级路由", "Advanced routing")}</p><div class="card">${later(T("路由方案", "Routing presets"), T(...PRESETS[s.preset]))}${toggleRow(null, T("国内智能直连", "Mainland smart direct"), "smart")}${later(T("网络场景", "Network scenes"))}${later(T("本地域名 / IP 规则", "Local domain / IP rules"))}${later(T("远程规则集", "Remote rule sets"))}${later(T("自定义策略组与链式代理", "Custom groups and proxy chains"))}${later(T("离线策略包", "Offline policy packs"))}</div>`;
-    case "protect": return `<div class="card">${row(null, T("网络与隐私检测", "Network & privacy checks"), { act: "checks" })}${later(T("连接守护", "Connection guard"))}${later(T("安全与隐私", "Security & privacy"))}${toggleRow(null, T("阻止 UDP STUN", "Block UDP STUN"), "stun")}</div>`;
-    case "diag": return `<div class="card">${row(null, T("实时连接", "Live connections"), { act: "live" })}${row(null, T("内核日志", "Core log"), { act: "log" })}${row(null, T("恢复中心", "Recovery center"), { act: "recovery" })}${later("Tasker " + T("连接状态", "connection state"))}</div>`;
+      <div class="card">${row("bell", T("连接通知", "Connection notification"), { plain: true, act: s.set.notify ? "m-nosys" : "m-open", attr: 'data-k="notify"', sub: M.labels.notify(), end: s.set.notify ? T("管理通知", "Manage notifications") : "" })}</div>`;
+    case "routing": return `<p class="label">${T("高级路由", "Advanced routing")}</p><div class="card">${open("tune", T("路由方案", "Routing presets"), "presets")}${toggleRow("arrows", T("国内智能直连", "Mainland smart direct"), "smart")}${page("globe", T("网络场景", "Network scenes"), "scenes")}${open("sort", T("本地域名 / IP 规则", "Local domain / IP rules"), "local")}${page("cloud", T("远程规则集", "Remote rule sets"), "remote")}${page("route", T("自定义策略组与链式代理", "Custom groups & proxy chains"), "groups")}${open("shield", T("离线策略包", "Offline policy packs"), "offline")}</div>`;
+    case "protect": return `<div class="card">${row(null, T("网络与隐私检测", "Network & privacy checks"), { act: "checks" })}${open(null, T("连接守护", "Connection guard"), "guard")}${open(null, T("安全与隐私", "Security & privacy"), "privacy")}${toggleRow(null, T("阻止 UDP STUN", "Block UDP STUN"), "stun")}</div>`;
+    case "diag": return `<div class="card">${row(null, T("实时连接", "Live connections"), { act: "live" })}${row(null, T("内核日志", "Core log"), { act: "log" })}${row(null, T("恢复中心", "Recovery center"), { act: "recovery" })}${open(null, T("Tasker 连接状态", "Tasker connection status"), "tasker")}</div>`;
     case "look": return `<div class="pals">${Object.entries(PAL).map(([k, p]) => `<button type="button" class="pal" data-act="pal" data-k="${k}" aria-pressed="${s.palette === k}" style="--pal-ink:${p.dark ? "#ECEEF1" : (p.l.ink)};${p.dark ? "background:#17181C" : `background:${p.l.paper}`}"><img src="art/${p.art}.jpg" alt="" width="446" height="166"><b>${T(p.zh, p.en)}</b>${s.palette === k ? ico("check") : ""}</button>`).join("")}</div>
-      <div class="card">${row("swap", T("交换外观", "Exchange appearance"), { plain: true, cls: "plain", act: "later" })}${row("globe", T("语言", "Language"), { plain: true, cls: "plain", act: "langs", end: s.lang === "zh" ? "简体中文" : "English" })}${row("spark", T("跟随系统", "Match system"), { plain: true, cls: "plain", act: "match", attr: `role="switch" aria-checked="${s.match}"`, tail: sw(s.match) })}</div>`;
-    case "data": return `<div class="card">${later(T("订阅用量", "Subscription usage"))}${later(T("备份与恢复", "Backup & restore"))}${row(null, T("订阅互传", "Transfer subscriptions"), { act: "transfer" })}</div>`;
-    case "help": return `<div class="card">${later(T("新手引导", "Quick start"))}${toggleRow(null, T("减弱引导动画", "Reduce motion"), "reduceGuide")}${later(T("使用指南", "User guide"))}${row(null, T("应用更新", "App updates"), { act: "update" })}
-      ${later(T("开源许可与第三方组件", "Licenses & third-party components"), null, "Weave 0.5.4")}${later(T("VPN 数据路径说明", "VPN data path"))}
+      <div class="card">${row("swap", T("交换配色", "Exchange appearance"), { plain: true, cls: "plain", act: "m-open", attr: 'data-k="exchange"' })}${row("globe", T("语言", "Language"), { plain: true, cls: "plain", act: "langs", end: s.langFollow ? T("跟随系统", "Follow system") + " · " + (s.lang === "zh" ? "简体中文" : "English") : s.lang === "zh" ? "简体中文" : "English" })}${row("spark", T("跟随系统外观", "Match system"), { plain: true, cls: "plain", act: "match", attr: `role="switch" aria-checked="${s.match}"`, tail: sw(s.match) })}</div>`;
+    case "data": return `<div class="card">${page(null, T("订阅用量", "Subscription usage"), "usage")}${page(null, T("备份与恢复", "Backup & restore"), "backup")}${row(null, T("订阅互传", "Transfer subscriptions"), { act: "transfer" })}</div>`;
+    case "help": return `<div class="card">${page(null, T("新手引导", "Quick start guide"), "onboard")}${toggleRow(null, T("减弱引导动画", "Reduce guide motion"), "reduceGuide")}${open(null, T("使用指南", "User guide"), "guide")}${open(null, T("应用更新", "App updates"), "update")}
+      ${open(null, T("开源许可与第三方组件", "Open-source licenses and third-party components"), "licenses", "Weave 0.5.4")}${open(null, T("VPN 数据路径说明", "VPN data path"), "datapath")}
       <a class="row" href="https://github.com/sundaysebasidian-byte/weave-client" target="_blank" rel="noopener">${ico("github", "lead")}<span class="t"><b>GitHub</b><small>${T("查看项目仓库，欢迎点 Star 支持", "View the repository; a Star helps")}</small></span>${ico("chev", "chev")}</a></div>`;
   }
   return "";
 }
 
 /* ---------- 子页面：检测、日志、实时连接 ---------- */
-const AREAS = [["policy", "本地策略", "Local policy"], ["ip", "IP 出口", "IP egress"], ["browser", "浏览器", "Browser"], ["sites", "网站", "Sites"], ["dns", "DNS", "DNS"]];
+const AREAS = [["policy", "本地策略", "Local policy"], ["ip", "IP 出口", "IP egress"], ["browser", "浏览器", "Browser"], ["sites", "站点", "Sites"], ["dns", "DNS", "DNS"]];
 function checkResult(k) {
   const n = curNode(), on = s.conn === "on";
   return {
@@ -301,16 +311,19 @@ function checksPage() {
   const c = s.checks || { tab: "overview", state: {} }; s.checks = c;
   const done = AREAS.filter(([k]) => c.state[k] && c.state[k] !== "run").length;
   const running = AREAS.some(([k]) => c.state[k] === "run");
-  const tabs = [["overview", "概览", "Overview"], ["history", "链路历史", "Link history"], ["policy", "本地策略", "Local policy"]].map(([k, z, e]) => `<button type="button" role="tab" data-act="ctab" data-k="${k}" aria-selected="${c.tab === k}">${T(z, e)}</button>`).join("");
+  const tabs = [["overview", "概览", "Overview"], ["history", "连接历史", "Link history"], ["policy", "本地策略", "Local policy"], ["ipx", "IP 出口", "IP egress"]].map(([k, z, e]) => `<button type="button" role="tab" data-act="ctab" data-k="${k}" aria-selected="${c.tab === k}">${T(z, e)}</button>`).join("");
   let body = "";
   if (c.tab === "overview") {
     body = `<button class="primary" type="button" data-act="runcheck" ${running ? 'aria-disabled="true"' : ""}>${running ? `<span class="spin" style="border-top-color:var(--on-primary)"></span>` : ico("pulse")}${T("运行完整检测", "Run full check")}</button>
-      <div class="card ev" style="margin-top:14px"><span class="big">${done}/5</span><span class="sub" style="flex:none">${T("个领域有当前结果", "areas have current results")}</span><span class="bar2" style="--p:${done * 20}%"><i></i></span></div>
+      <div class="card ev" style="margin-top:14px"><span class="big">${done}/5</span><span class="sub" style="flex:none">${T(`5 项中有 ${done} 项已有最新结果`, `${done} of 5 areas have current results`)}</span><span class="bar2" style="--p:${done * 20}%"><i></i></span></div>
       <div class="card">${AREAS.map(([k, z, e]) => { const st = c.state[k]; const r = st && st !== "run" ? checkResult(k) : null;
         return row(null, T(z, e), { act: k === "policy" ? "ctab" : "", attr: k === "policy" ? 'data-k="policy"' : "", sub: st === "run" ? `<span class="res run">${T("检测中…", "Checking…")}</span>` : r ? `<span class="res ${r[1]}">${r[0]}</span>` : T("未检测", "Not tested"), tail: st === "run" ? '<span class="spin"></span>' : k === "policy" ? ico("chev", "chev") : "" }) }).join("")}</div>
-      <div class="card">${row(null, T("预览脱敏摘要", "Preview redacted summary"), { act: "redacted" })}${row(null, T("检测会联系哪些地址", "What the check contacts"), { act: "contacts" })}</div>`;
+      <div class="card">${row(null, T("预览脱敏摘要", "Preview redacted summary"), { act: "redacted" })}${row(null, T("检测会联系哪些服务", "What the check contacts"), { act: "contacts" })}</div>`;
   } else if (c.tab === "history") {
     body = s.history.length ? `<div class="card">${s.history.map(h => row(null, h.time, { sub: `${esc(h.exit)} · ${h.ok}/5`, tail: "" })).join("")}</div>` : `<p class="note">${T("运行一次完整检测后，这里会列出每次的结果。", "Results appear here after you run a full check.")}</p>`;
+  } else if (c.tab === "ipx") {
+    const r = c.state.ip && c.state.ip !== "run" ? checkResult("ip") : null;
+    body = `<div class="card">${row(null, T("IP 出口", "IP egress"), { sub: r ? `<span class="res ${r[1]}">${r[0]}</span>` : T("未检测", "Not tested"), tail: "" })}</div>`;
   } else {
     body = `<div class="card">${toggleRow("shield", T("阻止 UDP STUN", "Block UDP STUN"), "stun", T("避免浏览器通过 WebRTC 暴露本机地址", "Keeps WebRTC from exposing local addresses"))}</div>`;
   }
@@ -344,7 +357,7 @@ function render(focus, keep = true) {
   $("#reset").textContent = T("重置", "Reset");
   device.dataset.tab = s.page ? "page" : s.tab;
   device.classList.toggle("on", s.conn === "on");
-  const html = s.page === "checks" ? checksPage() : s.page === "live" ? livePage() : s.page === "log" ? logPage()
+  const html = PAGES[s.page] ? PAGES[s.page]() : s.page === "checks" ? checksPage() : s.page === "live" ? livePage() : s.page === "log" ? logPage()
     : s.tab === "connect" ? connectPage() : s.tab === "routing" ? routingPage() : s.tab === "subscriptions" ? subsPage() : settingsPage();
   screen.innerHTML = html;
   if (keep) screen.scrollTop = top;
@@ -376,7 +389,7 @@ function go(tab, page = null, push = true) {
 }
 function readHash() {
   const [a, b] = location.hash.slice(1).split("/");
-  if (["checks", "live", "log"].includes(a)) { s.page = a; return }
+  if (["checks", "live", "log"].includes(a) || PAGES[a]) { s.page = a; return }
   s.page = null;
   if (TABS.some(t => t[0] === a)) s.tab = a;
   else if (!a) s.tab = "connect";
@@ -548,21 +561,34 @@ const ACT = {
   toggle: e => { const k = e.dataset.key; s.toggles[k] = !s.toggles[k]; if (s.page) render(); else if (s.tab === "settings") { $("#catbody").innerHTML = catBody(); $(`[data-key="${k}"]`)?.focus() } },
   pal: e => { s.palette = e.dataset.k; if (s.palette === "light" || s.palette === "dark") { s.match = false } render(); $(`[data-k="${s.palette}"]`)?.focus() },
   match: () => { s.match = !s.match; render(); $('[data-act="match"]')?.focus() },
-  langs: () => openLayer(dlg(T("语言", "Language"), [["zh", "简体中文"], ["en", "English"]].map(([k, n]) => `<button type="button" class="row" data-act="setlang" data-k="${k}"><span class="t"><b>${n}</b></span><span class="radio ${s.lang === k ? "on" : ""}"></span></button>`).join(""))),
-  setlang: e => { setLang(e.dataset.k); closeLayer() },
+  langs: () => M.showDlg("lang"),
   update: () => openLayer(dlg(T("应用更新", "App updates"), `<p class="note">Weave 0.5.4<br>${T("已是最新版本。", "You’re on the latest version.")}</p>`)),
-  later: () => toast(T("在线体验只展示主要页面", "The demo covers the main screens only")),
   ctab: e => { s.checks.tab = e.dataset.k; render() },
   runcheck: runChecks,
   redacted: () => openLayer(dlg(T("预览脱敏摘要", "Preview redacted summary"), `<div class="log">Weave 0.5.4 · Android 16\n${T("出口", "Exit")}: ${s.conn === "on" ? "203.0.113.***" : "—"}\nDNS: ${s.checks?.state.dns ? "12/12" : "—"}\nWebRTC: ${s.toggles.stun ? "blocked" : "allowed"}</div>`)),
-  contacts: () => openLayer(dlg(T("检测会联系哪些地址", "What the check contacts"), `<p class="note">${T("本次检测只在内存中运行。WebRTC 会向 stun.l.google.com:19302 发送一次 ICE 探测；不上传检测报告。", "This test runs only in memory. WebRTC sends one ICE probe to stun.l.google.com:19302; the report is not uploaded.")}</p>`)),
+  contacts: () => openLayer(dlg(T("检测会联系哪些服务", "What the check contacts"), `<p class="note">${T("本次检测只在内存中运行。WebRTC 会向 stun.l.google.com:19302 发送一次 ICE 探测；不上传检测报告。", "This test runs only in memory. WebRTC sends one ICE probe to stun.l.google.com:19302; the report is not uploaded.")}</p>`)),
 };
 function afterExit() {
-  refreshConnect(); if (s.tab === "routing") render();
+  refreshConnect(); if (s.tab === "routing" || s.page === "onboard") render();
   toast(T(`出口：${exitName()}`, `Exit: ${exitName()}`));
   if (s.conn === "on") { s.lat = (s.auto ? bestNode() : curNode()).ms; s.verified = false; refreshConnect() }
 }
-function setLang(l) { s.lang = l; store.set("lang", l); render(); if (s.tab === "connect") startWeave() }
+function setLang(l) {
+  if (l === "follow") { s.langFollow = true; try { localStorage.removeItem("weave-lang") } catch {} l = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en" }
+  else { s.langFollow = false; store.set("lang", l) }
+  s.lang = l; render(); if (s.tab === "connect") startWeave();
+}
+
+const PAGES = {};
+const M = install({
+  T, ico, row, sw, esc, dlg, openLayer, closeLayer, toast, render, go, layer, screen, tLabel, NODES, APPS, MODES, $, $$, ACT, PAGES, setLang, exitName,
+  state: () => s,
+  inSettings: () => s.tab === "settings" && !s.page,
+  refreshCat() {
+    const a = D.activeElement, sel = a?.dataset?.act ? `#catbody [data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ""}${a.dataset.key ? `[data-key="${a.dataset.key}"]` : ""}` : null;
+    $("#catbody").innerHTML = catBody(); if (sel && layer.hidden) $(sel)?.focus();
+  },
+});
 
 D.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
