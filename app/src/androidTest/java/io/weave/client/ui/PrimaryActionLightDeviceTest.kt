@@ -38,6 +38,14 @@ class PrimaryActionLightDeviceTest {
         fun frame() = compose.onNodeWithTag("action-frame").captureToImage().asAndroidBitmap()
         compose.mainClock.advanceTimeBy(96)
         val idle = frame()
+        // Interrupt the success pulse before it finishes. A cancelled animation must not
+        // leave a permanent glow on a disconnected button.
+        compose.runOnIdle { connected.value = true }
+        compose.mainClock.advanceTimeBy(256)
+        assertFalse(idle.sameAs(frame()))
+        compose.runOnIdle { connected.value = false }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue(idle.sameAs(frame()))
         compose.runOnIdle { connecting.value = true }
         compose.mainClock.advanceTimeBy(112)
         val moving = frame()

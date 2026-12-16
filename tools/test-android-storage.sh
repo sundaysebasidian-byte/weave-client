@@ -222,6 +222,7 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt
   io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
+  io.weave.client.ui.ProductExperienceUiTest#settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
   io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates
   io.weave.client.ui.NextUpdateUiTest#cancellingDownloadPreventsHandoffAndAllowsRetry
@@ -234,6 +235,7 @@ quality_cases=(
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
   io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
+  io.weave.client.ui.HomeMotionScaleTest#reducedMotionKeepsTheFailedTipVisibleOnColdOpenAndRetry
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
   io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable
   io.weave.client.ui.ObservationUiRegressionTest#overviewAndStateAreValidRowIdsAndFilterKeepsTheCorrectRowAction

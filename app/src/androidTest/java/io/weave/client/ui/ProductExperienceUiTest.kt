@@ -244,6 +244,31 @@ class ProductExperienceUiTest {
         compose.onNodeWithTag("settings-swatch-MINIMAL_LIGHT").assertIsDisplayed()
     }
 
+    @Test fun settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation() {
+        val restore = StateRestorationTester(compose)
+        restore.setContent {
+            Box(Modifier.requiredSize(320.dp, 270.dp)) { settings() }
+        }
+        val list = compose.onNodeWithTag("settings-list")
+        fun offset(): Float {
+            val axis = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            return compose.runOnIdle { axis.value() }
+        }
+        fun verifyRestore() {
+            list.performScrollToIndex(2)
+            check(offset() > 0f) { "Fixture did not actually scroll" }
+            restore.emulateSavedInstanceStateRestore()
+            check(offset() > 0f) { "Recreating settings unexpectedly reset the viewport" }
+        }
+        verifyRestore()
+        compose.onNodeWithTag("settings-jump-routing").performClick()
+        assertEquals(0f, offset(), 0f)
+        compose.onNodeWithTag("settings-search").performTextReplacement("e")
+        verifyRestore()
+        list.performScrollToIndex(0)
+        compose.onNodeWithTag("settings-search").assertTextContains("e")
+    }
+
     @Test fun advancedSettingsStayReachableAndExpandedAfterStateRestore() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { settings() }

@@ -101,6 +101,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -581,7 +582,8 @@ internal fun SettingsScreen(
         }
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect {
+        // The initial emission describes the page we just restored, not a new selection.
+        snapshotFlow { pager.settledPage }.drop(1).collect {
             if (mainListState.firstVisibleItemIndex != 0 || mainListState.firstVisibleItemScrollOffset != 0) {
                 mainListState.requestScrollToItem(0)
             }
@@ -604,8 +606,10 @@ internal fun SettingsScreen(
     // its original composition while lifting the first matching row alongside it.
     val splitSearch = shortSearch && shortLandscape && configuration.screenWidthDp >= 440
     val firstMatch = if (splitSearch) shown.firstOrNull()?.entries?.firstOrNull() else null
-    LaunchedEffect(searchTerm, splitSearch) {
-        if (searching || splitSearch) hubListState.scrollToItem(0)
+    // Entering split layout needs the inline match in view. Closing the keyboard while
+    // reading results must not send the user back to the first match.
+    LaunchedEffect(splitSearch) {
+        if (splitSearch) hubListState.scrollToItem(0)
     }
     val bottomPadding = contentPadding.calculateBottomPadding()
     val pinned by remember(mainListState) { derivedStateOf { mainListState.firstVisibleItemIndex > 0 } }
@@ -636,7 +640,12 @@ internal fun SettingsScreen(
             entranceItem("settings", "header", 0, contentType = "settings-header") {
                 SettingsSearchRow(
                     query = query,
-                    onQueryChange = { query = boundedSearchInput(it, 60) },
+                    onQueryChange = {
+                        val next = boundedSearchInput(it, 60)
+                        // Only a real edit resets results. A restored query already has a viewport.
+                        if (next.trim() != query.trim()) searchListState?.requestScrollToItem(0)
+                        query = next
+                    },
                     onSearch = submitSearch,
                     showHeading = !compactSearch,
                     inlineResult = if (firstMatch == null) null else {

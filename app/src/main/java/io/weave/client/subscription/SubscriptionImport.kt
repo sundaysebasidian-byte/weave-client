@@ -776,13 +776,9 @@ class SubscriptionPayloadParser {
     private fun hostHeader(headers: Map<String, Any?>): String? = (headers["Host"] ?: headers.entries.firstOrNull { it.key.equals("Host", ignoreCase = true) }?.value) as? String
 
     private fun yamlHostHeader(value: String): String? {
-        if (value.isBlank() || value.any(::isUnsafeYamlHostChar)) return null
+        if (!canWriteYamlHost(value)) return null
         return "{Host: ${yamlQuote(value)}}"
     }
-
-    private fun isUnsafeYamlHostChar(char: Char): Boolean =
-        char == '\r' || char == '\n' || char == '\u0085' || char == '\u2028' || char == '\u2029' ||
-            char == '{' || char == '}'
 
     private fun yamlQuote(value: String): String {
         val safe = value.filter {
@@ -857,6 +853,10 @@ class SubscriptionPayloadParser {
         val V2RAY_MARKER = SING_BOX_MARKER
         val V2RAY_SUPPORTED_TYPES = setOf("vmess", "vless", "trojan", "shadowsocks", "socks", "http")
     }
+}
+
+internal fun canWriteYamlHost(value: String): Boolean = value.isNotBlank() && value.none { char ->
+    char.isISOControl() || char == '\u2028' || char == '\u2029' || char == '{' || char == '}'
 }
 
 /** Strict, bounded RFC 8259 JSON parser (pure JVM, supports `\/` and `\uXXXX` escapes). */
@@ -959,7 +959,7 @@ internal class BoundedJsonReader private constructor(private val input: String) 
         while (index < input.length) {
             val ch = input[index]
             if (ch == '"') return input.substring(start, index++)
-            if (ch == '\\') break
+            if (ch == '\\' || ch in '\uD800'..'\uDFFF') break
             if (ch < ' ') fail()
             index++
         }
@@ -967,7 +967,7 @@ internal class BoundedJsonReader private constructor(private val input: String) 
         while (index < input.length) {
             val ch = input[index++]
             when {
-                ch == '"' -> return out.toString()
+                ch == '"' -> return checkedJsonString(out)
                 ch == '\\' -> {
                     if (index >= input.length) fail()
                     when (val esc = input[index++]) {
@@ -997,6 +997,18 @@ internal class BoundedJsonReader private constructor(private val input: String) 
             }
         }
         fail()
+    }
+
+    // A lone escaped surrogate must not turn into a replacement character during UTF-8 storage.
+    private fun checkedJsonString(out: StringBuilder): String {
+        var offset = 0
+        while (offset < out.length) {
+            val ch = out[offset++]
+            if (ch.isHighSurrogate()) {
+                if (offset == out.length || !out[offset++].isLowSurrogate()) fail()
+            } else if (ch.isLowSurrogate()) fail()
+        }
+        return out.toString()
     }
 
     private fun readLiteral(token: String, value: Any?): Any? {

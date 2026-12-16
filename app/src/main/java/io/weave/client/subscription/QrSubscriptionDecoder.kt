@@ -3,8 +3,12 @@ package io.weave.client.subscription
 import java.net.URI
 
 sealed interface QrSubscriptionInput {
-    data class RemoteUrl(val url: String) : QrSubscriptionInput
-    data class InlinePayload(val payload: String) : QrSubscriptionInput
+    data class RemoteUrl(val url: String) : QrSubscriptionInput {
+        override fun toString() = "QrSubscriptionInput.RemoteUrl"
+    }
+    data class InlinePayload(val payload: String) : QrSubscriptionInput {
+        override fun toString() = "QrSubscriptionInput.InlinePayload"
+    }
 }
 
 /**
@@ -12,14 +16,14 @@ sealed interface QrSubscriptionInput {
  */
 class QrSubscriptionDecoder {
     fun isRemoteLink(value: String): Boolean = runCatching {
-        val uri = URI(value.trim())
+        val uri = URI(value.trimImportText())
         !WeaveShareQr.isInlineHttp(uri) && uri.scheme?.lowercase(java.util.Locale.ROOT).let {
             it == "https" || it == "http" || it in WRAPPER_SCHEMES
         }
     }.getOrDefault(false)
 
     fun decode(rawValue: String): QrSubscriptionInput {
-        val value = rawValue.trim()
+        val value = rawValue.trimImportText()
         require(value.isNotEmpty()) { "二维码内容为空" }
         require(value.length <= MAX_QR_PAYLOAD_LENGTH) { "二维码内容过大" }
 

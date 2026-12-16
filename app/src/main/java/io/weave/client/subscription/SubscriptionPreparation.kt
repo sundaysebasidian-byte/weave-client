@@ -11,7 +11,9 @@ internal data class PreparedSubscription(
     val second: ParsedSubscription,
     val counts: SubscriptionImportCounts,
     val inputFormat: SubscriptionFormat,
-)
+) {
+    override fun toString() = "PreparedSubscription(format=$inputFormat, counts=$counts)"
+}
 
 /** The same data-only pipeline is used by URL, file, QR, and LAN imports and updates. */
 internal class SubscriptionPreparation(private val resolver: ClashProviderResolver, private val parser: SubscriptionPayloadParser) {

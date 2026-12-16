@@ -28,6 +28,7 @@ data class SubscriptionFetchResult(
     val updateIntervalHours: Int? = null,
 ) {
     val remoteMetadata get() = SubscriptionRemoteMetadata(usage, updateIntervalHours)
+    override fun toString() = "SubscriptionFetchResult"
 }
 
 /**

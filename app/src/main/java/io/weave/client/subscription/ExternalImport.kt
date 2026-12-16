@@ -26,6 +26,9 @@ sealed interface ExternalImport {
     }
 }
 
+/** Strip only a leading UTF-8 signature, never U+FEFF inside a label or provider query. */
+internal fun String.trimImportText(): String = trim().removePrefix("\uFEFF").trimStart()
+
 object ExternalImportParser {
     private const val MAX_TEXT_LENGTH = 5 * 1024 * 1024
 
@@ -35,7 +38,7 @@ object ExternalImportParser {
     )
 
     fun fromLink(raw: String): ExternalImport? {
-        val value = raw.trim()
+        val value = raw.trimImportText()
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
             "https" -> remote(value, null)
@@ -60,13 +63,13 @@ object ExternalImportParser {
 
     /** Shared plain text: a link if it is one, otherwise inline subscription content. */
     fun fromSharedText(text: String): ExternalImport? {
-        val value = text.trim()
+        val value = text.trimImportText()
         if (value.isEmpty() || value.length > MAX_TEXT_LENGTH) return null
         if (!value.contains('\n')) fromLink(value)?.let { return it }
         // Share sheets often prepend a title. Keep a complete provider document together,
         // even when its other URL lines start at column zero.
         for (raw in value.lineSequence()) {
-            val line = raw.trim()
+            val line = raw.trimImportText()
             if (!line.startsWith("https://", ignoreCase = true) &&
                 LINK_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
             val remote = fromLink(line) ?: continue
