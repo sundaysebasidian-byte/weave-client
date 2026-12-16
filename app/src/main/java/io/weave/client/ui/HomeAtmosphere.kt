@@ -34,13 +34,13 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
-    val halo = remember { Animatable(0f) }
+    // A disconnect can cancel the breath at any fraction. Never draw that stale frame at rest.
+    val halo = remember(connected) { Animatable(0f) }
     val wasConnected = remember { booleanArrayOf(connected) }
     LaunchedEffect(connected) {
         val rising = connected && !wasConnected[0]
         wasConnected[0] = connected
         if (rising) {
-            halo.snapTo(0f)
             halo.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
         }
     }

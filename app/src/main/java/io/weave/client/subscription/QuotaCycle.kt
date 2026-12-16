@@ -18,8 +18,13 @@ internal data class QuotaCycle(val reset: LocalDate, val daysRemaining: Int?) {
                 quota == null || quota.totalBytes <= 0 || quota.usedBytes <= 0 -> null
                 quota.usedBytes >= quota.totalBytes -> 0
                 elapsed < 86400 -> null
-                else -> ((quota.totalBytes - quota.usedBytes).toDouble() / quota.usedBytes * elapsed / 86400.0)
-                    .takeIf { it <= next.toEpochDay() - now.toLocalDate().toEpochDay() }?.toInt()
+                else -> {
+                    // Compare instants before rounding: the last calendar day may have only minutes left,
+                    // and a cycle spanning a daylight-saving transition need not contain whole days.
+                    val untilReset = next.atStartOfDay(now.zone).toEpochSecond() - now.toEpochSecond()
+                    val untilEmpty = (quota.totalBytes - quota.usedBytes).toDouble() / quota.usedBytes * elapsed
+                    if (untilEmpty <= untilReset) (untilEmpty / 86400.0).toInt() else null
+                }
             }
             return QuotaCycle(next, days)
         }

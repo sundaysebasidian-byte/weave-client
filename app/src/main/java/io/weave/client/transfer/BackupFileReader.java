@@ -51,8 +51,10 @@ public final class BackupFileReader {
             }
         }
         checkActive.run();
-        if (size == limit && input.read() != -1) {
-            throw new IllegalStateException("备份文件过大");
+        if (size == limit) {
+            int extra = input.read();
+            checkActive.run(); // The final provider read can block until after cancellation.
+            if (extra != -1) throw new IllegalStateException("备份文件过大");
         }
         if (chunks.size() == 1 && chunks.get(0).length == size) return chunks.get(0);
         byte[] result = new byte[size];

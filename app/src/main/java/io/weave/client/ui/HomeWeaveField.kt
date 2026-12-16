@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -32,13 +31,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import io.weave.client.domain.RoutingMode
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -105,7 +101,7 @@ internal fun WeaveStrands(
         targetValue = when (stage) {
             WeaveStage.IDLE -> 0f
             WeaveStage.WEAVING, WeaveStage.WOVEN -> 1f
-            WeaveStage.FRAYED -> 0.48f
+            WeaveStage.FRAYED -> FAILED_REVEAL
         },
         animationSpec = if (stage == WeaveStage.IDLE) tween(900, easing = FastOutSlowInEasing) else tween(WEAVE_MS, easing = WeaveEasing),
         label = "weave-progress",
@@ -135,7 +131,8 @@ internal fun WeaveStrands(
     val glow = animateFloatAsState(if (knotReady) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "weave-glint")
 
     // The moment the loop is tied: a short pull on the thread and an elastic release.
-    val pull = remember { Animatable(0f) }
+    // Interrupting a pull (for example, a quick disconnect) must not freeze its partial tension.
+    val pull = remember(knotReady) { Animatable(0f) }
     val tied by rememberUpdatedState(onKnotTied)
     val wasReady = remember { booleanArrayOf(knotReady) }
     LaunchedEffect(knotReady) {
@@ -188,6 +185,9 @@ internal fun WeaveStrands(
     val ground = scheme.background
     val glint = if (dark) live else lerp(live, Color.White, 0.25f)
     val weaving = stage != WeaveStage.IDLE
+    // The sample grid survives palette/size changes. Each page owns its own draw buffers.
+    val stroke = remember { OneStroke(POINTS) }
+    val sway = remember { StrandWave(POINTS, 1.3f) }
 
     Spacer(
         modifier = modifier
@@ -228,18 +228,17 @@ internal fun WeaveStrands(
                 val spreadMax = 11.dp.toPx()
                 val gap = 1.4.dp.toPx()
                 val glintExtra = 0.6.dp.toPx()
-                val stroke = OneStroke(POINTS)
                 val rx = FloatArray(POINTS)
                 val ry = FloatArray(POINTS)
                 val body = Path()
                 val companionPath = Path()
 
                 // The stroke as a filled outline, so its width can swell and taper along the line.
-                fun outline(i0: Int, i1: Int, extra: Float): Path {
+                fun outline(i0: Int, i1: Int, extra: Float, drawn: Int): Path {
                     body.rewind()
                     for (i in i0..i1) {
                         val a = maxOf(0, i - 1)
-                        val b = min(POINTS - 1, i + 1)
+                        val b = min(drawn - 1, i + 1)
                         var nx = -(stroke.y[b] - stroke.y[a])
                         var ny = stroke.x[b] - stroke.x[a]
                         val m = sqrt(nx * nx + ny * ny).takeIf { it > 0f } ?: 1f
@@ -265,20 +264,21 @@ internal fun WeaveStrands(
                     val radius = maxRadius * ten * (1f + 0.025f * sin(TAU * t / 10f)) * (1f - 0.2f * pull.value)
                     // The loop grows upward; lowering the thread keeps the drawing centred.
                     val base = cy + 0.62f * radius
+                    val writing = weaving && reveal > 0.001f && reveal < 0.995f
+                    val drawn = stroke.visiblePoints(reveal, writing)
                     stroke.shape(
                         x0, x1, base, radius, window,
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
-                        sag = fr * h * 0.22f,
+                        sag = fr * h * 0.22f, drawn = drawn,
                     )
                     drawPath(warpPath, warpBrush, style = hairline)
 
-                    val writing = weaving && reveal > 0.001f && reveal < 0.995f
-                    val drawn = if (writing) (POINTS * min(1f, 0.02f + reveal * 1.02f)).roundToInt().coerceIn(2, POINTS) else POINTS
                     stroke.taper(drawn, maxWidth, minWidth)
 
                     // Hairlines beside the stroke gather into it before the loop.
                     val amount = if (writing) reveal else 1f
                     Companions.forEachIndexed { index, c ->
+                        sway.shift(TAU * 0.07f * t + c.phase)
                         companionPath.rewind()
                         var open = false
                         for (i in 0 until drawn) {
@@ -289,7 +289,7 @@ internal fun WeaveStrands(
                                 continue
                             }
                             val spread = spreadMax * smoothstep(0f, 0.25f, edge) * amount *
-                                (1f + 0.35f * sin(TAU * (0.07f * t + u * 1.3f) + c.phase))
+                                (1f + 0.35f * sway.value(i))
                             val y = stroke.y[i] + c.side * spread
                             if (open) companionPath.lineTo(stroke.x[i], y) else companionPath.moveTo(stroke.x[i], y)
                             open = true
@@ -297,15 +297,15 @@ internal fun WeaveStrands(
                         drawPath(companionPath, companionBrushes[index], style = companionStroke)
                     }
 
-                    drawPath(outline(0, drawn - 1, 0f), ink)
+                    drawPath(outline(0, drawn - 1, 0f, drawn), ink)
 
                     // Where the loop crosses itself the second pass goes over the first.
                     val crossing = if (ten > 0.5f && fr == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
                     if (crossing != null) {
                         val j = (((0.5f - window / 2f) + window * (1f - crossing)) * (POINTS - 1)).roundToInt()
                         if (j + 4 < drawn) {
-                            drawPath(outline(j - 4, j + 4, gap), ground)
-                            drawPath(outline(j - 4, j + 4, 0f), ink)
+                            drawPath(outline(j - 4, j + 4, gap, drawn), ground)
+                            drawPath(outline(j - 4, j + 4, 0f, drawn), ink)
                         }
                     }
 

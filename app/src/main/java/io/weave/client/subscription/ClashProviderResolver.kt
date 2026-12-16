@@ -48,8 +48,12 @@ internal class ClashProviderResolver(
             ?: throw SubscriptionImportException("订阅节点集合格式无效")
         if (providers.isEmpty()) return null
         requireImport(providers.size <= MAX_PROVIDERS, "订阅引用的节点集合过多")
-        val output = ClashYamlCodec.nodes(root).toMutableList()
-        val rootCount = output.size
+        val rootRows = ClashYamlCodec.nodes(root)
+        requireImport(rootRows.size <= MAX_NODES, "订阅节点数量超过限制")
+        // Count every row toward the cap, even when duplicate declarations collapse.
+        var remainingNodes = MAX_NODES - rootRows.size
+        val output = rootRows.toCollection(LinkedHashSet(rootRows.size * 4 / 3 + 1))
+        val uniqueRootCount = output.size
         val downloaded = mutableMapOf<URI, List<Map<String, Any?>>>()
         var remainingBytes = MAX_TOTAL_BYTES - (utf8SizeUpTo(document, MAX_TOTAL_BYTES)
             ?: throw SubscriptionImportException("节点集合总大小超过限制"))
@@ -89,10 +93,19 @@ internal class ClashProviderResolver(
                         }
                     }
                 }
-                "inline" -> ClashYamlCodec.nodeList(provider["payload"])
+                "inline" -> ClashYamlCodec.nodeList(provider["payload"]).also {
+                    // A usable root must not hide a missing child and replace the old subscription.
+                    requireImport(it.isNotEmpty(), "节点集合未返回可用节点，原订阅已保留")
+                }
                 else -> throw SubscriptionImportException("仅支持 HTTPS 或内嵌节点集合，请导入完整节点文件")
             }
-            val overrides = provider["override"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            requireImport(nodes.size <= remainingNodes, "订阅节点数量超过限制")
+            remainingNodes -= nodes.size
+            val overrides = when (val value = provider["override"]) {
+                null -> emptyMap<Any, Any>()
+                is Map<*, *> -> value
+                else -> throw SubscriptionImportException("节点集合包含暂不支持的覆盖字段，请导入完整节点文件")
+            }
             requireImport(overrides.keys.all { it in ALLOWED_OVERRIDES }, "节点集合包含暂不支持的覆盖字段，请导入完整节点文件")
             val namePrefix = overrides["additional-prefix"]?.toString().orEmpty()
             val nameSuffix = overrides["additional-suffix"]?.toString().orEmpty()
@@ -109,17 +122,14 @@ internal class ClashProviderResolver(
                     output.add(node)
                 }
             }
-            requireImport(output.size <= MAX_NODES, "订阅节点数量超过限制")
         }
         requireImport(output.isNotEmpty(), "订阅中没有可用节点")
         // Same child URL may be used by several identical provider declarations. Deduplicate
         // exact objects only; preserve distinct nodes instead of merging by display name.
-        val uniqueRoot = output.take(rootCount).distinct()
-        val uniqueAll = output.distinct()
         return Expansion(
-            uniqueAll,
-            uniqueRoot.size,
-            uniqueAll.size - uniqueRoot.size,
+            output.toList(),
+            uniqueRootCount,
+            output.size - uniqueRootCount,
             providers.size,
         )
     }

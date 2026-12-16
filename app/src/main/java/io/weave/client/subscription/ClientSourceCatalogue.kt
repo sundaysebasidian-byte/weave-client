@@ -7,8 +7,12 @@ data class ClientSourceEntry(val id: String, val name: String, val available: Bo
 data class ClientSourceCatalogue(val token: String, val sourceName: String, val entries: List<ClientSourceEntry>)
 data class MigrationBatchPreview(val token: String, val entries: List<MigrationPreview>)
 
-internal data class ClientSourceRecord(val entry: ClientSourceEntry, val source: String, val expectedNodes: Int? = null, val read: () -> String)
-internal data class PreparedSourceMigration(val name: String, val source: String, val prepared: PreparedSubscription)
+internal data class ClientSourceRecord(val entry: ClientSourceEntry, val source: String, val expectedNodes: Int? = null, val read: () -> String) {
+    override fun toString() = "ClientSourceRecord"
+}
+internal data class PreparedSourceMigration(val name: String, val source: String, val prepared: PreparedSubscription) {
+    override fun toString() = "PreparedSourceMigration"
+}
 
 /** Only one source catalogue; replacing/resetting it makes old selection handles unusable. */
 internal class ClientSourceSession(private val clock: () -> Long = System::nanoTime) {

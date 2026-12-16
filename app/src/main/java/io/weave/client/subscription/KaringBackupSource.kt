@@ -42,7 +42,8 @@ internal class KaringBackupSource {
             }
         }
         checkActive()
-        val root = ClashYamlCodec.read(requireNotNull(index) { "请选择 Karing 官方备份文件" })
+        // The export index is JSON. Avoid a second YAML object tree and YAML-only coercions.
+        val root = BoundedJsonReader.parseObject(requireNotNull(index) { "请选择 Karing 官方备份文件" })
         val items = root["items"] as? List<*> ?: throw SubscriptionImportException("订阅文件格式无效")
         require(items.size <= 256) { "订阅文件格式无效" }
         val groupIds = mutableSetOf<String>()
@@ -87,7 +88,7 @@ internal class KaringBackupSource {
             tls["server_name"] != null && tls["server_name"] !is String)) return false
         val reality = tls?.get("reality") as? Map<*, *>
         if (tls?.get("reality") != null && reality == null) return false
-        if (reality != null && reality["enabled"] != true) return false
+        if (reality != null && (reality["enabled"] != true || tls["enabled"] != true)) return false
         if (reality != null && reality.keys.any { it !in REALITY_FIELDS }) return false
         if (reality != null && REALITY_TEXT.any { reality[it] != null && reality[it] !is String }) return false
         val transport = node["transport"] as? Map<*, *>
@@ -97,7 +98,15 @@ internal class KaringBackupSource {
         if (transport != null && TRANSPORT_TEXT.any { transport[it] != null && transport[it] !is String }) return false
         val headers = transport?.get("headers") as? Map<*, *>
         if (transport?.get("headers") != null && headers == null) return false
-        if (headers != null && (headers.keys.any { it != "Host" } || headers.values.any { it !is String })) return false
+        // Only offer a group when the converter can carry all of its supplied options.
+        if (transport?.get("type") == "ws" && !(transport["service_name"] as? String).isNullOrBlank()) return false
+        if (transport?.get("type") == "grpc" &&
+            (!headers.isNullOrEmpty() || !(transport["path"] as? String).isNullOrBlank())) return false
+        if (!headers.isNullOrEmpty()) {
+            val host = headers.entries.singleOrNull() ?: return false
+            if (!(host.key as? String).equals("Host", ignoreCase = true)) return false
+            if (!canWriteYamlHost(host.value as? String ?: return false)) return false
+        }
         return true
     }
     private fun safeEntryName(name: String): Boolean = name.isNotBlank() && name.length <= 512 &&
@@ -119,7 +128,7 @@ internal class KaringBackupSource {
     }
 }
 
-/** SafeConstructor's maps/lists/scalars are emitted as data-only JSON for the existing parser. */
+/** The bounded reader's maps/lists/scalars are emitted as data-only JSON for the existing parser. */
 internal object KaringDataJson {
     fun encode(value: Any?): String = buildString { write(value) }
 

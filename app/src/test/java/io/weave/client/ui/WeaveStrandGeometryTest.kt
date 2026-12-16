@@ -80,6 +80,56 @@ class WeaveStrandGeometryTest {
         assertTrue(stroke.y[95] in 50f..70f)
     }
 
+    @Test fun failedConnectionDropsTheVisibleTipNotTheUndrawnHalf() {
+        val stroke = OneStroke(161)
+        val drawn = stroke.visiblePoints(FAILED_REVEAL, writing = true)
+        assertEquals(82, drawn)
+        for (n in listOf(2, 10, drawn, 122, stroke.count)) {
+            stroke.shape(0f, 360f, 100f, 18f, 0.3f, 3f, -0.7f, drawn = n)
+            val before = stroke.y.copyOf(n)
+            stroke.shape(0f, 360f, 100f, 18f, 0.3f, 3f, -0.7f, sag = 44f, drawn = n)
+            assertEquals(44f, stroke.y[n - 1] - before.last(), 0.001f)
+            for (i in 0..(0.84f * (n - 1)).toInt()) assertEquals(before[i], stroke.y[i], 0f)
+        }
+        // Returning to the idle page after failure draws the full width again.
+        assertEquals(161, stroke.visiblePoints(0.48f, writing = false))
+        stroke.shape(0f, 360f, 100f, 0f, 0.3f, 0f, 0f)
+        assertTrue(stroke.y.all { it == 100f })
+    }
+
+    @Test fun reusedTaperTracksRevealAndDensityChanges() {
+        val stroke = OneStroke(161)
+        for (n in listOf(161, 161, 52, 82, 161, 2, 161)) for (scale in listOf(1f, 1f, 2.75f)) {
+            val maxWidth = 2.3f * scale
+            val minWidth = 0.25f * scale
+            stroke.taper(n, maxWidth, minWidth)
+            for (i in 0 until n) {
+                val fraction = kotlin.math.sqrt(sin(PI.toFloat() * i / (n - 1)).coerceAtLeast(0f))
+                assertEquals(minWidth + (maxWidth - minWidth) * fraction, stroke.width[i], 0f)
+            }
+        }
+    }
+
+    @Test fun travellingWavesStaySubPixelCloseToTheOriginalAcrossTheClockWrap() {
+        val stroke = OneStroke(161)
+        val companion = StrandWave(stroke.count, 1.3f)
+        val tau = (2 * PI).toFloat()
+        for (t in listOf(0f, 0.008f, 2.7f, 54f, 99.999f)) {
+            val phase = -tau * 0.06f * t
+            stroke.shape(0f, 1080f, 120f, 0f, 0.3f, 20f, phase)
+            for (offset in listOf(0f, 1.7f, 3.1f)) {
+                companion.shift(tau * 0.07f * t + offset)
+                for (i in 0 until stroke.count) {
+                    val u = i.toFloat() / (stroke.count - 1)
+                    val oldY = 120f + 20f * sin(tau * u * 0.8f + phase) * sin(PI.toFloat() * u)
+                    assertEquals(oldY, stroke.y[i], 0.0002f)
+                    val oldSway = sin(tau * (0.07f * t + u * 1.3f) + offset)
+                    assertEquals(oldSway, companion.value(i), 0.00001f)
+                }
+            }
+        }
+    }
+
     @Test fun wrappingPreservesEveryMotionAndLongSessionsKeepMoving() {
         for (hz in listOf(0.06f, 0.07f, 0.1f, 0.08f)) {
             val from = 99.999f
