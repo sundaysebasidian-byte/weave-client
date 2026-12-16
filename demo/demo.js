@@ -173,7 +173,7 @@ function connectPage() {
   return `<div class="home-col">
     <div class="head" style="margin-top:8px;min-height:64px"><span class="brand">${ico("brand")}Weave</span><span style="flex:1"></span><button class="round" type="button" data-act="actions" aria-label="${T("连接操作", "Connection actions")}">${ico("more")}</button></div>
     <p class="state ${tone === "progress" ? "progress" : tone === "ok" ? "ok" : ""}" id="h-state"><i></i><span>${d}</span></p>
-    <h1 class="hero" id="h-hero"><span>${h}</span></h1>
+    <h1 class="hero" id="h-hero"><span>${h}</span></h1><div class="enso" id="enso" aria-label="${T("本次总流量", "Session total")}"><canvas></canvas><span class="enso-t"><b id="enso-n">0</b><small id="enso-u">MB</small></span></div>
     <p class="route-line">${esc(exitName())} · ${T(...MODES[s.mode])}</p>
     <div class="weave" id="weave"><canvas aria-hidden="true"></canvas></div>
     <div class="metrics" id="metrics">${metricsHTML()}</div>
@@ -216,7 +216,7 @@ const bez = (x1, y1, x2, y2) => {
     t = Math.max(0, Math.min(1, t)); return ((ay * t + by) * t + cy) * t;
   };
 };
-const E_WEAVE = bez(.45, .05, .3, 1), E_FOS = bez(.4, 0, .2, 1), E_LOS = bez(0, 0, .2, 1);
+const E_WEAVE = bez(.45, .05, .3, 1), E_FOS = bez(.4, 0, .2, 1);
 class Tw {
   constructor(v) { this.a = this.b = v; this.t0 = 0; this.d = 0; this.e = E_FOS }
   to(v, d, e, now) { if (v === this.b) return; this.a = this.val(now); this.b = v; this.t0 = now; this.d = reduce.matches ? 0 : d; this.e = e }
@@ -224,14 +224,12 @@ class Tw {
   val(now) { if (!this.d) return this.b; const p = Math.min(1, (now - this.t0) / this.d); return this.a + (this.b - this.a) * this.e(p) }
 }
 const TAU = Math.PI * 2;
-const GHOSTS = [[.8, .9, .05, 2.1, .12, 1.4, 0], [1.5, .62, .09, .7, .2, 1, 0], [2.4, .4, .15, 4, .18, .8, 1]]; // cycles, amplitude, speed, phase, alpha, width(dp), live
-const W = { stage: "idle", progress: new Tw(0), tension: new Tw(0), speed: new Tw(.35), knot: new Tw(0), liveB: new Tw(0), flash: new Tw(1),
-  pull: 0, pullV: 0, pullT0: -1, ready: false, clock: 0, boost: 0, last: 0, waves: [] };
+const W = { stage: "idle", progress: new Tw(0), tension: new Tw(0), speed: new Tw(.35), liveB: new Tw(0),
+  pull: 0, pullV: 0, pullT0: -1, ready: false, clock: 0, boost: 0, last: 0 };
 const stageOf = () => s.conn === "on" ? "woven" : s.conn === "connecting" ? "weaving" : "idle";
 function weaveStep(now) {
   const st = stageOf();
   if (st !== W.stage) {
-    if (st === "weaving") lightWave("action", WC.reach, 1, 1250, now);
     W.stage = st;
     W.progress.to(st === "idle" ? 0 : 1, st === "idle" ? 900 : 1700, st === "idle" ? E_FOS : E_WEAVE, now);
     W.tension.to(st === "idle" ? 0 : st === "weaving" ? .78 : 1, 1400, E_WEAVE, now);
@@ -239,11 +237,8 @@ function weaveStep(now) {
     W.liveB.to(st === "woven" ? 1 : 0, 700, E_FOS, now);
   }
   const ready = st === "woven" && W.progress.val(now) > .98;
-  W.knot.to(ready ? 1 : 0, 140, E_FOS, now);
-  if (ready && !W.ready && !reduce.matches) { // 打结的一刻：一下拉紧、弹性回放、一圈光
-    W.flash.snap(0); W.flash.to(1, 1300, E_LOS, now);
+  if (ready && !W.ready && !reduce.matches) { // 打结的一刻：一下拉紧、弹性回放
     W.pullT0 = now; W.pull = 0; W.pullV = 0;
-    lightWave("knot", WC.live, 1.15, 1400, now);
   }
   W.ready = ready;
   const dt = W.last ? Math.min(.05, (now - W.last) / 1000) : 0; W.last = now;
@@ -269,105 +264,142 @@ function fitCanvas(cv, w, h) {
   const ctx = cv.getContext("2d"); ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0); ctx.clearRect(0, 0, w, h);
   return [ctx, bw / w];
 }
-const fade = (ctx, w, c, mid) => { const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, rgba(c[0], 0)); g.addColorStop(.14, rgba(c[0], c[1])); if (mid) g.addColorStop(.5, rgba(mid, c[1])); g.addColorStop(.86, rgba(c[0], c[1])); g.addColorStop(1, rgba(c[0], 0)); return g };
-function strokePath(ctx, pts, style, width, alpha = 1) {
-  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.globalAlpha = alpha; ctx.strokeStyle = style; ctx.lineWidth = width; ctx.stroke(); ctx.globalAlpha = 1;
+/* 一笔：一根书法线横过画面；连接时从左往右写出来，在中间绕一个圈，交叉处一上一下；
+   连上后一小段强调色沿线走，流量越大走得越快。右上的圆相是本次总流量。 */
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) };
+function brushPoly(ctx, pts, ws, i0 = 0, i1 = pts.length - 1, extra = 0) {
+  const L = [], R = [];
+  for (let i = i0; i <= i1; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const m = Math.hypot(nx, ny) || 1; nx /= m; ny /= m;
+    const hw = ws[i] / 2 + extra;
+    L.push([pts[i][0] + nx * hw, pts[i][1] + ny * hw]); R.push([pts[i][0] - nx * hw, pts[i][1] - ny * hw]);
+  }
+  ctx.beginPath(); L.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+  ctx.closePath();
 }
+function brush(ctx, pts, ws, color, i0, i1, extra) { if (pts.length < 2) return; brushPoly(ctx, pts, ws, i0, i1, extra); ctx.fillStyle = color; ctx.fill() }
+const taper = (n, wMax, wMin = 0, pow = .6) => Array.from({ length: n }, (_, i) => wMin + (wMax - wMin) * Math.pow(Math.sin(Math.PI * i / (n - 1)), pow));
+// 交叉处：上面那根先描一圈底色再描自己，下面那根就断开了
+function over(ctx, pts, ws, i, span, ink, ground, dp) {
+  const i0 = Math.max(0, i - span), i1 = Math.min(pts.length - 1, i + span);
+  brush(ctx, pts, ws, ground, i0, i1, 1.4 * dp); brush(ctx, pts, ws, ink, i0, i1);
+}
+function normals(P) {
+  return P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]; let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const m = Math.hypot(nx, ny) || 1; return [nx / m, ny / m] });
+}
+// 伴线：沿主线法向偏移，在 knotU 处收拢、往两端散开，缓慢起伏
+function companions(ctx, P, dp, t, ink, knotU, k = [[-1, .46, .0], [1, .34, 1.7], [-1.9, .2, 3.1]], amount = 1, hole = null) {
+  const N = normals(P), n = P.length;
+  k.forEach(([s, al, ph]) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1), spread = 11 * dp * smooth(0, .3, Math.abs(u - knotU)) * amount * (1 + .35 * Math.sin(TAU * (.07 * t + u * 1.3) + ph));
+      const x = P[i][0] + N[i][0] * s * spread, y = P[i][1] + N[i][1] * s * spread;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    const g = ctx.createLinearGradient(P[0][0], 0, P[n - 1][0], 0);
+    g.addColorStop(0, rgba(ink, 0)); g.addColorStop(.18, rgba(ink, al));
+    if (hole) { // 伴线在进结之前淡出，像纤维并进主线
+      const X0 = P[0][0], span = (P[n - 1][0] - X0) || 1, f = x => Math.max(.19, Math.min(.81, (x - X0) / span));
+      g.addColorStop(f(hole[0] - hole[2]), rgba(ink, al)); g.addColorStop(f(hole[0]), rgba(ink, 0));
+      g.addColorStop(f(hole[1]), rgba(ink, 0)); g.addColorStop(f(hole[1] + hole[2]), rgba(ink, al));
+    }
+    g.addColorStop(.82, rgba(ink, al)); g.addColorStop(1, rgba(ink, 0));
+    ctx.strokeStyle = g; ctx.lineWidth = .6 * dp; ctx.lineCap = "round"; ctx.stroke();
+  });
+}
+// 流光：一段强调色沿主线走，按路径长度定位
+function glint(ctx, P, ws, dp, pos, color, strength) {
+  if (strength <= .01) return;
+  const n = P.length, L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const total = L[n - 1], c = pos * total, half = total * .09;
+  for (let i = 1; i < n; i++) {
+    const d = Math.abs(L[i] - c); if (d > half) continue;
+    const a = strength * Math.pow(Math.cos(Math.PI / 2 * d / half), 2);
+    brush(ctx, P, ws.map(w => w * 1.5 + .6 * dp), rgba(color, a), i - 1, i);
+  }
+}
+function warpField(ctx, w, h, dp, px, alpha) {
+  const g = ctx.createLinearGradient(0, 0, 0, h), c = rgba(WC.ink, alpha);
+  g.addColorStop(0, rgba(WC.ink, 0)); g.addColorStop(.3, c); g.addColorStop(.7, c); g.addColorStop(1, rgba(WC.ink, 0));
+  ctx.beginPath(); for (let x = 9 * dp; x < w; x += 18 * dp) { ctx.moveTo(x, 0); ctx.lineTo(x, h) }
+  ctx.strokeStyle = g; ctx.lineWidth = 1 / px; ctx.stroke();
+}
+const glintPos = () => ((W.clock * .12) % 1.5) - .25;
+
+
+/* 圆相：本次总流量。一笔写成的圆，粗的一段是下载、细的一段是上传；有新流量时一点光沿着圆走一圈。 */
+const ENSO = { total: 0, last: 0, beat: 0, prev: 0, spin: 0, share: null };
+function drawEnso(now) {
+  const box = $("#enso"), cv = box?.firstElementChild; if (!cv) return;
+  const on = s.conn === "on", dt = ENSO.last ? Math.min(.05, (now - ENSO.last) / 1000) : 0; ENSO.last = now;
+  if (on) ENSO.total += (s.dl + s.ul) * dt; else ENSO.total = 0;
+  const kb = ENSO.total + (on ? 18432 : 0); // 示例：连接前已有一段会话
+  const [val, unit] = kb >= 1048576 ? [(kb / 1048576).toFixed(2), "GB"] : [(kb / 1024).toFixed(kb >= 102400 ? 0 : 1), "MB"];
+  const nEl = $("#enso-n"), uEl = $("#enso-u"); if (nEl && nEl.textContent !== val) nEl.textContent = val; if (uEl) uEl.textContent = unit;
+  const w = box.clientWidth, h = box.clientHeight, [ctx] = fitCanvas(cv, w, h), dp = 1 / .76, ink = WC.primary, live = WC.live;
+  const c = [w / 2, h / 2], R = w / 2 - 5 * dp, share = s.dl / Math.max(1, s.dl + s.ul);
+  ENSO.spin += dt; // 只用于极缓的呼吸，不整圈转动，保证"粗的是下载"始终可读
+  const cyc = (now / 3200) % 1, gp = smooth(0, .75, cyc); ENSO.beat = cyc < .75 ? Math.sin(Math.PI * gp) * .85 : 0; ENSO.gpos = gp; // 每 3.2 秒一道光走过
+  const a0 = -Math.PI / 2 - .2 + .035 * Math.sin(ENSO.spin * .5), sweep = TAU * .92, n = 180, P = [], ws = [];
+  ENSO.share = ENSO.share == null ? share : ENSO.share + (share - ENSO.share) * Math.min(1, dt * 1.5);
+  const sh = .12 + .76 * ENSO.share; // 份额映射到弧上，两段都留得出形
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1), a = a0 + sweep * u, wob = 1 + .012 * Math.sin(u * 7 + 1.3) + .006 * Math.sin(u * 19); // 手写的微小起伏
+    P.push([c[0] + R * wob * Math.cos(a), c[1] + R * wob * Math.sin(a)]);
+    // 下载：起笔顿一下，饱满；到份额处一笔提起转成细线（上传）；收笔飞白
+    const head = .55 + .45 * Math.min(1, u / .04), lift = 1 - smooth(sh - .035, sh + .02, u);
+    const heavy = 3.1 * head * (.86 + .14 * Math.sin(Math.PI * Math.min(1, u / sh))), thin = .75;
+    const tail = Math.pow(Math.min(1, (1 - u) / .14), .8);
+    ws.push(dp * (thin + (heavy - thin) * lift) * (lift > .5 ? 1 : tail));
+  }
+  brush(ctx, P, ws, ink);
+  if (on && ENSO.beat > .02) glint(ctx, P, ws, dp, ENSO.gpos, WC.dark ? live : lerpHex(live, "#ffffff", .2), ENSO.beat);
+}
+
 function drawStrands(now) {
-  const box = $("#weave"), cv = box?.firstElementChild; if (!cv) return;
-  const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
+  const box = $("#weave"), cv = box?.firstElementChild; if (!cv) return drawEnso(now);
+  const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return drawEnso(now);
   const [ctx, px] = fitCanvas(cv, w, h), dp = 1 / .76; // 画布在缩放 0.76 的屏幕里：1dp = 1/0.76 个单位
   ctx.lineCap = "round"; ctx.lineJoin = "round";
-  const cy = h / 2, ampMain = Math.min(h * .32, w * .2), step = 4 * dp, gridStep = 13 * dp, t = W.clock;
-  const ten = W.tension.val(now), squeeze = 1 - .7 * W.pull, burst = 1 - W.flash.val(now);
-  // 经线
-  const warp = ctx.createLinearGradient(0, 0, 0, h), wc = rgba(WC.ink, .055);
-  warp.addColorStop(0, rgba(WC.ink, 0)); warp.addColorStop(.22, wc); warp.addColorStop(.78, wc); warp.addColorStop(1, rgba(WC.ink, 0));
-  ctx.beginPath(); for (let x = gridStep / 2; x < w; x += gridStep) { ctx.moveTo(x, 0); ctx.lineTo(x, h) }
-  ctx.strokeStyle = warp; ctx.lineWidth = 1 / px; ctx.stroke();
-  // 背景浅线
-  const start = -w * .03;
-  GHOSTS.forEach(([cycles, ga, speed, phase0, alpha, width, live]) => {
-    const amp = ampMain * ga * (.34 + .66 * ten) * squeeze, k = TAU * cycles / w, ph = phase0 - TAU * speed * t, pts = [];
-    for (let x = start; ; x += step) { pts.push([x, cy + amp * Math.sin(k * x + ph)]); if (x >= w - start) break }
-    strokePath(ctx, pts, fade(ctx, w, [live ? WC.live : WC.primary, 1]), width * dp, alpha * (1.7 - .7 * ten));
-  });
-  // 两根主线
-  const reveal = W.progress.val(now), span = w * 1.06, end = start + span * reveal;
-  const amp = ampMain * (.12 + .88 * ten) * squeeze, k = TAU * 2 / w, rk = TAU * 3 / w, rp = -TAU * .42 * t, ripple = amp * .12;
-  if (reveal > .001) {
-    const A = [], B = [];
-    for (let x = start; ; x = Math.min(x + step, end)) {
-      const wave = amp * Math.sin(k * x), off = ripple * Math.sin(rk * x + rp);
-      A.push([x, cy - wave + off]); B.push([x, cy + wave + off]);
-      if (!(x < end)) break;
-    }
-    const ca = [WC.primary, .86], lb = W.liveB.val(now), cb = [lerpHex(WC.secondary, WC.live, lb), .6 + .32 * lb];
-    const glow = .14 + .3 * burst;
-    strokePath(ctx, B, fade(ctx, w, cb), 8 * dp, glow * .8);
-    strokePath(ctx, A, fade(ctx, w, ca), 11 * dp, glow);
-    strokePath(ctx, B, fade(ctx, w, cb), 1.6 * dp);
-    strokePath(ctx, A, fade(ctx, w, ca, lerpHex(WC.primary, WC.live, .5)), 2.6 * dp);
-    // 织物而非折线图：第一个交叉 A 在上，第三个交叉 B 压回来
-    const cross = w * .75, half = 9 * dp;
-    if (end > cross + half) {
-      const seg = []; for (let x = cross - half; ; x = Math.min(x + step / 2, cross + half)) { seg.push([x, cy + amp * Math.sin(k * x) + ripple * Math.sin(rk * x + rp)]); if (x >= cross + half) break }
-      strokePath(ctx, seg, rgba(WC.ground, .92), 7.6 * dp);
-      strokePath(ctx, seg, rgba(cb[0], cb[1]), 1.6 * dp);
-    }
-    if (W.stage === "weaving" && reveal < .995) { // 带线穿过的梭子
-      const [x, y] = A[A.length - 1];
-      [[16, .12], [8, .28], [3.6, 1]].forEach(([r, a]) => { ctx.beginPath(); ctx.arc(x, y, r * dp, 0, TAU); ctx.fillStyle = rgba(WC.primary, a); ctx.fill() });
-    }
+  const ink = WC.primary, ground = WC.ground, live = WC.live, cy = h / 2, t = W.clock;
+  const ten = W.tension.val(now), rev = W.progress.val(now), x0 = w * .06, x1 = w * .94, n = 260;
+  const r = Math.min(h * .24, 54 * dp) * ten * (1 + .025 * Math.sin(TAU * t / 10)) * (1 - .2 * W.pull), win = Math.min(.3, 2 * Math.min(h * .24, 54 * dp) / (x1 - x0));
+  const base = cy + .62 * r; // 圈向上长，整体重心放回画布中间
+  warpField(ctx, w, h, dp, px, .035);
+  const P = [];
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1); let x = x0 + (x1 - x0) * u;
+    let y = base + 5 * dp * Math.sin(TAU * (u * .8 - .06 * t)) * Math.sin(Math.PI * u) * (1 - .8 * ten);
+    const q = (u - (.5 - win / 2)) / win;
+    if (q > 0 && q < 1) { const phi = TAU * q; x += r * Math.sin(phi); y += -r * (1 - Math.cos(phi)) * .7 }
+    P.push([x, y]);
   }
-  // 结：光晕、扩散环和运行模式的结形
-  const kn = W.knot.val(now);
-  if (kn > .001) {
-    const c = [w / 2, cy], bloom = Math.max(.01, 34 * dp * kn * (1 + 1.6 * burst));
-    const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], bloom);
-    g.addColorStop(0, rgba(WC.live, (.24 + .42 * burst) * kn)); g.addColorStop(1, rgba(WC.live, 0));
-    ctx.beginPath(); ctx.arc(c[0], c[1], bloom, 0, TAU); ctx.fillStyle = g; ctx.fill();
-    if (burst > 0) { ctx.beginPath(); ctx.arc(c[0], c[1], (12 + 160 * W.flash.val(now)) * dp, 0, TAU); ctx.strokeStyle = rgba(WC.live, .6 * burst); ctx.lineWidth = (.6 + 2.2 * burst) * dp; ctx.stroke() }
-    const r = 9 * dp * kn, sw = 2 * dp * kn, ink = WC.primary;
-    ctx.beginPath(); ctx.arc(c[0], c[1], r + sw, 0, TAU); ctx.fillStyle = WC.ground; ctx.fill();
-    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = sw;
-    if (s.mode === "global") { ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(c[0], c[1], sw, 0, TAU); ctx.fill() }
-    else if (s.mode === "rule") { ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0] + r * .8, c[1] - r * .72); ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + r * .8, c[1] + r * .72); ctx.stroke() }
-    else { ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0] + r, c[1]); ctx.stroke() }
+  const m = Math.max(2, Math.round(n * Math.min(1, .02 + rev * 1.02)));
+  const writing = rev > .001 && W.stage !== "idle" && rev < .995;
+  const Lp = writing ? P.slice(0, m) : P;
+  const ws = taper(Lp.length, 2.3 * dp, .25 * dp, .5);
+  const xm = x0 + (x1 - x0) * .5, hw = (x1 - x0) * win / 2;
+  if (Lp.length > 3) companions(ctx, Lp, dp, t, ink, .5, undefined, writing ? rev : 1, [xm - r * .85, xm + r * .85, w * .07]);
+  brush(ctx, Lp, ws, ink);
+  if (ten > .5 && Lp.length > n * .62) {
+    let bj = 0, bd = 1e9;
+    for (let i = Math.round(n * .3); i < n * .5; i++) for (let j = Math.round(n * .5); j < Math.min(Lp.length, n * .7); j++) { const dd = Math.hypot(Lp[i][0] - Lp[j][0], Lp[i][1] - Lp[j][1]); if (dd < bd) { bd = dd; bj = j } }
+    if (bd < 3 * dp) over(ctx, Lp, ws, bj, 6, ink, ground, dp);
   }
+  if (W.stage === "woven") glint(ctx, Lp, ws, dp, glintPos(), WC.dark ? live : lerpHex(live, "#ffffff", .25), W.liveB.val(now));
+  drawEnso(now);
 }
-/* 穿过整页的光波：开始连接时从连接按钮发出，打结时从结发出 */
-function devicePoint(el) {
-  const d = device.getBoundingClientRect(), r = el.getBoundingClientRect(), sc = d.width / device.offsetWidth;
-  return [(r.left + r.width / 2 - d.left) / sc, (r.top + r.height / 2 - d.top) / sc];
-}
-function lightWave(from, color, strength, ms, now) {
-  if (reduce.matches) return;
-  const el = from === "action" ? $(".power", nodebar) : $("#weave"); if (!el) return;
-  W.waves.push({ c: devicePoint(el), color, strength, ms, t0: now });
-}
-function drawLight(now) {
-  const cv = $("#lightwaves"); if (!cv) return;
-  W.waves = W.waves.filter(v => now - v.t0 < v.ms);
-  const w = device.offsetWidth, h = device.offsetHeight, [ctx] = fitCanvas(cv, w, h);
-  for (const v of W.waves) {
-    const p = E_LOS((now - v.t0) / v.ms), [cx, cy] = v.c;
-    const far = Math.max(Math.hypot(cx, cy), Math.hypot(w - cx, cy), Math.hypot(cx, h - cy), Math.hypot(w - cx, h - cy));
-    const r = Math.max(1, far * p), band = Math.min(150, r), a = v.strength * (1 - p), cl = x => Math.max(0, Math.min(.999, x));
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, rgba(v.color, .07 * a)); g.addColorStop(cl((r - band) / r), rgba(v.color, .05 * a)); g.addColorStop(cl((r - band * .28) / r), rgba(v.color, .34 * a)); g.addColorStop(1, rgba(v.color, 0));
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = g; ctx.fill();
-  }
-}
+
 let raf = 0;
 function drawWeave(now) {
   raf = 0;
   weaveStep(now);
   const home = s.tab === "connect" && !s.page;
   if (home) drawStrands(now);
-  drawLight(now);
-  const moving = W.waves.length || (home && !reduce.matches);
+  const moving = home && !reduce.matches;
   if (moving && !D.hidden) raf = requestAnimationFrame(drawWeave);
   else W.last = 0;
 }
