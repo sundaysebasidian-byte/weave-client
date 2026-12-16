@@ -3,6 +3,25 @@ using System.Security.Cryptography;
 using System.Text;
 using Weave.Windows.Core;
 
+if (args is ["--stage-public-stable-051", var frozenFeed, var destination, var deployedPublicKey])
+{
+    byte[] feed = await File.ReadAllBytesAsync(frozenFeed);
+    byte[] key = await File.ReadAllBytesAsync(deployedPublicKey);
+    if (Convert.ToHexStringLower(SHA256.HashData(feed)) != "10084b7438b686efc11684e8719e0f66681ddbef2bf6ac53815b7d577d58114f" ||
+        Convert.ToHexStringLower(SHA256.HashData(key)) != "2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873")
+        throw new CryptographicException("The public 0.5.1 fixture feed or deployed key changed.");
+    var old = WindowsUpdate.Read(feed, key);
+    if (old.Version != new Version(0, 5, 1) || old.Size != 105592976 ||
+        Path.GetFileName(destination) != "Weave-Windows-0.5.1-x64-Setup.exe")
+        throw new InvalidDataException("Expected the exact public Windows stable fixture.");
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+    using var http = WindowsUpdate.CreateHttpClient();
+    await old.StageAsync(http, destination, deadline.Token);
+    await using var hold = await old.AcquireVerifiedAsync(destination, deadline.Token);
+    Console.WriteLine($"Public old-only fixture verified: stable {old.Version}, {hold.Length} bytes.");
+    return;
+}
+
 if (args.Length > 0)
 {
     if (args is not ["--verify", var feedPath, var installerPath, var pubPath]) throw new ArgumentException("Expected --verify <feed> <installer> <public-key-der>");

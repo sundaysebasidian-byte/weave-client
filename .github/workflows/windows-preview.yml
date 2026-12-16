@@ -275,7 +275,10 @@ jobs:
         shell: pwsh
         env:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
-        run: ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA
+          WEAVE_PR_CROSS_VERSION: ${{ github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $crossVersion = $env:WEAVE_PR_CROSS_VERSION -eq 'true'
+          ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA -CrossVersion:$crossVersion
       - name: Preserve installer acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
