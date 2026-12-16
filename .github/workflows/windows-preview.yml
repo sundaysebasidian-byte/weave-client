@@ -293,11 +293,17 @@ jobs:
             $parentFields = $parents -split ' '
             if ($parentFields.Count -ne 2) { throw 'Opt-in diagnostic head must have one visible parent.' }
             $candidateParent = $parentFields[1]
-            if ($candidateParent -ceq 'a45db40511b6c3f1d807a424e7b4e2b84de73904') {
+            if ($candidateParent -ceq '314a51f3f9f11f31bec63ac77bc5b7ef92a0257b' -and $env:GITHUB_RUN_ATTEMPT -ceq '1') {
+              $changed = @(& git diff-tree --no-commit-id --name-only --no-renames -r $candidateParent $candidateHead)
+              if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 2 -or
+                  $changed -cnotcontains '.github/workflows/windows-preview.yml' -or
+                  $changed -cnotcontains 'windows/tests/WeaveOwnedBeforeImageFixture.cs') {
+                throw 'Unexpected opt-in diagnostic scope.'
+              }
               $captureFixture = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/Test-CrossVersionInstallerFixture.ps1).Hash.ToLowerInvariant()
               $captureProbe = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/WeaveOwnedBeforeImageFixture.cs).Hash.ToLowerInvariant()
               if ($captureFixture -cne 'b9b0aaa1d6470470bdf7943b8315424e4ecaf74d048a46f40ce62f0b1585513d' -or
-                  $captureProbe -cne '9cd82e6242182d94a7559a48fb9bec5929d929835d1a93844e47859f675afa36') {
+                  $captureProbe -cne '295b66a9611f2ad2a52fd0931e313abd2900b69f37877d4858a207577d4abfc8') {
                 throw 'Unexpected opt-in readback fixture bytes.'
               }
               $env:WEAVE_CROSS_VERSION_NATIVE_READBACK = '1'

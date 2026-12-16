@@ -56,20 +56,20 @@ public static class WeaveOwnedBeforeImageFixture
         {
             // Owned fixture install root and parents, held during every fixed file open.
             string cursor = volume;
-            var drive = OpenDirectory(cursor, held, AncestorChange & ~0x10000u);
+            var drive = OpenDirectory(cursor, held, AncestorChange & ~0x10000u, BeforeImageAclRole.VolumeRoot);
             var volumeTag = Info(drive).Volume;
             foreach (string component in systemRoot.Substring(volume.Length).Split('\\'))
             {
                 Need(component.Length != 0 && component != "." && component != ".." &&
                     !component.EndsWith(".") && !component.EndsWith(" "), "ancestor-name");
                 cursor = Path.Combine(cursor,component);
-                Need(Info(OpenDirectory(cursor,held,AncestorChange)).Volume == volumeTag, "ancestor-volume");
+                Need(Info(OpenDirectory(cursor,held,AncestorChange,BeforeImageAclRole.InstallAncestor)).Volume == volumeTag, "ancestor-volume");
             }
-            Need(Info(OpenDirectory(root,held,FileChange)).Volume == volumeTag &&
-                Info(OpenDirectory(Path.Combine(root,"setup"),held,FileChange)).Volume == volumeTag, "owned-directory-volume");
+            Need(Info(OpenDirectory(root,held,FileChange,BeforeImageAclRole.OwnedAppDirectory)).Volume == volumeTag &&
+                Info(OpenDirectory(Path.Combine(root,"setup"),held,FileChange,BeforeImageAclRole.OwnedSetupDirectory)).Volume == volumeTag, "owned-directory-volume");
             using (SafeRegistryHandle key = OpenFixedKey())
             {
-                Protect(key,4,KeyChange);
+                Protect(key,4,KeyChange,BeforeImageAclRole.FixedRegistration);
                 var before = Census(key);
                 var values = RawFive(key,before);
                 Need(Decode(values[0]) == "Weave Windows 0.5.1" && Decode(values[1]) == "0.5.1" &&
@@ -85,7 +85,7 @@ public static class WeaveOwnedBeforeImageFixture
                     if (f == null) continue; // Only proved FILE_NOT_FOUND at the single optional slot.
                     held.Add(f);
                     pinned[i] = f; facts[i] = Info(f);
-                    ValidateOwnedFile(f,facts[i],volumeTag);
+                    ValidateOwnedFile(f,facts[i],volumeTag,i);
                     raw[i] = ReadBytes(f,facts[i]);
                 }
                 foreach (int i in new [] {0,1,3}) Need(pinned[i] != null, "missing-required-file");
@@ -98,7 +98,7 @@ public static class WeaveOwnedBeforeImageFixture
                         continue;
                     }
                     var reread = Info(pinned[i]);
-                    ValidateOwnedFile(pinned[i],reread,volumeTag);
+                    ValidateOwnedFile(pinned[i],reread,volumeTag,i);
                     Need(SameFile(facts[i],reread) &&
                         CryptographicOperations.FixedTimeEquals(raw[i],ReadBytes(pinned[i],reread)), "file-readback");
                 }
@@ -176,13 +176,13 @@ public static class WeaveOwnedBeforeImageFixture
         return s.Substring(0,s.Length-1);
     }
 
-    private static SafeFileHandle OpenDirectory(string path,List<SafeFileHandle> held,uint forbidden)
+    private static SafeFileHandle OpenDirectory(string path,List<SafeFileHandle> held,uint forbidden,BeforeImageAclRole role)
     {
         var h = CreateFileW(path,ReadControl|AttrRead,ShareRead|ShareWrite,IntPtr.Zero,OpenExisting,
                             ReparseOpen|BackupSemantics,IntPtr.Zero);
         held.Add(h);
         Need(!h.IsInvalid && (Info(h).Attributes & (Dir|Reparse)) == Dir, "directory-open");
-        Protect(h,1,forbidden);
+        Protect(h,1,forbidden,role);
         return h;
     }
     private static SafeFileHandle OpenBoundedFile(string root,int slot)
@@ -201,12 +201,12 @@ public static class WeaveOwnedBeforeImageFixture
         Need(GetFileInformationByHandle(h,out var x),"file-info");
         return x;
     }
-    private static void ValidateOwnedFile(SafeFileHandle h, FileInfoNative f, uint volume)
+    private static void ValidateOwnedFile(SafeFileHandle h, FileInfoNative f, uint volume,int slot)
     {
         Need((f.Attributes & (Dir|Reparse)) == 0 && f.Links == 1 && f.Volume == volume &&
             (f.IndexHigh != 0 || f.IndexLow != 0) && f.SizeHigh == 0 && f.SizeLow > 0 &&
             f.SizeLow <= MaxFile,"file-shape");
-        Protect(h,1,FileChange);
+        Protect(h,1,FileChange,BeforeImageAclDiscriminator.FileRole(slot));
     }
     private static bool SameFile(FileInfoNative a,FileInfoNative b)
     {
@@ -231,7 +231,7 @@ public static class WeaveOwnedBeforeImageFixture
         return sid != null && (sid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
               sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || sid.Equals(Installer));
     }
-    private static void Protect(SafeHandle handle,int objectType,uint forbidden)
+    private static void Protect(SafeHandle handle,int objectType,uint forbidden,BeforeImageAclRole role)
     {
         IntPtr sd, owner, group, dacl, sacl;
         Need(GetSecurityInfo(handle,objectType,5,out owner,out group,out dacl,out sacl,out sd) == 0 &&
@@ -249,8 +249,10 @@ public static class WeaveOwnedBeforeImageFixture
                 var ace = a as CommonAce;
                 Need(ace != null && (ace.AceQualifier == AceQualifier.AccessAllowed ||
                     ace.AceQualifier == AceQualifier.AccessDenied),"unsupported-acl");
-                if (ace.AceQualifier == AceQualifier.AccessAllowed)
-                    Need(Trusted(ace.SecurityIdentifier) || (unchecked((uint)ace.AccessMask)&forbidden) == 0,"untrusted-writer");
+                if (ace.AceQualifier == AceQualifier.AccessAllowed &&
+                    !Trusted(ace.SecurityIdentifier) && (unchecked((uint)ace.AccessMask)&forbidden) != 0)
+                    Need(false,BeforeImageAclDiscriminator.Reject(role,(a.AceFlags & AceFlags.Inherited) != 0,
+                        unchecked((uint)ace.AccessMask)&forbidden));
             }
         }
         finally { LocalFree(sd); }
@@ -286,4 +288,47 @@ public static class WeaveOwnedBeforeImageFixture
     [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]
     private static extern int RegQueryValueExW(SafeRegistryHandle key,string name,IntPtr reserved,out uint type,
         [Out] byte[] data,ref uint dataLen);
+}
+
+internal enum BeforeImageAclRole
+{
+    VolumeRoot, InstallAncestor, OwnedAppDirectory, OwnedSetupDirectory, FixedRegistration,
+    UninstallerProgram, UninstallerData, OptionalUninstallerMessages, SetupHelper
+}
+
+// Never format an identity, ACL record, complete ACE mask, path, or application data.
+// Only the already-rejected overlap is passed from the unchanged fail-closed predicate.
+internal static class BeforeImageAclDiscriminator
+{
+    internal static BeforeImageAclRole FileRole(int slot)
+    {
+        switch (slot)
+        {
+            case 0: return BeforeImageAclRole.UninstallerProgram;
+            case 1: return BeforeImageAclRole.UninstallerData;
+            case 2: return BeforeImageAclRole.OptionalUninstallerMessages;
+            case 3: return BeforeImageAclRole.SetupHelper;
+            default: return (BeforeImageAclRole)(-1);
+        }
+    }
+
+    internal static string Reject(BeforeImageAclRole role,bool inherited,uint overlap)
+    {
+        string label;
+        switch (role)
+        {
+            case BeforeImageAclRole.VolumeRoot: label = "volume-root"; break;
+            case BeforeImageAclRole.InstallAncestor: label = "install-ancestor"; break;
+            case BeforeImageAclRole.OwnedAppDirectory: label = "owned-app-dir"; break;
+            case BeforeImageAclRole.OwnedSetupDirectory: label = "owned-setup-dir"; break;
+            case BeforeImageAclRole.FixedRegistration: label = "fixed-registration"; break;
+            case BeforeImageAclRole.UninstallerProgram: label = "uninstaller-program"; break;
+            case BeforeImageAclRole.UninstallerData: label = "uninstaller-data"; break;
+            case BeforeImageAclRole.OptionalUninstallerMessages: label = "optional-messages"; break;
+            case BeforeImageAclRole.SetupHelper: label = "setup-helper"; break;
+            default: label = "unknown-role"; break;
+        }
+        return "untrusted-writer-" + label + (inherited ? "-allow-inherited-" : "-allow-explicit-") +
+            "overlap-" + overlap.ToString("x8",System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
