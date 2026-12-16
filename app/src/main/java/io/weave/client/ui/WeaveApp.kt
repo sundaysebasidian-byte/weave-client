@@ -809,11 +809,7 @@ fun WeaveApp(
             .background(background)
             .recordWeaveTouches(),
     ) {
-        MonetAtmosphere(
-            // The palette in effect, so following the system shows the light or dark backdrop.
-            palette = io.weave.client.ui.theme.LocalWeavePalette.current,
-            modifier = Modifier.fillMaxSize(),
-        )
+        MonetAtmosphere(modifier = Modifier.fillMaxSize())
         var routesReselectRevision by remember { mutableIntStateOf(0) }
         var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }

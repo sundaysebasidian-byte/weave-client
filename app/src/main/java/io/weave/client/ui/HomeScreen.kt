@@ -17,10 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -179,12 +176,7 @@ internal fun HomeScreen(
     var capsuleHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val capsuleSpace = if (capsuleHeightPx > 0) with(LocalDensity.current) { capsuleHeightPx.toDp() } + 16.dp
         else WeaveUiTokens.capsuleHeight * maxOf(1f, fontScale) + 28.dp
-    val light = rememberHomeLight()
-    val lightScope = rememberCoroutineScope()
-    val liveTone = weaveLiveTone()
     val currentTraffic by androidx.compose.runtime.rememberUpdatedState(state.downloadBytesPerSecond + state.uploadBytesPerSecond)
-    val rtl = LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val density = LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -194,9 +186,6 @@ internal fun HomeScreen(
         val diameter = if (traffic != null) trafficRingDiameter(maxWidth) else 0.dp
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val viewport = if (constraints.hasBoundedHeight) maxHeight - statusHeight - WeaveUiTokens.screenTop - capsuleSpace else 0.dp
-        ConnectionAura(state = state.connectionState, modifier = Modifier.matchParentSize())
-        HeaderLight(Modifier.fillMaxWidth().height(statusHeight + 258.dp))
-        LightWaves(light = light, state = state.connectionState, modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -237,14 +226,9 @@ internal fun HomeScreen(
                 weave = {
                     WeaveStrands(
                         stage = weaveStage(state.connectionState),
-                        mode = state.routingMode,
                         traffic = { currentTraffic },
-                        onKnotTied = { lightScope.launch { light.emit(light.knot, liveTone, 1.15f, 1400) } },
                         modifier = Modifier
                             .fillMaxSize()
-                            .onGloballyPositioned {
-                                light.knot = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
-                            }
                             .weaveEntrance("home/weave", 2),
                     )
                 },
@@ -295,13 +279,7 @@ internal fun HomeScreen(
                 modifier = Modifier
                     .onSizeChanged { capsuleHeightPx = it.height }
                     .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
-                    .padding(bottom = 12.dp)
-                    .onGloballyPositioned {
-                        // The action disc sits at the capsule's trailing end.
-                        val inset = with(density) { (WeaveUiTokens.capsuleButton / 2 + 6.dp).toPx() }
-                        val x = if (rtl) inset else it.size.width - inset
-                        light.action = it.positionInRoot() + Offset(x, it.size.height / 2f)
-                    },
+                    .padding(bottom = 12.dp),
             )
         }
     }
@@ -821,11 +799,11 @@ private fun PrimaryAction(
     // The lock runs on the composition's clock, so it is also deterministic under test clocks.
     var toggleLocked by remember { mutableStateOf(false) }
     val toggleScope = rememberCoroutineScope()
-    val live = weaveLiveTone()
-    val liveContent = if (live.luminance() > 0.45f) scheme.background else Color.White
+    // Connected, the disc is the palette's ink like the stroke above it; the live colour stays
+    // reserved for the glint and the status dot.
     val container by animateColorAsState(
         when {
-            connected -> live
+            connected -> scheme.primary
             hero.actionEmphasized -> scheme.primary
             else -> scheme.primaryContainer
         },
@@ -833,7 +811,7 @@ private fun PrimaryAction(
     )
     val content by animateColorAsState(
         when {
-            connected -> liveContent
+            connected -> scheme.onPrimary
             hero.actionEmphasized -> scheme.onPrimary
             else -> scheme.onPrimaryContainer
         },

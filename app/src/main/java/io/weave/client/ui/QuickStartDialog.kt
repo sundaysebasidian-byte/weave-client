@@ -89,7 +89,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.weave.client.domain.SubscriptionSourceKind
-import io.weave.client.ui.theme.LocalWeavePalette
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -181,7 +180,7 @@ internal fun QuickStartDialog(
                     // Swallow taps on the card so only the scrim dismisses.
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
-                MonetAtmosphere(palette = LocalWeavePalette.current, modifier = Modifier.fillMaxSize())
+                MonetAtmosphere(modifier = Modifier.fillMaxSize())
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)

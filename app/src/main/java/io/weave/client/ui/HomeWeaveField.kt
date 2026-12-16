@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,34 +40,38 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private val WeaveEasing = CubicBezierEasing(0.45f, 0.05f, 0.3f, 1f)
 private const val WEAVE_MS = 1700
 private const val TAU = (2 * PI).toFloat()
+private const val POINTS = 161
+/** The most of the line, around its middle, that the loop is tied in. */
+private const val LOOP_WINDOW = 0.3f
 
-/** A thread in the background: further threads are thinner, fainter and drift more slowly. */
-private class GhostThread(
-    val cycles: Float,
-    val amplitude: Float,
-    val speed: Float,
-    val phase: Float,
-    val alpha: Float,
-    val width: Dp,
-    val live: Boolean,
-)
+/** A hairline beside the main stroke: which side, how much ink and where its sway starts. */
+private class Companion(val side: Float, val alpha: Float, val phase: Float)
 
-private val GhostThreads = listOf(
-    GhostThread(cycles = 0.8f, amplitude = 0.9f, speed = 0.05f, phase = 2.1f, alpha = 0.12f, width = 1.4.dp, live = false),
-    GhostThread(cycles = 1.5f, amplitude = 0.62f, speed = 0.09f, phase = 0.7f, alpha = 0.2f, width = 1.dp, live = false),
-    GhostThread(cycles = 2.4f, amplitude = 0.4f, speed = 0.15f, phase = 4.0f, alpha = 0.18f, width = 0.8.dp, live = true),
+private val Companions = listOf(
+    Companion(side = -1f, alpha = 0.46f, phase = 0f),
+    Companion(side = 1f, alpha = 0.34f, phase = 1.7f),
+    Companion(side = -1.9f, alpha = 0.2f, phase = 3.1f),
 )
 
 /** 0 for an idle link, about 0.5 at 100 KB/s, 0.75 at 1 MB/s and 1 from 10 MB/s. */
 private fun trafficLevel(bytesPerSecond: Long): Float =
     (log10(1f + bytesPerSecond.coerceAtLeast(0L) / 1024f) / 4f).coerceIn(0f, 1f)
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 // The window's scale is observable: returning from Accessibility settings must
 // stop (or resume) the custom frame clock without recreating this activity.
@@ -74,25 +80,26 @@ internal fun homeMotionAllowed(): Boolean =
     (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
 
 /**
- * The home screen's centrepiece. Loose threads drift while the app is idle; a connection weaves
- * the two main threads across the page, pulls them taut into a knot at the centre and lets them
- * spring back, and an established link keeps them moving, faster as traffic grows.
- * A failed attempt drops the threads' ends and stops the motion. The main threads always cross at
- * the knot: the travelling ripple is shared by both, so it never moves a crossing.
+ * The home screen's centrepiece: one calligraphic stroke in the palette's ink. At rest it lies
+ * across the page with a few loose hairlines beside it. Connecting writes the stroke from left to
+ * right and ties a single loop at its middle, where the line passes over itself; once connected a
+ * short glint of the live colour travels along it, faster as traffic grows. A failed attempt stops
+ * the stroke half written and lets its end drop.
  *
  * Continuous motion runs on infinite-animation frames, which stop with the page and are skipped
- * entirely when the system turns animations off. Everything moving is read in the draw phase.
+ * entirely when the system turns animations off. Everything moving is read in the draw phase, and
+ * a frame reuses the same arrays and paths.
  */
 @Composable
 internal fun WeaveStrands(
     stage: WeaveStage,
-    mode: RoutingMode,
     modifier: Modifier = Modifier,
     traffic: () -> Long = { 0L },
     onKnotTied: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val live = weaveLiveTone()
+    val dark = scheme.background.luminance() < 0.35f
     val frayed = stage == WeaveStage.FRAYED
     val progress = animateFloatAsState(
         targetValue = when (stage) {
@@ -104,7 +111,6 @@ internal fun WeaveStrands(
         label = "weave-progress",
     )
     val knotReady by remember(stage) { derivedStateOf { stage == WeaveStage.WOVEN && progress.value > 0.98f } }
-    val knot = animateFloatAsState(if (knotReady) 1f else 0f, WeaveMotion.quick(), label = "weave-knot")
     val tension = animateFloatAsState(
         when (stage) {
             WeaveStage.IDLE -> 0f
@@ -126,10 +132,10 @@ internal fun WeaveStrands(
         label = "weave-speed",
     )
     val fray = animateFloatAsState(if (frayed) 1f else 0f, tween(1100, easing = WeaveEasing), label = "weave-fray")
+    val glow = animateFloatAsState(if (knotReady) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "weave-glint")
 
-    // The moment the knot is tied: a sharp pull, an elastic release and a burst of light.
+    // The moment the loop is tied: a short pull on the thread and an elastic release.
     val pull = remember { Animatable(0f) }
-    val flash = remember { Animatable(1f) }
     val tied by rememberUpdatedState(onKnotTied)
     val wasReady = remember { booleanArrayOf(knotReady) }
     LaunchedEffect(knotReady) {
@@ -137,10 +143,6 @@ internal fun WeaveStrands(
         wasReady[0] = knotReady
         if (!rising) return@LaunchedEffect
         tied()
-        launch {
-            flash.snapTo(0f)
-            flash.animateTo(1f, tween(1300, easing = LinearOutSlowInEasing))
-        }
         pull.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
         pull.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 150f))
     }
@@ -153,7 +155,7 @@ internal fun WeaveStrands(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(motion, frayed, lifecycleOwner) {
         if (!motion) return@LaunchedEffect
-        // A failed attempt only needs frames until its threads have come to rest.
+        // A failed attempt only needs frames until its stroke has come to rest.
         val limit = if (frayed) 1.8f else Float.MAX_VALUE
         var elapsed = 0f
         // Throughput changes on a telemetry tick, not on every animation frame.
@@ -178,23 +180,14 @@ internal fun WeaveStrands(
         }
     }
 
-    val strandA = animateColorAsState(
-        if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary.copy(alpha = 0.86f),
-        WeaveMotion.standard(), label = "weave-a",
-    )
-    val strandB = animateColorAsState(
-        when {
-            frayed -> scheme.onSurfaceVariant.copy(alpha = 0.32f)
-            stage == WeaveStage.WOVEN -> live.copy(alpha = 0.92f)
-            else -> scheme.secondary.copy(alpha = 0.6f)
-        },
-        tween(700), label = "weave-b",
-    )
-    val ghostInk = scheme.primary
-    val warp = scheme.onSurface.copy(alpha = 0.055f)
-    val knotColor = scheme.primary
+    val ink = animateColorAsState(
+        if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary,
+        WeaveMotion.standard(), label = "weave-ink",
+    ).value
+    val warp = scheme.onSurface.copy(alpha = 0.035f)
     val ground = scheme.background
-    val weaving = stage == WeaveStage.WEAVING
+    val glint = if (dark) live else lerp(live, Color.White, 0.25f)
+    val weaving = stage != WeaveStage.IDLE
 
     Spacer(
         modifier = modifier
@@ -203,9 +196,9 @@ internal fun WeaveStrands(
                 val w = size.width
                 val h = size.height
                 val cy = h / 2f
-                val ampMain = min(h * 0.32f, w * 0.2f)
-                val step = 4.dp.toPx()
-                val gridStep = 13.dp.toPx()
+                val x0 = w * 0.06f
+                val x1 = w * 0.94f
+                val gridStep = 18.dp.toPx()
                 val warpPath = Path().apply {
                     var x = gridStep / 2f
                     while (x < w) {
@@ -215,150 +208,122 @@ internal fun WeaveStrands(
                     }
                 }
                 val warpBrush = Brush.verticalGradient(
-                    0f to Color.Transparent, 0.22f to warp, 0.78f to warp, 1f to Color.Transparent,
+                    0f to Color.Transparent, 0.3f to warp, 0.7f to warp, 1f to Color.Transparent,
                 )
                 val hairline = Stroke(1f)
-                val strokeA = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val strokeB = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val glowA = Stroke(11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val glowB = Stroke(8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val ghostStrokes = GhostThreads.map { Stroke(it.width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) }
-                val pathA = Path()
-                val pathB = Path()
-                val ghostPath = Path()
-                val brushes = HashMap<Color, Brush>(8)
-                fun fadeOf(color: Color): Brush = brushes.getOrPut(color) {
-                    if (brushes.size > 24) brushes.clear()
+                val companionStroke = Stroke(0.6.dp.toPx(), cap = StrokeCap.Round)
+                val companionBrushes = Companions.map { c ->
                     Brush.horizontalGradient(
-                        0f to color.copy(alpha = 0f), 0.14f to color, 0.86f to color, 1f to color.copy(alpha = 0f),
+                        0f to ink.copy(alpha = 0f), 0.18f to ink.copy(alpha = ink.alpha * c.alpha),
+                        0.82f to ink.copy(alpha = ink.alpha * c.alpha), 1f to ink.copy(alpha = 0f),
+                        startX = x0, endX = x1,
                     )
                 }
-                val threads = HashMap<Long, Brush>(4)
-                fun threadOf(color: Color, accent: Color): Brush = threads.getOrPut(color.value.toLong() xor (accent.value.toLong() shl 1)) {
-                    if (threads.size > 12) threads.clear()
-                    Brush.horizontalGradient(
-                        0f to color.copy(alpha = 0f),
-                        0.14f to color,
-                        0.5f to androidx.compose.ui.graphics.lerp(color, accent.copy(alpha = color.alpha), 0.5f),
-                        0.86f to color,
-                        1f to color.copy(alpha = 0f),
-                    )
+                val maxWidth = 2.3.dp.toPx()
+                val minWidth = 0.25.dp.toPx()
+                val maxRadius = min(h * 0.24f, 54.dp.toPx())
+                // The loop spans about two radii of the line on any width, so it keeps its shape.
+                val window = min(LOOP_WINDOW, 2f * maxRadius / (x1 - x0).coerceAtLeast(1f))
+                val driftHeight = 5.dp.toPx()
+                val spreadMax = 11.dp.toPx()
+                val gap = 1.4.dp.toPx()
+                val glintExtra = 0.6.dp.toPx()
+                val stroke = OneStroke(POINTS)
+                val rx = FloatArray(POINTS)
+                val ry = FloatArray(POINTS)
+                val body = Path()
+                val companionPath = Path()
+
+                // The stroke as a filled outline, so its width can swell and taper along the line.
+                fun outline(i0: Int, i1: Int, extra: Float): Path {
+                    body.rewind()
+                    for (i in i0..i1) {
+                        val a = maxOf(0, i - 1)
+                        val b = min(POINTS - 1, i + 1)
+                        var nx = -(stroke.y[b] - stroke.y[a])
+                        var ny = stroke.x[b] - stroke.x[a]
+                        val m = sqrt(nx * nx + ny * ny).takeIf { it > 0f } ?: 1f
+                        nx /= m
+                        ny /= m
+                        val half = stroke.width[i] / 2f + extra
+                        val lx = stroke.x[i] + nx * half
+                        val ly = stroke.y[i] + ny * half
+                        if (i == i0) body.moveTo(lx, ly) else body.lineTo(lx, ly)
+                        rx[i] = stroke.x[i] - nx * half
+                        ry[i] = stroke.y[i] - ny * half
+                    }
+                    for (i in i1 downTo i0) body.lineTo(rx[i], ry[i])
+                    body.close()
+                    return body
                 }
-                val segment = Path()
-                val gap = Stroke(2.6.dp.toPx() + 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val crossingHalf = 9.dp.toPx()
-                val start = -w * 0.03f
-                // Sample coordinates stay fixed through every animation frame; only phase changes.
-                val ghostBases = GhostThreads.map { GhostWaveBasis(start, w - start, step, TAU * it.cycles / w) }
-                val span = w * 1.06f
-                val k = TAU * 2f / w
-                val regularWaves = fixedStrandWaves(start, start + span, step, k)
-                val centre = Offset(w / 2f, cy)
-                val bloomRadius = 34.dp.toPx()
-                // Once the knot has settled, all frames use the same gradient and shader.
-                val settledBloom by lazy(LazyThreadSafetyMode.NONE) {
-                    Brush.radialGradient(listOf(live.copy(alpha = 0.24f), Color.Transparent), centre, bloomRadius)
-                }
+
                 onDrawBehind {
                     val t = clock.floatValue
                     val ten = tension.value
+                    val reveal = progress.value
                     val fr = fray.value
-                    // Pulled taut the threads close toward the line; the release overshoots outward.
-                    val squeeze = 1f - 0.7f * pull.value
-                    val burst = 1f - flash.value
+                    val radius = maxRadius * ten * (1f + 0.025f * sin(TAU * t / 10f)) * (1f - 0.2f * pull.value)
+                    // The loop grows upward; lowering the thread keeps the drawing centred.
+                    val base = cy + 0.62f * radius
+                    stroke.shape(
+                        x0, x1, base, radius, window,
+                        drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
+                        sag = fr * h * 0.22f,
+                    )
                     drawPath(warpPath, warpBrush, style = hairline)
 
-                    GhostThreads.forEachIndexed { index, g ->
-                        val amp = ampMain * g.amplitude * (0.34f + 0.66f * ten) * squeeze
-                        val basis = ghostBases[index]
-                        val phase = g.phase - TAU * g.speed * t
-                        val sinPhase = sin(phase)
-                        val cosPhase = kotlin.math.cos(phase)
-                        ghostPath.rewind()
-                        var x = start
-                        ghostPath.moveTo(x, cy + amp * basis.sample(0, sinPhase, cosPhase))
-                        for (i in 1 until basis.size()) {
-                            x += step
-                            ghostPath.lineTo(x, cy + amp * basis.sample(i, sinPhase, cosPhase))
+                    val writing = weaving && reveal > 0.001f && reveal < 0.995f
+                    val drawn = if (writing) (POINTS * min(1f, 0.02f + reveal * 1.02f)).roundToInt().coerceIn(2, POINTS) else POINTS
+                    stroke.taper(drawn, maxWidth, minWidth)
+
+                    // Hairlines beside the stroke gather into it before the loop.
+                    val amount = if (writing) reveal else 1f
+                    Companions.forEachIndexed { index, c ->
+                        companionPath.rewind()
+                        var open = false
+                        for (i in 0 until drawn) {
+                            val u = i.toFloat() / (POINTS - 1)
+                            val edge = abs(u - 0.5f) - window / 2f
+                            if (edge < 0f) {
+                                open = false
+                                continue
+                            }
+                            val spread = spreadMax * smoothstep(0f, 0.25f, edge) * amount *
+                                (1f + 0.35f * sin(TAU * (0.07f * t + u * 1.3f) + c.phase))
+                            val y = stroke.y[i] + c.side * spread
+                            if (open) companionPath.lineTo(stroke.x[i], y) else companionPath.moveTo(stroke.x[i], y)
+                            open = true
                         }
-                        // Idle, the loose threads are the whole picture, so they carry more ink.
-                        val alpha = g.alpha * (1.7f - 0.7f * ten) * (1f - 0.6f * fr)
-                        drawPath(ghostPath, fadeOf(if (g.live) live else ghostInk), alpha = alpha, style = ghostStrokes[index])
+                        drawPath(companionPath, companionBrushes[index], style = companionStroke)
                     }
 
-                    val reveal = progress.value
-                    val end = start + span * reveal
-                    val amp = ampMain * (0.12f + 0.88f * ten) * squeeze
-                    val rippleK = TAU * 3f / w
-                    val ripplePhase = -TAU * 0.42f * t
-                    val ripple = amp * 0.12f
-                    val drop = w * 0.16f
-                    if (reveal > 0.001f) {
-                        pathA.rewind()
-                        pathB.rewind()
-                        val tipY = writePairedWeaveStrands(
-                            start, end, step, cy, amp, k, ripple, rippleK, ripplePhase, drop, fr * h * 0.22f, regularWaves,
-                        ) { first, x, a, b ->
-                            if (first) {
-                                pathA.moveTo(x, a)
-                                pathB.moveTo(x, b)
-                            } else {
-                                pathA.lineTo(x, a)
-                                pathB.lineTo(x, b)
-                            }
-                        }
-                        val colorA = strandA.value
-                        val colorB = strandB.value
-                        val glow = if (fr > 0.5f) 0f else 0.14f + 0.3f * burst
-                        if (glow > 0f) {
-                            drawPath(pathB, fadeOf(colorB), alpha = glow * 0.8f, style = glowB)
-                            drawPath(pathA, fadeOf(colorA), alpha = glow, style = glowA)
-                        }
-                        val brushA = if (fr > 0f) fadeOf(colorA) else threadOf(colorA, live)
-                        drawPath(pathB, fadeOf(colorB), style = strokeB)
-                        drawPath(pathA, brushA, style = strokeA)
-                        // A weave, not a chart: the threads take turns going over each other. A
-                        // passes over at the first crossing; B comes back over at the third.
-                        val cross = w * 0.75f
-                        if (fr <= 0f && end > cross + crossingHalf) {
-                            // This crossing is visible only when the strands have no fray.
-                            fun crossingY(x: Float) = cy + amp * sin(k * x) + ripple * sin(rippleK * x + ripplePhase)
-                            segment.rewind()
-                            var sx = cross - crossingHalf
-                            segment.moveTo(sx, crossingY(sx))
-                            while (sx < cross + crossingHalf) {
-                                sx = min(sx + step / 2f, cross + crossingHalf)
-                                segment.lineTo(sx, crossingY(sx))
-                            }
-                            drawPath(segment, ground.copy(alpha = 0.92f), style = gap)
-                            drawPath(segment, colorB, style = strokeB)
-                        }
-                        if (weaving && reveal < 0.995f) {
-                            // The shuttle carrying the thread across.
-                            val tip = Offset(end, tipY)
-                            drawCircle(knotColor.copy(alpha = 0.12f), 16.dp.toPx(), tip)
-                            drawCircle(knotColor.copy(alpha = 0.28f), 8.dp.toPx(), tip)
-                            drawCircle(knotColor, 3.6.dp.toPx(), tip)
+                    drawPath(outline(0, drawn - 1, 0f), ink)
+
+                    // Where the loop crosses itself the second pass goes over the first.
+                    val crossing = if (ten > 0.5f && fr == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
+                    if (crossing != null) {
+                        val j = (((0.5f - window / 2f) + window * (1f - crossing)) * (POINTS - 1)).roundToInt()
+                        if (j + 4 < drawn) {
+                            drawPath(outline(j - 4, j + 4, gap), ground)
+                            drawPath(outline(j - 4, j + 4, 0f), ink)
                         }
                     }
 
-                    val kn = knot.value
-                    if (kn > 0.001f) {
-                        val bloom = bloomRadius * kn * (1f + 1.6f * burst)
-                        drawCircle(
-                            if (kn == 1f && burst == 0f) settledBloom else Brush.radialGradient(
-                                listOf(live.copy(alpha = (0.24f + 0.42f * burst) * kn), Color.Transparent),
-                                centre,
-                                bloom,
-                            ),
-                            radius = bloom,
-                            center = centre,
-                        )
-                        if (burst > 0f) {
-                            val ring = 12.dp.toPx() + 160.dp.toPx() * flash.value
-                            drawCircle(live.copy(alpha = 0.6f * burst), ring, centre, style = Stroke(0.6.dp.toPx() + 2.2.dp.toPx() * burst))
+                    val g = glow.value
+                    if (g > 0.01f && !writing) {
+                        val total = stroke.measure(drawn)
+                        val centre = (((t * 0.12f) % 1.5f) - 0.25f) * total
+                        val half = total * 0.09f
+                        for (i in 1 until drawn) {
+                            val d = abs(stroke.length[i] - centre)
+                            if (d > half) continue
+                            val fade = cos(PI.toFloat() / 2f * d / half)
+                            drawLine(
+                                glint.copy(alpha = g * fade * fade),
+                                Offset(stroke.x[i - 1], stroke.y[i - 1]), Offset(stroke.x[i], stroke.y[i]),
+                                strokeWidth = stroke.width[i] * 1.5f + glintExtra,
+                            )
                         }
-                        drawModeKnot(centre, mode, kn, knotColor, ground)
                     }
                 }
             },

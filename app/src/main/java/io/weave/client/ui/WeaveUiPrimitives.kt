@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
@@ -23,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -33,108 +33,33 @@ import io.weave.client.domain.WeaveAppearanceGroup
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
 
+/**
+ * The page behind every screen: the palette's canvas with one soft fall of its paper tone around
+ * the upper middle, like light on a sheet. No tinted blobs: colour belongs to the palette's
+ * canvas and to the few marks that mean something.
+ */
 @Composable
-internal fun MonetAtmosphere(
-    palette: WeavePalette,
-    modifier: Modifier = Modifier,
-) {
+internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
-    if (palette.group == WeaveAppearanceGroup.MINIMAL) {
-        // Minimal canvases stay neutral; green belongs to actions, not the backdrop. A faint fall of
-        // light from the top and a cool bloom in the corner give the page depth without a tint.
-        val surface = MaterialTheme.colorScheme.surface
-        // On the graphite dark canvas a container-colored bloom reads as a muddy blue patch; a
-        // trace of the control blue gives the same depth as cool light instead.
-        val cool = if (palette == WeavePalette.MINIMAL_DARK) {
-            // Controls are pearl now; the backdrop keeps a faint cool moonlight of its own.
-            Color(0xFF9DB3CB).copy(alpha = 0.20f)
-        } else {
-            MaterialTheme.colorScheme.primaryContainer
-        }
-        Spacer(
-            modifier = modifier
-                .background(background)
-                .drawWithCache {
-                    val fall = Brush.verticalGradient(
-                        0f to surface,
-                        0.42f to background,
-                        1f to background,
-                    )
-                    val bloomCenter = androidx.compose.ui.geometry.Offset(size.width * 0.04f, size.height * 0.02f)
-                    val bloomRadius = size.width * 0.9f
-                    val bloom = Brush.radialGradient(
-                        listOf(cool.copy(alpha = 0.32f), Color.Transparent),
-                        center = bloomCenter,
-                        radius = bloomRadius,
-                    )
-                    onDrawBehind {
-                        drawRect(fall)
-                        drawCircle(bloom, bloomRadius, bloomCenter)
-                    }
-                },
-        )
-        return
-    }
-    val teal = MaterialTheme.colorScheme.primaryContainer
-    val lavender = MaterialTheme.colorScheme.secondaryContainer
-    val sunrise = MaterialTheme.colorScheme.tertiary
-    // Gradients are cached until the palette or window size changes. The dashboard can update
-    // every couple of seconds while connected; rebuilding five shader objects for each state
-    // emission made scrolling and page switching needlessly expensive on mid-range devices.
-    Canvas(
+    val paper = MaterialTheme.colorScheme.surface
+    val strength = if (background.luminance() < 0.35f) 0.55f else 0.7f
+    Spacer(
         modifier = modifier
             .background(background)
             .drawWithCache {
-                val linear = Brush.linearGradient(
-                    colors = listOf(background, lavender.copy(alpha = 0.38f), background),
-                    start = androidx.compose.ui.geometry.Offset.Zero,
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height),
-                )
-                val tealBrush = Brush.radialGradient(
-                    colors = listOf(teal.copy(alpha = 0.42f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.24f),
-                    radius = size.minDimension * 0.72f,
-                )
-                val lavenderBrush = Brush.radialGradient(
-                    colors = listOf(lavender.copy(alpha = 0.46f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, size.height * 0.48f),
-                    radius = size.minDimension * 0.78f,
-                )
-                val sunriseBrush = Brush.radialGradient(
-                    colors = listOf(sunrise.copy(alpha = 0.30f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.08f),
-                    radius = size.minDimension * 0.38f,
-                )
-                val lowerBrush = Brush.radialGradient(
-                    colors = listOf(teal.copy(alpha = 0.18f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.52f, size.height * 0.78f),
-                    radius = size.width * 0.72f,
+                val center = Offset(size.width * 0.5f, size.height * 0.34f)
+                val rx = size.width * 1.2f
+                val ry = size.height * 0.7f
+                val glow = Brush.radialGradient(
+                    0f to paper.copy(alpha = strength), 0.7f to paper.copy(alpha = 0f),
+                    center = center, radius = rx,
                 )
                 onDrawBehind {
-                    drawRect(linear)
-                    drawCircle(
-                        brush = tealBrush,
-                        radius = size.minDimension * 0.72f,
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.24f),
-                    )
-                    drawCircle(
-                        brush = lavenderBrush,
-                        radius = size.minDimension * 0.78f,
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, size.height * 0.48f),
-                    )
-                    drawCircle(
-                        brush = sunriseBrush,
-                        radius = size.minDimension * 0.38f,
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.08f),
-                    )
-                    drawOval(
-                        brush = lowerBrush,
-                        topLeft = androidx.compose.ui.geometry.Offset(-size.width * 0.18f, size.height * 0.66f),
-                        size = androidx.compose.ui.geometry.Size(size.width * 1.4f, size.height * 0.24f),
-                    )
+                    // An ellipse: a circular gradient squeezed to the page's proportions.
+                    scale(1f, ry / rx, pivot = center) { drawCircle(glow, rx, center) }
                 }
             },
-    ) {}
+    )
 }
 
 @Composable
