@@ -93,12 +93,13 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 ## 下载页
 
-`gh-pages` 上的 `index.html`（下载）和 `releases.html`（所有版本）由 [tools/pages/](../tools/pages/) 根据 GitHub 上已公开的发布生成，不要手工修改：
+`gh-pages` 上的 `features.html`（功能）、`index.html`（下载）和 `releases.html`（所有版本）由 [tools/pages/](../tools/pages/) 根据 GitHub 上已公开的发布生成，不要手工修改：
 
 - 下载页给每个平台的最新正式版（不含候选版和草稿），按钮直接下载安装包；所有版本页列出每个版本的安装包，版本号链接到更新记录里的同名条目。
 - 每个平台各自取最新正式版，不依赖 GitHub 仓库唯一的「Latest」标记，所以 Windows 发布关闭 Latest 不影响它出现在下载页。
-- 发布转正式、更新记录条目加好之后运行 `tools/pages/update-site.sh <gh-pages 检出目录>`。它会同步三页的顶部导航，并列出更新记录里找不到条目的版本。
+- 发布转正式、更新记录条目加好之后运行 `tools/pages/update-site.sh <gh-pages 检出目录>`。它会同步四页的顶部导航，并列出更新记录里找不到条目的版本。
 - 改样式改 `tools/pages/pages.css`，改交互改 `pages.js`；颜色、字体和页头沿用 `quality-log.html`。改完运行 `python3 tools/test-site-pages.py`。
+- 功能页的文字在 `tools/pages/features.html`，样式和动效在 `features.css`、`features.js`。新功能正式发布后再加，文案以更新记录为准。
 
 ## 发布后检查
 

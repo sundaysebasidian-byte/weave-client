@@ -1,4 +1,4 @@
-"""生成 Weave 网站的「下载」(index.html) 和「所有版本」(releases.html)，并同步「更新记录」(quality-log.html) 的顶部导航。
+"""生成 Weave 网站的「功能」(features.html)、「下载」(index.html) 和「所有版本」(releases.html)，并同步「更新记录」(quality-log.html) 的顶部导航。
 
 发版时用 update-site.sh，它会先从 GitHub 拉发布数据再调用本文件：
   tools/pages/update-site.sh <gh-pages 检出目录>
@@ -8,11 +8,14 @@
 
 结构：
   update-site.sh  发版入口：拉发布数据，重新生成页面
-  build_pages.py  读取发布数据，拼出两页的 HTML（本文件）
-  pages.css       两页自己的样式，追加在更新记录页的样式之后
-  pages.js        两页的交互：主题、语言、平台标签、下载反馈
+  build_pages.py  读取发布数据，拼出各页的 HTML（本文件）
+  pages.css       各页共用的样式，追加在更新记录页的样式之后
+  pages.js        各页共用的交互：主题、语言、平台标签、下载反馈
+  features.html   功能页正文；{{中文|English}} 展开成双语，{{icon:名字}} 展开成图标
+  features.css    功能页自己的样式
+  features.js     功能页的动效：首屏织线、分类导航、滚动进场和插图
 
-两页沿用 quality-log.html 的样式变量、页头、主题和语言设置，所以改更新记录页的外观会自动带过来。
+各页沿用 quality-log.html 的样式变量、页头、主题和语言设置，所以改更新记录页的外观会自动带过来。
 每个平台各自取最新正式版，不依赖 GitHub 全仓库唯一的 Latest 标记。重复运行结果相同。
 """
 import html
@@ -27,7 +30,8 @@ REPO = 'https://github.com/sundaysebasidian-byte/weave-client'
 TZ = timezone(timedelta(hours=8))
 
 # 顶部导航：(文件, 中文, 英文)
-NAV = [('index.html', '下载', 'Download'),
+NAV = [('features.html', '功能', 'Features'),
+       ('index.html', '下载', 'Download'),
        ('releases.html', '所有版本', 'Releases'),
        ('quality-log.html', '更新记录', 'Changelog')]
 
@@ -152,9 +156,11 @@ def nav_html(current):
 
 
 def with_nav(doc, current):
-    """换掉页头导航，并让页头的「下载」按钮指向下载页。"""
+    """换掉页头导航，让左上角标志指向功能页、页头的「下载」按钮指向下载页。"""
     doc, n = re.subn(r'<nav class="navlinks" aria-label="Weave">.*?</nav>', nav_html(current), doc, count=1, flags=re.S)
     assert n == 1, '更新记录页里找不到顶部导航'
+    doc, n = re.subn(r'<a class="brand" href="[^"]*"', '<a class="brand" href="features.html"', doc, count=1)
+    assert n == 1, '更新记录页里找不到左上角标志'
     doc, n = re.subn(r'<a class="pill primary" href="[^"]*">', '<a class="pill primary" href="index.html">', doc, count=1)
     assert n == 1, '更新记录页里找不到页头的下载按钮'
     return doc
@@ -170,8 +176,13 @@ def shell(changelog):
     return css, head
 
 
-def page(css, head, *, file, kind, title, desc, main):
+def page(css, head, *, file, kind, title, desc, main='', body=None, extra_css='', extra_js=''):
+    """body 不为空时替换默认的标题和正文区（功能页用）；extra_css / extra_js 追加在共用样式和脚本之后。"""
     zh, en = title
+    if body is None:
+        body = (f'<section class="hero" aria-labelledby="overview"><div class="headline"><h1 id="overview" tabindex="-1">{bi(zh, en)}</h1></div></section>\n'
+                f'<div class="layout"><main id="content">\n{main}\n</main></div>')
+    script = f'<script>{(HERE / "pages.js").read_text(encoding="utf-8")}</script>' + (f'<script>{extra_js}</script>' if extra_js else '')
     return f'''<!doctype html>
 <html lang="zh-CN" class="dl page-{kind}" data-title-zh="{zh}" data-title-en="{en}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{zh} | Weave Next</title>
@@ -179,14 +190,21 @@ def page(css, head, *, file, kind, title, desc, main):
 <meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0e13" media="(prefers-color-scheme: dark)">
 <meta name="description" content="{esc(desc)}">
 <style>{css}
-{(HERE / 'pages.css').read_text(encoding='utf-8')}</style></head>
-<body>{with_nav(head, file)}<section class="hero" aria-labelledby="overview"><div class="headline"><h1 id="overview" tabindex="-1">{bi(zh, en)}</h1></div></section>
-<div class="layout"><main id="content">
-{main}
-</main></div>
+{(HERE / 'pages.css').read_text(encoding='utf-8')}{extra_css}</style></head>
+<body>{with_nav(head, file)}{body}
 <p id="live" class="sr-only" aria-live="polite"></p>
-<script>{(HERE / 'pages.js').read_text(encoding='utf-8')}</script></body></html>
+{script}</body></html>
 '''
+
+
+# ---------- 功能页：正文写在 features.html，这里只展开双语和图标 ----------
+def features_body():
+    src = (HERE / 'features.html').read_text(encoding='utf-8')
+    src = re.sub(r'^<!--.*?-->\n', '', src, flags=re.S)
+    src = re.sub(r'\{\{icon:([\w-]+)\}\}', lambda m: icon(m.group(1)), src)
+    src = re.sub(r'\{\{([^{}|]+)\|([^{}|]+)\}\}', lambda m: bi(m.group(1), m.group(2)), src)
+    assert '{{' not in src, '功能页里有没展开的 {{…}}'
+    return src.strip()
 
 
 # ---------- 下载页：每个平台的最新正式版，按钮直接下载 ----------
@@ -252,6 +270,10 @@ def main(site_dir, releases_json):
     css, head = shell(changelog)
 
     pages = {
+        'features.html': page(css, head, file='features.html', kind='features', title=('功能', 'Features'),
+                              desc='Weave 的功能：连接、分流、订阅、检测、共享、外观、备份与更新、隐私和 Windows 版。',
+                              body=features_body(), extra_css=(HERE / 'features.css').read_text(encoding='utf-8'),
+                              extra_js=(HERE / 'features.js').read_text(encoding='utf-8')),
         'index.html': page(css, head, file='index.html', kind='download', title=('下载', 'Download'),
                            desc='下载 Weave 各平台的最新正式版。', main=download_main(latest)),
         'releases.html': page(css, head, file='releases.html', kind='releases', title=('所有版本', 'Releases'),
