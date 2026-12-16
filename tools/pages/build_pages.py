@@ -38,7 +38,7 @@ NAV = [('features.html', '功能', 'Features'),
 # 有发布的平台：key -> 显示名、最低系统要求（没有就留空）
 PLATFORMS = {
     'android': {'name': 'Android', 'min_os': 'Android 8.0+'},
-    'windows': {'name': 'Windows', 'min_os': ''},
+    'windows': {'name': 'Windows', 'min_os': 'Windows 10 22H2+'},
 }
 # 还没有发布的平台：标签里显示为灰色
 UPCOMING = [('macos', 'macOS', 'macOS'), ('harmonyos', '鸿蒙', 'HarmonyOS'), ('ios', 'iOS', 'iOS'), ('linux', 'Linux', 'Linux')]

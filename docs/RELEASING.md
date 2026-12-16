@@ -17,7 +17,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 - **一个发布只属于一个平台。** 不把多个平台的安装包塞进同一个发布：各平台节奏不同，合并发布会出现「Windows 资产停在旧版、Android 已经更新」的混乱，也无法给单个平台写清楚更新说明。
 - **标签前缀就是渠道。** 已安装的 Android 和 Windows 客户端靠标签前缀和固定文件名找更新，**不能改名或移动已有标签**，否则旧版本的用户会收不到更新。新平台从第一版起就用自己的前缀。
-- **「Latest」只给 Android。** GitHub 只有一个 `releases/latest`，README 和大多数用户把它当作 Android 下载入口。发布 Windows（以及以后的 macOS、iOS）时必须关闭「Set as the latest release」。README 里的 Windows 链接指向按 `windows-v` 筛选的发布列表。
+- **「Latest」只给 Android。** GitHub 只有一个 `releases/latest`，不少用户和旧链接把它当作 Android 下载入口。发布 Windows（以及以后的 macOS、iOS）时必须关闭「Set as the latest release」。README 的下载链接指向官网下载页，它按标签前缀给出各平台的最新正式版，发版后 README 不用改。
 
 ## 版本号
 
