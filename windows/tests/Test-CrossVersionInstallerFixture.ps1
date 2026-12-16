@@ -60,6 +60,71 @@ function Invoke-CrossVersionInstallerFixture {
     function Assert-NoPendingInstallerTransaction {
         if ((Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $pendingNew)) { throw 'Installer left recovery pending.' }
     }
+    # Fixed, read-only diagnostics for the disposable cross-version runner only.
+    # Artifact records values/types and file digests, never registry exports, file contents, or other profile data.
+    function Get-FixedAppsRollbackFacts {
+        $result = [ordered]@{ present = $false; values = [ordered]@{}; files = [ordered]@{} }
+        $view = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        try {
+            $key = $view.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{C6EC73B9-A01E-493F-A9E3-BC1747C219F1}_is1', $false)
+            if ($key) {
+                try {
+                    $result.present = $true
+                    $names = $key.GetValueNames()
+                    foreach ($name in @('DisplayName', 'DisplayVersion', 'Publisher', 'InstallLocation', 'DisplayIcon',
+                        'UninstallString', 'QuietUninstallString', 'Inno Setup: App Path', 'Inno Setup: Setup Version',
+                        'VersionMajor', 'VersionMinor', 'EstimatedSize', 'NoModify', 'NoRepair', 'NoRemove')) {
+                        if ($name -notin $names) { $result.values[$name] = [ordered]@{ state = 'absent' }; continue }
+                        $kind = [string]$key.GetValueKind($name)
+                        if ($kind -notin @('String', 'ExpandString', 'DWord', 'QWord')) {
+                            $result.values[$name] = [ordered]@{ state = 'unsupported'; kind = $kind }; continue
+                        }
+                        $raw = [string]$key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                        if ($raw.Length -gt 4096) { $result.values[$name] = [ordered]@{ state = 'unsupported'; kind = $kind }; continue }
+                        $result.values[$name] = [ordered]@{ state = 'present'; kind = $kind; raw = $raw }
+                    }
+                } finally { $key.Dispose() }
+            }
+        } finally { $view.Dispose() }
+
+        # Never enumerate unrelated files. Stop before hashing files under redirected ancestors.
+        foreach ($parent in @($InstallRoot, (Join-Path $InstallRoot 'setup'))) {
+            if (Test-Path -LiteralPath $parent -PathType Container) {
+                $parentItem = Get-Item -LiteralPath $parent -Force
+                if ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe installer evidence directory.' }
+            }
+        }
+        foreach ($relative in @('unins000.exe', 'unins000.dat', 'unins000.msg', 'setup\Weave.Setup.exe')) {
+            $path = Join-Path $InstallRoot $relative
+            if (-not (Test-Path -LiteralPath $path)) { $result.files[$relative] = [ordered]@{ state = 'absent' }; continue }
+            $item = Get-Item -LiteralPath $path -Force
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $item.Length -lt 1 -or $item.Length -gt 64MB) {
+                $result.files[$relative] = [ordered]@{ state = 'unsupported' }; continue
+            }
+            $result.files[$relative] = [ordered]@{ state = 'present'; bytes = $item.Length
+                sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+        return $result
+    }
+
+    $appsEvidence = [ordered]@{ schema = 'weave-cross-version-arp-evidence-v1'; sourceCommit = $Commit
+        githubRun = $env:GITHUB_RUN_ID; githubAttempt = $env:GITHUB_RUN_ATTEMPT
+        baseline = $null; afterVerifiedOldService = $null }
+    $appsEvidencePath = Join-Path $ResultsRoot 'cross-version-arp-evidence.json'
+    function Save-FixedAppsRollbackFacts {
+        $appsEvidence | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $appsEvidencePath
+    }
+    function Assert-ObservedInstallerFileFacts($Facts) {
+        if (-not $Facts.present -or @($Facts.values.Values | Where-Object { $_.state -eq 'unsupported' }).Count -or
+            @($Facts.files.Values | Where-Object { $_.state -eq 'unsupported' }).Count) {
+            throw 'Cannot prove the typed fixed-AppId and owned uninstall-file rollback scope.'
+        }
+        foreach ($relative in @('unins000.exe', 'unins000.dat', 'setup\Weave.Setup.exe')) {
+            if ($Facts.files[$relative].state -ne 'present') { throw 'A required owned uninstall file was not observed.' }
+        }
+    }
+
     function Get-UpgradeAppsSnapshot([string] $Version, [string] $GuiPath) {
         $apps = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
         try {
@@ -124,6 +189,9 @@ function Invoke-CrossVersionInstallerFixture {
         $oldId = Split-Path $oldRelease -Leaf
         $oldGui = Join-Path $oldRelease 'Weave.Windows.exe'
         if ([Diagnostics.FileVersionInfo]::GetVersionInfo($oldGui).ProductVersion.Trim().Split('+')[0] -cne $oldVersion) { throw 'Old installed app reports the wrong version.' }
+        $appsEvidence['baseline'] = [ordered]@{ activeImage = $previous; activeRelease = $oldId
+            facts = (Get-FixedAppsRollbackFacts) }
+        Save-FixedAppsRollbackFacts
         $before = Get-UpgradeAppsSnapshot $oldVersion $oldGui
         $beforeShortcuts = @((Shortcut-Hashes $previous) | ForEach-Object Hash)
         $beforeFiles = @(Get-ReleasePayloadSnapshot $oldRelease)
@@ -161,7 +229,15 @@ function Invoke-CrossVersionInstallerFixture {
         }
         Assert-NoPendingInstallerTransaction
         if ((Service-Image) -cne $previous) { throw 'Rollback did not restore and start the old image.' }
+        $appsEvidence['afterVerifiedOldService'] = [ordered]@{ activeImage = $previous; activeRelease = $oldId
+            failedRelease = $failedId; journalSha256 = (Get-FileHash -LiteralPath $newJournals[0].FullName).Hash.ToLowerInvariant()
+            facts = (Get-FixedAppsRollbackFacts) }
+        Save-FixedAppsRollbackFacts
         Assert-SameReceipt $before (Get-UpgradeAppsSnapshot $oldVersion $oldGui) 'Apps registration'
+        Assert-ObservedInstallerFileFacts $appsEvidence.baseline.facts
+        Assert-ObservedInstallerFileFacts $appsEvidence.afterVerifiedOldService.facts
+        Assert-SameReceipt $appsEvidence.baseline.facts.values $appsEvidence.afterVerifiedOldService.facts.values 'typed Apps values'
+        Assert-SameReceipt $appsEvidence.baseline.facts.files $appsEvidence.afterVerifiedOldService.facts.files 'owned uninstall files'
         Assert-SameReceipt $beforeShortcuts @((Shortcut-Hashes $previous) | ForEach-Object Hash) 'old shortcuts'
         Assert-SameReceipt $beforeFiles @(Get-ReleasePayloadSnapshot $oldRelease) 'old payload'
         Assert-CrossVersionProfile
