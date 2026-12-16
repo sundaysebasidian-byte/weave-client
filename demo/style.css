@@ -25,7 +25,6 @@ svg{display:block}
 .device{--w:412px;--h:900px;--top:46px;container-type:size;width:var(--w);height:var(--h);flex:none;overflow:hidden;border-radius:52px;background:var(--canvas);color:var(--ink);
   box-shadow:0 0 0 11px #121417,0 0 0 12.5px #2c3035,0 40px 80px -30px #0d1218aa,0 18px 40px -20px #0d121866;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s,1));transform-origin:50% 50%;
   transition:background-color .6s var(--ease),color .6s}
-.device::before{content:"";position:absolute;inset:0 0 55% 0;background:linear-gradient(color-mix(in srgb,var(--glow2) 9%,transparent),transparent);pointer-events:none}
 .device *{transition-property:background-color,border-color,color,fill,stroke,opacity,box-shadow,transform;transition-duration:.35s;transition-timing-function:var(--ease)}
 
 @media(max-width:560px){
@@ -46,7 +45,7 @@ svg{display:block}
 .aurora::after{content:"";position:absolute;width:170px;height:130px;right:-6px;top:56px;
   background:radial-gradient(closest-side,#fff 0,color-mix(in srgb,var(--glow1) 55%,#fff) 12%,color-mix(in srgb,var(--glow1) 22%,transparent) 42%,transparent 75%);opacity:var(--aur,.95);filter:blur(1.5px)}
 .device[data-dark="1"] .aurora::after{opacity:calc(var(--aur,.95) * .55)}
-.device[data-tab=connect] .aurora{--aur:1}
+.device[data-tab=connect] .aurora{display:none}
 .device:not([data-tab=connect]) .aurora{--aur:.55}
 
 /* ----- 状态栏、手势条 ----- */
@@ -97,9 +96,9 @@ svg{display:block}
 .brand{display:flex;align-items:center;gap:10px;font:650 27px var(--sans);letter-spacing:-.01em}
 .brand svg{width:38px;height:38px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .state{display:flex;align-items:center;gap:10px;margin-top:40px;font-size:17.5px;font-weight:550;color:var(--muted)}
-.state i{width:13px;height:13px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 18%,transparent)}
+.state i{width:13px;height:13px;border-radius:50%;background:var(--muted)}
 .state.progress i{background:var(--primary);animation:blink 1s ease-in-out infinite}
-.state.ok i{background:var(--good);box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 22%,transparent)}
+.state.ok i{background:var(--good)}
 @keyframes blink{50%{opacity:.35}}
 .hero{margin-top:10px;font:400 min(74px,18cqw)/1.08 var(--serif);letter-spacing:-.015em;min-height:63px}
 .hero span{display:inline-block;animation:hero-in .5s var(--ease)}
@@ -108,7 +107,6 @@ svg{display:block}
 .home-col{position:absolute;inset:calc(var(--top) / .76) 0 0;display:flex;flex-direction:column;padding:0 26px}
 .weave{position:relative;flex:1;min-height:120px;margin:4px -20px 0}
 .weave canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.lightwaves{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:0 -6px 24px}
 .metrics div{padding:2px 14px;display:grid;gap:8px}
 .metrics div+div{border-left:1px solid var(--line)}
@@ -134,8 +132,7 @@ svg{display:block}
 .power{position:relative;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--primary);color:var(--on-primary);flex:none;box-shadow:0 8px 18px -8px color-mix(in srgb,var(--primary) 70%,transparent)}
 .power .ic{width:28px;height:28px;stroke-width:2.2}
 .power.busy::before{content:"";position:absolute;inset:-5px;border-radius:50%;border:2.5px solid transparent;border-top-color:var(--primary);animation:spin .9s linear infinite}
-.power.live{background:var(--good)}
-.power.live::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--good);animation:ring 2.2s ease-out infinite}
+.power.live{background:var(--primary)}
 @keyframes spin{to{transform:rotate(1turn)}}
 @keyframes ring{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(1.45)}}
 
@@ -383,3 +380,13 @@ a.row{color:inherit;text-decoration:none}
 @media(prefers-reduced-motion:reduce){.ob-loom circle{animation:none!important}}
 .layer{grid-template-rows:minmax(0,1fr)}
 .flow .tonal{background:var(--paper)}
+/* 背景：画布上一层很淡的纸色亮光，不加色斑 */
+.device{background:radial-gradient(120% 70% at 50% 34%,color-mix(in srgb,var(--paper) 70%,transparent),transparent 70%),var(--canvas)}
+.device[data-dark="1"]{background:radial-gradient(120% 70% at 50% 34%,color-mix(in srgb,var(--paper) 55%,transparent),transparent 70%),var(--canvas)}
+/* 圆相：本次总流量。粗的一段是下载，细的一段是上传 */
+.enso{position:absolute;right:26px;top:127px;width:128px;height:128px;opacity:0;transform:scale(.92);transition:opacity .8s var(--ease),transform .8s var(--ease);pointer-events:none}
+.device.on .enso{opacity:1;transform:none}
+.enso canvas{position:absolute;inset:0;width:100%;height:100%}
+.enso-t{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:2px}
+.enso-t b{font:400 27px/1 var(--serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.enso-t small{font-size:13px;color:var(--muted);letter-spacing:.08em}
