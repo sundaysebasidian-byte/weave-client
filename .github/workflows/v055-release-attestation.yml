@@ -1,0 +1,108 @@
+name: Weave Android v0.5.5 release evidence attestation
+on:
+  push:
+    branches: [release-evidence/android-v0.5.5-attestation]
+    paths: [.github/workflows/v055-release-attestation.yml]
+permissions: {}
+jobs:
+  release-evidence-attestation:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.ref == 'refs/heads/release-evidence/android-v0.5.5-attestation' && github.actor == 'sundaysebasidian-byte' && github.triggering_actor == 'sundaysebasidian-byte' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check the exact source, original build, merged checks and matching map
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=sundaysebasidian-byte/weave-client
+          for commit in 2f16aa16aa3a01647883fa62a48dceabdc5a7357 def7a4e4e725fa8b243dfaddb8e2d01919f0795b efff33dafbbcff9d7df548c00e10b870a386284d; do
+            gh api "repos/$repo/git/commits/$commit" | jq -e '.tree.sha=="41e1d3bd9fb910ddbde65fb7cbdf9fa72bc49f44"' >/dev/null
+          done
+          gh api "repos/$repo/actions/runs/49882392922" | jq -e '.event=="pull_request" and .path==".github/workflows/android.yml" and .head_sha=="def7a4e4e725fa8b243dfaddb8e2d01919f0795b"' >/dev/null
+          gh api "repos/$repo/actions/jobs/153721210666" | jq -e '.run_id==49882392922 and .name=="linux-build" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/artifacts/17040522164" | jq -e '.workflow_run.id==49882392922 and .digest=="sha256:9c6d96be210f76ea11a54ed6b132036c214b20f6b19408c23a95f6661987dea2"' >/dev/null
+          gh api "repos/$repo/actions/runs/49901095345" | jq -e '.head_sha=="2f16aa16aa3a01647883fa62a48dceabdc5a7357" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/runs/50001163660" | jq -e '.head_sha=="493984b43ca62c5b1417c4594c8e4ef58144b2f9" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/jobs/154127582870" | jq -e '.run_id==50001163660 and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/artifacts/17090873039" | jq -e '.workflow_run.id==50001163660 and .digest=="sha256:18ca36098ba52d56da5f5bd75b5cdd6b4d5204ce9424cccad3511babc48db694"' >/dev/null
+          cat >"$RUNNER_TEMP/weave-release-subjects" <<'CHECKSUMS'
+          e691f6e3734f5a3d232506b3dd446523e3ef9cdd81a287ebee154e304fbb3485  Weave-Next-0.5.5-build156-arm64-v8a.apk
+          215be54829da2241e212a32e52c23d9d423b56e175baf74053deee39d5ba789c  Weave-Next-0.5.5-build156-ARM64-Build-Info.zip
+          15377ed5ef17597f2ab7ff92b3b4ca9ce04b922bf293b85e2a89a28689d66288  Weave-Next-0.5.5-build156-ARM64-Corresponding-Source.zip
+          0e0c0a7a7180e3ca17152dc10ec2a48195485b860207f605616f95f35051ecb1  Weave-Next-0.5.5-build156-ARM64-Notices.zip
+          CHECKSUMS
+          cat >"$RUNNER_TEMP/weave-release-predicate.json" <<'PREDICATE'
+          {
+            "schema": "weave-android-release-evidence/v1",
+            "role": "This separate workflow signs the release evidence. It did not produce or APK-sign the release subjects.",
+            "source": {
+              "repository": "https://github.com/sundaysebasidian-byte/weave-client",
+              "commit": "2f16aa16aa3a01647883fa62a48dceabdc5a7357",
+              "tree": "41e1d3bd9fb910ddbde65fb7cbdf9fa72bc49f44"
+            },
+            "build": {
+              "platform": "GitHub-hosted Linux",
+              "runId": 49882392922,
+              "jobId": 153721210666,
+              "workflowPath": ".github/workflows/android.yml",
+              "event": "pull_request",
+              "pullRequest": 183,
+              "runHeadSha": "def7a4e4e725fa8b243dfaddb8e2d01919f0795b",
+              "checkoutCommit": "efff33dafbbcff9d7df548c00e10b870a386284d",
+              "checkoutTree": "41e1d3bd9fb910ddbde65fb7cbdf9fa72bc49f44",
+              "artifactId": 17040522164,
+              "artifactZipSha256": "9c6d96be210f76ea11a54ed6b132036c214b20f6b19408c23a95f6661987dea2",
+              "unsignedApkSha256": "08ef022629f987b041f925be5e4557bc0c62aa9e3262d4692acd5f339bf07afe",
+              "dexSha256": "8e90a84b2bdb37b629a70890a40ca73cf7104062ec6521e02ae2e3a4a1055e15",
+              "scope": "The Linux build job succeeded; its PR workflow did not pass the device stage. The matching merged tree passed a separate main run.",
+              "mainVerificationRunId": 49901095345
+            },
+            "mappingReproduction": {
+              "runId": 50001163660,
+              "jobId": 154127582870,
+              "workflowSha": "493984b43ca62c5b1417c4594c8e4ef58144b2f9",
+              "sourceCommit": "2f16aa16aa3a01647883fa62a48dceabdc5a7357",
+              "artifactId": 17090873039,
+              "artifactZipSha256": "18ca36098ba52d56da5f5bd75b5cdd6b4d5204ce9424cccad3511babc48db694",
+              "mappingSha256": "fe0db472a23b5be817151b0aeb9db421260208d39fb6e3d2c048ba1298584dd0",
+              "pgMapHash": "764d513633c8ce5c7a14de99f61bf4276193f12537bc8e1f521325852aeafba5",
+              "rebuiltUnsignedApkSha256": "085002b5f457834a1db8404739ae57f097de90707724ffd5d032b9f3252c14f1",
+              "scope": "Verified the original unsigned APK's only DEX hash and R8 mapping ID, plus the reproduced map body checksum. The rebuilt unsigned APK archive differed and was not used for signing.",
+              "reproducedUnsignedApkMatchesOriginal": false
+            },
+            "release": {
+              "apkSigningPlatform": "macOS using the existing Android production signer",
+              "apkSigningCertificateSha256": "db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e",
+              "signingPayloadVerifiedIdenticalByLocalQA": true,
+              "signedOfflineUpgradeReceiptSha256": "4baea814777869df97ccf8c6aff7345bfcab86e7c06116021244927602da4d84",
+              "signedOfflineUpgradeConsoleSha256": "0428a9e0ad68b8629e47c657d6eda08b223d4c2fb31e89cf014c450591dbbdb8",
+              "r8MappingId": "ceb17d620b0b59cadc632610fbd390a9600e522de11c3b1484f68ac22e12e96d",
+              "payloadComparison": "All 412 original ZIP entries preserved by content hash; only META-INF signature files added.",
+              "offlineUpgrade": "v0.5.4 (155) to v0.5.5 (156) on an isolated ARM64 Android emulator; identity and app data directory retained."
+            }
+          }
+          PREDICATE
+          jq -e . "$RUNNER_TEMP/weave-release-predicate.json" >/dev/null
+      - name: Sign independent release evidence (not the build or APK)
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: ${{ runner.temp }}/weave-release-subjects
+          predicate-type: https://github.com/sundaysebasidian-byte/weave-client/blob/2f16aa16aa3a01647883fa62a48dceabdc5a7357/docs/RELEASING.md
+          predicate-path: ${{ runner.temp }}/weave-release-predicate.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Preserve the detached signature bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-156-release-attestation
+          path: ${{ steps.attest.outputs.bundle-path }}
+          if-no-files-found: error
+          retention-days: 1
