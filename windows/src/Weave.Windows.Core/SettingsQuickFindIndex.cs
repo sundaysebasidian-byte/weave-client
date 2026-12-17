@@ -5,6 +5,8 @@ public enum SettingsQuickFindDestination
     Appearance,
     CloseBehavior,
     Language,
+    Dns,
+    AppUpdates,
 }
 
 public sealed record SettingsQuickFindResult(SettingsQuickFindDestination Destination, string Label);
@@ -22,6 +24,10 @@ public static class SettingsQuickFindIndex
             ["关闭窗口", "关闭行为", "最小化到托盘", "退出程序", "close button", "close behavior", "minimize to tray", "quit", "exit app"]),
         (SettingsQuickFindDestination.Language, "语言",
             ["界面语言", "简体中文", "英语", "英文", "English", "Chinese", "locale", "interface language"]),
+        (SettingsQuickFindDestination.Dns, "DNS",
+            ["域名解析", "加密 DNS", "广告过滤", "家庭过滤", "自订 DNS", "自定义 DNS", "encrypted DNS", "DNS over HTTPS", "DoH", "ad filtering", "family filtering", "custom DNS", "resolver"]),
+        (SettingsQuickFindDestination.AppUpdates, "自动检查更新",
+            ["检查更新", "应用更新", "app update", "application updates", "find updates", "check for updates", "version check"]),
     ];
 
     public static SettingsQuickFindResult[] Search(string? query, string language)

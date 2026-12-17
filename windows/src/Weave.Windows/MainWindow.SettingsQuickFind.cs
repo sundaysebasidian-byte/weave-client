@@ -117,6 +117,8 @@ public sealed partial class MainWindow
             SettingsQuickFindDestination.Appearance => SettingsAppearanceAnchor,
             SettingsQuickFindDestination.CloseBehavior => SettingsCloseBehaviorAnchor,
             SettingsQuickFindDestination.Language => SettingsLanguageAnchor,
+            SettingsQuickFindDestination.Dns => SettingsDnsAnchor,
+            SettingsQuickFindDestination.AppUpdates => SettingsUpdatesAnchor,
             _ => null,
         };
         if (target is null) return;

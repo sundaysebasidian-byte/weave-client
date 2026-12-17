@@ -1,3 +1,4 @@
+using System.Globalization;
 using Weave.Windows.Core;
 using Xunit;
 
@@ -17,8 +18,19 @@ public class SettingsQuickFindTests
     [InlineData("language", "en", SettingsQuickFindDestination.Language, "Language")]
     [InlineData("本", "zh-CN", null, null)]
     [InlineData("dark language", "en", null, null)]
-    [InlineData("DNS", "en", null, null)]
-    [InlineData("update", "en", null, null)]
+    [InlineData("DNS", "en", SettingsQuickFindDestination.Dns, "DNS")]
+    [InlineData("　ＤＮＳ　", "zh-CN", SettingsQuickFindDestination.Dns, "DNS")]
+    [InlineData("加密 DNS", "zh-CN", SettingsQuickFindDestination.Dns, "DNS")]
+    [InlineData("自定义 DNS", "en", SettingsQuickFindDestination.Dns, "DNS")]
+    [InlineData("DoH", "en", SettingsQuickFindDestination.Dns, "DNS")]
+    [InlineData("update", "en", SettingsQuickFindDestination.AppUpdates, "Automatic update checks")]
+    [InlineData("ＦＩＮＤ　ＵＰＤＡＴＥＳ", "en", SettingsQuickFindDestination.AppUpdates, "Automatic update checks")]
+    [InlineData("检查更新", "zh-CN", SettingsQuickFindDestination.AppUpdates, "自动检查更新")]
+    [InlineData("应用更新", "en", SettingsQuickFindDestination.AppUpdates, "Automatic update checks")]
+    [InlineData("DNS update", "en", null, null)]
+    [InlineData("DoT", "en", null, null)]
+    [InlineData("DNS 解析出口实测", "zh-CN", null, null)]
+    [InlineData("Windows Update", "en", null, null)]
     [InlineData("proxy", "en", null, null)]
     [InlineData("　\t\n", "zh-CN", null, null)]
     [InlineData(null, "en", null, null)]
@@ -36,13 +48,34 @@ public class SettingsQuickFindTests
     public void SubmittingRequiresCurrentExplicitMatchOrExactlyOneResult()
     {
         var matches = SettingsQuickFindIndex.Search("e", "en");
-        Assert.Equal(3, matches.Length);
+        Assert.Equal(5, matches.Length);
         Assert.Null(SettingsQuickFindIndex.Resolve("e", "en", null));
         Assert.Equal(SettingsQuickFindDestination.Language, SettingsQuickFindIndex.Resolve("e", "en", matches[2]));
         Assert.Null(SettingsQuickFindIndex.Resolve("e", "zh-CN", matches[2])); // Old-language popup.
         Assert.Null(SettingsQuickFindIndex.Resolve("theme", "en", matches[2])); // Old query.
         Assert.Equal(SettingsQuickFindDestination.Appearance, SettingsQuickFindIndex.Resolve("Ｔｈｅｍｅ", "en", null));
         Assert.Null(SettingsQuickFindIndex.Resolve(" ", "en", matches[2]));
+    }
+
+    [Fact]
+    public void DnsAndUpdatesResolveLocallyWithoutCultureDependentCaseOrOldChoices()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            Assert.Equal(SettingsQuickFindDestination.Dns,
+                SettingsQuickFindIndex.Resolve("CUSTOM DNS", "en", null));
+            Assert.Equal(SettingsQuickFindDestination.AppUpdates,
+                SettingsQuickFindIndex.Resolve("FIND UPDATES", "en", null));
+            var update = Assert.Single(SettingsQuickFindIndex.Search("检查更新", "zh-CN"));
+            Assert.Equal(SettingsQuickFindDestination.AppUpdates,
+                SettingsQuickFindIndex.Resolve("检查更新", "zh-CN", update));
+            Assert.Null(SettingsQuickFindIndex.Resolve("DNS", "zh-CN", update));
+            Assert.Null(SettingsQuickFindIndex.Resolve("check for updates", "en", update));
+            Assert.Null(SettingsQuickFindIndex.Resolve("e", "en", null));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
     }
 
     [Fact]
