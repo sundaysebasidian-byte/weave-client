@@ -894,14 +894,7 @@ private fun CustomGroupEditor(
         val reserved = remember(entry, forwarding, role) {
             if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
         }
-        val needle = entryQuery.trim()
-        val entryCandidates = if (needle.isEmpty() && reserved.isEmpty()) nodes else {
-            val chooserScope = remember(nodes, needle, reserved) { Any() }
-            val filter = remember(chooserScope) {
-                { check: () -> Unit -> filterNodeChoices(nodes, needle, reserved, check) }
-            }
-            rememberNodeProjection(nodes.size, chooserScope, filter, debounceMillis = if (needle.isEmpty()) 0 else 75)
-        }
+        val entryCandidates = rememberNodeChoices(nodes, entryQuery, reserved)
         WeaveDialog(
             onDismissRequest = { pickingHop = null },
             title = { Text(when (role) {

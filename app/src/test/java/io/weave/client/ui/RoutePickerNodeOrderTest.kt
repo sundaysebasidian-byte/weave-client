@@ -214,4 +214,19 @@ class RoutePickerNodeOrderTest {
             scoreFor(it.name) ?: Int.MAX_VALUE
         }.thenBy { it.name },
     )
+
+    @Test fun backspaceRestoresThePriorSubsetAndNeverCrossesRankings() {
+        val rows = List(10_000) { node("$it", if (it % 100 == 0) "Osaka-$it" else "Berlin-$it") }
+        val picker = RankedPickerNodes(Any(), rows)
+        val first = picker.Search("Osaka").run {}
+        picker.Search("Osaka-1").run {}
+        org.junit.Assert.assertSame(first, picker.Search("Osaka").cached)
+        assertEquals(null, picker.Search("Osa").cached)
+        assertEquals(null, RankedPickerNodes(picker.scope, rows.reversed()).Search("Osaka").cached)
+        assertThrows(CancellationException::class.java) {
+            picker.Search("Osaka-2").run { throw CancellationException() }
+        }
+        assertEquals(null, picker.Search("Osaka-2").cached)
+        assertEquals(first.filter { it.name.startsWith("Osaka-2") }, picker.Search("Osaka-2").run {})
+    }
 }

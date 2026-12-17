@@ -148,4 +148,21 @@ class WeaveStrandGeometryTest {
             elapsed = next
         }
     }
+
+    @Test fun resizingAndPartialRevealDoNotReuseThePreviousLoop() {
+        val stroke = OneStroke(161)
+        for (window in listOf(0.3f, 0.08f, 0f, 0.3f)) {
+            for (radius in listOf(20f, 0f, 30f)) {
+                stroke.shape(0f, 400f, 100f, radius, window, 0f, 0f)
+                for (i in 0 until stroke.count) {
+                    val u = i / 160f
+                    val q = (u - (0.5f - window / 2f)) / window
+                    val angle = if (q > 0f && q < 1f) 2f * PI.toFloat() * q else 0f
+                    assertEquals(400f * u + radius * sin(angle), stroke.x[i], 0.0001f)
+                    assertEquals(100f - radius * (1f - kotlin.math.cos(angle)) * 0.7f, stroke.y[i], 0.0001f)
+                }
+            }
+        }
+        assertEquals(3, stroke.visiblePoints(0f, writing = true))
+    }
 }

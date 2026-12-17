@@ -13,22 +13,29 @@ import kotlinx.coroutines.withContext
 
 private const val PACKED_RANKING_LIMIT = 16384
 
-internal class RankedPickerNodes(val scope: Any, val rows: List<ProxyNode>) {
-    // Keep at most one small, completed subset for this exact ranking. A new catalog, health
-    // order or favorites order gets its own owner. No global query history or shared row cache.
-    @Volatile private var prefix: Pair<String, List<ProxyNode>>? = null
+internal class RankedPickerNodes(
+    val scope: Any,
+    val rows: List<ProxyNode>,
+    private val filter: (List<ProxyNode>, String, () -> Unit) -> List<ProxyNode> = ::filterNamedPickerRows,
+) {
+    // Keep two selective results for one ranking, including the previous edit for backspace.
+    // A worker publishes both slots together only after completing a cancellable scan.
+    private class Hit(val term: String, val rows: List<ProxyNode>)
+    @Volatile private var recent = emptyList<Hit>()
 
     inner class Search(private val term: String) {
-        // Exact extension only. Supplementary text keeps the platform's code-point matching.
         private val reusable = rows.size > 512 && term.isNotEmpty() && term.none(Char::isSurrogate)
-        private val input = if (!reusable) rows else prefix?.takeIf { term.startsWith(it.first) }?.second ?: rows
+        private val hit = if (reusable) recent.filter { term.startsWith(it.term) }.maxByOrNull { it.term.length } else null
+        private val input = hit?.rows ?: rows
         val size: Int get() = input.size
+        val cached: List<ProxyNode>? get() = hit?.takeIf { it.term == term }?.rows
 
         fun run(checkActive: () -> Unit): List<ProxyNode> {
-            val matches = filterNamedPickerRows(input, term, checkActive)
+            val matches = cached ?: filter(input, term, checkActive)
             checkActive()
-            if (reusable && matches.size < input.size && matches.size <= minOf(rows.size / 4, 4096)) {
-                prefix = term to matches
+            if (reusable && cached == null && matches.size <= minOf(rows.size / 4, 2048)) {
+                val previous = hit ?: recent.firstOrNull { it.term != term }
+                recent = listOfNotNull(Hit(term, matches), previous)
             }
             return matches
         }
@@ -93,10 +100,11 @@ internal fun rememberFilteredPickerNodes(ranked: RankedPickerNodes?, query: Stri
     if (term.isEmpty()) return ranked.rows
     val scope = remember(ranked.scope, term) { Any() }
     val search = remember(ranked, term) { ranked.Search(term) }
+    search.cached?.let { return it }
     val filter = remember(search) { search::run }
     // Skip the wait for a narrow prefix, not the async scope: a health/priority change can
     // replace the ranking and its prefix cache without invalidating the visible choices.
-    val delayMs = if (search.size <= 512) 0L else 90L
+    val delayMs = if (search.size <= 4096) 0L else 90L
     return rememberNodeProjection(ranked.rows.size, scope, filter, debounceMillis = delayMs)
 }
 

@@ -226,6 +226,10 @@ internal fun WeaveStrands(
                 val window = min(LOOP_WINDOW, 2f * maxRadius / (x1 - x0).coerceAtLeast(1f))
                 val driftHeight = 5.dp.toPx()
                 val spreadMax = 11.dp.toPx()
+                val spreadAt = FloatArray(POINTS) { i ->
+                    val edge = abs(i.toFloat() / (POINTS - 1) - 0.5f) - window / 2f
+                    if (edge < 0f) -1f else spreadMax * smoothstep(0f, 0.25f, edge)
+                }
                 val gap = 1.4.dp.toPx()
                 val glintExtra = 0.6.dp.toPx()
                 val rx = FloatArray(POINTS)
@@ -264,7 +268,7 @@ internal fun WeaveStrands(
                     val radius = maxRadius * ten * (1f + 0.025f * sin(TAU * t / 10f)) * (1f - 0.2f * pull.value)
                     // The loop grows upward; lowering the thread keeps the drawing centred.
                     val base = cy + 0.62f * radius
-                    val writing = weaving && reveal > 0.001f && reveal < 0.995f
+                    val writing = weaving && reveal < 0.995f
                     val drawn = stroke.visiblePoints(reveal, writing)
                     stroke.shape(
                         x0, x1, base, radius, window,
@@ -282,13 +286,11 @@ internal fun WeaveStrands(
                         companionPath.rewind()
                         var open = false
                         for (i in 0 until drawn) {
-                            val u = i.toFloat() / (POINTS - 1)
-                            val edge = abs(u - 0.5f) - window / 2f
-                            if (edge < 0f) {
+                            if (spreadAt[i] < 0f) {
                                 open = false
                                 continue
                             }
-                            val spread = spreadMax * smoothstep(0f, 0.25f, edge) * amount *
+                            val spread = spreadAt[i] * amount *
                                 (1f + 0.35f * sway.value(i))
                             val y = stroke.y[i] + c.side * spread
                             if (open) companionPath.lineTo(stroke.x[i], y) else companionPath.moveTo(stroke.x[i], y)
@@ -311,8 +313,11 @@ internal fun WeaveStrands(
 
                     val g = glow.value
                     if (g > 0.01f && !writing) {
+                        val position = (t * 0.12f) % 1.5f - 0.25f
+                        if (position < -0.09f || position > 1.09f) return@onDrawBehind
                         val total = stroke.measure(drawn)
-                        val centre = (((t * 0.12f) % 1.5f) - 0.25f) * total
+                        if (total <= 0f) return@onDrawBehind
+                        val centre = position * total
                         val half = total * 0.09f
                         for (i in 1 until drawn) {
                             val d = abs(stroke.length[i] - centre)
