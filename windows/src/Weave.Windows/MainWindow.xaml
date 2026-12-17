@@ -405,7 +405,7 @@
                                             <Grid Height="44" Padding="14,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                                                 <Border Width="36" Height="22" CornerRadius="8" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center"><TextBlock Text="{x:Bind RegionChip}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="12" CharacterSpacing="40" Foreground="{ThemeResource WeaveMutedBrush}"/></Border>
-                                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxLines="1"/>
+                                                <TextBlock Grid.Column="1" Text="{x:Bind PickerLabel}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxLines="1"/>
                                                 <TextBlock Grid.Column="2" x:Phase="1" Text="{x:Bind Protocol}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap" VerticalAlignment="Center"/>
                                                 <local:Sparkline Grid.Column="3" x:Phase="1" Samples="{x:Bind Trend}" VerticalAlignment="Center"/>
                                                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Right" VerticalAlignment="Center">

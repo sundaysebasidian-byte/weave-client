@@ -22,6 +22,7 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private string? _shownSubscriptionId;
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
+    private string?[] _shownNodeLabels = Array.Empty<string?>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
@@ -406,12 +407,12 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node) => RowFor(node, null);
+    private NodeRow RowFor(ProxyNode node) => RowFor(node, null, null);
 
-    private NodeRow RowFor(ProxyNode node, string? regionCode)
+    private NodeRow RowFor(ProxyNode node, string? regionCode, string? pickerLabel)
     {
         var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id), regionCode);
+        return new NodeRow(node, tested, last, _history.Samples(node.Id), regionCode, pickerLabel);
     }
 
     private void RefreshHealthRings()
@@ -483,6 +484,8 @@ public sealed partial class MainWindow
             if (NodeSearchBox.Text.Length != 0) NodeSearchBox.Text = "";
         }
         _shownNodes = subscription?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
+        // Keep ordinals in their original subscription slots, independent of search or latency.
+        _shownNodeLabels = SubscriptionNodeLabels.Build(_shownNodes);
         RebuildRows(sameSubscription);
     }
 
@@ -494,7 +497,8 @@ public sealed partial class MainWindow
         {
             var node = _shownNodes[i];
             var region = i < previous.Length ? previous[i].RegionForReplacement(node) : null;
-            rows[i] = RowFor(node, region);
+            var label = _shownNodeLabels.Length == 0 ? null : _shownNodeLabels[i];
+            rows[i] = RowFor(node, region, label);
         }
         _allNodeRows = rows;
         RebuildRegionChips();
@@ -715,7 +719,7 @@ public sealed partial class MainWindow
     {
         if (SubscriptionNodesList.SelectedItem is not NodeRow { Node: { } node } row) return;
         NodeComboBox.SelectedItem = node;
-        MessageText.Text = L.F($"出口已设为 {row.Name}；重新连接后生效");
+        MessageText.Text = L.F($"出口已设为 {row.PickerLabel}；重新连接后生效");
     }
 
     private void CopyNodeName_Click(object sender, RoutedEventArgs e)
