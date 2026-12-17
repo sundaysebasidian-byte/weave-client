@@ -379,13 +379,11 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
   .rel ul{grid-column:1/-1;grid-row:2}
 }
 @media(prefers-reduced-motion:reduce){.get,.rel{animation:none}}
-/* ===== 功能页 =====
-   沿用更新记录页的变量和 pages.css 的 .os / .pill / .get-btn / .specs，这里只写功能页自己的布局和动效。 */
-
-html.page-features{scroll-behavior:smooth}
+/* 功能页与指南共用的排版、织线、导航和进场动效。 */
+html:is(.page-features,.page-guide){scroll-behavior:smooth}
 
 /* ----- 首屏 ----- */
-html.page-features .hero{max-width:1040px}
+html:is(.page-features,.page-guide) .hero{max-width:1040px}
 .fx-hero{padding:56px 0 0}
 .fx-top{display:flex;align-items:flex-end;justify-content:space-between;gap:40px}
 .fx-title{display:flex;align-items:flex-start;gap:16px}
@@ -416,6 +414,9 @@ html.page-features .hero{max-width:1040px}
 
 /* ----- 分类导航：吸顶的玻璃标签，墨块跟随当前分类 ----- */
 .fx-nav{position:sticky;top:calc(var(--top) - 1px);z-index:8;display:flex;justify-content:center;padding:14px 16px 10px;pointer-events:none}
+.fx-nav::before{content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;opacity:0;transition:opacity .3s;
+  background:linear-gradient(var(--canvas),var(--glass-strong) 65%,transparent);backdrop-filter:blur(8px);mask-image:linear-gradient(black 60%,transparent)}
+.fx-nav:has(.fx-ink.on)::before{opacity:1}
 .fx-tabs{pointer-events:auto;position:relative;display:inline-flex;max-width:100%;gap:2px;padding:4px;border-radius:14px;background:var(--glass-strong);
   border:1px solid var(--glass-edge);box-shadow:var(--shadow);-webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);
   overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none;animation:rise .8s .3s var(--ease) both}
@@ -434,7 +435,7 @@ html.page-features .hero{max-width:1040px}
 .fx::before,.fx-fill{content:"";position:absolute;left:var(--x);top:70px;bottom:190px;width:3px;margin-left:-1.5px;border-radius:3px;pointer-events:none}
 .fx::before{background:repeating-linear-gradient(-58deg,color-mix(in srgb,var(--accent) 50%,transparent) 0 2.6px,color-mix(in srgb,var(--good) 42%,transparent) 2.6px 5.2px);opacity:.4}
 .fx-fill{background:linear-gradient(var(--accent),var(--good) 55%,var(--coral));transform-origin:50% 0;transform:scaleY(var(--fill,0));opacity:.6}
-.fx-sec{position:relative;padding:56px 0 26px;scroll-margin-top:calc(var(--top) + 60px)}
+.fx-sec{position:relative;padding:56px 0 26px;scroll-margin-top:32px}
 .fx-sec::after{content:"";position:absolute;left:var(--x);top:71px;width:15px;height:15px;margin-left:-7.5px;border-radius:50%;background:var(--canvas);border:2px solid var(--accent);
   transform:scale(.4);opacity:.5;transition:transform .55s var(--ease),opacity .3s,background-color .3s,box-shadow .5s}
 .fx-sec.in::after{transform:scale(1);opacity:1}
@@ -484,11 +485,50 @@ html.page-features .hero{max-width:1040px}
 .fx-vis svg text{font:600 13px var(--sans);fill:var(--ink);stroke:none;text-anchor:middle}
 
 /* 进场：逐个上浮、去模糊 */
-.fx [data-r].pre{opacity:0}
+.fx [data-r].fx-pending{opacity:0}
 .fx [data-r].show{animation:fx-in .85s var(--ease) backwards;animation-delay:var(--d,0ms)}
-.fx-end.pre{opacity:0}.fx-end.show{animation:fx-in .85s var(--ease) backwards}
+.fx-end.fx-pending{opacity:0}.fx-end.show{animation:fx-in .85s var(--ease) backwards}
 @keyframes fx-in{from{opacity:0;transform:translateY(22px) scale(.985);filter:blur(6px)}}
 
+/* 屏幕外或标签页在后台时暂停插图动画 */
+.fx-vis.idle,.fx-vis.idle *,.fx-vis.idle *::before,.fx-vis.idle *::after,.sc-hub.idle{animation-play-state:paused!important}
+
+@media(max-width:1279px){
+  .fx{--x:7px}.fx-sec{padding-left:34px}
+}
+@media(max-width:1000px){
+  .fx-grid,.fx-grid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fx-grid>*{grid-column:auto}
+  .fx-grid>:last-child:nth-child(odd),.fx-grid>.fx-wide{grid-column:1/-1}
+  .fx-side h2{font-size:34px}
+}
+@media(max-width:920px){
+  .fx-top{display:block}
+  .fx-stats{justify-content:flex-start;margin:30px 0 0}.fx-stats div{justify-items:start}
+}
+@media(max-width:700px){
+  .fx-grid,.fx-grid.g4,.fx-two{grid-template-columns:1fr}
+  .fx-hero{padding-top:30px}
+  .fx-hero h1{font-size:64px}
+  .fx-chip{margin-top:.6em;font-size:11.5px}
+  .fx-stats{gap:28px}.fx-stats b{font-size:30px}
+  .fx-loom{height:150px;margin-top:18px}
+  .fx-nav{justify-content:flex-start;padding:10px 0 8px;margin:0 16px}
+  .fx{width:calc(100% - 32px);--x:7px;padding-top:6px}
+  .fx::before,.fx-fill{top:40px}
+  .fx-sec{display:block;padding:30px 0 12px 26px}
+  .fx-sec::after{top:38px}
+  .fx-side{gap:12px;padding:0 0 16px}
+  .fx-side h2{margin:0;font-size:28px}
+  .fx-vis{border-radius:18px}
+  .fx-vis figcaption{padding:0 18px 18px}
+  .fx-dl{grid-template-columns:1fr}.fx-dl dd{border-top:0;padding-top:0}
+}
+@media(prefers-reduced-motion:reduce){
+  html:is(.page-features,.page-guide){scroll-behavior:auto}
+  .fx [data-r].fx-pending{opacity:1}
+}
+@media print{.fx-nav,.fx-loom,.fx::before,.fx-fill,.fx-sec::after{display:none!important}.fx [data-r].fx-pending{opacity:1}}
 /* 01 网络场景：三条线轮流亮起 */
 .sc{display:grid;grid-template-columns:96px minmax(40px,1fr) minmax(0,300px);align-items:stretch;height:290px;box-sizing:content-box;padding:28px 28px 20px}
 .sc-hub{align-self:center;display:grid;place-items:center;width:80px;height:80px;border-radius:24px;color:var(--ink);background:var(--paper);
@@ -640,40 +680,11 @@ html.page-features .hero{max-width:1040px}
 .fx-end{position:relative;display:flex;justify-content:center;padding-top:40px}
 .fx-end .get-btn{margin:0;height:50px;padding:0 28px;border-radius:14px}
 
-/* 屏幕外或标签页在后台时暂停插图动画 */
-.fx-vis.idle,.fx-vis.idle *,.fx-vis.idle *::before,.fx-vis.idle *::after,.sc-hub.idle{animation-play-state:paused!important}
-
-@media(max-width:1279px){
-  .fx{--x:7px}.fx-sec{padding-left:34px}
-}
 @media(max-width:1000px){
-  .fx-grid,.fx-grid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .fx-grid>*{grid-column:auto}
-  .fx-grid>:last-child:nth-child(odd),.fx-grid>.fx-wide{grid-column:1/-1}
-  .fx-side h2{font-size:34px}
   .th{grid-template-columns:180px minmax(0,1fr);gap:24px}
   .th-pick{grid-template-columns:1fr}
 }
-@media(max-width:920px){
-  .fx-top{display:block}
-  .fx-stats{justify-content:flex-start;margin:30px 0 0}.fx-stats div{justify-items:start}
-}
 @media(max-width:700px){
-  .fx-grid,.fx-grid.g4,.fx-two{grid-template-columns:1fr}
-  .fx-hero{padding-top:30px}
-  .fx-hero h1{font-size:64px}
-  .fx-chip{margin-top:.6em;font-size:11.5px}
-  .fx-stats{gap:28px}.fx-stats b{font-size:30px}
-  .fx-loom{height:150px;margin-top:18px}
-  .fx-nav{justify-content:flex-start;padding:10px 0 8px;margin:0 16px}
-  .fx{width:calc(100% - 32px);--x:7px;padding-top:6px}
-  .fx::before,.fx-fill{top:40px}
-  .fx-sec{display:block;padding:30px 0 12px 26px}
-  .fx-sec::after{top:38px}
-  .fx-side{gap:12px;padding:0 0 16px}
-  .fx-side h2{margin:0;font-size:28px}
-  .fx-vis{border-radius:18px}
-  .fx-vis figcaption{padding:0 18px 18px}
   .sc{grid-template-columns:1fr;height:auto;padding:18px}.sc-hub,.sc-lines{display:none}
   .fl.wide,.sh.wide{display:none}.fl.tall,.sh.tall{display:block}
   .df{grid-template-columns:1fr;padding:18px}
@@ -684,16 +695,12 @@ html.page-features .hero{max-width:1040px}
   .nt{grid-template-columns:1fr 1fr;margin:6px 18px 14px}.nt li{font-size:19px;padding:14px 0}
   .nt-head{padding:18px 18px 0}
   .wn{margin:16px}.wn-main{grid-template-columns:1fr}
-  .fx-dl{grid-template-columns:1fr}.fx-dl dd{border-top:0;padding-top:0}
 }
 @media(prefers-reduced-motion:reduce){
-  html.page-features{scroll-behavior:auto}
-  .fx [data-r].pre{opacity:1}
   .nt li>span{background-size:100% 2.5px}
   .wn-nodes path{stroke-dashoffset:0}
   .fl-dots,.sh-dots{display:none}
 }
-@media print{.fx-nav,.fx-loom,.fx::before,.fx-fill,.fx-sec::after{display:none!important}.fx [data-r].pre{opacity:1}}
 </style></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-collapse" viewBox="0 0 24 24"><path d="m7 3 5 5 5-5 M7 21l5-5 5 5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol><symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol><symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.6 10.4 4.6v7H3zM11.6 4.4 21 3v8.6h-9.4zM3 12.6h7.4v7L3 18.6zM11.6 12.6H21V21l-9.4-1.3z"/></symbol><symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0zM7.2 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0zM14.6 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0z"/><path d="m6.6 9.6-1.9-3M17.4 9.6l1.9-3"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="features.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
@@ -1228,18 +1235,12 @@ progress(); requestAnimationFrame(() => { inked = true });
 })();
 </script><script>(() => {
 'use strict';
-/* 功能页的动效：首屏织线、分类导航、滚动进场和各节插图。主题、语言、进度条由 pages.js 负责。 */
+/* 功能页与指南共用首屏织线、分类导航、滚动进场和插图高光。主题、语言、进度条由 pages.js 负责。 */
 const q = (s, r = document) => r.querySelector(s), all = (s, r = document) => [...r.querySelectorAll(s)];
 const root = document.documentElement, NS = 'http://www.w3.org/2000/svg';
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const still = reduced.matches;
 const hover = matchMedia('(hover:hover)').matches;
-const seen = new WeakMap();                       // 元素当前是否在视口里
-const visible = el => seen.get(el) !== false;
-const every = (ms, el, fn) => setInterval(() => { if (!document.hidden && visible(el)) fn() }, ms);
-
-for (const sel of ['.df-src li', '.dn-kinds li', '.nt li', '.wn-nodes path', '.st li'])
-  all(sel).forEach((el, i) => el.style.setProperty('--i', i));
-
 /* 双语的 aria-label（不加 title，避免悬停提示） */
 function labels() {
   const en = root.lang === 'en';
@@ -1298,15 +1299,16 @@ function tick(now) {
   raf = 0;
   amp += (aim - amp) * .06; spx += (px - spx) * .12;
   draw(now / 1000);
-  if (loomVisible && !document.hidden) raf = requestAnimationFrame(tick);
+  runLoom();
 }
-function runLoom() { if (!still && !raf && loomVisible) raf = requestAnimationFrame(tick) }
+function runLoom() { if (!reduced.matches && !document.hidden && !raf && loomVisible) raf = requestAnimationFrame(tick) }
 if (loom) {
   if (!still) { loom.classList.add('intro'); setTimeout(() => loom.classList.remove('intro'), 3600) }
   buildLoom();
   new ResizeObserver(() => { buildLoom() }).observe(loom);
   new IntersectionObserver(([e]) => { loomVisible = e.isIntersecting; runLoom() }).observe(loom);
   document.addEventListener('visibilitychange', runLoom);
+  reduced.addEventListener('change', runLoom);
   if (hover && !still) {
     hero.addEventListener('pointermove', e => { const r = loom.getBoundingClientRect(); px = e.clientX - r.left; aim = 1; if (!amp) spx = px }, { passive: true });
     hero.addEventListener('pointerleave', () => { aim = 0 });
@@ -1330,13 +1332,13 @@ for (const b of all('[data-count]')) {
 /* ---------- 滚动进场：一批进入视口的元素按位置错开 ---------- */
 const revealables = all('.fx [data-r], .fx-end');
 if (!still && 'IntersectionObserver' in window) {
-  revealables.forEach(el => el.classList.add('pre'));
+  revealables.forEach(el => el.classList.add('fx-pending'));
   const io = new IntersectionObserver(entries => {
     const hits = entries.filter(e => e.isIntersecting).map(e => e.target)
       .sort((a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return r.top - s.top || r.left - s.left });
     hits.forEach((el, i) => {
       el.style.setProperty('--d', Math.min(i, 8) * 70 + 'ms');
-      el.classList.remove('pre'); el.classList.add('show'); io.unobserve(el);
+      el.classList.remove('fx-pending'); el.classList.add('show'); io.unobserve(el);
     });
   }, { rootMargin: '0px 0px -8% 0px', threshold: .12 });
   revealables.forEach(el => io.observe(el));
@@ -1347,7 +1349,6 @@ secs.forEach(s => secIo.observe(s));
 
 /* 插图在屏幕外时暂停（CSS 动画和 SVG 动画都停） */
 const visIo = new IntersectionObserver(es => es.forEach(e => {
-  seen.set(e.target, e.isIntersecting);
   e.target.classList.toggle('idle', !e.isIntersecting);
   if (!still) all('svg.fl, svg.sh', e.target).forEach(svg => e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations());
 }));
@@ -1355,7 +1356,7 @@ all('.fx-vis').forEach(v => visIo.observe(v));
 if (still) all('svg.fl, svg.sh').forEach(s => s.pauseAnimations());
 
 /* ---------- 分类导航：当前分类、墨块、中线进度 ---------- */
-const fx = q('.fx'), tabs = q('.fx-tabs'), links = all('.fx-tabs a'), ink = q('.fx-ink');
+const fx = q('.fx'), tabs = q('.fx-tabs'), links = all('.fx-tabs a'), ink = q('.fx-ink', tabs);
 let cur = -2, inked = false, pending = 0;
 function placeInk() {
   const a = links[cur];
@@ -1366,7 +1367,7 @@ function placeInk() {
   ink.style.transform = `translateX(${a.offsetLeft}px)`;
   if (!inked) { ink.offsetWidth; ink.style.transition = ''; inked = true }
   if (tabs.scrollWidth > tabs.clientWidth + 2)
-    tabs.scrollTo({ left: a.offsetLeft - (tabs.clientWidth - a.offsetWidth) / 2, behavior: still ? 'auto' : 'smooth' });
+    tabs.scrollTo({ left: a.offsetLeft - (tabs.clientWidth - a.offsetWidth) / 2, behavior: reduced.matches ? 'auto' : 'smooth' });
 }
 function spy() {
   pending = 0;
@@ -1384,9 +1385,45 @@ function spy() {
   fx.style.setProperty('--fill', Math.min(1, Math.max(0, (innerHeight * .55 - r.top - 70) / (r.height - 260))).toFixed(4));
 }
 addEventListener('scroll', () => { if (!pending) pending = requestAnimationFrame(spy) }, { passive: true });
+// The shared masthead wraps differently with language and window width.
+const chrome = q('.chrome');
+new ResizeObserver(() => {
+  root.style.setProperty('--top', chrome.offsetHeight + 'px');
+  spy();
+}).observe(chrome);
+new ResizeObserver(spy).observe(fx);
 addEventListener('resize', () => { inked = false; placeInk(); spy() });
 document.fonts?.ready.then(() => { inked = false; placeInk() });
 new MutationObserver(() => { labels(); requestAnimationFrame(() => { inked = false; placeInk() }) }).observe(root, { attributes: true, attributeFilter: ['lang'] });
+
+/* ---------- 卡片和插图：跟随指针的柔光 ---------- */
+if (hover) {
+  let frame = 0, ev = null;
+  document.addEventListener('pointermove', e => {
+    ev = e;
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const c = ev.target.closest?.('.fx-card, .fx-vis'); if (!c) return;
+      const r = c.getBoundingClientRect();
+      c.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
+      c.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
+    });
+  }, { passive: true });
+}
+
+labels(); spy();
+})();
+(() => {
+'use strict';
+const q = selector => document.querySelector(selector);
+const all = selector => [...document.querySelectorAll(selector)];
+const root = document.documentElement;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hover = matchMedia('(hover:hover)').matches;
+const every = (ms, el, fn) => setInterval(() => { if (!document.hidden && !el.classList.contains('idle')) fn() }, ms);
+
+for (const sel of ['.df-src li', '.dn-kinds li', '.nt li', '.wn-nodes path', '.st li'])
+  all(sel).forEach((el, i) => el.style.setProperty('--i', i));
 
 /* ---------- 01 网络场景：三种网络轮流亮起 ---------- */
 const scVis = q('.vis-scenes'), scItems = all('.sc-list li'), scBase = all('.sc-lines path:not(.p)'), scRun = all('.sc-lines .p');
@@ -1450,22 +1487,5 @@ all('.wn-nodes path').forEach((p, i) => {
   for (let k = 0; k <= 8; k++) { seed = (seed * 9301 + 49297) % 233280; d += (d ? 'L' : 'M') + k * 10 + ' ' + (4 + 16 * seed / 233280).toFixed(1) }
   p.setAttribute('d', d); p.setAttribute('pathLength', 1);
 });
-
-/* ---------- 卡片和插图：跟随指针的柔光 ---------- */
-if (hover) {
-  let frame = 0, ev = null;
-  document.addEventListener('pointermove', e => {
-    ev = e;
-    if (!frame) frame = requestAnimationFrame(() => {
-      frame = 0;
-      const c = ev.target.closest?.('.fx-card, .fx-vis'); if (!c) return;
-      const r = c.getBoundingClientRect();
-      c.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
-      c.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
-    });
-  }, { passive: true });
-}
-
-labels(); spy();
 })();
 </script></body></html>
