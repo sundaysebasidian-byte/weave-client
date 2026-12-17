@@ -379,31 +379,174 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
   .rel ul{grid-column:1/-1;grid-row:2}
 }
 @media(prefers-reduced-motion:reduce){.get,.rel{animation:none}}
-/* The illustration shares the curves and ink colours of the connection page. */
-.page-guide .manual { overflow:clip }
-.manual { max-width:1184px; margin:auto; padding:0 36px 100px }
-.manual .intro { width:100%; max-width:none; display:grid; grid-template-columns:54% 46%; align-items:center; padding:52px 0 66px }
-.prologue { align-self:end }
-.platform,.starts,.walk,.phone strong,.trail,.option,.rates,.mockopts,.url,.preview figcaption>div { display:flex; align-items:center; gap:12px }
-.platform { color:var(--sub); font:14px var(--mono); margin-bottom:24px; gap:9px }
-.platform .ic { width:23px; height:23px; color:var(--good) }
-.platform span { border:1px solid var(--edge); border-radius:7px; padding:4px 6px; font-size:12px }
-.manual h1 { line-height:1.1; font-size:clamp(56px,7.3vw,100px); text-wrap:balance }
-.manual h1 .en { font-size:.84em; line-height:1.02 }
-.lead { font:clamp(18px,1.95vw,25px)/1.6 var(--serif); color:var(--sub); margin:16px 0 30px; max-width:21em }
-.starts { flex-wrap:wrap }
-.starts .pill { height:48px; border-radius:14px; padding:0 21px; font-size:15px }
+/* 功能页与指南共用的排版、织线、导航和进场动效。 */
+html:is(.page-features,.page-guide){scroll-behavior:smooth}
+
+/* ----- 首屏 ----- */
+html:is(.page-features,.page-guide) .hero{max-width:1040px}
+.fx-hero{padding:56px 0 0}
+.fx-top{display:flex;align-items:flex-end;justify-content:space-between;gap:40px}
+.fx-title{display:flex;align-items:flex-start;gap:16px}
+.fx-hero h1{font-size:clamp(68px,10.5vw,132px);letter-spacing:-.035em}
+.fx-chip{margin-top:.95em;font:500 13px/1 var(--mono);letter-spacing:.06em;color:var(--sub);border:1px solid var(--edge);border-radius:8px;padding:6px 8px;
+  background:color-mix(in srgb,var(--paper) 50%,transparent);animation:rise .8s .14s var(--ease) both}
+.fx-tag{margin-top:14px;font:400 clamp(20px,2.3vw,27px)/1.4 var(--serif);color:var(--sub);text-wrap:balance;animation:rise .8s .1s var(--ease) both}
+.fx-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px;animation:rise .8s .18s var(--ease) both}
+.fx-cta .pill{height:46px;padding:0 20px;border-radius:13px;font-size:14.5px}
+.fx-cta .get-btn{margin:0}
+.fx-cta .ghost{background:color-mix(in srgb,var(--paper) 45%,transparent)}
+.fx-stats{margin-bottom:12px;gap:40px}
+.fx-stats b{font-size:40px}
+
+.fx-loom{position:relative;height:230px;margin:26px calc(50% - 50vw) 0;animation:fade 1s .15s ease-out both}
+.fx-loom svg{display:block;width:100%;height:100%;overflow:visible;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
+.fx-loom .warp{stroke:var(--accent);stroke-width:1.4;stroke-linecap:round;opacity:.18;transform-box:fill-box;transform-origin:50% 50%}
+.fx-loom .weft{fill:none;stroke-width:2.6;stroke-linecap:round}
+.fx-loom .wa{stroke:var(--accent);opacity:.55}.fx-loom .wb{stroke:var(--good);opacity:.5}.fx-loom .wc{stroke:var(--coral);opacity:.42}
+.fx-loom .glow{fill:none;stroke-width:9;stroke-linecap:round;opacity:.08}
+.fx-loom .knot{fill:var(--paper);stroke-width:2}
+.fx-loom .knot.ka{stroke:var(--accent)}.fx-loom .knot.kb{stroke:var(--good)}.fx-loom .knot.kc{stroke:var(--coral);fill:var(--coral)}
+.fx-loom svg.intro .warp{animation:grow .8s var(--ease) backwards;animation-delay:calc(var(--i,0) * 14ms + .1s)}
+.fx-loom svg.intro .weft,.fx-loom svg.intro .glow{stroke-dasharray:1;animation:draw 1.8s var(--ease) backwards;animation-delay:calc(var(--i,0) * 160ms + .35s)}
+.fx-loom svg.intro .knot{animation:knot .6s var(--ease) backwards;animation-delay:calc(var(--i,0) * 90ms + 1.5s)}
+@keyframes draw{from{stroke-dashoffset:1}}
+
+/* ----- 分类导航：吸顶的玻璃标签，墨块跟随当前分类 ----- */
+.fx-nav{position:sticky;top:calc(var(--top) - 1px);z-index:8;display:flex;justify-content:center;padding:14px 16px 10px;pointer-events:none}
+.fx-nav::before{content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;opacity:0;transition:opacity .3s;
+  background:linear-gradient(var(--canvas),var(--glass-strong) 65%,transparent);backdrop-filter:blur(8px);mask-image:linear-gradient(black 60%,transparent)}
+.fx-nav:has(.fx-ink.on)::before{opacity:1}
+.fx-tabs{pointer-events:auto;position:relative;display:inline-flex;max-width:100%;gap:2px;padding:4px;border-radius:14px;background:var(--glass-strong);
+  border:1px solid var(--glass-edge);box-shadow:var(--shadow);-webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);
+  overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none;animation:rise .8s .3s var(--ease) both}
+.fx-tabs::-webkit-scrollbar{display:none}
+.fx-tabs a{position:relative;z-index:1;flex:none;display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:10px;font-size:14px;color:var(--sub);text-decoration:none;white-space:nowrap;transition:color .25s,transform .18s var(--ease)}
+.fx-tabs a:hover{color:var(--ink)}.fx-tabs a:active{transform:scale(.96)}
+.fx-tabs a[aria-current]{color:var(--ink);font-weight:600}
+.fx-tabs a:focus-visible{outline-offset:-2px}
+.fx-ink{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;border-radius:10px;background:var(--paper);opacity:0;
+  box-shadow:0 1px 2px #1d273318,0 4px 12px -6px #1d273340;transition:transform .5s var(--ease),width .5s var(--ease),opacity .3s}
+.fx-ink.on{opacity:1}
+:root[data-theme=dark] .fx-ink{background:#ffffff14;box-shadow:inset 0 1px 0 #ffffff12}
+
+/* ----- 正文：和首屏同宽居中，一根随滚动织满的线挂在左侧页边 ----- */
+.fx{--x:-36px;position:relative;width:calc(100% - 64px);max-width:1040px;margin:0 auto;padding:18px 0 110px}
+.fx::before,.fx-fill{content:"";position:absolute;left:var(--x);top:70px;bottom:190px;width:3px;margin-left:-1.5px;border-radius:3px;pointer-events:none}
+.fx::before{background:repeating-linear-gradient(-58deg,color-mix(in srgb,var(--accent) 50%,transparent) 0 2.6px,color-mix(in srgb,var(--good) 42%,transparent) 2.6px 5.2px);opacity:.4}
+.fx-fill{background:linear-gradient(var(--accent),var(--good) 55%,var(--coral));transform-origin:50% 0;transform:scaleY(var(--fill,0));opacity:.6}
+.fx-sec{position:relative;padding:56px 0 26px;scroll-margin-top:32px}
+.fx-sec::after{content:"";position:absolute;left:var(--x);top:71px;width:15px;height:15px;margin-left:-7.5px;border-radius:50%;background:var(--canvas);border:2px solid var(--accent);
+  transform:scale(.4);opacity:.5;transition:transform .55s var(--ease),opacity .3s,background-color .3s,box-shadow .5s}
+.fx-sec.in::after{transform:scale(1);opacity:1}
+.fx-sec.cur::after{background:var(--accent);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 15%,transparent);transform:scale(1.12)}
+.fx-side{display:flex;align-items:baseline;gap:14px;padding:0 0 22px}
+.fx-no{display:block;font:500 12px/1 var(--mono);letter-spacing:.1em;color:var(--faint);transition:color .3s}
+.fx-sec.cur .fx-no{color:var(--accent)}
+.fx-side h2{margin:0;font:500 40px/1.1 var(--serif);letter-spacing:-.015em;text-wrap:balance}
+.fx-body{min-width:0}
+
+/* 卡片 */
+.fx-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+:where(.fx-grid>*){grid-column:span 2}
+:where(.fx-grid>:nth-child(4):nth-last-child(2),.fx-grid>:nth-child(5):last-child){grid-column:span 3}  /* 五张卡：三加二，第二行两张各占一半 */
+.fx-grid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fx-grid.g4>*,.fx-two>*{grid-column:auto}
+.fx-grid>.fx-wide{grid-column:1/-1}
+.fx-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fx-card{position:relative;isolation:isolate;padding:20px 22px 22px;border-radius:18px;background:var(--card);border:1px solid var(--glass-edge);box-shadow:var(--shadow);
+  transition:transform .5s var(--ease),box-shadow .5s var(--ease),background-color .3s}
+.fx-card::before,.fx-vis::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .4s;
+  background:radial-gradient(360px circle at var(--mx,50%) var(--my,0),color-mix(in srgb,var(--accent) 10%,transparent),transparent 62%)}
+.fx-card .os{width:36px;height:36px;border-radius:11px}
+.fx-card .os .ic{width:19px;height:19px;transition:transform .5s var(--ease)}
+.fx-card h3{margin-top:16px;font-size:16.5px;line-height:1.35;font-weight:620;letter-spacing:-.008em;text-wrap:balance}
+.fx-card p{margin-top:6px;font-size:14px;line-height:1.65;color:var(--sub);text-wrap:pretty}
+@media(hover:hover){
+  .fx-card:hover{transform:translateY(-3px);box-shadow:var(--lift);background-color:var(--card-hover)}
+  .fx-card:hover::before,.fx-vis:hover::before{opacity:1}
+  .fx-card:hover .os .ic{transform:scale(1.1) rotate(-6deg)}
+}
+.fx-wide{grid-column:1/-1}
+.fx-langs{margin:12px 0 0}
+.fx-langs li{font:12.5px/26px var(--sans)}
+.fx-dl{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:0 16px;margin:14px 0 0;font-size:13.5px;line-height:1.5}
+.fx-dl dt,.fx-dl dd{margin:0;padding:9px 0;border-top:1px solid var(--line)}
+.fx-dl dt{font-weight:600}.fx-dl dd{color:var(--sub)}
+.fx-note{margin-top:18px;font:400 20px/1.45 var(--serif);color:var(--ink)}
+.fx-note a{margin-left:10px;font:500 13.5px var(--sans);text-decoration:none}
+.fx-note a::after{content:" →";display:inline-block;transition:transform .2s var(--ease)}.fx-note a:hover::after{transform:translateX(3px)}
+
+/* 插图面板 */
+.fx-vis{position:relative;isolation:isolate;overflow:hidden;margin:0 0 14px;border-radius:22px;
+  background:var(--card) radial-gradient(120% 110% at 0 0,color-mix(in srgb,var(--accent) 8%,transparent),transparent 58%);
+  border:1px solid var(--glass-edge);box-shadow:var(--shadow)}
+.fx-vis figcaption{padding:0 28px 24px;font-size:14px;line-height:1.6;color:var(--sub);text-wrap:pretty}
+.fx-vis svg text{font:600 13px var(--sans);fill:var(--ink);stroke:none;text-anchor:middle}
+
+/* 进场：逐个上浮、去模糊 */
+.fx [data-r].fx-pending{opacity:0}
+.fx [data-r].show{animation:fx-in .85s var(--ease) backwards;animation-delay:var(--d,0ms)}
+.fx-end.fx-pending{opacity:0}.fx-end.show{animation:fx-in .85s var(--ease) backwards}
+@keyframes fx-in{from{opacity:0;transform:translateY(22px) scale(.985);filter:blur(6px)}}
+
+/* 屏幕外或标签页在后台时暂停插图动画 */
+.fx-vis.idle,.fx-vis.idle *,.fx-vis.idle *::before,.fx-vis.idle *::after,.sc-hub.idle{animation-play-state:paused!important}
+
+@media(max-width:1279px){
+  .fx{--x:7px}.fx-sec{padding-left:34px}
+}
+@media(max-width:1000px){
+  .fx-grid,.fx-grid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fx-grid>*{grid-column:auto}
+  .fx-grid>:last-child:nth-child(odd),.fx-grid>.fx-wide{grid-column:1/-1}
+  .fx-side h2{font-size:34px}
+}
+@media(max-width:920px){
+  .fx-top{display:block}
+  .fx-stats{justify-content:flex-start;margin:30px 0 0}.fx-stats div{justify-items:start}
+}
+@media(max-width:700px){
+  .fx-grid,.fx-grid.g4,.fx-two{grid-template-columns:1fr}
+  .fx-hero{padding-top:30px}
+  .fx-hero h1{font-size:64px}
+  .fx-chip{margin-top:.6em;font-size:11.5px}
+  .fx-stats{gap:28px}.fx-stats b{font-size:30px}
+  .fx-loom{height:150px;margin-top:18px}
+  .fx-nav{justify-content:flex-start;padding:10px 0 8px;margin:0 16px}
+  .fx{width:calc(100% - 32px);--x:7px;padding-top:6px}
+  .fx::before,.fx-fill{top:40px}
+  .fx-sec{display:block;padding:30px 0 12px 26px}
+  .fx-sec::after{top:38px}
+  .fx-side{gap:12px;padding:0 0 16px}
+  .fx-side h2{margin:0;font-size:28px}
+  .fx-vis{border-radius:18px}
+  .fx-vis figcaption{padding:0 18px 18px}
+  .fx-dl{grid-template-columns:1fr}.fx-dl dd{border-top:0;padding-top:0}
+}
+@media(prefers-reduced-motion:reduce){
+  html:is(.page-features,.page-guide){scroll-behavior:auto}
+  .fx [data-r].fx-pending{opacity:1}
+}
+@media print{.fx-nav,.fx-loom,.fx::before,.fx-fill,.fx-sec::after{display:none!important}.fx [data-r].fx-pending{opacity:1}}
+/* The three guide steps control the illustration beside them. */
+.manual { overflow:clip }
 .manual [hidden] { display:none }
-.walk { align-self:start; max-width:398px; margin:56px 0 14px; gap:0; justify-content:space-between; position:relative }
+.manual .fx-top { align-items:center }
+.manual .fx-tag { max-width:21em }
+.walk,.phone strong,.trail,.option,.rates,.mockopts,.url,.preview figcaption>div { display:flex; align-items:center; gap:12px }
+.walk { margin-top:46px; max-width:388px; justify-content:space-between; position:relative; isolation:isolate; animation:rise .8s .28s var(--ease) backwards }
 .walk::before { content:""; position:absolute; inset:22px 10% auto; border-top:1px dashed var(--faint); opacity:.65; z-index:-1 }
 .walk button { display:grid; justify-items:center; gap:10px; min-width:74px; font-size:14px; color:var(--sub) }
 .walk .ic { height:44px; width:44px; padding:10px; border-radius:50%; background:var(--paper); border:1px solid var(--edge); transition:transform .3s var(--ease),background .3s }
 .walk button:hover .ic { transform:translateY(-3px) }
 .walk button[aria-pressed=true] { color:var(--ink); font-weight:600 }
 .walk button[aria-pressed=true] .ic { color:var(--on-solid); background:var(--solid); box-shadow:0 0 0 5px var(--lav),var(--shadow) }
-.preview { grid-area:1 / 2 / 3 / 3; height:506px; display:grid; place-items:center; position:relative; isolation:isolate; margin:0 }
-.preview::before { content:""; position:absolute; inset:0 -5%; background:radial-gradient(ellipse,var(--glow-c),transparent 68%); z-index:-2 }
-.silk { position:absolute; width:151%; height:auto; z-index:-1; mask-image:linear-gradient(90deg,transparent 1%,black 20%,black 72%,transparent 86%) }
+
+.walk button:active .ic { transform:scale(.91) }
+.preview { flex:0 0 43%; height:472px; display:grid; place-items:center; position:relative; margin:0; animation:fx-in .85s .15s var(--ease) backwards }
+.preview::before,.preview::after { content:""; position:absolute; pointer-events:none; width:94%; aspect-ratio:1; border:1px dashed var(--edge); border-radius:50%; z-index:-1 }
+.preview::after { width:82%; border-style:solid; background:radial-gradient(ellipse,var(--glow-c),transparent 70%) }
 .phone { width:252px; height:430px; padding:28px 18px; border-radius:38px; border:5px solid var(--paper); outline:1px solid var(--edge); box-shadow:0 3px 6px #19283212,0 30px 48px -24px #12243755,inset 0 0 0 1px var(--edge); background:radial-gradient(ellipse at 95% 5%,var(--glow-a),transparent 45%),var(--paper); position:relative }
 .phone::after { content:""; position:absolute; width:68px; height:4px; border-radius:9px; background:var(--ink); bottom:12px; left:calc(50% - 34px); opacity:.55 }
 .phone strong { font-size:14px; gap:6px }
@@ -424,32 +567,28 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
 .latency i:nth-child(2n) { height:55% }
 .latency i:nth-child(3n) { height:72% }
 .latency i:nth-child(7) { height:90% }
-.preview figcaption { position:absolute; bottom:24px; right:0; border:1px solid var(--glass-edge); box-shadow:var(--lift); border-radius:19px; padding:14px 18px; font-size:13px; background:var(--glass-strong); backdrop-filter:blur(22px) }
+.preview figcaption { position:absolute; bottom:0; right:0; border:1px solid var(--glass-edge); box-shadow:var(--lift); border-radius:19px; padding:14px 18px; font-size:13px; background:var(--glass-strong); backdrop-filter:blur(22px) }
 .preview figcaption>div { font-weight:600; gap:8px }
 .preview figcaption .ic,.manual i { color:var(--good); font-style:normal }
 .preview a { display:inline-block; padding-top:5px; margin-left:24px; color:var(--accent); text-underline-offset:4px }
-.chapters { display:grid; grid-template-columns:220px minmax(0,1fr); gap:52px; border-top:1px solid var(--edge); padding-top:40px }
-.contents { display:grid; position:sticky; top:calc(var(--top) + 28px); align-self:start; gap:4px }
-.contents a { color:var(--sub); font-size:15px; text-decoration:none; padding:10px 14px; border-radius:12px }
-.contents a:hover,.contents a[aria-current] { color:var(--ink); background:var(--lav) }
-.reading section { margin:0 0 40px; padding-bottom:40px; border-bottom:1px solid var(--edge) }
-.reading h2 { font:500 clamp(28px,3vw,38px)/1.3 var(--serif); color:var(--ink); margin:0 0 18px }
-.reading { font:16px/1.9 var(--sans); overflow-wrap:anywhere }
-.reading ol { margin:0; padding-left:1.5em }
+
+/* Reading steps sit on the same chapter rail as Features. */
+.reading { overflow-wrap:anywhere }
+.fx-body>p,.reading ol,.reading details { font-size:15px; line-height:1.8; text-wrap:pretty }
+.fx-body>p,.reading ol,.trail { margin:18px 0 }
+.reading ol { padding-left:1.5em }
 .reading li { padding-left:8px; margin:12px 0 }
-.reading li::marker,.reading a { color:var(--accent) }
-.reading a { text-decoration:underline; text-underline-offset:4px }
-.reading p { margin:16px 0 }
-.reading dl { display:grid; grid-template-columns:25% 1fr; gap:16px; margin:24px 0 }
-.reading dt { font-weight:600 }
-.reading dd { color:var(--sub); margin:0 }
-.reading details { background:var(--card); border:1px solid var(--edge); border-radius:18px; padding:0 20px; margin:12px 0 }
-.reading summary { font-weight:550; cursor:pointer; padding:14px 0 }
+.reading li::marker { color:var(--accent); font:500 14px var(--mono) }
+.reading a { text-underline-offset:4px }
+.reading details { background:var(--card); border:1px solid var(--glass-edge); box-shadow:var(--shadow); border-radius:18px; padding:0 20px; margin:12px 0 }
+.reading summary { display:flex; align-items:center; gap:16px; font-weight:550; cursor:pointer; padding:15px 0; list-style:none }
+.reading summary::-webkit-details-marker { display:none }
+.reading summary::after { content:""; flex:none; width:8px; height:8px; margin-left:auto; border:solid var(--sub); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); transition:transform .4s var(--ease) }
+.reading details[open] summary::after { transform:rotate(225deg) }
 .reading details p { margin:0 0 18px; color:var(--sub) }
-.check { border-left:3px solid var(--good); padding-left:16px }
-.trail { flex-wrap:wrap; gap:4px 12px; color:var(--accent); font-weight:550 }
-.manual i { color:var(--good); font-style:normal }
-.diagram { background:linear-gradient(125deg,var(--card),transparent),var(--lav); border:1px solid var(--edge); border-radius:24px; margin:22px 0 26px; padding:26px 32px }
+.check { border-left:2px solid var(--good); padding-left:16px }
+.trail { flex-wrap:wrap; gap:4px 12px; color:var(--accent); font-weight:550; font-size:15px }
+.diagram { padding:28px 32px }
 .delivery,.network { display:flex; align-items:center; justify-content:space-between; text-align:center }
 .delivery>div { display:grid; justify-items:center; width:27%; line-height:1.55 }
 .delivery .ic { width:44px; height:44px; padding:10px; color:var(--accent); background:var(--paper); border-radius:15px; box-shadow:var(--shadow); margin-bottom:10px }
@@ -460,11 +599,12 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
 .network svg { width:28%; height:auto; color:var(--good) }
 .network path+path { opacity:.35 }
 .network span { font-size:14px; font-weight:600 }
-.reading .methods dt { display:flex; align-items:baseline; gap:10px }
-.methods .ic { color:var(--accent); transform:translateY(4px); width:21px; height:21px }
-.switches { margin:auto; display:flex; max-width:320px; padding:4px; border-radius:30px; background:var(--lav) }
-.switches button { width:33.33%; padding:5px 0; font-size:14px; color:var(--sub); border-radius:26px }
-.switches [aria-pressed=true] { color:var(--ink); box-shadow:var(--shadow); background:var(--paper); font-weight:600 }
+
+.switches { position:relative; margin:auto; display:flex; max-width:320px; padding:4px; border-radius:14px; background:var(--lav) }
+.switches .fx-ink { left:4px; width:calc((100% - 8px) / 3); transform:translateX(calc(100% * var(--position,0))) }
+.switches button { position:relative; flex:1; min-height:36px; font-size:14px; color:var(--sub); transition:color .25s,transform .18s var(--ease) }
+.switches button:active { transform:scale(.96) }
+.switches [aria-pressed=true] { color:var(--ink); font-weight:600 }
 .lanes { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; margin:20px 0 6px }
 .lanes>div { display:grid; align-items:center; font-size:15px; font-weight:550 }
 .lanes svg { width:100%; height:120px; overflow:visible }
@@ -472,30 +612,34 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
 .lanes .direct { stroke:var(--good) }
 .lanes .both,.map[data-mode=global] .direct,.map[data-mode=direct] .proxy { display:none }
 .map[data-mode=global] .proxy.both,.map[data-mode=direct] .direct.both { display:block }
-.map p { text-align:center; margin:0; font-size:14px; color:var(--sub) }
+.map p { display:grid; align-items:center; text-align:center; margin:0; font-size:14px; color:var(--sub) }
 .probe { display:flex; gap:10%; align-items:center }
-.probe figcaption { flex:none; font-size:14px; color:var(--sub) }
+.probe figcaption { padding:0; flex:none; font-size:14px; color:var(--sub) }
 .probe b { display:block; color:var(--ink); font:42px var(--serif) }
 .probe small { font:14px var(--mono) }
 .probe svg { flex:1; min-width:0; height:auto; color:var(--good) }
-@media(max-width:800px) {
-  .manual { padding:0 20px 52px }
-  .manual .intro { grid-template-columns:minmax(0,1fr); padding:36px 0 24px }
-  .platform { margin-bottom:16px; font-size:13px }
-  .manual h1 { font-size:clamp(47px,13.8vw,70px) }
-  .lead { margin:10px 0 20px; font-size:18px }
-  .walk { margin:32px auto 0; width:100% }
-  .preview { grid-area:auto; height:421px; width:100%; max-width:440px; justify-self:center }
-  .silk { width:164%; mask-image:none }
-  .phone { transform:scale(.83); align-self:start }
-  .preview figcaption { right:0; bottom:8px; padding:10px 14px }
-  .chapters { grid-template-columns:minmax(0,1fr); gap:28px; padding-top:24px }
-  .contents { position:static; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 }
-  .contents a { padding:9px 4px }
-  .reading dl { display:block }
-  .reading dd { margin-bottom:14px }
-  .starts .pill { padding:0 14px; font-size:14px }
-  .diagram { padding:20px 12px; border-radius:19px }
+
+.lanes>div:last-child>span { transition:opacity .4s }
+.map[data-mode=global] .lanes>div:last-child>span:last-child,
+.map[data-mode=direct] .lanes>div:last-child>span:first-child { opacity:.45 }
+/* Stack mode descriptions so shorter explanations cannot move the next chapter. */
+.map p>span { grid-area:1/1 }
+.map p>span[hidden] { display:block; visibility:hidden }
+
+@media(max-width:920px) {
+  .manual .fx-top { display:flex; gap:14px }
+  .preview { height:410px }
+  .phone { transform:scale(.87); transform-origin:top }
+  .walk { margin-top:32px }
+}
+@media(max-width:760px) {
+  .manual .fx-top { display:block }
+  .walk { margin:32px auto 0 }
+  .preview { max-width:400px; margin:24px auto 0; height:380px }
+  .preview figcaption { padding:10px 14px }
+  .phone { transform:scale(.82) }
+  .manual .fx-loom { margin-top:-103px; pointer-events:none; z-index:-2 }
+  .diagram { padding:20px 12px }
   .delivery>div { width:30% }
   .delivery small { font:11px/1.8 var(--sans) }
   .delivery strong,.lanes>div,.network span { font-size:13px }
@@ -504,17 +648,27 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
   .probe { gap:6% }
 }
 @media(max-width:360px) {
+  .manual .fx-cta .pill { padding-inline:14px }
   .page-guide .brand { margin-right:0 }
   .page-guide .brand small { display:none }
-  .page-guide .topbar { padding-inline:12px }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .scene:not([hidden]) { animation:rise .38s var(--ease) both }
-  .lanes path,.inkline path { stroke-dasharray:1; stroke-dashoffset:1; animation:trace .85s var(--ease) forwards }
-  .silk .spark { stroke-dasharray:.015 .985; animation:thread-run 10s linear infinite }
+  .scene:not([hidden]),.preview figcaption>div,.map p>span:not([hidden]) { animation:panel .42s var(--ease) backwards }
+  .scene .option,.scene em,.reading details[open] p { animation:rise .5s var(--ease) backwards }
+  .scene .option:nth-of-type(2) { animation-delay:50ms }
+  .scene .option:nth-of-type(3) { animation-delay:100ms }
+  .scene .option:nth-of-type(4) { animation-delay:150ms }
+  .latency i { transform-origin:bottom; animation:grow .65s .2s var(--ease) backwards }
+  .constellation ellipse { stroke-dasharray:1; animation:draw 1.4s var(--ease) backwards }
+  .constellation ellipse:nth-child(2) { animation-delay:.12s }
+  .constellation ellipse:nth-child(3) { animation-delay:.24s }
+  .constellation circle[r="4"],.constellation circle[r="5"] { transform-box:fill-box; transform-origin:center; animation:knot .55s .65s var(--ease) backwards }
+  .inkline path,.lanes path,.diagram.show path[pathLength] { stroke-dasharray:1; animation:draw 1s var(--ease) backwards }
+  .diagram.show:not(.map) path[pathLength] { animation-delay:calc(var(--d,0ms) + .25s) }
+  .delivery.show .ic { animation:pop .6s calc(var(--d,0ms) + .2s) var(--ease) backwards }
+  .delivery.show div:nth-of-type(2) .ic { animation-delay:calc(var(--d,0ms) + .4s) }
+  .delivery.show div:nth-of-type(3) .ic { animation-delay:calc(var(--d,0ms) + .6s) }
 }
-@keyframes trace { to { stroke-dashoffset:0 } }
-@keyframes thread-run { to { stroke-dashoffset:-1 } }
 </style></head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-collapse" viewBox="0 0 24 24"><path d="m7 3 5 5 5-5 M7 21l5-5 5 5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol><symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol><symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.6 10.4 4.6v7H3zM11.6 4.4 21 3v8.6h-9.4zM3 12.6h7.4v7L3 18.6zM11.6 12.6H21V21l-9.4-1.3z"/></symbol><symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0zM7.2 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0zM14.6 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0z"/><path d="m6.6 9.6-1.9-3M17.4 9.6l1.9-3"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="../features.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
@@ -528,84 +682,74 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
   <symbol id="g-check" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-4.8 8.5-8 10-3.2-1.5-8-5-8-10v-6zM8.5 12l2.4 2.4 4.6-5"/></symbol>
   <symbol id="g-qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v2h4m-6 4h2m4 0h.1M21 13v.1"/></symbol>
   <symbol id="g-file" viewBox="0 0 24 24"><path d="M5 2.5h9l5 5v14H5zM14 3v5h5M9 13h6M9 17h3"/></symbol>
-  <symbol id="g-route" viewBox="0 0 24 24"><path d="M5 4v16M5 12Q8 6 18 6M5 12q3 6 13 6M15 3l3 3-3 3M15 15l3 3-3 3"/></symbol>
 </defs></svg>
-<main id="content" class="manual">
-  <section class="hero intro" aria-labelledby="overview" id="main">
-    <div class="prologue">
-      <p class="platform"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg> Android 8.0+ <span>ARM64</span></p>
-      <h1 id="overview" tabindex="-1"><span class="zh">第一次连接</span><span class="en" lang="en">Your first connection</span></h1>
-      <p class="lead"><span class="zh">从一份订阅开始，选好出口，确认连接。</span><span class="en" lang="en">Import a subscription, choose an exit and check your connection.</span></p>
-      <div class="starts">
-        <a class="pill primary" href="../index.html#get-android"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-dl"/></svg><span class="zh">下载 Android 版</span><span class="en" lang="en">Get Android</span></a>
-        <a class="pill ghost" href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a>
-      </div>
-    </div>
-    <div class="walk" hidden>
-      <button type="button" aria-controls="example" aria-pressed="true" data-step="import"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg><span class="zh">导入订阅</span><span class="en" lang="en">Import</span></button>
-      <button type="button" aria-controls="example" aria-pressed="false" data-step="connect"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span class="zh">选择出口</span><span class="en" lang="en">Choose exit</span></button>
-      <button type="button" aria-controls="example" aria-pressed="false" data-step="checks"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><span class="zh">连接检测</span><span class="en" lang="en">Check VPN</span></button>
-    </div>
-    <figure class="preview" id="example">
-      <svg class="silk" viewBox="0 0 780 500" aria-hidden="true">
-        <defs>
-          <linearGradient id="thread"><stop stop-color="var(--accent)" stop-opacity="0"/><stop offset=".22" stop-color="var(--accent)"/><stop offset=".6" stop-color="var(--good)"/><stop offset=".86" stop-color="var(--good)"/><stop offset="1" stop-color="var(--good)" stop-opacity="0"/></linearGradient>
-          <linearGradient id="sun"><stop stop-color="var(--coral)" stop-opacity="0"/><stop offset=".22" stop-color="var(--coral)"/><stop offset=".76" stop-color="#c49a72"/><stop offset="1" stop-color="var(--coral)" stop-opacity="0"/></linearGradient>
-        </defs>
-        <g stroke-width=".8" stroke="var(--edge)"><circle cx="411" cy="250" r="212"/><circle cx="411" cy="250" r="248" stroke-dasharray="1 6"/></g>
-        <g class="threads" stroke="url(#thread)" stroke-width="1.25">
-          <path d="M0 285 C164 50 223 420 423 256 S670 44 780 233"/>
-        </g>
-        <g class="traces" stroke="url(#sun)" stroke-width=".95"></g>
-      </svg>
-      <div class="phone" aria-hidden="true">
-        <strong><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg> Weave <span>•••</span></strong>
-        <div class="scene">
-          <b><span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span></b>
-          <div class="constellation">
-            <svg viewBox="0 0 220 110">
-              <g stroke-width="1">
-                <ellipse cx="110" cy="55" rx="88" ry="27" transform="rotate(-23 110 55)"/>
-                <ellipse cx="110" cy="55" rx="88" ry="27" transform="rotate(23 110 55)"/>
-                <ellipse cx="110" cy="55" rx="97" ry="19"/>
-              </g>
-              <circle cx="110" cy="55" r="24" fill="var(--paper)" stroke="var(--edge)"/>
-              <use href="#g-link" x="96" y="41" width="28" height="28"/>
-              <circle cx="42" cy="41" r="4" fill="var(--coral)" stroke="var(--paper)"/>
-              <circle cx="180" cy="19" r="5" fill="var(--good)" stroke="var(--paper)"/>
-            </svg>
-          </div>
-          <span class="url"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg> https://…</span>
-          <div class="mockopts"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-qr"/></svg><span class="zh">扫描二维码</span><span class="en" lang="en">Scan QR</span> <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><span class="zh">选择文件</span><span class="en" lang="en">File</span></div>
-          <em><span class="zh">导入</span><span class="en" lang="en">Import</span></em>
+<div class="manual" id="main">
+  <section class="hero fx-hero" aria-labelledby="overview">
+    <div class="fx-top">
+      <div>
+        <div class="fx-title"><h1 id="overview" tabindex="-1">Weave</h1><span class="fx-chip">Next</span></div>
+        <p class="fx-tag"><span class="zh">第一次连接，从一份订阅开始。</span><span class="en" lang="en">Your first connection starts with a subscription.</span></p>
+        <div class="fx-cta">
+          <a class="pill primary get-btn" href="../index.html#get-android"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-dl"/></svg><span class="zh">下载 Android 版</span><span class="en" lang="en">Get Android</span></a>
+          <a class="pill ghost" href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a>
         </div>
-        <div class="scene" hidden>
-          <b><span class="zh">选择出口</span><span class="en" lang="en">Choose exit</span></b>
-          <div class="option auto"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span class="zh">自动选择</span><span class="en" lang="en">Automatic</span> <i>✓</i></div>
-          <div class="option">Osaka <small>34 ms</small></div>
-          <div class="option">Tokyo <small>52 ms</small></div>
-          <div class="option">Berlin <small>68 ms</small></div>
-          <div class="latency"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        </div>
-        <div class="scene" hidden>
-          <b><span class="zh">已连接</span><span class="en" lang="en">Connected</span></b>
-          <div class="inkline">
-            <svg viewBox="0 0 210 98"><path pathLength="1" d="M1 65 Q33 55 85 62 C169 68 134 16 105 16 S41 68 125 62 Q174 56 209 64"/></svg>
-          </div>
-          <div class="rates"><span>↓ 2.4 MB/s</span><span>↑ 86 KB/s</span></div>
-          <div class="option auto"><span class="zh">网络与隐私检测</span><span class="en" lang="en">Network checks</span> <i>›</i></div>
+        <div class="walk" hidden>
+          <button type="button" aria-controls="example" aria-pressed="true" data-step="import"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg><span class="zh">导入订阅</span><span class="en" lang="en">Import</span></button>
+          <button type="button" aria-controls="example" aria-pressed="false" data-step="connect"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span class="zh">选择出口</span><span class="en" lang="en">Choose exit</span></button>
+          <button type="button" aria-controls="example" aria-pressed="false" data-step="checks"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><span class="zh">连接检测</span><span class="en" lang="en">Check VPN</span></button>
         </div>
       </div>
-      <figcaption aria-live="polite">
-        <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg><span><span class="zh">订阅 → 添加订阅</span><span class="en" lang="en">Subscriptions → Add</span></span></div>
-        <div hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span><span class="zh">连接 → 选择出口</span><span class="en" lang="en">Connect → Choose exit</span></span></div>
-        <div hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><span><span class="zh">连接 → 网络与隐私检测</span><span class="en" lang="en">Connect → Network checks</span></span></div>
-        <a href="#import"><span class="zh">查看步骤</span><span class="en" lang="en">See steps</span> ↓</a>
-      </figcaption>
-    </figure>
+      <figure class="preview" id="example">
+        <div class="phone" aria-hidden="true">
+          <strong><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg> Weave <span>•••</span></strong>
+          <div class="scene">
+            <b><span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span></b>
+            <div class="constellation">
+              <svg viewBox="0 0 220 110">
+                <g stroke-width="1">
+                  <ellipse pathLength="1" cx="110" cy="55" rx="88" ry="27" transform="rotate(-23 110 55)"/>
+                  <ellipse pathLength="1" cx="110" cy="55" rx="88" ry="27" transform="rotate(23 110 55)"/>
+                  <ellipse pathLength="1" cx="110" cy="55" rx="97" ry="19"/>
+                </g>
+                <circle cx="110" cy="55" r="24" fill="var(--paper)" stroke="var(--edge)"/>
+                <use href="#g-link" x="96" y="41" width="28" height="28"/>
+                <circle cx="42" cy="41.5" r="4" fill="var(--coral)" stroke="var(--paper)"/>
+                <circle cx="180" cy="13" r="5" fill="var(--good)" stroke="var(--paper)"/>
+              </svg>
+            </div>
+            <span class="url"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg> https://…</span>
+            <div class="mockopts"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-qr"/></svg><span class="zh">扫描二维码</span><span class="en" lang="en">Scan QR</span> <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><span class="zh">选择文件</span><span class="en" lang="en">File</span></div>
+            <em><span class="zh">导入</span><span class="en" lang="en">Import</span></em>
+          </div>
+          <div class="scene" hidden>
+            <b><span class="zh">选择出口</span><span class="en" lang="en">Choose exit</span></b>
+            <div class="option auto"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span class="zh">自动选择</span><span class="en" lang="en">Automatic</span> <i>✓</i></div>
+            <div class="option">Osaka <small>34 ms</small></div>
+            <div class="option">Tokyo <small>52 ms</small></div>
+            <div class="option">Berlin <small>68 ms</small></div>
+            <div class="latency"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="scene" hidden>
+            <b><span class="zh">已连接</span><span class="en" lang="en">Connected</span></b>
+            <div class="inkline">
+              <svg viewBox="0 0 210 98"><path pathLength="1" d="M1 65 Q33 55 85 62 C169 68 134 16 105 16 S41 68 125 62 Q174 56 209 64"/></svg>
+            </div>
+            <div class="rates"><span>↓ 2.4 MB/s</span><span>↑ 86 KB/s</span></div>
+            <div class="option auto"><span class="zh">网络与隐私检测</span><span class="en" lang="en">Network checks</span> <i>›</i></div>
+          </div>
+        </div>
+        <figcaption aria-live="polite">
+          <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg><span><span class="zh">订阅 → 添加订阅</span><span class="en" lang="en">Subscriptions → Add</span></span></div>
+          <div hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-pick"/></svg><span><span class="zh">连接 → 选择出口</span><span class="en" lang="en">Connect → Choose exit</span></span></div>
+          <div hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><span><span class="zh">连接 → 网络与隐私检测</span><span class="en" lang="en">Connect → Network checks</span></span></div>
+          <a href="#import"><span class="zh">查看步骤</span><span class="en" lang="en">See steps</span> ↓</a>
+        </figcaption>
+      </figure>
+    </div>
+    <div class="fx-loom" aria-hidden="true"><svg id="fx-loom"></svg></div>
   </section>
-  <div class="chapters">
-    <nav class="contents" aria-label="Guide">
+  <nav class="fx-nav" aria-label="指南目录" data-aria-zh="指南目录" data-aria-en="Guide sections">
+    <div class="fx-tabs contents">
       <a href="#install"><span class="zh">安装与升级</span><span class="en" lang="en">Installation</span></a>
       <a href="#import"><span class="zh">导入订阅</span><span class="en" lang="en">Import</span></a>
       <a href="#connect"><span class="zh">选择出口与连接</span><span class="en" lang="en">Connect</span></a>
@@ -613,126 +757,145 @@ a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;trans
       <a href="#checks"><span class="zh">检测网络</span><span class="en" lang="en">Network checks</span></a>
       <a href="#trouble"><span class="zh">排查与连接守护</span><span class="en" lang="en">Troubleshooting</span></a>
       <a href="#backup"><span class="zh">备份与迁移</span><span class="en" lang="en">Backups</span></a>
-    </nav>
-    <div class="reading">
-      <section id="install">
-        <h2><span class="zh">安装与升级</span><span class="en" lang="en">Install or update</span></h2>
-        <div class="delivery diagram">
-          <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><strong>APK</strong><small>arm64-v8a</small></div>
-          <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><strong><span class="zh">校验</span><span class="en" lang="en">Verify</span></strong><small>SHA-256</small></div>
-          <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg><strong><span class="zh">安装</span><span class="en" lang="en">Install</span></strong><small>Weave Next</small></div>
-        </div>
-        <ol>
-          <li><span class="zh">先确认手机运行 Android 8.0 或更高版本，并支持 64 位 ARM 应用。在</span><span class="en" lang="en">Check that your phone runs Android 8.0 or later and supports 64-bit ARM apps. On the </span><a href="../index.html#get-android"><span class="zh">下载页</span><span class="en" lang="en">download page</span></a><span class="zh">找到 Android，点「下载 APK」，文件名应以 </span><span class="en" lang="en">, choose Android and select Download APK. The file should end in </span><code>arm64-v8a.apk</code><span class="zh">。</span><span class="en" lang="en">.</span></li>
-          <li><span class="zh">在</span><span class="en" lang="en">On </span><a href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">GitHub 发布页</span><span class="en" lang="en">GitHub Releases</span></a><span class="zh">找到相同版本，核对文件的 SHA-256。打开 APK，按系统提示安装。如需「允许来自此来源的应用」，只给打开文件的应用授权，装好后可关掉。</span><span class="en" lang="en">, find the same version and compare the SHA-256 digest. Open the APK. If Android asks, allow installs only for the app opening the file. You can turn that permission off afterwards.</span></li>
-          <li><span class="zh">打开 Weave Next。已有新版应用的用户，可在「设置 → 关于 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。</span><span class="en" lang="en">Open Weave Next. To update an existing installation, go to Settings → About → App updates, check for updates, choose Download and install, then confirm in Android.</span></li>
-        </ol>
-        <details><summary><span class="zh">装不上，或提示签名不同？</span><span class="en" lang="en">Installation failed or signature mismatch?</span></summary>
-          <p><span class="zh">保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。</span><span class="en" lang="en">Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.</span></p>
-        </details>
-      </section>
-      <section id="import">
-        <h2><span class="zh">导入自己的订阅</span><span class="en" lang="en">Import a subscription</span></h2>
-        <div class="trail"><span class="zh">订阅</span><span class="en" lang="en">Subscriptions</span> <i>›</i> <span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span> <i>›</i> <span class="zh">导入</span><span class="en" lang="en">Import</span></div>
-        <p><span class="zh">请准备自己的订阅，Weave 不提供节点。点底部「订阅」再添加，任选一种方式，名称可以留空。</span><span class="en" lang="en">Weave does not provide nodes. Open Subscriptions in the bottom bar and add a source. Pick one method. A name is optional.</span></p>
-        <dl class="methods">
-          <dt><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg><span class="zh">链接或文本</span><span class="en" lang="en">Link or text</span></dt><dd><span class="zh">粘贴服务方给你的完整 HTTPS 订阅地址或兼容的节点文本。不要复制账号登录页或付款页。</span><span class="en" lang="en">Paste the full HTTPS subscription URL from your provider or compatible node text. A sign-in or payment page will not work.</span></dd>
-          <dt><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-qr"/></svg><span class="zh">二维码</span><span class="en" lang="en">QR code</span></dt><dd><span class="zh">另一台设备上有二维码时选「扫描二维码」。图片已存到本机时选「识别图片」。</span><span class="en" lang="en">Scan a QR code on another screen, or choose the image recognition option for a saved picture.</span></dd>
-          <dt><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><span class="zh">配置文件</span><span class="en" lang="en">File</span></dt><dd><span class="zh">点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。</span><span class="en" lang="en">Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.</span></dd>
-        </dl>
-        <p class="check"><span class="zh">导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。</span><span class="en" lang="en">Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.</span></p>
-      </section>
-      <section id="connect">
-        <h2><span class="zh">选择出口，建立连接</span><span class="en" lang="en">Choose an exit and connect</span></h2>
-        <div class="network diagram">
-          <span><span class="zh">手机</span><span class="en" lang="en">Phone</span></span>
-          <svg viewBox="0 0 240 80" aria-hidden="true"><path d="M1 40Q60 40 96 40C174 40 141 6 120 6S66 40 144 40H239"/><path d="M1 40Q75 73 120 51T239 40"/></svg>
-          <span><span class="zh">出口</span><span class="en" lang="en">Exit</span></span>
-          <svg viewBox="0 0 240 80" aria-hidden="true"><path d="M1 40Q110 6 239 40"/><path d="M1 40Q110 73 239 40"/></svg>
-          <span><span class="zh">网站</span><span class="en" lang="en">Website</span></span>
-        </div>
-        <ol>
-          <li><span class="zh">回到「连接」，点「选择出口」，打开刚导入的订阅。日常使用可选「自动选择」。要对照测试，先固定一个节点。</span><span class="en" lang="en">Return to Connect, tap Choose exit and open your subscription. Choose Automatic for everyday use or pin a node for a repeatable test.</span></li>
-          <li><span class="zh">选择「规则」，点连接按钮。首次使用需同意 Android 的 VPN 请求。如果已有其他 VPN 在运行，先确认可以中断它。</span><span class="en" lang="en">Select Rule and tap Connect. Approve the Android VPN prompt the first time. If another VPN is running, make sure it is safe to interrupt it.</span></li>
-          <li><span class="zh">看到「已连接」后，打开你实际要用的应用确认可访问。点流量圆环可分别查看本次上传和下载。结束时点断开。</span><span class="en" lang="en">Once Connected appears, test the app you actually need. Tap the ring to inspect the session’s upload and download totals. Tap Disconnect when finished.</span></li>
-        </ol>
-        <p><span class="zh">还没有订阅？</span><span class="en" lang="en">No subscription yet? </span><a href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a><span class="zh">使用示例数据，不会建立 VPN 或检测网络。</span><span class="en" lang="en"> with sample data, without establishing a VPN or testing your network.</span></p>
-      </section>
-      <section id="modes">
-        <h2><span class="zh">三种模式，怎么选？</span><span class="en" lang="en">Which mode should I use?</span></h2>
-        <div class="map diagram" data-mode="rule">
-          <div class="switches" hidden>
-            <button type="button" aria-pressed="true" data-route="rule"><span class="zh">规则</span><span class="en" lang="en">Rule</span></button>
-            <button type="button" aria-pressed="false" data-route="global"><span class="zh">全局</span><span class="en" lang="en">Global</span></button>
-            <button type="button" aria-pressed="false" data-route="direct"><span class="zh">直连</span><span class="en" lang="en">Direct</span></button>
-          </div>
-          <div class="lanes">
-            <div><span><span class="zh">浏览器</span><span class="en" lang="en">Browser</span></span><span><span class="zh">阅读器</span><span class="en" lang="en">Reader</span></span></div>
-            <svg viewBox="0 0 320 120" preserveAspectRatio="none" aria-hidden="true">
-              <path pathLength="1" class="proxy" d="M0 30C115 1 164 30 320 30"/>
-              <path pathLength="1" class="direct" d="M0 90C115 119 164 90 320 90"/>
-              <path pathLength="1" class="proxy both" d="M0 90C160 90 160 30 320 30"/>
-              <path pathLength="1" class="direct both" d="M0 30C160 30 160 90 320 90"/>
-            </svg>
-            <div><span><span class="zh">代理出口</span><span class="en" lang="en">Proxy</span></span><span><span class="zh">原网络</span><span class="en" lang="en">Direct</span></span></div>
-          </div>
-          <p aria-live="polite">
-            <span><span class="zh">示例中，规则模式让浏览器走代理，阅读器直连。</span><span class="en" lang="en">In this example, Rule sends the browser through the proxy and the reader directly.</span></span>
-            <span hidden><span class="zh">全局模式下，两款应用都使用所选代理出口。</span><span class="en" lang="en">In Global, both apps use the selected proxy.</span></span>
-            <span hidden><span class="zh">直连模式下，两款应用都使用原网络。</span><span class="en" lang="en">In Direct, both apps use the original network.</span></span>
-          </p>
-        </div>
-        <p><span class="zh">例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。</span><span class="en" lang="en">For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.</span></p>
-        <p><span class="zh">全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。</span><span class="en" lang="en">Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.</span></p>
-      </section>
-      <section id="checks">
-        <h2><span class="zh">确认流量走到了哪里</span><span class="en" lang="en">Check the actual route</span></h2>
-        <div class="trail"><span class="zh">连接</span><span class="en" lang="en">Connect</span> <i>›</i> <span class="zh">网络与隐私检测</span><span class="en" lang="en">Network & privacy checks</span> <i>›</i> <span class="zh">完整检测</span><span class="en" lang="en">Full check</span></div>
-        <figure class="probe diagram">
-          <figcaption><span class="zh">示例延迟</span><span class="en" lang="en">Example latency</span><b>38 <small>ms</small></b></figcaption>
-          <svg viewBox="0 0 340 90" aria-hidden="true">
-            <defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="var(--good)" stop-opacity=".22"/><stop offset="1" stop-color="var(--good)" stop-opacity="0"/></linearGradient></defs>
-            <path d="M0 15H340M0 45H340M0 75H340" stroke="var(--edge)" stroke-dasharray="2 6"/>
-            <path fill="url(#wash)" stroke="none" d="M0 62 Q26 23 54 52 T103 40 T152 54 T211 28 T265 52 T332 43 V90 H0Z"/>
-            <path d="M0 62 Q26 23 54 52 T103 40 T152 54 T211 28 T265 52 T332 43"/>
-            <circle cx="332" cy="43" r="5" fill="var(--good)"/>
-          </svg>
-        </figure>
-        <p><span class="zh">先核对网络名称和检测时间，再看出口、延迟和目标可达性。固定节点，检测一次。只换一个节点，再测一次。切换 Wi-Fi 后也要重测。</span><span class="en" lang="en">Check the network and time, then read the exit, latency and reachability results. Run once with a pinned node. Change only the node and repeat. Retest after changing Wi-Fi.</span></p>
-        <p><span class="zh">超时只代表这次探测未成功，重定向也不能证明最终页面可用。「未知」表示证据不足。WebRTC 和浏览器标识结果只描述内置浏览器，其他应用需分别测试。</span><span class="en" lang="en">A timeout means this probe failed. A redirect cannot confirm the final page loads. Unknown means there is insufficient evidence. WebRTC and browser identity results apply to the embedded browser. Test other apps separately.</span></p>
-      </section>
-      <section id="trouble">
-        <h2><span class="zh">连不上，还是容易断？</span><span class="en" lang="en">Troubleshooting</span></h2>
-        <details open><summary><span class="zh">已连接，但网页打不开</span><span class="en" lang="en">Connected but pages will not load</span></summary>
-          <p><span class="zh">先检查原网络是否可用。确认模式和分流动作，再用同一目标比较两个固定节点。只在允许直连时使用直连对照，直连会暴露原网络出口。</span><span class="en" lang="en">Check the underlying network, mode and routing action. Compare two pinned nodes against one destination. Only try Direct if exposing the underlying network address is acceptable.</span></p>
-        </details>
-        <details><summary><span class="zh">熄屏或切网后断开</span><span class="en" lang="en">Disconnects after locking or switching networks</span></summary>
-          <p><span class="zh">在设置里搜索「连接守护」，查看系统后台限制和最近退出原因。按手机提示核对后台运行、电池和自启动权限。系统无法确认时，手动检查厂商设置。</span><span class="en" lang="en">Search Settings for Connection guard. Review background restrictions and the last exit reason. Check battery, background and auto-start settings on the device. Some vendor controls need manual verification.</span></p>
-          <p><span class="zh">若系统支持，在 Android 的 VPN 设置里为 Weave Next 打开「始终开启 VPN」。启用「无 VPN 时阻止连接」会在隧道不可用时阻断网络。没有始终开启时，应用内恢复只会在系统允许时尝试，手动断开后不会自动重连。</span><span class="en" lang="en">If supported, enable Always-on VPN for Weave Next in Android VPN settings. Block connections without VPN can cut network access when the tunnel is down. Without Always-on, recovery depends on Android allowing it. It respects manual disconnects.</span></p>
-        </details>
-        <details><summary><span class="zh">导入后找不到可用节点</span><span class="en" lang="en">No usable nodes after import</span></summary>
-          <p><span class="zh">清空搜索，确认订阅已启用。核对供应方的有效期和用量，再确认节点协议与格式受支持。更新订阅后，重新选择已失效的固定节点。</span><span class="en" lang="en">Clear the search and check the subscription is enabled. Check expiry and quota with your provider and verify protocol compatibility. After refreshing, replace any missing pinned exit.</span></p>
-        </details>
-        <p><a href="https://github.com/sundaysebasidian-byte/weave-client/issues"><span class="zh">反馈问题</span><span class="en" lang="en">Report an issue</span></a><span class="zh">时写明版本、网络变化、模式和复现步骤。请隐去 IP、订阅、二维码、备份和节点凭据。</span><span class="en" lang="en"> with the app and OS versions, network changes, mode and reproduction steps. Remove IPs, subscription links, QR codes, backups and credentials.</span></p>
-      </section>
-      <section id="backup">
-        <h2><span class="zh">备份与换机</span><span class="en" lang="en">Move to another device</span></h2>
-        <div class="trail"><span class="zh">设置</span><span class="en" lang="en">Settings</span> <i>›</i> <span class="zh">数据管理</span><span class="en" lang="en">Data management</span> <i>›</i> <span class="zh">备份与恢复</span><span class="en" lang="en">Backup and restore</span></div>
-        <div class="delivery diagram">
-          <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg><strong><span class="zh">原手机</span><span class="en" lang="en">Old phone</span></strong><small><span class="zh">导出</span><span class="en" lang="en">Export</span></small></div>
-          <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><strong><span class="zh">加密备份</span><span class="en" lang="en">Backup</span></strong><small><span class="zh">核对预览</span><span class="en" lang="en">Preview</span></small></div>
-          <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><strong><span class="zh">新手机</span><span class="en" lang="en">New phone</span></strong><small><span class="zh">恢复</span><span class="en" lang="en">Restore</span></small></div>
-        </div>
-        <ol>
-          <li><span class="zh">在原手机输入至少 8 个字符的密码，重复一次，点「导出备份」。把文件与密码分开保管，忘记密码无法找回。</span><span class="en" lang="en">On the old phone enter a password of at least eight characters twice and export a backup. Keep it separate from the file. A lost password cannot be recovered.</span></li>
-          <li><span class="zh">先备份新手机的现有数据，再选择原文件，输入密码，点「读取备份」。核对日期、订阅和规则数，确认无误才点「恢复」。</span><span class="en" lang="en">Back up existing data on the new phone. Choose the original file, enter its password and read the preview. Verify the date, subscriptions and rule counts before confirming Restore.</span></li>
-          <li><span class="zh">订阅、规则集和策略包按标识合并。应用分流、策略组、本地规则和设置会被替换。已固定的规则集不迁移。核对出口、共享和系统代理，验证连接后再移除旧应用。</span><span class="en" lang="en">Subscriptions, rule sets and policy packs merge by ID. App routes, groups, local rules and settings are replaced. Pinned rule sets do not migrate. Verify the exit, sharing, system proxy and connectivity before removing the old app.</span></li>
-        </ol>
-        <a href="../quality-log.html"><span class="zh">查看更新记录</span><span class="en" lang="en">Read the changelog</span> →</a>
-      </section>
+      <span class="fx-ink" aria-hidden="true"></span>
     </div>
+  </nav>
+  <div class="fx">
+    <span class="fx-fill" aria-hidden="true"></span>
+    <main id="content" class="reading">
+      <section class="fx-sec" id="install" aria-labelledby="h-install">
+        <header class="fx-side" data-r><span class="fx-no">01</span><h2 id="h-install"><span class="zh">安装与升级</span><span class="en" lang="en">Install or update</span></h2></header>
+        <div class="fx-body">
+          <div class="delivery diagram fx-vis" data-r>
+            <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><strong>APK</strong><small>arm64-v8a</small></div>
+            <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><strong><span class="zh">校验</span><span class="en" lang="en">Verify</span></strong><small>SHA-256</small></div>
+            <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg><strong><span class="zh">安装</span><span class="en" lang="en">Install</span></strong><small>Weave Next</small></div>
+          </div>
+          <ol>
+            <li data-r><span class="zh">先确认手机运行 Android 8.0 或更高版本，并支持 64 位 ARM 应用。在</span><span class="en" lang="en">Check that your phone runs Android 8.0 or later and supports 64-bit ARM apps. On the </span><a href="../index.html#get-android"><span class="zh">下载页</span><span class="en" lang="en">download page</span></a><span class="zh">找到 Android，点「下载 APK」，文件名应以 </span><span class="en" lang="en">, choose Android and select Download APK. The file should end in </span><code>arm64-v8a.apk</code><span class="zh">。</span><span class="en" lang="en">.</span></li>
+            <li data-r><span class="zh">在</span><span class="en" lang="en">On </span><a href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">GitHub 发布页</span><span class="en" lang="en">GitHub Releases</span></a><span class="zh">找到相同版本，核对文件的 SHA-256。打开 APK，按系统提示安装。如需「允许来自此来源的应用」，只给打开文件的应用授权，装好后可关掉。</span><span class="en" lang="en">, find the same version and compare the SHA-256 digest. Open the APK. If Android asks, allow installs only for the app opening the file. You can turn that permission off afterwards.</span></li>
+            <li data-r><span class="zh">打开 Weave Next。已有新版应用的用户，可在「设置 → 关于 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。</span><span class="en" lang="en">Open Weave Next. To update an existing installation, go to Settings → About → App updates, check for updates, choose Download and install, then confirm in Android.</span></li>
+          </ol>
+          <details data-r><summary><span class="zh">装不上，或提示签名不同？</span><span class="en" lang="en">Installation failed or signature mismatch?</span></summary>
+            <p><span class="zh">保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。</span><span class="en" lang="en">Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.</span></p>
+          </details>
+        </div>
+      </section>
+      <section class="fx-sec" id="import" aria-labelledby="h-import">
+        <header class="fx-side" data-r><span class="fx-no">02</span><h2 id="h-import"><span class="zh">导入自己的订阅</span><span class="en" lang="en">Import a subscription</span></h2></header>
+        <div class="fx-body">
+          <div class="trail" data-r><span class="zh">订阅</span><span class="en" lang="en">Subscriptions</span> <i>›</i> <span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span> <i>›</i> <span class="zh">导入</span><span class="en" lang="en">Import</span></div>
+          <p data-r><span class="zh">请准备自己的订阅，Weave 不提供节点。点底部「订阅」再添加，任选一种方式，名称可以留空。</span><span class="en" lang="en">Weave does not provide nodes. Open Subscriptions in the bottom bar and add a source. Pick one method. A name is optional.</span></p>
+          <div class="fx-grid">
+            <article class="fx-card" data-r><span class="os"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-link"/></svg></span><h3><span class="zh">链接或文本</span><span class="en" lang="en">Link or text</span></h3><p><span class="zh">粘贴服务方给你的完整 HTTPS 订阅地址或兼容的节点文本。不要复制账号登录页或付款页。</span><span class="en" lang="en">Paste the full HTTPS subscription URL from your provider or compatible node text. A sign-in or payment page will not work.</span></p></article>
+            <article class="fx-card" data-r><span class="os"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-qr"/></svg></span><h3><span class="zh">二维码</span><span class="en" lang="en">QR code</span></h3><p><span class="zh">另一台设备上有二维码时选「扫描二维码」。图片已存到本机时选「识别图片」。</span><span class="en" lang="en">Scan a QR code on another screen, or choose the image recognition option for a saved picture.</span></p></article>
+            <article class="fx-card" data-r><span class="os"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg></span><h3><span class="zh">配置文件</span><span class="en" lang="en">File</span></h3><p><span class="zh">点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。</span><span class="en" lang="en">Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.</span></p></article>
+          </div>
+          <p data-r class="check"><span class="zh">导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。</span><span class="en" lang="en">Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.</span></p>
+        </div>
+      </section>
+      <section class="fx-sec" id="connect" aria-labelledby="h-connect">
+        <header class="fx-side" data-r><span class="fx-no">03</span><h2 id="h-connect"><span class="zh">选择出口，建立连接</span><span class="en" lang="en">Choose an exit and connect</span></h2></header>
+        <div class="fx-body">
+          <div class="network diagram fx-vis" data-r>
+            <span><span class="zh">手机</span><span class="en" lang="en">Phone</span></span>
+            <svg viewBox="0 0 240 80" aria-hidden="true"><path pathLength="1" d="M1 40Q60 40 96 40C174 40 141 6 120 6S66 40 144 40H239"/><path d="M1 40Q75 73 120 51T239 40"/></svg>
+            <span><span class="zh">出口</span><span class="en" lang="en">Exit</span></span>
+            <svg viewBox="0 0 240 80" aria-hidden="true"><path pathLength="1" d="M1 40Q110 6 239 40"/><path d="M1 40Q110 73 239 40"/></svg>
+            <span><span class="zh">网站</span><span class="en" lang="en">Website</span></span>
+          </div>
+          <ol>
+            <li data-r><span class="zh">回到「连接」，点「选择出口」，打开刚导入的订阅。日常使用可选「自动选择」。要对照测试，先固定一个节点。</span><span class="en" lang="en">Return to Connect, tap Choose exit and open your subscription. Choose Automatic for everyday use or pin a node for a repeatable test.</span></li>
+            <li data-r><span class="zh">选择「规则」，点连接按钮。首次使用需同意 Android 的 VPN 请求。如果已有其他 VPN 在运行，先确认可以中断它。</span><span class="en" lang="en">Select Rule and tap Connect. Approve the Android VPN prompt the first time. If another VPN is running, make sure it is safe to interrupt it.</span></li>
+            <li data-r><span class="zh">看到「已连接」后，打开你实际要用的应用确认可访问。点流量圆环可分别查看本次上传和下载。结束时点断开。</span><span class="en" lang="en">Once Connected appears, test the app you actually need. Tap the ring to inspect the session’s upload and download totals. Tap Disconnect when finished.</span></li>
+          </ol>
+          <p data-r><span class="zh">还没有订阅？</span><span class="en" lang="en">No subscription yet? </span><a href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a><span class="zh">使用示例数据，不会建立 VPN 或检测网络。</span><span class="en" lang="en"> with sample data, without establishing a VPN or testing your network.</span></p>
+        </div>
+      </section>
+      <section class="fx-sec" id="modes" aria-labelledby="h-modes">
+        <header class="fx-side" data-r><span class="fx-no">04</span><h2 id="h-modes"><span class="zh">三种模式，怎么选？</span><span class="en" lang="en">Which mode should I use?</span></h2></header>
+        <div class="fx-body">
+          <div class="map diagram fx-vis" data-r data-mode="rule">
+            <div class="switches" hidden>
+              <span class="fx-ink on" aria-hidden="true"></span>
+              <button type="button" aria-pressed="true" data-route="rule"><span class="zh">规则</span><span class="en" lang="en">Rule</span></button>
+              <button type="button" aria-pressed="false" data-route="global"><span class="zh">全局</span><span class="en" lang="en">Global</span></button>
+              <button type="button" aria-pressed="false" data-route="direct"><span class="zh">直连</span><span class="en" lang="en">Direct</span></button>
+            </div>
+            <div class="lanes">
+              <div><span><span class="zh">浏览器</span><span class="en" lang="en">Browser</span></span><span><span class="zh">阅读器</span><span class="en" lang="en">Reader</span></span></div>
+              <svg viewBox="0 0 320 120" preserveAspectRatio="none" aria-hidden="true">
+                <path pathLength="1" class="proxy" d="M0 30C115 1 164 30 320 30"/>
+                <path pathLength="1" class="direct" d="M0 90C115 119 164 90 320 90"/>
+                <path pathLength="1" class="proxy both" d="M0 90C160 90 160 30 320 30"/>
+                <path pathLength="1" class="direct both" d="M0 30C160 30 160 90 320 90"/>
+              </svg>
+              <div><span><span class="zh">代理出口</span><span class="en" lang="en">Proxy</span></span><span><span class="zh">原网络</span><span class="en" lang="en">Direct</span></span></div>
+            </div>
+            <p aria-live="polite">
+              <span><span class="zh">示例中，规则模式让浏览器走代理，阅读器直连。</span><span class="en" lang="en">In this example, Rule sends the browser through the proxy and the reader directly.</span></span>
+              <span hidden><span class="zh">全局模式下，两款应用都使用所选代理出口。</span><span class="en" lang="en">In Global, both apps use the selected proxy.</span></span>
+              <span hidden><span class="zh">直连模式下，两款应用都使用原网络。</span><span class="en" lang="en">In Direct, both apps use the original network.</span></span>
+            </p>
+          </div>
+          <p data-r><span class="zh">例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。</span><span class="en" lang="en">For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.</span></p>
+          <p data-r><span class="zh">全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。</span><span class="en" lang="en">Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.</span></p>
+        </div>
+      </section>
+      <section class="fx-sec" id="checks" aria-labelledby="h-checks">
+        <header class="fx-side" data-r><span class="fx-no">05</span><h2 id="h-checks"><span class="zh">确认流量走到了哪里</span><span class="en" lang="en">Check the actual route</span></h2></header>
+        <div class="fx-body">
+          <div class="trail" data-r><span class="zh">连接</span><span class="en" lang="en">Connect</span> <i>›</i> <span class="zh">网络与隐私检测</span><span class="en" lang="en">Network & privacy checks</span> <i>›</i> <span class="zh">完整检测</span><span class="en" lang="en">Full check</span></div>
+          <figure class="probe diagram fx-vis" data-r>
+            <figcaption><span class="zh">示例延迟</span><span class="en" lang="en">Example latency</span><b>38 <small>ms</small></b></figcaption>
+            <svg viewBox="0 0 340 90" aria-hidden="true">
+              <defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="var(--good)" stop-opacity=".22"/><stop offset="1" stop-color="var(--good)" stop-opacity="0"/></linearGradient></defs>
+              <path d="M0 15H340M0 45H340M0 75H340" stroke="var(--edge)" stroke-dasharray="2 6"/>
+              <path fill="url(#wash)" stroke="none" d="M0 62 Q26 23 54 52 T103 40 T152 54 T211 28 T265 52 T332 43 V90 H0Z"/>
+              <path pathLength="1" d="M0 62 Q26 23 54 52 T103 40 T152 54 T211 28 T265 52 T332 43"/>
+              <circle cx="332" cy="43" r="5" fill="var(--good)"/>
+            </svg>
+          </figure>
+          <p data-r><span class="zh">先核对网络名称和检测时间，再看出口、延迟和目标可达性。固定节点，检测一次。只换一个节点，再测一次。切换 Wi-Fi 后也要重测。</span><span class="en" lang="en">Check the network and time, then read the exit, latency and reachability results. Run once with a pinned node. Change only the node and repeat. Retest after changing Wi-Fi.</span></p>
+          <p data-r><span class="zh">超时只代表这次探测未成功，重定向也不能证明最终页面可用。「未知」表示证据不足。WebRTC 和浏览器标识结果只描述内置浏览器，其他应用需分别测试。</span><span class="en" lang="en">A timeout means this probe failed. A redirect cannot confirm the final page loads. Unknown means there is insufficient evidence. WebRTC and browser identity results apply to the embedded browser. Test other apps separately.</span></p>
+        </div>
+      </section>
+      <section class="fx-sec" id="trouble" aria-labelledby="h-trouble">
+        <header class="fx-side" data-r><span class="fx-no">06</span><h2 id="h-trouble"><span class="zh">连不上，还是容易断？</span><span class="en" lang="en">Troubleshooting</span></h2></header>
+        <div class="fx-body">
+          <details data-r open><summary><span class="zh">已连接，但网页打不开</span><span class="en" lang="en">Connected but pages will not load</span></summary>
+            <p><span class="zh">先检查原网络是否可用。确认模式和分流动作，再用同一目标比较两个固定节点。只在允许直连时使用直连对照，直连会暴露原网络出口。</span><span class="en" lang="en">Check the underlying network, mode and routing action. Compare two pinned nodes against one destination. Only try Direct if exposing the underlying network address is acceptable.</span></p>
+          </details>
+          <details data-r><summary><span class="zh">熄屏或切网后断开</span><span class="en" lang="en">Disconnects after locking or switching networks</span></summary>
+            <p><span class="zh">在设置里搜索「连接守护」，查看系统后台限制和最近退出原因。按手机提示核对后台运行、电池和自启动权限。系统无法确认时，手动检查厂商设置。</span><span class="en" lang="en">Search Settings for Connection guard. Review background restrictions and the last exit reason. Check battery, background and auto-start settings on the device. Some vendor controls need manual verification.</span></p>
+            <p><span class="zh">若系统支持，在 Android 的 VPN 设置里为 Weave Next 打开「始终开启 VPN」。启用「无 VPN 时阻止连接」会在隧道不可用时阻断网络。没有始终开启时，应用内恢复只会在系统允许时尝试，手动断开后不会自动重连。</span><span class="en" lang="en">If supported, enable Always-on VPN for Weave Next in Android VPN settings. Block connections without VPN can cut network access when the tunnel is down. Without Always-on, recovery depends on Android allowing it. It respects manual disconnects.</span></p>
+          </details>
+          <details data-r><summary><span class="zh">导入后找不到可用节点</span><span class="en" lang="en">No usable nodes after import</span></summary>
+            <p><span class="zh">清空搜索，确认订阅已启用。核对供应方的有效期和用量，再确认节点协议与格式受支持。更新订阅后，重新选择已失效的固定节点。</span><span class="en" lang="en">Clear the search and check the subscription is enabled. Check expiry and quota with your provider and verify protocol compatibility. After refreshing, replace any missing pinned exit.</span></p>
+          </details>
+          <p data-r><a href="https://github.com/sundaysebasidian-byte/weave-client/issues"><span class="zh">反馈问题</span><span class="en" lang="en">Report an issue</span></a><span class="zh">时写明版本、网络变化、模式和复现步骤。请隐去 IP、订阅、二维码、备份和节点凭据。</span><span class="en" lang="en"> with the app and OS versions, network changes, mode and reproduction steps. Remove IPs, subscription links, QR codes, backups and credentials.</span></p>
+        </div>
+      </section>
+      <section class="fx-sec" id="backup" aria-labelledby="h-backup">
+        <header class="fx-side" data-r><span class="fx-no">07</span><h2 id="h-backup"><span class="zh">备份与换机</span><span class="en" lang="en">Move to another device</span></h2></header>
+        <div class="fx-body">
+          <div class="trail" data-r><span class="zh">设置</span><span class="en" lang="en">Settings</span> <i>›</i> <span class="zh">数据管理</span><span class="en" lang="en">Data management</span> <i>›</i> <span class="zh">备份与恢复</span><span class="en" lang="en">Backup and restore</span></div>
+          <div class="delivery diagram fx-vis" data-r>
+            <div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg><strong><span class="zh">原手机</span><span class="en" lang="en">Old phone</span></strong><small><span class="zh">导出</span><span class="en" lang="en">Export</span></small></div>
+            <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-file"/></svg><strong><span class="zh">加密备份</span><span class="en" lang="en">Backup</span></strong><small><span class="zh">核对预览</span><span class="en" lang="en">Preview</span></small></div>
+            <span></span><div><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#g-check"/></svg><strong><span class="zh">新手机</span><span class="en" lang="en">New phone</span></strong><small><span class="zh">恢复</span><span class="en" lang="en">Restore</span></small></div>
+          </div>
+          <ol>
+            <li data-r><span class="zh">在原手机输入至少 8 个字符的密码，重复一次，点「导出备份」。把文件与密码分开保管，忘记密码无法找回。</span><span class="en" lang="en">On the old phone enter a password of at least eight characters twice and export a backup. Keep it separate from the file. A lost password cannot be recovered.</span></li>
+            <li data-r><span class="zh">先备份新手机的现有数据，再选择原文件，输入密码，点「读取备份」。核对日期、订阅和规则数，确认无误才点「恢复」。</span><span class="en" lang="en">Back up existing data on the new phone. Choose the original file, enter its password and read the preview. Verify the date, subscriptions and rule counts before confirming Restore.</span></li>
+            <li data-r><span class="zh">订阅、规则集和策略包按标识合并。应用分流、策略组、本地规则和设置会被替换。已固定的规则集不迁移。核对出口、共享和系统代理，验证连接后再移除旧应用。</span><span class="en" lang="en">Subscriptions, rule sets and policy packs merge by ID. App routes, groups, local rules and settings are replaced. Pinned rule sets do not migrate. Verify the exit, sharing, system proxy and connectivity before removing the old app.</span></li>
+          </ol>
+          <a href="../quality-log.html"><span class="zh">查看更新记录</span><span class="en" lang="en">Read the changelog</span> →</a>
+        </div>
+      </section>
+    </main>
   </div>
-</main>
+</div>
 <p id="live" class="sr-only" aria-live="polite"></p>
 <script>(() => {
 'use strict';
@@ -856,74 +1019,221 @@ if (tabs.length) {
 progress(); requestAnimationFrame(() => { inked = true });
 })();
 </script><script>(() => {
-  const steps = [...document.querySelectorAll('.walk button')];
-  const scenes = document.querySelectorAll('.scene');
-  const chapters = [...document.querySelectorAll('.contents a')];
-  const captions = document.querySelectorAll('.preview figcaption > div');
-  const jump = document.querySelector('.preview a');
-  document.querySelector('.walk').hidden = false;
-  for (const step of steps) {
-    step.addEventListener('click', () => {
-      jump.hash = step.dataset.step;
-      steps.forEach((button, i) => {
-        button.setAttribute('aria-pressed', String(button === step));
-        captions[i].hidden = button !== step;
-        scenes[i].hidden = button !== step;
-      });
-    });
-  }
-  // Static paths stay crisp on resize. Only the short highlight moves.
-  function weave(selector, count, geometry) {
-    const group = document.querySelector(selector);
-    for (let i = 0; i < count; i++) {
-      const t = i / (count - 1);
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.setAttribute('d', geometry(t));
-      line.setAttribute('opacity', 0.26 + 0.52 * t);
-      group.append(line);
-      if (i === count - 2) {
-        const spark = line.cloneNode();
-        spark.classList.add('spark');
-        spark.setAttribute('stroke', 'var(--paper)');
-        spark.setAttribute('stroke-width', '2.2');
-        spark.setAttribute('pathLength', '1');
-        group.append(spark);
-      }
-    }
-  }
-  weave('.threads', 22, t =>
-    `M0 ${295 - 135*t} C165 ${-60 + 400*t} 226 ${455 - 84*t} 410 255 S635 ${-120 + 410*t} 780 ${233 - 94*t}`);
-  weave('.traces', 14, t =>
-    `M0 ${192 + 176*t} C136 ${438 - 265*t} 230 ${50 + 40*t} 380 213 S626 ${522 - 245*t} 780 ${220 + 115*t}`);
+'use strict';
+/* 功能页与指南共用首屏织线、分类导航、滚动进场和插图高光。主题、语言、进度条由 pages.js 负责。 */
+const q = (s, r = document) => r.querySelector(s), all = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement, NS = 'http://www.w3.org/2000/svg';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const still = reduced.matches;
+const hover = matchMedia('(hover:hover)').matches;
+/* 双语的 aria-label（不加 title，避免悬停提示） */
+function labels() {
+  const en = root.lang === 'en';
+  for (const el of all('[data-aria-en]')) el.setAttribute('aria-label', en ? el.dataset.ariaEn : el.dataset.ariaZh);
+}
 
+/* ---------- 首屏：三根纬线穿过经线，随指针张开 ---------- */
+const loom = q('#fx-loom'), hero = q('.fx-hero');
+const THREADS = [
+  { c: 'wa', k: 'ka', a: .26, lam: 560, v: 34, ph: 0 },
+  { c: 'wb', k: 'kb', a: .22, lam: 640, v: -26, ph: 2.1 },
+  { c: 'wc', k: 'kc', a: .17, lam: 480, v: 42, ph: 4.2 },
+];
+let W = 0, H = 0, warps = [], wefts = [], glows = [], knots = [], px = 0, spx = 0, aim = 0, amp = 0, loomVisible = true, raf = 0;
+const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e };
+
+function buildLoom() {
+  const w = loom.clientWidth, h = loom.clientHeight;
+  if (!w || (w === W && h === H)) return;
+  W = w; H = h; loom.setAttribute('viewBox', `0 0 ${W} ${H}`); loom.textContent = '';
+  const g = mk('g', {}, loom), step = W < 700 ? 22 : 28;
+  warps = [];
+  for (let x = step / 2, i = 0; x < W; x += step, i++) {
+    const l = mk('line', { class: 'warp', x1: x.toFixed(1), x2: x.toFixed(1), y1: (H * .1).toFixed(1), y2: (H * .9).toFixed(1) }, g);
+    l.style.setProperty('--i', i); warps.push({ x, el: l });
+  }
+  glows = THREADS.map((t, i) => { const p = mk('path', { class: 'glow ' + t.c, pathLength: 1 }, loom); p.style.setProperty('--i', i); return p });
+  wefts = THREADS.map((t, i) => { const p = mk('path', { class: 'weft ' + t.c, pathLength: 1 }, loom); p.style.setProperty('--i', i); return p });
+  knots = [0, 1, 2, 3, 4].map(i => {
+    const th = i % 3, el = mk('circle', { class: 'knot ' + THREADS[th].k, r: th === 2 ? 4.6 : 4 }, loom);
+    el.style.setProperty('--i', i); return { el, th, off: i / 5 + .07, v: .028 + .01 * (i % 2) };
+  });
+  draw(performance.now() / 1000);
+}
+function yAt(t, x, s) {
+  const near = Math.exp(-(((x - spx) / (W * .14)) ** 2)) * amp;
+  const A = H * t.a * (.82 + .18 * Math.sin(s * .4 + t.ph) + .55 * near);
+  return H / 2 + A * Math.sin(2 * Math.PI * (x - s * t.v) / t.lam + t.ph);
+}
+function draw(s) {
+  THREADS.forEach((t, i) => {
+    let d = '';
+    for (let x = -8; x <= W + 8; x += 10) d += (d ? 'L' : 'M') + x + ' ' + yAt(t, x, s).toFixed(1);
+    wefts[i].setAttribute('d', d); glows[i].setAttribute('d', d);
+  });
+  for (const k of knots) {
+    const x = (((k.off + s * k.v) % 1) + 1) % 1 * W;
+    k.el.setAttribute('cx', x.toFixed(1)); k.el.setAttribute('cy', yAt(THREADS[k.th], x, s).toFixed(1));
+  }
+  if (amp > .01 || draw.lit) {
+    for (const w of warps) w.el.style.opacity = (.18 + .55 * Math.exp(-(((w.x - spx) / 90) ** 2)) * amp).toFixed(3);
+    draw.lit = amp > .01;
+  }
+}
+function tick(now) {
+  raf = 0;
+  amp += (aim - amp) * .06; spx += (px - spx) * .12;
+  draw(now / 1000);
+  runLoom();
+}
+function runLoom() { if (!reduced.matches && !document.hidden && !raf && loomVisible) raf = requestAnimationFrame(tick) }
+if (loom) {
+  if (!still) { loom.classList.add('intro'); setTimeout(() => loom.classList.remove('intro'), 3600) }
+  buildLoom();
+  new ResizeObserver(() => { buildLoom() }).observe(loom);
+  new IntersectionObserver(([e]) => { loomVisible = e.isIntersecting; runLoom() }).observe(loom);
+  document.addEventListener('visibilitychange', runLoom);
+  reduced.addEventListener('change', runLoom);
+  if (hover && !still) {
+    hero.addEventListener('pointermove', e => { const r = loom.getBoundingClientRect(); px = e.clientX - r.left; aim = 1; if (!amp) spx = px }, { passive: true });
+    hero.addEventListener('pointerleave', () => { aim = 0 });
+  }
+  runLoom();
+}
+
+/* 首屏数字从 0 数上来 */
+for (const b of all('[data-count]')) {
+  if (still) break;
+  const n = +b.dataset.count, t0 = performance.now() + 350;
+  b.textContent = '0';
+  const step = now => {
+    const p = Math.min(1, Math.max(0, (now - t0) / 900));
+    b.textContent = Math.round(n * (1 - (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* ---------- 滚动进场：一批进入视口的元素按位置错开 ---------- */
+const revealables = all('.fx [data-r], .fx-end');
+if (!still && 'IntersectionObserver' in window) {
+  revealables.forEach(el => el.classList.add('fx-pending'));
+  const io = new IntersectionObserver(entries => {
+    const hits = entries.filter(e => e.isIntersecting).map(e => e.target)
+      .sort((a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return r.top - s.top || r.left - s.left });
+    hits.forEach((el, i) => {
+      el.style.setProperty('--d', Math.min(i, 8) * 70 + 'ms');
+      el.classList.remove('fx-pending'); el.classList.add('show'); io.unobserve(el);
+    });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: .12 });
+  revealables.forEach(el => io.observe(el));
+}
+const secs = all('.fx-sec');
+const secIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) e.target.classList.add('in') }), { rootMargin: '0px 0px -20% 0px' });
+secs.forEach(s => secIo.observe(s));
+
+/* 插图在屏幕外时暂停（CSS 动画和 SVG 动画都停） */
+const visIo = new IntersectionObserver(es => es.forEach(e => {
+  e.target.classList.toggle('idle', !e.isIntersecting);
+  if (!still) all('svg.fl, svg.sh', e.target).forEach(svg => e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations());
+}));
+all('.fx-vis').forEach(v => visIo.observe(v));
+if (still) all('svg.fl, svg.sh').forEach(s => s.pauseAnimations());
+
+/* ---------- 分类导航：当前分类、墨块、中线进度 ---------- */
+const fx = q('.fx'), tabs = q('.fx-tabs'), links = all('.fx-tabs a'), ink = q('.fx-ink', tabs);
+let cur = -2, inked = false, pending = 0;
+function placeInk() {
+  const a = links[cur];
+  ink.classList.toggle('on', !!a);
+  if (!a) return;
+  if (!inked) ink.style.transition = 'none';
+  ink.style.width = a.offsetWidth + 'px';
+  ink.style.transform = `translateX(${a.offsetLeft}px)`;
+  if (!inked) { ink.offsetWidth; ink.style.transition = ''; inked = true }
+  if (tabs.scrollWidth > tabs.clientWidth + 2)
+    tabs.scrollTo({ left: a.offsetLeft - (tabs.clientWidth - a.offsetWidth) / 2, behavior: reduced.matches ? 'auto' : 'smooth' });
+}
+function spy() {
+  pending = 0;
+  const top = parseFloat(getComputedStyle(root).getPropertyValue('--top')) || 61, line = top + 150;
+  let i = -1;
+  secs.forEach((s, k) => { if (s.getBoundingClientRect().top <= line) i = k });
+  if (i >= 0 && innerHeight + scrollY >= root.scrollHeight - 4) i = secs.length - 1;
+  if (i !== cur) {
+    cur = i;
+    links.forEach((a, k) => k === i ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current'));
+    secs.forEach((s, k) => s.classList.toggle('cur', k === i));
+    placeInk();
+  }
+  const r = fx.getBoundingClientRect();
+  fx.style.setProperty('--fill', Math.min(1, Math.max(0, (innerHeight * .55 - r.top - 70) / (r.height - 260))).toFixed(4));
+}
+addEventListener('scroll', () => { if (!pending) pending = requestAnimationFrame(spy) }, { passive: true });
+// The shared masthead wraps differently with language and window width.
+const chrome = q('.chrome');
+new ResizeObserver(() => {
+  root.style.setProperty('--top', chrome.offsetHeight + 'px');
+  spy();
+}).observe(chrome);
+new ResizeObserver(spy).observe(fx);
+addEventListener('resize', () => { inked = false; placeInk(); spy() });
+document.fonts?.ready.then(() => { inked = false; placeInk() });
+new MutationObserver(() => { labels(); requestAnimationFrame(() => { inked = false; placeInk() }) }).observe(root, { attributes: true, attributeFilter: ['lang'] });
+
+/* ---------- 卡片和插图：跟随指针的柔光 ---------- */
+if (hover) {
+  let frame = 0, ev = null;
+  document.addEventListener('pointermove', e => {
+    ev = e;
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const c = ev.target.closest?.('.fx-card, .fx-vis'); if (!c) return;
+      const r = c.getBoundingClientRect();
+      c.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
+      c.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
+    });
+  }, { passive: true });
+}
+
+labels(); spy();
+})();
+(() => {
+  const preview = document.querySelector('.preview');
+  const scenes = preview.querySelectorAll('.scene');
+  const captions = preview.querySelectorAll('figcaption > div');
+  const jump = preview.querySelector('a');
   const map = document.querySelector('.map');
-  const routes = map.querySelectorAll('button');
   const explanations = map.querySelectorAll('p > span');
-  map.querySelector('.switches').hidden = false;
-  for (const route of routes) {
-    route.addEventListener('click', () => {
-      map.dataset.mode = route.dataset.route;
-      routes.forEach((button, i) => {
-        button.setAttribute('aria-pressed', String(button === route));
-        explanations[i].hidden = button !== route;
+
+  function bindChoices(control, select) {
+    const buttons = control.querySelectorAll('button');
+    let current = 0;
+    control.hidden = false;
+    buttons.forEach((button, index) => {
+      button.addEventListener('click', () => {
+        if (current === index) return;
+        buttons[current].setAttribute('aria-pressed', 'false');
+        button.setAttribute('aria-pressed', 'true');
+        select(button, current, index);
+        current = index;
       });
     });
   }
 
-  const sections = chapters.map(link => document.getElementById(link.hash.slice(1)));
-  function markChapter() {
-    const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-    let current = 0;
-    sections.forEach((section, i) => {
-      if (end || section.getBoundingClientRect().top <= window.innerHeight * 0.34) current = i;
-    });
-    chapters.forEach((link, i) => {
-      if (i === current) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
-    });
-  }
-  window.addEventListener('scroll', markChapter, { passive:true });
-  window.addEventListener('resize', markChapter);
-  markChapter();
+  bindChoices(document.querySelector('.walk'), (button, from, to) => {
+    jump.hash = button.dataset.step;
+    preview.style.setProperty('--dir', Math.sign(to - from));
+    scenes[from].hidden = captions[from].hidden = true;
+    scenes[to].hidden = captions[to].hidden = false;
+  });
+
+  bindChoices(map.querySelector('.switches'), (button, from, to) => {
+    map.dataset.mode = button.dataset.route;
+    map.style.setProperty('--dir', Math.sign(to - from));
+    map.style.setProperty('--position', to);
+    explanations[from].hidden = true;
+    explanations[to].hidden = false;
+  });
 })();
 </script></body></html>
