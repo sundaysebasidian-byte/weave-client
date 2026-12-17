@@ -8,10 +8,14 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
-    private OneTimeLanTransferServer? _transferServer;
+    private readonly SharePublication<OneTimeLanTransferServer> _sharePublication = new();
+    private ContentDialog? _shareCompatibilityDialog;
     private TransferReceivePreview? _receivePreview;
     private bool _cameraScanning;
     private int _shareCount;
+    private string? _appliedLanAddress;
+    private string? _explicitLanAddress;
+    private bool _applyingLanAddresses;
     private void ReceiveLink_BeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
     {
         // Only a real edit invalidates a manually entered code; leave passive updates alone.
@@ -26,14 +30,22 @@ public sealed partial class MainWindow
 
     private void RefreshShareLanguage()
     {
-        if (_transferServer is { } server && !server.Completion.IsCompleted)
+        if (_sharePublication.Active is { } server && !server.Completion.IsCompleted)
         {
             ShareCode.Text = L.T("两端核对码  ") + server.Link.ConfirmationCode();
-            ShareStatus.Text = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
+            RefreshActiveShareStatus(server);
         }
         else ShareStatus.Text = L.T("尚未开始分享");
         RefreshReceivePreviewLanguage();
         UpdateReceiveDraftUi();
+    }
+
+    private void RefreshActiveShareStatus(OneTimeLanTransferServer server)
+    {
+        var status = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
+        if (ShareAddressChoice.IsWindowsLinkLocal(server.Link.Host))
+            status += "\n" + L.T("此地址不支持 Android，可用于 Windows 之间分享。");
+        ShareStatus.Text = status;
     }
 
     private void RefreshReceivePreviewLanguage()
@@ -59,45 +71,186 @@ public sealed partial class MainWindow
         }
         await RunActionAsync(async () =>
         {
-            await StopShareAsync();
-            var host = LanAddress.SelectedItem as string ?? throw new InvalidOperationException(L.T("请选择连接手机的 Wi-Fi、热点或 USB 网络地址"));
-            _transferServer = await Task.Run(() => new OneTimeLanTransferServer(host,
-                selected.Select(record => new TransferSubscription(record.Name, record.Source, record.ProviderYaml)).ToArray()));
-            ShareLink.Text = _transferServer.Link.Encode();
-            _shareCount = selected.Length;
-            ShareCode.Text = L.T("两端核对码  ") + _transferServer.Link.ConfirmationCode();
-            ShareQr.Source = await QrTransfer.RenderAsync(ShareLink.Text);
-            ShareQr.Visibility = Visibility.Visible;
-            ShareStatus.Text = L.F($"正在分享 {selected.Length} 份订阅 · 5 分钟有效 · 接收一次即关闭");
-            SendSection.IsExpanded = true; ReceiveSection.IsExpanded = false;
-            NavigateTo("5");
-            _ = ObserveTransferAsync(_transferServer);
+            if (_shuttingDown || _shareCompatibilityDialog is not null || _sharePublication.TryBegin() is not { } intent) return;
+            try
+            {
+                var host = LanAddress.SelectedItem as string ?? throw new InvalidOperationException(L.T("请选择连接手机的 Wi-Fi、热点或 USB 网络地址"));
+                var windowsOnly = ShareAddressChoice.IsWindowsLinkLocal(host);
+                var decision = windowsOnly ? await ConfirmWindowsOnlyShareAsync(intent.Cancellation.Token) : ContentDialogResult.None;
+                if (_closed || _shuttingDown || !_sharePublication.IsCurrent(intent)) return;
+                if (decision == ContentDialogResult.Secondary)
+                {
+                    NavigateTo("5");
+                    SendSection.IsExpanded = true;
+                    ReceiveSection.IsExpanded = false;
+                    LanAddress.Focus(FocusState.Programmatic);
+                    return;
+                }
+                var allowedForWindows = decision == ContentDialogResult.Primary;
+                if (windowsOnly && !allowedForWindows) return;
+                bool Eligible() => !_closed && !_shuttingDown &&
+                    ShareAddressChoice.CanUseAfterReview(host, LanAddress.SelectedItem as string, allowedForWindows);
+                if (!Eligible())
+                {
+                    MessageText.Text = L.T("分享地址已变化，请重试。");
+                    return;
+                }
+                if (windowsOnly) _explicitLanAddress = host;
+
+                await _sharePublication.StageAsync(intent, Eligible,
+                    () => Task.Run(() => new OneTimeLanTransferServer(host,
+                        selected.Select(record => new TransferSubscription(record.Name, record.Source, record.ProviderYaml)).ToArray())),
+                    async server =>
+                    {
+                        var link = server.Link.Encode();
+                        return (Link: link, Bitmap: await QrTransfer.RenderAsync(link));
+                    },
+                    server => !server.Completion.IsCompleted,
+                    () => ClearShareDisplay("分享已停止"),
+                    (server, visual) =>
+                    {
+                        _shareCount = selected.Length;
+                        ShareLink.Text = visual.Link;
+                        ShareCode.Text = L.T("两端核对码  ") + server.Link.ConfirmationCode();
+                        ShareQr.Source = visual.Bitmap;
+                        ShareQr.Visibility = Visibility.Visible;
+                        RefreshActiveShareStatus(server);
+                        SendSection.IsExpanded = true; ReceiveSection.IsExpanded = false;
+                        NavigateTo("5");
+                        _ = ObserveTransferAsync(server);
+                    });
+            }
+            catch (Exception) when (_closed || _shuttingDown || !_sharePublication.IsCurrent(intent))
+            {
+                // A superseded factory/render/disposal cannot overwrite the active screen with a late error.
+            }
+            finally { _sharePublication.Finish(intent); }
         });
     }
+
+    private async Task<ContentDialogResult> ConfirmWindowsOnlyShareAsync(CancellationToken token)
+    {
+        if (RootGrid.XamlRoot is not { } root || _shareCompatibilityDialog is not null) return ContentDialogResult.None;
+        var dialog = new ContentDialog
+        {
+            Title = L.T("Android 无法接收此链接"),
+            Content = new TextBlock { Text = L.T("Android 不接受所选地址。可以继续发给 Windows；若要发给 Android，请选择其他局域网地址。"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = L.T("继续发给 Windows"),
+            SecondaryButtonText = L.T("选择其他地址"),
+            CloseButtonText = L.T("取消"),
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = root,
+            RequestedTheme = RootGrid.ActualTheme,
+        };
+        _shareCompatibilityDialog = dialog;
+        var showing = ShowOwnedShareDialogAsync(dialog);
+        try { return await showing.WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _ = IgnoreWithdrawnShareDialogAsync(showing);
+            return ContentDialogResult.None;
+        }
+    }
+
+    private async Task<ContentDialogResult> ShowOwnedShareDialogAsync(ContentDialog dialog)
+    {
+        try { return await dialog.ShowAsync(); }
+        finally { if (ReferenceEquals(dialog, _shareCompatibilityDialog)) _shareCompatibilityDialog = null; }
+    }
+
+    private static async Task IgnoreWithdrawnShareDialogAsync(Task showing)
+    {
+        try { await showing; }
+        catch { /* A canceled modal no longer owns sharing UI. */ }
+    }
+
+    private void InvalidateShareDraft()
+    {
+        _sharePublication.Invalidate();
+        HideShareCompatibilityDialog();
+    }
+
+    private void HideShareCompatibilityDialog()
+    {
+        try { _shareCompatibilityDialog?.Hide(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The ticket was already canceled; teardown does not depend on the dialog finishing.
+        }
+    }
+
     private async Task ObserveTransferAsync(OneTimeLanTransferServer server)
     {
-        await server.Completion;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_closed || !ReferenceEquals(server, _transferServer)) return;
-            ShareStatus.Text = L.T("分享通道已关闭（已传送、超时或连接中断）。如接收未完成，请重新生成。");
-            ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed; ShareLink.Text = ""; ShareCode.Text = "";
-        });
+        try { await server.Completion; }
+        catch { /* The exact active owner still needs retirement if serving failed. */ }
+        DispatcherQueue.TryEnqueue(() => _ = RetireObservedShareAsync(server));
     }
+
+    private async Task RetireObservedShareAsync(OneTimeLanTransferServer server)
+    {
+        try
+        {
+            await _sharePublication.ClearIfActiveAsync(server, () =>
+                ClearShareDisplay("分享通道已关闭（已传送、超时或连接中断）。如接收未完成，请重新生成。"));
+        }
+        catch { /* The obsolete link was detached before disposal; don't overwrite newer UI. */ }
+    }
+
+    private void ClearShareDisplay(string message)
+    {
+        if (_closed || _shuttingDown) return;
+        ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed; ShareLink.Text = ""; ShareCode.Text = "";
+        ShareStatus.Text = L.T(message);
+    }
+
     private async Task StopShareAsync()
     {
-        var server = _transferServer; _transferServer = null;
-        if (server is not null) await server.DisposeAsync();
-        ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed; ShareLink.Text = ""; ShareCode.Text = "";
-        ShareStatus.Text = L.T("分享已停止");
+        void Clear() => ClearShareDisplay("分享已停止");
+        if (_shuttingDown)
+        {
+            var closing = _sharePublication.CloseAsync(Clear);
+            try { HideShareCompatibilityDialog(); }
+            finally { await closing; }
+            return;
+        }
+        InvalidateShareDraft();
+        await _sharePublication.ClearAsync(Clear);
     }
+
     private async void StopShare_Click(object sender, RoutedEventArgs e)
     {
-        try { await StopShareAsync(); } catch { MessageText.Text = L.T("分享已关闭"); }
+        try { await StopShareAsync(); } catch { /* Already detached; a late disposal error is not current UI. */ }
     }
+    private void LanAddress_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_initialized || _closed || _applyingLanAddresses) return;
+        var address = LanAddress.SelectedItem as string;
+        if (string.Equals(address, _appliedLanAddress, StringComparison.Ordinal)) return;
+        _appliedLanAddress = address;
+        if (address is not null) _explicitLanAddress = address;
+        InvalidateShareDraft();
+    }
+
     private void RefreshAddresses_Click(object sender, RoutedEventArgs e)
     {
-        try { LanAddress.ItemsSource = OneTimeLanTransferServer.LocalAddresses(); LanAddress.SelectedIndex = 0; }
+        try
+        {
+            var addresses = OneTimeLanTransferServer.LocalAddresses();
+            var current = LanAddress.SelectedItem as string;
+            var explicitlySelected = current is not null && !string.Equals(current, _appliedLanAddress, StringComparison.Ordinal)
+                ? current : _explicitLanAddress;
+            var next = ShareAddressChoice.Pick(addresses, explicitlySelected);
+            if (!string.Equals(current, next.Address, StringComparison.Ordinal)) InvalidateShareDraft();
+            _applyingLanAddresses = true;
+            try
+            {
+                _appliedLanAddress = next.Address;
+                _explicitLanAddress = next.PreservedExplicit ? next.Address : null;
+                LanAddress.ItemsSource = addresses;
+                LanAddress.SelectedItem = next.Address;
+            }
+            finally { _applyingLanAddresses = false; }
+        }
         catch (System.Net.NetworkInformation.NetworkInformationException) { MessageText.Text = L.T("无法读取网络接口"); }
     }
     private void CopyShareLink_Click(object sender, RoutedEventArgs e)

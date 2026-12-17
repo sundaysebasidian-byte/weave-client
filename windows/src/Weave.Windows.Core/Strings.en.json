@@ -1,4 +1,10 @@
 {
+  "Android 无法接收此链接": "Android can't receive this link",
+  "Android 不接受所选地址。可以继续发给 Windows；若要发给 Android，请选择其他局域网地址。": "Android does not accept the selected address. Continue for Windows, or choose another local network address to send to Android.",
+  "继续发给 Windows": "Continue for Windows",
+  "选择其他地址": "Choose another address",
+  "此地址不支持 Android，可用于 Windows 之间分享。": "Android does not support this address. This link can be used between Windows devices.",
+  "分享地址已变化，请重试。": "The share address changed. Try again.",
   "确认码只能填写数字。": "Use digits only for the confirmation code.",
   "无法读取所选订阅文件。请检查文件是否仍在原位置，以及是否有读取权限。": "Unable to read the selected subscription file. Check that it still exists and that you have permission to read it.",
   "所选订阅文件超过 5 MiB。请使用较小的 Clash/Mihomo 配置。": "The selected subscription file exceeds 5 MiB. Choose a smaller Clash/Mihomo configuration.",
