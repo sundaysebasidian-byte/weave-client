@@ -1,0 +1,290 @@
+name: QA main backport WinUI compile only
+
+on:
+  push:
+    branches: [qa/windows-main-quick-find-lan-compile-20261217]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/qa/windows-main-quick-find-lan-compile-20261217' &&
+      github.actor == 'sundaysebasidian-byte' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Fetch the exact test-only push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          set-safe-directory: false
+          lfs: false
+          submodules: false
+
+      - name: Check owner fast-forward and exact main-backed candidate
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+          try { $pushPayload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json }
+          catch { throw 'Invalid QA push event.' }
+          $branch = 'refs/heads/qa/windows-main-quick-find-lan-compile-20261217'
+          $repo = 'sundaysebasidian-byte/weave-client'
+          if ($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne $repo -or
+              $env:GITHUB_REF -cne $branch -or $env:GITHUB_ACTOR -cne 'sundaysebasidian-byte' -or
+              $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or
+              $pushPayload.ref -cne $branch -or $pushPayload.after -cne $env:GITHUB_SHA -or
+              $pushPayload.before -cnotmatch '^[0-9a-f]{40}$' -or $pushPayload.repository.full_name -cne $repo -or
+              $pushPayload.sender.login -cne 'sundaysebasidian-byte' -or
+              $pushPayload.repository.private -isnot [bool] -or $pushPayload.repository.private -ne $false -or
+              $pushPayload.created -isnot [bool] -or $pushPayload.created -ne $false -or
+              $pushPayload.deleted -isnot [bool] -or $pushPayload.deleted -ne $false -or
+              $pushPayload.forced -isnot [bool] -or $pushPayload.forced -ne $false) {
+            throw 'QA push not admitted.'
+          }
+          $head = & git rev-parse --verify HEAD 2>$null
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Wrong checkout.' }
+          function Read-OneParent([string] $Commit) {
+            $line = & git rev-list --parents -n 1 $Commit 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $line) { throw 'Exact lineage unavailable.' }
+            $parts = $line -split ' '
+            if ($parts.Count -ne 2 -or $parts[0] -cne $Commit -or $parts[1] -cnotmatch '^[0-9a-f]{40}$') {
+              throw 'Wrong QA commit shape.'
+            }
+            return $parts[1]
+          }
+          $candidate = Read-OneParent $head
+          $parent = Read-OneParent $candidate
+          if ($pushPayload.before -cne $candidate -or $parent -cne '2f16aa16aa3a01647883fa62a48dceabdc5a7357') {
+            throw 'Wrong candidate or pinned main ancestry.'
+          }
+          $productTree = & git rev-parse --verify "${candidate}^{tree}" 2>$null
+          if ($LASTEXITCODE -ne 0 -or $productTree -cne '5a20d18ae9b429b983d191de76dbe2447e13c04d') { throw 'Wrong exact product tree.' }
+          $productWindows = & git rev-parse --verify "${candidate}:windows" 2>$null
+          if ($LASTEXITCODE -ne 0 -or $productWindows -cne '483411ca72cfa9abb0777642996d2601c3d65c85') { throw 'Wrong exact Windows tree.' }
+          $productChanges = @(& git diff-tree --no-commit-id --name-status --no-renames -r $parent $candidate 2>$null)
+          $expected = @(
+            ('M' + [char]9 + 'windows/src/Weave.Windows.Core/LanTransfer.cs')
+            ('A' + [char]9 + 'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows.Core/Strings.en.json')
+            ('A' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/LanTransferNamePreflightTests.cs')
+            ('A' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.Dashboard.cs')
+            ('A' + [char]9 + 'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.Transfer.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.xaml')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.xaml.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/UiText.Keys.cs')
+          )
+          if ($LASTEXITCODE -ne 0 -or $productChanges.Count -ne $expected.Count) { throw 'Wrong product path count.' }
+          for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($productChanges[$i] -cne $expected[$i]) { throw 'Wrong product scope.' }
+          }
+          $changed = @(& git diff-tree --no-commit-id --name-status --no-renames -r $candidate $head 2>$null)
+          $oneAddition = 'A' + [char]9 + '.github/workflows/windows-main-quick-find-lan-compile-20261217.yml'
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 1 -or $changed[0] -cne $oneAddition) {
+            throw 'QA wrapper was not the sole addition.'
+          }
+          $tracked = @(& git status --porcelain --untracked-files=all 2>$null)
+          if ($LASTEXITCODE -ne 0 -or $tracked.Count -ne 0) { throw 'Unclean QA checkout.' }
+          if (-not $env:RUNNER_TEMP -or -not $env:GITHUB_ENV -or
+              $env:RUNNER_TEMP -match '[\r\n]' -or $env:GITHUB_ENV -match '[\r\n]' -or
+              -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP) -or
+              -not [IO.Path]::IsPathFullyQualified($env:GITHUB_ENV)) {
+            throw 'QA runner temporary context unavailable.'
+          }
+          $runnerTemp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+          $envFile = [IO.Path]::GetFullPath($env:GITHUB_ENV)
+          if ($runnerTemp.Length -le [IO.Path]::GetPathRoot($runnerTemp).Length -or
+              -not $envFile.StartsWith(($runnerTemp + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or
+              -not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
+            throw 'QA runner environment file not in expected temp scope.'
+          }
+          @(
+            'DOTNET_INSTALL_DIR=' + (Join-Path $runnerTemp 'weave-qf-lan-main-sdk')
+            'DOTNET_CLI_HOME=' + (Join-Path $runnerTemp 'weave-qf-lan-main-dotnet-home')
+            'NUGET_PACKAGES=' + (Join-Path $runnerTemp 'weave-qf-lan-main-nuget')
+          ) | Add-Content -LiteralPath $envFile -Encoding utf8
+          } catch {
+            Write-Output 'QA gate FAIL'
+            exit 1
+          }
+          Write-Output 'QA gate PASS'
+
+      - name: Use the previously green, pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+          cache: false
+
+      - name: Compile exact main-backed product source only
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+
+          function Show-ErrorCodes([string] $Label, [string] $Log, [string] $SourceRoot, $SafePaths) {
+            try {
+              if (-not (Test-Path -LiteralPath $Log -PathType Leaf)) {
+                Write-Host "DIAGNOSTIC $Label NO_LOG"
+                return
+              }
+              if ((Get-Item -LiteralPath $Log).Length -gt 8388608) {
+                Write-Host "DIAGNOSTIC $Label LOG_LIMIT"
+                return
+              }
+              $syntax = '^[ \t]*(?:[0-9]{1,4}>[ \t]*)?(?:(?<origin>.+?)[ \t]*:[ \t]+)?(?:(?:[A-Za-z][A-Za-z ._-]{0,31})[ \t]+)?[Ee][Rr][Rr][Oo][Rr][ \t]+(?<code>(?:MSB|NETSDK|NU|CS|WMC|XLS|XDG|XAML|APPX|PRI|MC)[0-9]{3,5})[ \t]*:'
+              $location = '^(?<file>[^()\r\n]{1,288})\((?<line>[1-9][0-9]{0,6})(?:,[0-9]{1,7}){0,3}\)$'
+              $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+              $reader = [IO.StreamReader]::new($Log)
+              try {
+                while ($null -ne ($raw = $reader.ReadLine())) {
+                  if ($raw.Length -gt 4096) { continue }
+                  $entry = [regex]::Match($raw, $syntax)
+                  if (-not $entry.Success) { continue }
+                  $code = $entry.Groups['code'].Value
+                  $safeFile = '-'
+                  $line = '-'
+                  $point = [regex]::Match($entry.Groups['origin'].Value.Trim(), $location)
+                  if ($point.Success -and $null -ne $SafePaths) {
+                    $sourceFile = $point.Groups['file'].Value.Trim()
+                    if ([IO.Path]::IsPathFullyQualified($sourceFile)) {
+                      $sourceFile = [IO.Path]::GetFullPath($sourceFile)
+                      $prefix = $SourceRoot + [IO.Path]::DirectorySeparatorChar
+                      if ($sourceFile.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                        $sourceFile = $sourceFile.Substring($prefix.Length)
+                      } else { $sourceFile = '' }
+                    }
+                    $sourceFile = $sourceFile.Replace('\', '/')
+                    if ($SafePaths.ContainsKey($sourceFile)) {
+                      $safeFile = $SafePaths[$sourceFile]
+                      $line = $point.Groups['line'].Value
+                    }
+                  }
+                  $record = "$code $safeFile $line"
+                  if ($seen.Add($record)) {
+                    if ($seen.Count -gt 8) {
+                      Write-Host "DIAGNOSTIC $Label RECORD_LIMIT"
+                      break
+                    }
+                    Write-Host "DIAGNOSTIC $Label $record"
+                  }
+                }
+              } finally { $reader.Dispose() }
+              if ($seen.Count -eq 0) { Write-Host "DIAGNOSTIC $Label NO_SAFE_CODE" }
+            } catch {
+              Write-Host "DIAGNOSTIC $Label REDACTOR_UNAVAILABLE"
+            }
+          }
+
+          function Invoke-ScopedDotnet([string] $Label, [string] $WorkingRoot, $SafePaths, [string[]] $Argv) {
+            $log = Join-Path $status ($Label + '.log')
+            try {
+              Push-Location -LiteralPath $WorkingRoot
+              try {
+                & $dotnet @Argv *> $log
+                $toolExit = $LASTEXITCODE
+              } finally { Pop-Location }
+            } catch {
+              Write-Host "STAGE $Label INVOCATION_FAIL"
+              return 'invocation-fail'
+            }
+            if ($toolExit -isnot [int]) {
+              Write-Host "STAGE $Label INVOCATION_FAIL"
+              return 'invocation-fail'
+            }
+            if ($toolExit -ne 0) {
+              Write-Host "STAGE $Label FAIL"
+              Show-ErrorCodes $Label $log $WorkingRoot $SafePaths
+              return 'nonzero'
+            }
+            Write-Host "STAGE $Label PASS"
+            return 'exit-zero'
+          }
+
+          try {
+            Get-ChildItem Env: | Where-Object { $_.Name -like 'WEAVE_*' } |
+              ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+            $dotnet = Join-Path $env:DOTNET_INSTALL_DIR 'dotnet.exe'
+            if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) { throw 'Pinned SDK unavailable.' }
+            $sdkVersion = & $dotnet --version 2>$null
+            if ($LASTEXITCODE -ne 0 -or $sdkVersion -cne '10.0.405') { throw 'Wrong SDK version.' }
+            $status = Join-Path $env:RUNNER_TEMP 'weave-qf-lan-main-compile'
+            if (Test-Path -LiteralPath $status) { throw 'QA evidence directory is not new.' }
+            New-Item -Path $status -ItemType Directory | Out-Null
+            $hooks = Join-Path $status 'empty-hooks'
+            New-Item -Path $hooks -ItemType Directory | Out-Null
+            $root = Join-Path $status 'candidate'
+            $parents = @((& git rev-list --parents -n 1 HEAD 2>$null) -split ' ')
+            if ($LASTEXITCODE -ne 0 -or $parents.Count -ne 2 -or $parents[0] -cne $env:GITHUB_SHA -or
+                $parents[1] -cnotmatch '^[0-9a-f]{40}$') { throw 'Staged parent unavailable.' }
+            $candidate = $parents[1]
+            $stagingTree = & git rev-parse --verify "${candidate}^{tree}" 2>$null
+            if ($LASTEXITCODE -ne 0 -or $stagingTree -cne '5a20d18ae9b429b983d191de76dbe2447e13c04d') { throw 'Staged candidate tree differs.' }
+            $null = & git -c "core.hooksPath=$hooks" -c core.autocrlf=false -c core.longpaths=true worktree add --detach $root $candidate 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Stage checkout failed.' }
+            $exact = & git -C $root rev-parse --verify HEAD 2>$null
+            if ($LASTEXITCODE -ne 0 -or $exact -cne $candidate) { throw 'Stage checkout has wrong source.' }
+            $dirty = @(& git -C $root status --porcelain --untracked-files=all 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'Stage checkout unclean.' }
+            $app = 'windows/src/Weave.Windows/Weave.Windows.csproj'
+            $pinnedSources = @{
+              'windows/src/Weave.Windows.Core/LanTransfer.cs' = 'be8c7fd26501ac11988a7ee77a3d5d314e813e4e'
+              'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs' = 'f2a3b14a128a338b23f83ab5eb4863b88d6958a4'
+              'windows/src/Weave.Windows.Core/Strings.en.json' = '00c83900d51da6a01a07051584a07c6b690ed14f'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/LanTransferNamePreflightTests.cs' = '4a0ce9f782f1af1bc0db52b5d5c2d3b46b764e66'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs' = 'edd6b7c70343165bbb9a9133635670f0653595d0'
+              'windows/src/Weave.Windows/MainWindow.Dashboard.cs' = 'f1b35e1879da54b46e010af7988bbd9beea2ea74'
+              'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs' = '90d38f0dad63d8af6c7c4be8947b05d37923f978'
+              'windows/src/Weave.Windows/MainWindow.Transfer.cs' = '61df76f95b2ac73685bdb23598a267578cef4b3f'
+              'windows/src/Weave.Windows/MainWindow.xaml' = 'a90fd814fe453eadfa5b7e10884d46858dfcc4f0'
+              'windows/src/Weave.Windows/MainWindow.xaml.cs' = 'c652a691452b58dca25fb9ab74490c6a167b468b'
+              'windows/src/Weave.Windows/UiText.Keys.cs' = '108d6995e22146e29ea7da7bee4f9aeeb37bf02c'
+              'windows/src/Weave.Windows/Weave.Windows.csproj' = '1c3912a2822367145e538613b71eaf12c8983a91'
+              'windows/src/Weave.Windows/App.xaml' = 'a1080a4ddc64f28d134770528fb5da11c7d43955'
+            }
+            foreach ($file in $pinnedSources.Keys) {
+              $disk = Join-Path $root $file
+              $blob = & git -C $root hash-object --no-filters -- $disk 2>$null
+              if ($LASTEXITCODE -ne 0 -or $blob -cne $pinnedSources[$file]) { throw 'Staged source bytes differ.' }
+            }
+            $tracked = @(& git -C $root ls-files -- windows/src/ 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $tracked.Count -eq 0) { throw 'Source names unavailable.' }
+            $paths = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($file in $tracked) {
+              if ($file -cmatch '^windows/src/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:cs|xaml|csproj|props|targets)$' -and $file.Length -le 220) {
+                $paths.Add($file, $file)
+              }
+            }
+            if (-not $paths.ContainsKey($app)) { throw 'Expected app project missing.' }
+            $source = 'https://api.nuget.org/v3/index.json'
+            $config = Join-Path $status 'qa-public-source.config'
+            Set-Content -LiteralPath $config -Encoding utf8 -Value '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+            Write-Host 'STAGE setup PASS'
+            $restored = Invoke-ScopedDotnet 'candidate-restore' $root $paths @('restore', $app, '--configfile', $config, '--source', $source, '-r', 'win-x64', '-p:Platform=x64')
+            if ($restored -cne 'exit-zero') {
+              Write-Host 'STAGE candidate-compile NOT_RUN'
+              exit 1
+            }
+            $compiled = Invoke-ScopedDotnet 'candidate-compile' $root $paths @('build', $app, '-c', 'Release', '-r', 'win-x64', '-p:Platform=x64', '--no-restore', '--disable-build-servers', '--nologo')
+            if ($compiled -cne 'exit-zero') { exit 1 }
+            Write-Host 'RESULT MAIN_BACKPORT_WINUI_COMPILE_ONLY_PASS'
+            exit 0
+          } catch {
+            Write-Host 'STAGE diagnostic-pipeline FAIL'
+            exit 1
+          }
