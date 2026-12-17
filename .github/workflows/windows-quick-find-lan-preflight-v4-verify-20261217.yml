@@ -1,0 +1,400 @@
+name: QA Quick Find and LAN name compile and focused tests
+
+on:
+  push:
+    branches: [qa/windows-quick-find-lan-preflight-v4-verify-20261217]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/qa/windows-quick-find-lan-preflight-v4-verify-20261217' &&
+      github.actor == 'sundaysebasidian-byte' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Fetch the exact test-only push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+          set-safe-directory: false
+          lfs: false
+          submodules: false
+
+      - name: Check owner fast-forward and exact source lineage
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+          try { $pushPayload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json }
+          catch { throw 'Invalid QA push event.' }
+          $branch = 'refs/heads/qa/windows-quick-find-lan-preflight-v4-verify-20261217'
+          $repo = 'sundaysebasidian-byte/weave-client'
+          if ($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne $repo -or
+              $env:GITHUB_REF -cne $branch -or $env:GITHUB_ACTOR -cne 'sundaysebasidian-byte' -or
+              $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or
+              $pushPayload.ref -cne $branch -or $pushPayload.after -cne $env:GITHUB_SHA -or
+              $pushPayload.before -cnotmatch '^[0-9a-f]{40}$' -or $pushPayload.repository.full_name -cne $repo -or
+              $pushPayload.sender.login -cne 'sundaysebasidian-byte' -or
+              $pushPayload.repository.private -isnot [bool] -or $pushPayload.repository.private -ne $false -or
+              $pushPayload.created -isnot [bool] -or $pushPayload.created -ne $false -or
+              $pushPayload.deleted -isnot [bool] -or $pushPayload.deleted -ne $false -or
+              $pushPayload.forced -isnot [bool] -or $pushPayload.forced -ne $false) {
+            throw 'QA push not admitted.'
+          }
+          $head = & git rev-parse --verify HEAD 2>$null
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Wrong checkout.' }
+          function Read-OneParent([string] $Commit) {
+            $line = & git rev-list --parents -n 1 $Commit 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $line) { throw 'Exact lineage unavailable.' }
+            $parts = $line -split ' '
+            if ($parts.Count -ne 2 -or $parts[0] -cne $Commit -or $parts[1] -cnotmatch '^[0-9a-f]{40}$') {
+              throw 'Wrong QA commit shape.'
+            }
+            return $parts[1]
+          }
+          $candidate = Read-OneParent $head
+          $v4 = Read-OneParent $candidate
+          if ($pushPayload.before -cne $candidate -or $v4 -cne '637307ec78d41b62bb5eba5b1352135901a8189d') {
+            throw 'Wrong exact candidate lineage.'
+          }
+          $v3 = Read-OneParent $v4
+          if ($v3 -cne '41eb2a324ad86e38bc2c8d7b4d787946ee71ecde' -or
+              (Read-OneParent $v3) -cne 'f9b916d0814aee7176ba32fb8ba5915e83db2519') {
+            throw 'Wrong source lineage.'
+          }
+          $productTree = & git rev-parse --verify "${candidate}^{tree}" 2>$null
+          if ($LASTEXITCODE -ne 0 -or $productTree -cne 'c41833de82f32626befc88d2b6961ae702ad5d92') { throw 'Wrong exact product tree.' }
+          $productWindows = & git rev-parse --verify "${candidate}:windows" 2>$null
+          if ($LASTEXITCODE -ne 0 -or $productWindows -cne '8d6d890c877ada5f19e0747c97974769ae1a7e3a') { throw 'Wrong exact Windows tree.' }
+          $changesFromV4 = @(& git diff-tree --no-commit-id --name-status --no-renames -r $v4 $candidate 2>$null)
+          $expected = @(
+            ('M' + [char]9 + 'windows/src/Weave.Windows.Core/LanTransfer.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows.Core/Strings.en.json')
+            ('A' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/LanTransferNamePreflightTests.cs')
+            ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.Transfer.cs')
+          )
+          if ($LASTEXITCODE -ne 0 -or $changesFromV4.Count -ne $expected.Count) { throw 'Wrong product path count.' }
+          for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($changesFromV4[$i] -cne $expected[$i]) { throw 'Wrong product path scope.' }
+          }
+          $changed = @(& git diff-tree --no-commit-id --name-status --no-renames -r $candidate $head 2>$null)
+          $oneAddition = 'A' + [char]9 + '.github/workflows/windows-quick-find-lan-preflight-v4-verify-20261217.yml'
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 1 -or $changed[0] -cne $oneAddition) {
+            throw 'QA wrapper was not the sole addition.'
+          }
+          $tracked = @(& git status --porcelain --untracked-files=all 2>$null)
+          if ($LASTEXITCODE -ne 0 -or $tracked.Count -ne 0) { throw 'Unclean QA checkout.' }
+          if (-not $env:RUNNER_TEMP -or -not $env:GITHUB_ENV -or
+              $env:RUNNER_TEMP -match '[\r\n]' -or $env:GITHUB_ENV -match '[\r\n]' -or
+              -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP) -or
+              -not [IO.Path]::IsPathFullyQualified($env:GITHUB_ENV)) {
+            throw 'QA runner temporary context unavailable.'
+          }
+          $runnerTemp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+          $envFile = [IO.Path]::GetFullPath($env:GITHUB_ENV)
+          if ($runnerTemp.Length -le [IO.Path]::GetPathRoot($runnerTemp).Length -or
+              -not $envFile.StartsWith(($runnerTemp + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or
+              -not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
+            throw 'QA runner environment file not in expected temp scope.'
+          }
+          @(
+            'DOTNET_INSTALL_DIR=' + (Join-Path $runnerTemp 'weave-qf-lan-name-sdk')
+            'DOTNET_CLI_HOME=' + (Join-Path $runnerTemp 'weave-qf-lan-name-dotnet-home')
+            'NUGET_PACKAGES=' + (Join-Path $runnerTemp 'weave-qf-lan-name-nuget')
+          ) | Add-Content -LiteralPath $envFile -Encoding utf8
+          } catch {
+            Write-Output 'QA gate FAIL'
+            exit 1
+          }
+          Write-Output 'QA gate PASS'
+
+      - name: Use the previously green, pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+          cache: false
+
+      - name: Build exact app and run five exact Core methods
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+
+          function Show-ErrorCodes([string] $Label, [string] $Log, [string] $SourceRoot, $SafePaths) {
+            try {
+              if (-not (Test-Path -LiteralPath $Log -PathType Leaf)) {
+                Write-Host "DIAGNOSTIC $Label NO_LOG"
+                return
+              }
+              if ((Get-Item -LiteralPath $Log).Length -gt 8388608) {
+                Write-Host "DIAGNOSTIC $Label LOG_LIMIT"
+                return
+              }
+              $syntax = '^[ \t]*(?:[0-9]{1,4}>[ \t]*)?(?:(?<origin>.+?)[ \t]*:[ \t]+)?(?:(?:[A-Za-z][A-Za-z ._-]{0,31})[ \t]+)?[Ee][Rr][Rr][Oo][Rr][ \t]+(?<code>(?:MSB|NETSDK|NU|CS|WMC|XLS|XDG|XAML|APPX|PRI|MC)[0-9]{3,5})[ \t]*:'
+              $location = '^(?<file>[^()\r\n]{1,288})\((?<line>[1-9][0-9]{0,6})(?:,[0-9]{1,7}){0,3}\)$'
+              $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+              $reader = [IO.StreamReader]::new($Log)
+              try {
+                while ($null -ne ($raw = $reader.ReadLine())) {
+                  if ($raw.Length -gt 4096) { continue }
+                  $entry = [regex]::Match($raw, $syntax)
+                  if (-not $entry.Success) { continue }
+                  $code = $entry.Groups['code'].Value
+                  $safeFile = '-'
+                  $line = '-'
+                  $point = [regex]::Match($entry.Groups['origin'].Value.Trim(), $location)
+                  if ($point.Success -and $null -ne $SafePaths) {
+                    $sourceFile = $point.Groups['file'].Value.Trim()
+                    if ([IO.Path]::IsPathFullyQualified($sourceFile)) {
+                      $sourceFile = [IO.Path]::GetFullPath($sourceFile)
+                      $prefix = $SourceRoot + [IO.Path]::DirectorySeparatorChar
+                      if ($sourceFile.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                        $sourceFile = $sourceFile.Substring($prefix.Length)
+                      } else { $sourceFile = '' }
+                    }
+                    $sourceFile = $sourceFile.Replace('\', '/')
+                    if ($SafePaths.ContainsKey($sourceFile)) {
+                      $safeFile = $SafePaths[$sourceFile]
+                      $line = $point.Groups['line'].Value
+                    }
+                  }
+                  $record = "$code $safeFile $line"
+                  if ($seen.Add($record)) {
+                    if ($seen.Count -gt 8) {
+                      Write-Host "DIAGNOSTIC $Label RECORD_LIMIT"
+                      break
+                    }
+                    Write-Host "DIAGNOSTIC $Label $record"
+                  }
+                }
+              } finally { $reader.Dispose() }
+              if ($seen.Count -eq 0) { Write-Host "DIAGNOSTIC $Label NO_SAFE_CODE" }
+            } catch {
+              Write-Host "DIAGNOSTIC $Label REDACTOR_UNAVAILABLE"
+            }
+          }
+
+          function Invoke-ScopedDotnet([string] $Label, [string] $WorkingRoot, $SafePaths, [string[]] $Argv) {
+            $log = Join-Path $status ($Label + '.log')
+            try {
+              Push-Location -LiteralPath $WorkingRoot
+              try {
+                & $dotnet @Argv *> $log
+                $toolExit = $LASTEXITCODE
+              } finally { Pop-Location }
+            } catch {
+              Write-Host "STAGE $Label INVOCATION_FAIL"
+              return 'invocation-fail'
+            }
+            if ($toolExit -isnot [int]) {
+              Write-Host "STAGE $Label INVOCATION_FAIL"
+              return 'invocation-fail'
+            }
+            if ($toolExit -ne 0) {
+              Write-Host "STAGE $Label FAIL"
+              Show-ErrorCodes $Label $log $WorkingRoot $SafePaths
+              return 'nonzero'
+            }
+            Write-Host "STAGE $Label PASS"
+            return 'exit-zero'
+          }
+
+
+          function Assert-TargetedReceipt([string] $Results, $Allowed) {
+            $trx = Join-Path $Results 'targeted.trx'
+            $files = @(Get-ChildItem -LiteralPath $Results -Filter '*.trx' -File -Force)
+            if ($files.Count -ne 1 -or $files[0].Name -cne 'targeted.trx' -or
+                $files[0].Length -le 0 -or $files[0].Length -gt 1048576 -or
+                ($files[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'One fresh bounded receipt required.'
+            }
+            $settings = [Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+            $settings.XmlResolver = $null
+            $settings.MaxCharactersInDocument = 1048576
+            $document = [Xml.XmlDocument]::new()
+            $document.XmlResolver = $null
+            $reader = [Xml.XmlReader]::Create($trx, $settings)
+            try { $document.Load($reader) } finally { $reader.Dispose() }
+            $ns = [Xml.XmlNamespaceManager]::new($document.NameTable)
+            $ns.AddNamespace('trx', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+            $testRoot = $document.SelectSingleNode('/trx:TestRun', $ns)
+            if ($null -eq $testRoot) { throw 'Wrong receipt type.' }
+            $expected = 0
+            foreach ($n in $Allowed.Values) { $expected += $n }
+            $runSummary = @($testRoot.SelectNodes('trx:ResultSummary', $ns))
+            if ($runSummary.Count -ne 1 -or $runSummary[0].GetAttribute('outcome') -cne 'Completed') {
+              throw 'Test run did not complete successfully.'
+            }
+            $counters = @($runSummary[0].SelectNodes('trx:Counters', $ns))
+            if ($counters.Count -ne 1) { throw 'Missing or repeated counters.' }
+            $summary = $counters[0]
+            foreach ($counter in @('total','executed','passed')) {
+              if ($summary.GetAttribute($counter) -cne [string]$expected) { throw 'Unexpected count.' }
+            }
+            $seen = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+            $ids = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $byTestExecution = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $executionIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $displayNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $guidPattern = '^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$'
+            $emptyGuid = '00000000-0000-0000-0000-000000000000'
+            $defs = @($testRoot.SelectNodes('trx:TestDefinitions/*', $ns))
+            $executions = @($testRoot.SelectNodes('trx:Results/*', $ns))
+            if ($defs.Count -ne $expected -or $executions.Count -ne $expected) { throw 'Wrong set size.' }
+            foreach ($item in $defs) {
+              if ($item.LocalName -cne 'UnitTest' -or $item.NamespaceURI -cne $ns.LookupNamespace('trx')) {
+                throw 'Unexpected test type.'
+              }
+              $id = $item.GetAttribute('id')
+              $methods = @($item.SelectNodes('trx:TestMethod', $ns))
+              $execution = @($item.SelectNodes('trx:Execution', $ns))
+              if ($id -cnotmatch $guidPattern -or $id -ieq $emptyGuid -or $execution.Count -ne 1 -or
+                  $methods.Count -ne 1) { throw 'Invalid test identity.' }
+              $method = $methods[0]
+              $executionId = $execution[0].GetAttribute('id')
+              if ($executionId -cnotmatch $guidPattern -or $executionId -ieq $emptyGuid -or
+                  -not $executionIds.Add($executionId)) { throw 'Invalid or repeated execution identity.' }
+              $class = $method.GetAttribute('className')
+              $name = $method.GetAttribute('name')
+              $fqn = $class + '.' + $name
+              if (-not $Allowed.ContainsKey($fqn)) { throw 'Unexpected test method.' }
+              $ids.Add($id, $fqn)
+              $byTestExecution.Add($id, $executionId)
+            }
+            foreach ($test in $executions) {
+              if ($test.LocalName -cne 'UnitTestResult' -or $test.NamespaceURI -cne $ns.LookupNamespace('trx') -or
+                  $test.GetAttribute('outcome') -cne 'Passed') { throw 'Unexpected test outcome.' }
+              $id = $test.GetAttribute('testId')
+              $executionId = $test.GetAttribute('executionId')
+              $displayName = $test.GetAttribute('testName')
+              if (-not $ids.ContainsKey($id) -or $executionId -ine $byTestExecution[$id] -or
+                  [string]::IsNullOrWhiteSpace($displayName) -or -not $displayNames.Add($displayName)) {
+                throw 'Invalid, mismatched, or repeated test result.'
+              }
+              $fqn = $ids[$id]
+              $null = $ids.Remove($id)
+              if ($seen.ContainsKey($fqn)) { $seen[$fqn]++ } else { $seen.Add($fqn, 1) }
+            }
+            if ($ids.Count -ne 0 -or $seen.Count -ne $Allowed.Count) { throw 'Test method missing.' }
+            foreach ($methodName in $Allowed.Keys) {
+              if (-not $seen.ContainsKey($methodName) -or $seen[$methodName] -ne $Allowed[$methodName]) {
+                throw 'Unexpected test method count.'
+              }
+            }
+          }
+
+          try {
+            Get-ChildItem Env: | Where-Object { $_.Name -like 'WEAVE_*' } |
+              ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+            $dotnet = Join-Path $env:DOTNET_INSTALL_DIR 'dotnet.exe'
+            if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) { throw 'Pinned SDK unavailable.' }
+            $sdkVersion = & $dotnet --version 2>$null
+            if ($LASTEXITCODE -ne 0 -or $sdkVersion -cne '10.0.405') { throw 'Wrong SDK version.' }
+            $status = Join-Path $env:RUNNER_TEMP 'weave-qf-lan-name-qa'
+            if (Test-Path -LiteralPath $status) { throw 'QA evidence directory is not new.' }
+            New-Item -Path $status -ItemType Directory | Out-Null
+            $hooks = Join-Path $status 'empty-hooks'
+            New-Item -Path $hooks -ItemType Directory | Out-Null
+            $root = Join-Path $status 'candidate'
+            $parents = @((& git rev-list --parents -n 1 HEAD 2>$null) -split ' ')
+            if ($LASTEXITCODE -ne 0 -or $parents.Count -ne 2 -or $parents[0] -cne $env:GITHUB_SHA -or
+                $parents[1] -cnotmatch '^[0-9a-f]{40}$') { throw 'Staged parent unavailable.' }
+            $candidate = $parents[1]
+            $stagingTree = & git rev-parse --verify "${candidate}^{tree}" 2>$null
+            if ($LASTEXITCODE -ne 0 -or $stagingTree -cne 'c41833de82f32626befc88d2b6961ae702ad5d92') {
+              throw 'Staged candidate tree differs.'
+            }
+            $null = & git -c "core.hooksPath=$hooks" -c core.autocrlf=false -c core.longpaths=true worktree add --detach $root $candidate 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Stage checkout failed.' }
+            $exact = & git -C $root rev-parse --verify HEAD 2>$null
+            if ($LASTEXITCODE -ne 0 -or $exact -cne $candidate) { throw 'Stage checkout has wrong source.' }
+            $dirty = @(& git -C $root status --porcelain --untracked-files=all 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'Stage checkout unclean.' }
+            $app = 'windows/src/Weave.Windows/Weave.Windows.csproj'
+            $tests = 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/Weave.Windows.Core.Tests.csproj'
+            $pinnedSources = @{
+              'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs' = '90d38f0dad63d8af6c7c4be8947b05d37923f978'
+              'windows/src/Weave.Windows/Weave.Windows.csproj' = '1c3912a2822367145e538613b71eaf12c8983a91'
+              'windows/src/Weave.Windows/App.xaml' = 'a1080a4ddc64f28d134770528fb5da11c7d43955'
+              'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs' = 'f2a3b14a128a338b23f83ab5eb4863b88d6958a4'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs' = 'edd6b7c70343165bbb9a9133635670f0653595d0'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/Weave.Windows.Core.Tests.csproj' = '5d36fc561a02e8aff6702014d9c53a2918f7bcc7'
+              'windows/src/Weave.Windows.Core/LanTransfer.cs' = 'be8c7fd26501ac11988a7ee77a3d5d314e813e4e'
+              'windows/src/Weave.Windows.Core/Strings.en.json' = '62904a967207d457ebd572d25108c2d691852863'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/LanTransferNamePreflightTests.cs' = '4a0ce9f782f1af1bc0db52b5d5c2d3b46b764e66'
+              'windows/src/Weave.Windows/MainWindow.Transfer.cs' = '2556761adf73528205b1cce4d13e49c07035e3d2'
+            }
+            foreach ($file in $pinnedSources.Keys) {
+              $disk = Join-Path $root $file
+              $blob = & git -C $root hash-object --no-filters -- $disk 2>$null
+              if ($LASTEXITCODE -ne 0 -or $blob -cne $pinnedSources[$file]) { throw 'Staged source bytes differ.' }
+            }
+            $tracked = @(& git -C $root ls-files -- windows/src/ 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $tracked.Count -eq 0) { throw 'Source names unavailable.' }
+            $paths = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($file in $tracked) {
+              if ($file -cmatch '^windows/src/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:cs|xaml|csproj|props|targets)$' -and $file.Length -le 220) {
+                $paths.Add($file, $file)
+              }
+            }
+            if (-not $paths.ContainsKey($app)) { throw 'Expected app project missing.' }
+            $source = 'https://api.nuget.org/v3/index.json'
+            $config = Join-Path $status 'qa-public-source.config'
+            Set-Content -LiteralPath $config -Encoding utf8 -Value '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+            Write-Host 'STAGE setup PASS'
+            $restored = Invoke-ScopedDotnet 'candidate-restore' $root $paths @('restore', $app, '--configfile', $config, '--source', $source, '-r', 'win-x64', '-p:Platform=x64')
+            if ($restored -cne 'exit-zero') {
+              Write-Host 'STAGE candidate-compile NOT_RUN'
+              exit 1
+            }
+            $compiled = Invoke-ScopedDotnet 'candidate-compile' $root $paths @('build', $app, '-c', 'Release', '-r', 'win-x64', '-p:Platform=x64', '--no-restore', '--disable-build-servers', '--nologo')
+            if ($compiled -cne 'exit-zero') { exit 1 }
+            Write-Host 'WITNESS PINNED_WINUI_BUILD_EXIT_ZERO'
+            $restoredTests = Invoke-ScopedDotnet 'core-test-restore' $root $paths @('restore', $tests, '--configfile', $config, '--source', $source)
+            if ($restoredTests -cne 'exit-zero') {
+              Write-Host 'STAGE core-targeted-tests NOT_RUN'
+              exit 1
+            }
+            $allowed = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+            $allowed.Add('Weave.Windows.Core.Tests.SettingsQuickFindTests.MatchesFixedLocalizedRows', 16)
+            $allowed.Add('Weave.Windows.Core.Tests.SettingsQuickFindTests.SubmittingRequiresCurrentExplicitMatchOrExactlyOneResult', 1)
+            $allowed.Add('Weave.Windows.Core.Tests.SettingsQuickFindTests.OversizedInputDoesNotBecomeATruncatedActionableQuery', 1)
+            $allowed.Add('Weave.Windows.Core.Tests.LanTransferNamePreflightTests.NameLimitFollowsStrictWireBytesWithoutChangingEligibleLabels', 1)
+            $allowed.Add('Weave.Windows.Core.Tests.LanTransferNamePreflightTests.LongNameInMixedSelectionBlocksWithoutReclassifyingOtherFieldErrors', 1)
+            $filter = ($allowed.Keys | Sort-Object | ForEach-Object { 'FullyQualifiedName=' + $_ }) -join '|'
+            $results = Join-Path $status 'focused-test-results'
+            if (Test-Path -LiteralPath $results) { throw 'Targeted result directory is not new.' }
+            New-Item -Path $results -ItemType Directory | Out-Null
+            $ran = Invoke-ScopedDotnet 'core-targeted-tests' $root $paths @('test', $tests, '-c', 'Release',
+              '--no-restore', '--disable-build-servers', '--nologo', '--filter', $filter,
+              '--logger', 'trx;LogFileName=targeted.trx', '--results-directory', $results)
+            if ($ran -cne 'exit-zero') { exit 1 }
+            try {
+              Assert-TargetedReceipt $results $allowed
+            } catch {
+              Write-Host 'STAGE core-targeted-receipt FAIL'
+              exit 1
+            }
+            Write-Host 'WITNESS QUICK_FIND_18_PASS LAN_NAME_PREFLIGHT_2_PASS'
+            Write-Host 'RESULT PINNED_WINUI_AND_TARGETED_CORE_PASS'
+            exit 0
+          } catch {
+            Write-Host 'STAGE diagnostic-pipeline FAIL'
+            exit 1
+          }
