@@ -1,0 +1,184 @@
+name: QA Weave Windows duplicate node labels compile only
+on:
+  push:
+    branches: [qa/weave-windows-duplicate-labels-compile-20261217]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/qa/weave-windows-duplicate-labels-compile-20261217' &&
+      github.actor == 'sundaysebasidian-byte' &&
+      github.event.sender.login == 'sundaysebasidian-byte' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out only admitted event head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          set-safe-directory: false
+          lfs: false
+          submodules: false
+      - name: Admit only exact candidate and one test wrapper
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Git-Result {
+            $value = @(& git @args 2>$null)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot read expected Git state.' }
+            $value
+          }
+          function One-Parent([string] $id) {
+            $line = @(Git-Result rev-list --parents -n 1 $id)
+            if ($line.Count -ne 1) { throw 'Invalid candidate lineage.' }
+            $parts = $line[0] -split ' '
+            if ($parts.Count -ne 2 -or $parts[0] -cne $id -or $parts[1] -cnotmatch '^[0-9a-f]{40}$') {
+              throw 'Invalid candidate lineage.'
+            }
+            $parts[1]
+          }
+          try {
+            $ref = 'refs/heads/qa/weave-windows-duplicate-labels-compile-20261217'
+            $repo = 'sundaysebasidian-byte/weave-client'
+            $owner = 'sundaysebasidian-byte'
+            $payload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            if ($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne $repo -or
+                $env:GITHUB_REF -cne $ref -or $env:GITHUB_ACTOR -cne $owner -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+                $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $payload.ref -cne $ref -or
+                $payload.repository.full_name -cne $repo -or $payload.sender.login -cne $owner -or
+                $payload.before -cnotmatch '^[0-9a-f]{40}$' -or $payload.after -cne $env:GITHUB_SHA) {
+              throw 'Wrong event, owner, repository, or branch.'
+            }
+            foreach ($flag in @($payload.created, $payload.deleted, $payload.forced, $payload.repository.private)) {
+              if ($flag -isnot [bool] -or $flag) { throw 'This push shape is not admitted.' }
+            }
+            $head = Git-Result rev-parse --verify HEAD
+            if ($head -cne $env:GITHUB_SHA) { throw 'Wrong checkout.' }
+            $product = One-Parent $head
+            $base = One-Parent $product
+            if ($product -cne $payload.before -or $base -cne '349d458fde1682ea64154bd43e96484cb6ec6ac8') {
+              throw 'Wrong upstream product commit.'
+            }
+            if ((Git-Result rev-parse --verify "$product^{tree}") -cne '8b78ea8b95502b45bad3eed9fed4c13272bc03d9' -or
+                (Git-Result rev-parse --verify "${product}:windows") -cne '19233053e03c3610d8e6b120c70ab927f4fb387c' -or
+                (Git-Result rev-parse --verify "${product}:.github/workflows") -cne '40e7e7b1c254399ea93ef4c38d3e29a71517eb31') {
+              throw 'Candidate tree mismatch.'
+            }
+            $productFiles = @(
+              ('A' + [char]9 + 'windows/src/Weave.Windows.Core/SubscriptionNodeLabels.cs')
+              ('A' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SubscriptionNodeLabelsTests.cs')
+              ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.Dashboard.cs')
+              ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.xaml')
+              ('M' + [char]9 + 'windows/src/Weave.Windows/NodeRow.cs')
+            )
+            $diff = @(Git-Result diff-tree --no-commit-id --name-status --no-renames -r $base $product)
+            if (($diff -join [char]10) -cne ($productFiles -join [char]10)) { throw 'Wrong product delta.' }
+            $envelope = @(Git-Result diff-tree --no-commit-id --name-status --no-renames -r $product $head)
+            if ($envelope.Count -ne 1 -or $envelope[0] -cne ('A' + [char]9 + '.github/workflows/weave-windows-duplicate-labels-compile-20261217.yml')) {
+              throw 'Wrapper was not the only addition.'
+            }
+            if (@(Git-Result status --porcelain --untracked-files=all).Count -ne 0) { throw 'Checkout dirty.' }
+            $afterTree = Git-Result rev-parse --verify "$head^{tree}"
+            if ($afterTree -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid event root identity.' }
+            if (-not $env:RUNNER_TEMP -or -not $env:GITHUB_ENV -or
+                -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP) -or
+                -not [IO.Path]::IsPathFullyQualified($env:GITHUB_ENV)) {
+              throw 'Missing isolated runner context.'
+            }
+            $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+            $export = [IO.Path]::GetFullPath($env:GITHUB_ENV)
+            if ($temp.Length -le [IO.Path]::GetPathRoot($temp).Length -or
+                $temp -match '[\r\n]' -or $export -match '[\r\n]' -or
+                -not $export.StartsWith(($temp + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $export -PathType Leaf)) {
+              throw 'Missing isolated runner context.'
+            }
+            $root = Join-Path $temp 'weave-duplicate-labels-compile'
+            if (Test-Path -LiteralPath $root) { throw 'Build root must be fresh.' }
+            New-Item -ItemType Directory -Path $root | Out-Null
+            $hooks = Join-Path $root 'empty-hooks'
+            New-Item -ItemType Directory -Path $hooks | Out-Null
+            $source = Join-Path $root 'product'
+            Git-Result -c "core.hooksPath=$hooks" -c core.autocrlf=false -c core.longpaths=true worktree add --detach $source $product | Out-Null
+            if ((Git-Result -C $source rev-parse --verify HEAD) -cne $product -or
+                @(Git-Result -C $source status --porcelain --untracked-files=all).Count -ne 0) {
+              throw 'Detached product identity mismatch.'
+            }
+            $files = [ordered]@{
+              'windows/src/Weave.Windows.Core/SubscriptionNodeLabels.cs' = '9bbe0c1a579e72849753135acc93ea14cda4fab3'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SubscriptionNodeLabelsTests.cs' = 'a44b3b47a3cbfcaea51db60d616f417ab2821453'
+              'windows/src/Weave.Windows.Core/Strings.en.json' = 'bd2e2e898574d74920324aae7a720790e44bed7e'
+              'windows/src/Weave.Windows/MainWindow.Dashboard.cs' = '1b39bab24cf052ca4afd3b4db83e992f4834e091'
+              'windows/src/Weave.Windows/MainWindow.InteractionTests.cs' = '09d086b1cc9b3b2ad18b01979afa0b6f12983391'
+              'windows/src/Weave.Windows/MainWindow.Subscriptions.cs' = '208056e2938b3da9b78b9b1ffa3d6137543e7988'
+              'windows/src/Weave.Windows/MainWindow.xaml.cs' = '05a63a6d336a90131a76509bea3929de138e9122'
+              'windows/src/Weave.Windows/NodeRow.cs' = '7e47d5885efd10c397a30ae6948bc640bc2b1bfe'
+              'windows/src/Weave.Windows/MainWindow.xaml' = 'fa97ed7f4b6a99498b78e8b009a4ead813b6ded5'
+              'windows/src/Weave.Windows/Weave.Windows.csproj' = '1c3912a2822367145e538613b71eaf12c8983a91'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.csproj' = '7f68532f5a81707374c48880decea732af73a3bc'
+            }
+            foreach ($path in $files.Keys) {
+              if ((Git-Result -C $source hash-object --no-filters -- (Join-Path $source $path)) -cne $files[$path]) {
+                throw 'Checked-out source bytes did not match.'
+              }
+            }
+            @(
+              'WEAVE_QA_ROOT=' + $root
+              'DOTNET_INSTALL_DIR=' + (Join-Path $root 'sdk')
+              'DOTNET_CLI_HOME=' + (Join-Path $root 'dotnet-home')
+              'NUGET_PACKAGES=' + (Join-Path $root 'packages')
+            ) | Add-Content -LiteralPath $export -Encoding utf8
+          } catch {
+            Write-Host 'DUPLICATE_LABELS_COMPILE_QA_ADMISSION_FAIL'
+            exit 1
+          }
+          Write-Host "DUPLICATE_LABELS_COMPILE_QA_EVENT_HEAD $head $afterTree"
+          Write-Host 'DUPLICATE_LABELS_COMPILE_QA_ADMISSION_PASS'
+      - name: Pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+          cache: false
+      - name: Compile exact x64 WinUI duplicate-label candidate without running it
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          try {
+            $root = $env:WEAVE_QA_ROOT
+            $source = Join-Path $root 'product'
+            Get-ChildItem Env: | Where-Object { $_.Name -like 'WEAVE_*' } |
+              ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+            $dotnet = Join-Path $env:DOTNET_INSTALL_DIR 'dotnet.exe'
+            $sdk = & $dotnet --version 2>$null
+            if ($LASTEXITCODE -ne 0 -or $sdk -cne '10.0.405') { throw 'Unexpected SDK.' }
+            $config = Join-Path $root 'public.nuget.config'
+            Set-Content -LiteralPath $config -Encoding utf8 -Value '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+            Push-Location -LiteralPath $source
+            try {
+              $app = 'windows/src/Weave.Windows/Weave.Windows.csproj'
+              & $dotnet restore $app --configfile $config --source 'https://api.nuget.org/v3/index.json' -r win-x64 -p:Platform=x64 *> (Join-Path $root 'restore.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+              Write-Host 'DUPLICATE_LABELS_PUBLIC_RESTORE_EXIT_ZERO'
+              & $dotnet build $app -c Release -r win-x64 -p:Platform=x64 --no-restore --disable-build-servers --nologo *> (Join-Path $root 'compile.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Compile failed.' }
+              Write-Host 'DUPLICATE_LABELS_PINNED_WINUI_X64_COMPILE_EXIT_ZERO'
+            } finally { Pop-Location }
+          } catch {
+            Write-Host 'DUPLICATE_LABELS_COMPILE_QA_FAILED'
+            exit 1
+          }
