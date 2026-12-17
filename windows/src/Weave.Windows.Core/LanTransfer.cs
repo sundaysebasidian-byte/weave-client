@@ -57,7 +57,16 @@ public static class LanTransferCodec
 {
     public const int MaxPlaintext = 20 * 1024 * 1024;
     public const int MaxPacket = MaxPlaintext + 64;
+    private const int MaxNameBytes = 320;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    public static bool ExceedsNameByteLimit(string? name)
+    {
+        if (name is null) return false;
+        try { return Utf8.GetByteCount(name) > MaxNameBytes; }
+        catch (EncoderFallbackException) { return false; } // Not a byte-limit failure.
+    }
+
     public static byte[] Encode(IReadOnlyList<TransferSubscription> items)
     {
         if (items.Count is < 1 or > 64) throw new InvalidDataException(L.T("请选择 1–64 份订阅"));
@@ -65,7 +74,7 @@ public static class LanTransferCodec
         stream.Write("WVLAN001"u8); WriteInt(stream, items.Count);
         foreach (var item in items)
         {
-            WriteString(stream, item.Name, 320); WriteString(stream, item.Source, 8192);
+            WriteString(stream, item.Name, MaxNameBytes); WriteString(stream, item.Source, 8192);
             WriteString(stream, item.Payload, 5 * 1024 * 1024);
         }
         return stream.ToArray();
@@ -79,7 +88,7 @@ public static class LanTransferCodec
         if (count is < 1 or > 64) throw new InvalidDataException(L.T("订阅数量无效"));
         var result = new List<TransferSubscription>();
         for (var i = 0; i < count; i++)
-            result.Add(new TransferSubscription(ReadString(data, ref offset, 320),
+            result.Add(new TransferSubscription(ReadString(data, ref offset, MaxNameBytes),
                 ReadString(data, ref offset, 8192), ReadString(data, ref offset, 5 * 1024 * 1024)));
         if (offset != data.Length) throw new InvalidDataException(L.T("传输内容有多余数据"));
         return result;

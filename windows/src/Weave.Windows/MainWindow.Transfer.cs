@@ -26,6 +26,11 @@ public sealed partial class MainWindow
     {
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("先在订阅列表勾选要同步的订阅"); return; }
+        if (selected.Any(record => LanTransferCodec.ExceedsNameByteLimit(record.Name)))
+        {
+            MessageText.Text = L.T("本次未发送。所选订阅中有名称过长，请缩短名称或取消勾选后重试。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             await StopShareAsync();

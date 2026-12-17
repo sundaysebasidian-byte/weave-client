@@ -99,7 +99,14 @@
 
             <!-- Pages other than Connect and Subscriptions carry a quiet title; those two are their own headings. -->
             <Grid x:Name="PageHeader" Padding="6,4,28,8" MaxWidth="1120" HorizontalAlignment="Stretch" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TextBlock x:Name="PageTitle" Style="{StaticResource TitleText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Connect, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
+                <AutoSuggestBox x:Name="SettingsQuickFind" Grid.Row="1" Margin="0,8,0,0" MaxWidth="400"
+                    MinWidth="0" Visibility="Collapsed" QueryIcon="Find" DisplayMemberPath="Label" TextMemberPath="Label" UpdateTextOnSelect="False"
+                    PlaceholderText="{Binding FindCommonSettings, Source={StaticResource UiText}}"
+                    AutomationProperties.Name="{Binding FindCommonSettings, Source={StaticResource UiText}}"
+                    TextChanged="SettingsQuickFind_TextChanged" QuerySubmitted="SettingsQuickFind_QuerySubmitted"
+                    PreviewKeyDown="SettingsQuickFind_PreviewKeyDown" Loaded="SettingsQuickFind_Loaded" Unloaded="SettingsQuickFind_Unloaded"/>
             </Grid>
 
             <!-- One-click apply for pending changes while connected; shown on every page. -->
@@ -460,7 +467,11 @@
                             <StackPanel Padding="26,22,16,10" Spacing="18">
                                 <Grid Margin="0,0,10,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Text="{Binding Appearance, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
+                                    <ContentControl x:Name="SettingsAppearanceAnchor" IsTabStop="False"
+                                        VerticalAlignment="Center" Padding="0" LostFocus="SettingsQuickFindAnchor_LostFocus"
+                                        AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}">
+                                        <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding Appearance, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
+                                    </ContentControl>
                                     <Border Grid.Column="1" Style="{StaticResource SegmentTrack}">
                                         <ListView x:Name="ModeSelector" Style="{StaticResource SegmentedList}" SelectionChanged="ModeSelector_SelectionChanged" AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}"></ListView>
                                     </Border>
@@ -486,13 +497,21 @@
                                     <Grid Height="50" ColumnSpacing="14" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,0,0,1">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE8BB;" FontSize="13" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding CloseButtonBehavior, Source={StaticResource UiText}}" TextTrimming="CharacterEllipsis"/>
+                                        <ContentControl x:Name="SettingsCloseBehaviorAnchor" Grid.Column="1" IsTabStop="False"
+                                            VerticalAlignment="Center" HorizontalContentAlignment="Stretch" Padding="0" LostFocus="SettingsQuickFindAnchor_LostFocus"
+                                            AutomationProperties.Name="{Binding CloseButtonBehavior, Source={StaticResource UiText}}">
+                                            <TextBlock FontSize="13" TextTrimming="CharacterEllipsis" Text="{Binding CloseButtonBehavior, Source={StaticResource UiText}}"/>
+                                        </ContentControl>
                                         <Border Grid.Column="2" Style="{StaticResource SegmentTrack}"><ListView x:Name="CloseBehaviorSelector" Style="{StaticResource SegmentedList}" SelectionChanged="CloseBehavior_Changed" AutomationProperties.Name="{Binding CloseButtonBehavior, Source={StaticResource UiText}}"></ListView></Border>
                                     </Grid>
                                     <Grid Height="50" ColumnSpacing="14">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE775;" FontSize="16" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding Language, Source={StaticResource UiText}}"/>
+                                        <ContentControl x:Name="SettingsLanguageAnchor" Grid.Column="1" IsTabStop="False"
+                                            VerticalAlignment="Center" HorizontalContentAlignment="Stretch" Padding="0" LostFocus="SettingsQuickFindAnchor_LostFocus"
+                                            AutomationProperties.Name="{Binding Language, Source={StaticResource UiText}}">
+                                            <TextBlock FontSize="13" Text="{Binding Language, Source={StaticResource UiText}}"/>
+                                        </ContentControl>
                                         <Border Grid.Column="2" Style="{StaticResource SegmentTrack}"><ListView x:Name="LanguageSelector" Style="{StaticResource SegmentedList}" SelectionChanged="LanguageSelector_SelectionChanged" AutomationProperties.Name="{Binding Language, Source={StaticResource UiText}}"><x:String>简体中文</x:String><x:String>English</x:String></ListView></Border>
                                     </Grid>
                                     <Grid MinHeight="42" ColumnSpacing="12">
