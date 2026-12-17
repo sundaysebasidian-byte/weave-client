@@ -134,31 +134,13 @@ public sealed class SubscriptionImporter : IDisposable
 
     private SubscriptionRecord ImportFileCore(string name, string path, CancellationToken token)
     {
-        using var stream = File.OpenRead(path);
-        var payload = ReadFilePayload(stream, token);
+        var payload = LocalSubscriptionText.ReadSelected(() => File.OpenRead(path), MaxBytes, token);
         return ImportText(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name,
             path, payload);
     }
 
-    internal static string ReadFilePayload(Stream stream, CancellationToken token = default)
-    {
-        using var memory = new MemoryStream();
-        token.ThrowIfCancellationRequested();
-        if (stream.CanSeek && stream.Length - stream.Position > MaxBytes)
-            throw new InvalidDataException(L.T("文件不存在或超过 5 MiB"));
-        var buffer = new byte[16384];
-        int count;
-        while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            token.ThrowIfCancellationRequested();
-            if (memory.Length + count > MaxBytes)
-                throw new InvalidDataException(L.T("文件不存在或超过 5 MiB"));
-            memory.Write(buffer, 0, count);
-        }
-        memory.Position = 0;
-        using var reader = new StreamReader(memory, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
-    }
+    internal static string ReadFilePayload(Stream stream, CancellationToken token = default) =>
+        LocalSubscriptionText.Read(stream, MaxBytes, token);
 
     public Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload,
         CancellationToken token = default) => Task.Run(() =>

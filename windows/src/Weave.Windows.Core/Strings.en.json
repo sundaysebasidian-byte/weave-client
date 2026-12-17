@@ -1,4 +1,9 @@
 {
+  "无法读取所选订阅文件。请检查文件是否仍在原位置，以及是否有读取权限。": "Unable to read the selected subscription file. Check that it still exists and that you have permission to read it.",
+  "所选订阅文件超过 5 MiB。请使用较小的 Clash/Mihomo 配置。": "The selected subscription file exceeds 5 MiB. Choose a smaller Clash/Mihomo configuration.",
+  "订阅文件编码无效。请重新保存为 UTF-8 文本后再导入。": "The subscription file contains invalid text encoding. Save it as UTF-8 text and try again.",
+  "所选订阅文件没有内容。": "The selected subscription file is empty.",
+  "这看起来是 Weave 加密文件。普通订阅导入打不开，请在支持加密文件的 Weave 客户端中打开。": "This looks like an encrypted Weave file. Normal subscription import cannot open it. Open it in a Weave client that supports encrypted files.",
   "自动检查更新": "Automatic update checks",
   "无法保存更新偏好": "Couldn't save update preferences",
   "正在检查更新…": "Checking for updates…",
