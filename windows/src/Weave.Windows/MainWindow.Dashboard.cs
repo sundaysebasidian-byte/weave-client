@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -536,9 +537,26 @@ public sealed partial class MainWindow
         var list = rows.ToArray();
         SubscriptionNodesList.ItemsSource = list;
         if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
-        if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
-            NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
-        else if (list.Length > 0 && NodeTestText.Text == ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes) NodeTestText.Text = "";
+        RefreshNodeTableNotice();
+    }
+
+    private void RefreshNodeTableNotice()
+    {
+        var text = SubscriptionNodesList.ItemsSource is NodeRow[] { Length: > 0 } ? "" :
+            _shownSubscriptionId is null ? ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes :
+            _allNodeRows.Length == 0 ? L.T("这份订阅没有节点。") :
+            L.T("没有匹配的节点。试试清空搜索，或将地区切换为「全部」。");
+        if (NodeTableNotice.Text == text) return;
+        NodeTableNotice.Text = text;
+        NodeTableNotice.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // LiveSetting selects the announcement priority; the UI Automation event signals the update.
+        if (text.Length > 0 && _page == "1" && SubscriptionsPage.Visibility == Visibility.Visible &&
+            NodeTableNotice.IsLoaded && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+        {
+            var peer = FrameworkElementAutomationPeer.FromElement(NodeTableNotice) ??
+                FrameworkElementAutomationPeer.CreatePeerForElement(NodeTableNotice);
+            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
     }
 
     private void RegionChips_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -561,6 +579,7 @@ public sealed partial class MainWindow
         foreach (var row in _allNodeRows) row.RefreshLanguage();
         if (QuickNodes.ItemsSource is IEnumerable<NodeRow> quick) foreach (var row in quick) row.RefreshLanguage();
         RebuildRegionChips();
+        RefreshNodeTableNotice();
     }
 
     // A test fills rows in as nodes answer; refreshes are coalesced so a long list does not re-sort per node.

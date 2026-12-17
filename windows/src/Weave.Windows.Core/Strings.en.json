@@ -333,6 +333,8 @@
   "导入粘贴内容": "Import text",
   "已导入订阅": "Your library",
   "选择订阅查看节点；可多选导出。导出的配置含连接凭据，请只分享给可信任的人。": "Select a subscription to view its nodes, or select several to export. Exports include credentials; share only with people you trust.",
+  "这份订阅没有节点。": "This subscription has no nodes.",
+  "没有匹配的节点。试试清空搜索，或将地区切换为「全部」。": "No matching nodes. Clear the search or choose All to reset the region filter.",
   "更新所选": "Refresh",
   "编辑链接 / 名称": "Edit",
   "导出所选": "Export",

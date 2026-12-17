@@ -417,6 +417,8 @@
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>
+                                <TextBlock x:Name="NodeTableNotice" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource CaptionText}"
+                                           TextWrapping="Wrap" VerticalAlignment="Top" Margin="14,12,14,6" AutomationProperties.LiveSetting="Polite"/>
                                 <TextBlock x:Name="NodeTestText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource CaptionText}" Margin="14,2,0,0"/>
                             </Grid>
                         </ContentControl>

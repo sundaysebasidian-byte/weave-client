@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         var fixtures = PreviewFixtures.Subscriptions().ToArray();
         var comboSource = SubscriptionComboBox.ItemsSource;
         var listSource = SubscriptionListView.ItemsSource;
+        var previousProbeText = NodeTestText.Text;
         try
         {
             // Bind controls only. Never add fixtures to the model or its backing store.
@@ -24,10 +25,19 @@ public sealed partial class MainWindow
             await Task.Yield();
             if (SubscriptionNodesList.ItemsSource is not NodeRow[] initial || initial.Length != fixtures[0].Nodes.Count)
                 throw new InvalidOperationException("Initial subscription did not populate the node table.");
+            const string syntheticProgress = "Synthetic probe progress";
+            NodeTestText.Text = syntheticProgress;
+            NodeSearchBox.Text = "not-a-preview-node";
+            await Task.Yield();
+            if (NodeTableNotice.Visibility != Visibility.Visible ||
+                NodeTableNotice.Text != L.T("没有匹配的节点。试试清空搜索，或将地区切换为「全部」。") ||
+                NodeTestText.Text != syntheticProgress)
+                throw new InvalidOperationException("An empty search did not explain itself independently of probe progress.");
             RegionChips.SelectedIndex = _regionCodes.IndexOf("JP");
             NodeSearchBox.Text = "东京";
             await Task.Yield();
-            if (_regionFilter != "JP" || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 2 })
+            if (_regionFilter != "JP" || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 2 } ||
+                NodeTableNotice.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("The first subscription was not filtered.");
             ShowNodes(PreviewFixtures.Subscriptions()[0]); // Same ID, fresh record and nodes.
             if (_regionFilter != "JP" || NodeSearchBox.Text != "东京" || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 2 })
@@ -45,12 +55,13 @@ public sealed partial class MainWindow
             SubscriptionComboBox.SelectedItem = null;
             SubscriptionListView.ItemsSource = listSource;
             SubscriptionComboBox.ItemsSource = comboSource;
+            NodeTestText.Text = previousProbeText;
             ShowNodes(null);
         }
         if (_shownSubscriptionId is not null || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 0 } ||
             _model.Subscriptions.Count != 0 || SubscriptionComboBox.SelectedItem is not null || NodeComboBox.SelectedItem is not null)
             throw new InvalidOperationException("The empty subscription view was not restored.");
-        return "Node filter scope: PASS (initial, same ID, switch, empty).";
+        return "Node filter scope: PASS (initial, no-match feedback, same ID, switch, empty).";
     }
 
     // Explicit acceptance mode, restricted to an isolated data directory and a capture run.
