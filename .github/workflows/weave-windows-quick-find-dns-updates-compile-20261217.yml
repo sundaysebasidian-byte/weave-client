@@ -1,0 +1,209 @@
+name: QA Weave Windows quick find DNS and updates compile only
+on:
+  push:
+    branches: [qa/windows-quick-find-dns-updates-4f70c05d]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/qa/windows-quick-find-dns-updates-4f70c05d' &&
+      github.actor == 'sundaysebasidian-byte' &&
+      github.event.sender.login == 'sundaysebasidian-byte' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out only admitted event head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          set-safe-directory: false
+          lfs: false
+          submodules: false
+      - name: Admit only exact candidate and one test wrapper
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Git-Result {
+            $value = @(& git @args 2>$null)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot read expected Git state.' }
+            $value
+          }
+          function One-Parent([string] $id) {
+            $line = @(Git-Result rev-list --parents -n 1 $id)
+            if ($line.Count -ne 1) { throw 'Invalid candidate lineage.' }
+            $parts = $line[0] -split ' '
+            if ($parts.Count -ne 2 -or $parts[0] -cne $id -or $parts[1] -cnotmatch '^[0-9a-f]{40}$') {
+              throw 'Invalid candidate lineage.'
+            }
+            $parts[1]
+          }
+          try {
+            $ref = 'refs/heads/qa/windows-quick-find-dns-updates-4f70c05d'
+            $repo = 'sundaysebasidian-byte/weave-client'
+            $owner = 'sundaysebasidian-byte'
+            $payload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            if ($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne $repo -or
+                $env:GITHUB_REF -cne $ref -or $env:GITHUB_ACTOR -cne $owner -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+                $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $payload.ref -cne $ref -or
+                $payload.repository.full_name -cne $repo -or $payload.sender.login -cne $owner -or
+                $payload.before -cnotmatch '^[0-9a-f]{40}$' -or $payload.after -cne $env:GITHUB_SHA) {
+              throw 'Wrong event, owner, repository, or branch.'
+            }
+            foreach ($flag in @($payload.created, $payload.deleted, $payload.forced, $payload.repository.private)) {
+              if ($flag -isnot [bool] -or $flag) { throw 'This push shape is not admitted.' }
+            }
+            $head = Git-Result rev-parse --verify HEAD
+            if ($head -cne $env:GITHUB_SHA) { throw 'Wrong checkout.' }
+            $product = One-Parent $head
+            $base = One-Parent $product
+            if ($product -cne $payload.before -or $product -cne 'ee1d73484b48d72a955d566f28a3371e5b413d98' -or
+                $base -cne '61f12c5efe85478052fcc208983e53304c336a7c' -or
+                (Git-Result show -s --format=%s $product) -cne 'Find DNS and app updates in Windows settings') {
+              throw 'Wrong upstream product commit.'
+            }
+            if ((Git-Result rev-parse --verify "$product^{tree}") -cne '4f70c05d6519bdbcdd4e50c530015a04fd459b03' -or
+                (Git-Result rev-parse --verify "${product}:windows") -cne '5f19fc1e26d9208d49e5349e7933b2a8d5c6056f' -or
+                (Git-Result rev-parse --verify "${product}:.github/workflows") -cne '40e7e7b1c254399ea93ef4c38d3e29a71517eb31') {
+              throw 'Candidate tree mismatch.'
+            }
+            $productFiles = @(
+              ('M' + [char]9 + 'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs')
+              ('M' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs')
+              ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs')
+              ('M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.xaml')
+            )
+            $diff = @(Git-Result diff-tree --no-commit-id --name-status --no-renames -r $base $product)
+            if (($diff -join [char]10) -cne ($productFiles -join [char]10)) { throw 'Wrong product delta.' }
+            $productModes = @(
+              (':100644 100644 f2a3b14a128a338b23f83ab5eb4863b88d6958a4 2f9d13f286bf56f46f72c03258f71e57dd447872 M' + [char]9 + 'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs')
+              (':100644 100644 edd6b7c70343165bbb9a9133635670f0653595d0 4110360c8e1b45cb6cd77fcaa6b0f02c1568f396 M' + [char]9 + 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs')
+              (':100644 100644 90d38f0dad63d8af6c7c4be8947b05d37923f978 a05d92596b23e2ec9693947c2c77db5242360f04 M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs')
+              (':100644 100644 861ad9b4f7ba753b55eda178af2efac07674cc0e e80bb4c12b87e304c0bb49d03bdb0cf5e6fa817d M' + [char]9 + 'windows/src/Weave.Windows/MainWindow.xaml')
+            )
+            $raw = @(Git-Result diff-tree --no-commit-id --raw --no-abbrev --no-renames -r $base $product)
+            if (($raw -join [char]10) -cne ($productModes -join [char]10)) { throw 'Wrong product modes or blobs.' }
+            $envelope = @(Git-Result diff-tree --no-commit-id --name-status --no-renames -r $product $head)
+            if ($envelope.Count -ne 1 -or $envelope[0] -cne ('A' + [char]9 + '.github/workflows/weave-windows-quick-find-dns-updates-compile-20261217.yml')) {
+              throw 'Wrapper was not the only addition.'
+            }
+            if (@(Git-Result status --porcelain --untracked-files=all).Count -ne 0) { throw 'Checkout dirty.' }
+            $afterTree = Git-Result rev-parse --verify "$head^{tree}"
+            if ($afterTree -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid event root identity.' }
+            if (-not $env:RUNNER_TEMP -or -not $env:GITHUB_ENV -or
+                -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP) -or
+                -not [IO.Path]::IsPathFullyQualified($env:GITHUB_ENV)) {
+              throw 'Missing isolated runner context.'
+            }
+            $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+            $export = [IO.Path]::GetFullPath($env:GITHUB_ENV)
+            if ($temp.Length -le [IO.Path]::GetPathRoot($temp).Length -or
+                $temp -match '[\r\n]' -or $export -match '[\r\n]' -or
+                -not $export.StartsWith(($temp + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $export -PathType Leaf)) {
+              throw 'Missing isolated runner context.'
+            }
+            $root = Join-Path $temp 'weave-quick-find-dns-updates-compile'
+            if (Test-Path -LiteralPath $root) { throw 'Build root must be fresh.' }
+            New-Item -ItemType Directory -Path $root | Out-Null
+            $hooks = Join-Path $root 'empty-hooks'
+            New-Item -ItemType Directory -Path $hooks | Out-Null
+            $source = Join-Path $root 'product'
+            Git-Result -c "core.hooksPath=$hooks" -c core.autocrlf=false -c core.longpaths=true worktree add --detach $source $product | Out-Null
+            if ((Git-Result -C $source rev-parse --verify HEAD) -cne $product -or
+                @(Git-Result -C $source status --porcelain --untracked-files=all).Count -ne 0) {
+              throw 'Detached product identity mismatch.'
+            }
+            $files = [ordered]@{
+              'windows/src/Weave.Windows.Core/Localization.cs' = '496caa14a001bdbf5b07cee33357f792e747fffd'
+              'windows/src/Weave.Windows.Core/RoutePreview.cs' = '882e7e25fc310c89be30a96fe1c3e13e769cae0f'
+              'windows/src/Weave.Windows.Core/SettingsQuickFindIndex.cs' = '2f9d13f286bf56f46f72c03258f71e57dd447872'
+              'windows/src/Weave.Windows.Core/Strings.en.json' = '0b495abf692bb8a81599376148798bedc7e12a52'
+              'windows/src/Weave.Windows.Core/SubscriptionNodeLabels.cs' = '9bbe0c1a579e72849753135acc93ea14cda4fab3'
+              'windows/src/Weave.Windows.Core/Telemetry.cs' = '6b040f55467794656392617fc5cf9464018980cd'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/AppearanceAndTelemetryTests.cs' = '0f6f5f89b0918596c1ef7727ea0628146ae27e72'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/RoutePreviewTests.cs' = 'ec61f7ce907842dbe72e4618cc07b3231aca2ba1'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SettingsQuickFindTests.cs' = '4110360c8e1b45cb6cd77fcaa6b0f02c1568f396'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/SubscriptionNodeLabelsTests.cs' = 'a44b3b47a3cbfcaea51db60d616f417ab2821453'
+              'windows/src/Weave.Windows.Core/Weave.Windows.Core.csproj' = '7f68532f5a81707374c48880decea732af73a3bc'
+              'windows/src/Weave.Windows/MainWindow.Dashboard.cs' = '00ae540f9020151c2f87d798755c71523bf6553a'
+              'windows/src/Weave.Windows/MainWindow.InteractionTests.cs' = '09d086b1cc9b3b2ad18b01979afa0b6f12983391'
+              'windows/src/Weave.Windows/MainWindow.Language.cs' = '870adc51858ceb26f52088e622e075b1dea790f5'
+              'windows/src/Weave.Windows/MainWindow.NodeHistory.cs' = '9772b26ebddfd1b228d33e1fd9bc6b8394144cb9'
+              'windows/src/Weave.Windows/MainWindow.RoutePreview.cs' = '17bc18ccced40f90ad216678847534f43a548744'
+              'windows/src/Weave.Windows/MainWindow.SettingsQuickFind.cs' = 'a05d92596b23e2ec9693947c2c77db5242360f04'
+              'windows/src/Weave.Windows/MainWindow.Subscriptions.cs' = '208056e2938b3da9b78b9b1ffa3d6137543e7988'
+              'windows/src/Weave.Windows/MainWindow.Transfer.cs' = '8fee7f7781c4c9381e0de008d497cca18ff90bdd'
+              'windows/src/Weave.Windows/MainWindow.Updates.cs' = '258a278f4da6a5efd600be749398f9dea650c5e1'
+              'windows/src/Weave.Windows/MainWindow.xaml' = 'e80bb4c12b87e304c0bb49d03bdb0cf5e6fa817d'
+              'windows/src/Weave.Windows/MainWindow.xaml.cs' = '0e8d7fa002360c42f6d7521057b0e4042763c4cf'
+              'windows/src/Weave.Windows/NodeRow.cs' = '7e47d5885efd10c397a30ae6948bc640bc2b1bfe'
+              'windows/src/Weave.Windows/PreviewFixtures.cs' = '9564065dd325eee7393bd6fd5176d689a327382b'
+              'windows/src/Weave.Windows/UiText.Keys.cs' = '466d82926b2de01503d4f31c375bd5499ff1bc31'
+              'windows/src/Weave.Windows/UiText.cs' = 'e7e3dd6b73c0169094ac06bae6736e76629f13d3'
+              'windows/src/Weave.Windows/Weave.Windows.csproj' = '1c3912a2822367145e538613b71eaf12c8983a91'
+            }
+            foreach ($path in $files.Keys) {
+              if ((Git-Result -C $source hash-object --no-filters -- (Join-Path $source $path)) -cne $files[$path]) {
+                throw 'Checked-out source bytes did not match.'
+              }
+            }
+            @(
+              'WEAVE_QA_ROOT=' + $root
+              'DOTNET_INSTALL_DIR=' + (Join-Path $root 'sdk')
+              'DOTNET_CLI_HOME=' + (Join-Path $root 'dotnet-home')
+              'NUGET_PACKAGES=' + (Join-Path $root 'packages')
+            ) | Add-Content -LiteralPath $export -Encoding utf8
+          } catch {
+            Write-Host 'QUICK_FIND_DNS_UPDATES_COMPILE_QA_ADMISSION_FAIL'
+            exit 1
+          }
+          Write-Host "QUICK_FIND_DNS_UPDATES_COMPILE_QA_EVENT_HEAD $head $afterTree"
+          Write-Host 'QUICK_FIND_DNS_UPDATES_COMPILE_QA_ADMISSION_PASS'
+      - name: Pinned .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+          cache: false
+      - name: Compile exact x64 WinUI quick find DNS and updates candidate without running it
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          try {
+            $root = $env:WEAVE_QA_ROOT
+            $source = Join-Path $root 'product'
+            Get-ChildItem Env: | Where-Object { $_.Name -like 'WEAVE_*' } |
+              ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+            $dotnet = Join-Path $env:DOTNET_INSTALL_DIR 'dotnet.exe'
+            $sdk = & $dotnet --version 2>$null
+            if ($LASTEXITCODE -ne 0 -or $sdk -cne '10.0.405') { throw 'Unexpected SDK.' }
+            $config = Join-Path $root 'public.nuget.config'
+            Set-Content -LiteralPath $config -Encoding utf8 -Value '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+            Push-Location -LiteralPath $source
+            try {
+              $app = 'windows/src/Weave.Windows/Weave.Windows.csproj'
+              & $dotnet restore $app --configfile $config --source 'https://api.nuget.org/v3/index.json' -r win-x64 -p:Platform=x64 *> (Join-Path $root 'restore.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+              Write-Host 'QUICK_FIND_DNS_UPDATES_PUBLIC_RESTORE_EXIT_ZERO'
+              & $dotnet build $app -c Release -r win-x64 -p:Platform=x64 --no-restore --disable-build-servers --nologo *> (Join-Path $root 'compile.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Compile failed.' }
+              Write-Host 'QUICK_FIND_DNS_UPDATES_PINNED_WINUI_X64_COMPILE_EXIT_ZERO'
+            } finally { Pop-Location }
+          } catch {
+            Write-Host 'QUICK_FIND_DNS_UPDATES_COMPILE_QA_FAILED'
+            exit 1
+          }
