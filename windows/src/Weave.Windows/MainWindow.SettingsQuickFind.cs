@@ -79,7 +79,7 @@ public sealed partial class MainWindow
     private void SettingsQuickFind_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (!SettingsQuickFindIsActive(sender) || !args.CheckCurrent() ||
-            args.Reason != AutoSuggestBoxTextChangeReason.UserInput) return;
+            args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
 
         var query = sender.Text;
         if (query.Length != 0 && !string.Equals(_settingsQuickFindLiveText, query, StringComparison.Ordinal)) return;
