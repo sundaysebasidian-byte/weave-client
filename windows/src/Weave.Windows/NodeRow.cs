@@ -16,6 +16,18 @@ public sealed class NodeRow : INotifyPropertyChanged
         Node = node; Tested = tested; Delay = delay; Trend = trend ?? Array.Empty<int?>(); IsAuto = isAuto;
     }
 
+    internal NodeRow(ProxyNode node, bool tested, int? delay, IReadOnlyList<int?> trend, string? regionCode)
+        : this(node, tested, delay, trend) => _region = regionCode;
+
+    // Inference only reads the two names. Do not carry translated chip text, the node, or its history forward.
+    internal string? RegionForReplacement(ProxyNode node) =>
+        _region is not null && Node is { } previous &&
+        (ReferenceEquals(previous, node) ||
+            (string.Equals(previous.Id, node.Id, StringComparison.Ordinal) &&
+             string.Equals(previous.Name, node.Name, StringComparison.Ordinal) &&
+             string.Equals(previous.RawName, node.RawName, StringComparison.Ordinal)))
+        ? _region : null;
+
     public event PropertyChangedEventHandler? PropertyChanged;
     public ProxyNode? Node { get; }
     public bool IsAuto { get; }

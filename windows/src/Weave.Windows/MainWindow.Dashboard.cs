@@ -405,10 +405,12 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node)
+    private NodeRow RowFor(ProxyNode node) => RowFor(node, null);
+
+    private NodeRow RowFor(ProxyNode node, string? regionCode)
     {
         var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id));
+        return new NodeRow(node, tested, last, _history.Samples(node.Id), regionCode);
     }
 
     private void RefreshHealthRings()
@@ -471,7 +473,8 @@ public sealed partial class MainWindow
     private void ShowNodes(SubscriptionRecord? subscription)
     {
         // Filters belong to the displayed subscription, not the library selection or its node instances.
-        if (subscription is null || _shownSubscriptionId != subscription.Id)
+        var sameSubscription = subscription is not null && _shownSubscriptionId == subscription.Id;
+        if (!sameSubscription)
         {
             _shownSubscriptionId = subscription?.Id;
             _regionFilter = "*";
@@ -479,12 +482,20 @@ public sealed partial class MainWindow
             if (NodeSearchBox.Text.Length != 0) NodeSearchBox.Text = "";
         }
         _shownNodes = subscription?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
-        RebuildRows();
+        RebuildRows(sameSubscription);
     }
 
-    private void RebuildRows()
+    private void RebuildRows(bool reuseRegions = true)
     {
-        _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        var previous = reuseRegions && _shownSubscriptionId is not null ? _allNodeRows : Array.Empty<NodeRow>();
+        var rows = new NodeRow[_shownNodes.Length];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var node = _shownNodes[i];
+            var region = i < previous.Length ? previous[i].RegionForReplacement(node) : null;
+            rows[i] = RowFor(node, region);
+        }
+        _allNodeRows = rows;
         RebuildRegionChips();
         ApplyNodeFilter();
     }
