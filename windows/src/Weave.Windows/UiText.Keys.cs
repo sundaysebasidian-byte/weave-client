@@ -130,6 +130,13 @@ public sealed partial class UiText
     public string ToggleLightDark => L.T("切换浅色 / 深色");
     public string ExitLabel => L.T("出口");
     public string SessionTotal => L.T("本次");
+    public string SessionTrafficDetails => L.T("本次流量明细");
+    public string SessionTrafficDownloaded => L.T("累计下载");
+    public string SessionTrafficUploaded => L.T("累计上传");
+    public string SessionTrafficWaiting => L.T("暂无流量样本。");
+    public string SessionTrafficEstimate => L.T("根据采样速率估算，断开连接后清零。");
+    public string SessionTrafficUnavailable => L.T("— 表示该方向的总量不可用。");
+    public string CloseSessionTrafficDetails => L.T("关闭流量明细");
     public string Latency => L.T("延迟");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");

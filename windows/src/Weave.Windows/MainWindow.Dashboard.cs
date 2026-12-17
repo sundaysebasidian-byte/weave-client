@@ -15,6 +15,8 @@ public sealed partial class MainWindow
     private static bool CaptureRequested => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_UI_CAPTURE"));
 
     private readonly TrafficSeries _traffic = new(60);
+    private bool _sessionTrafficBreakdownOpen;
+    private (long Down, long Up)? _shownSessionTrafficTotals;
     private readonly NodeHistory _history = new();
     private DateTimeOffset? _connectedAt;
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
@@ -264,10 +266,47 @@ public sealed partial class MainWindow
         UploadValue.Text = uv; UploadUnit.Text = uu;
         var (sv, su) = have ? RateFormat.Total(_traffic.TotalDown + _traffic.TotalUp) : ("—", "");
         SessionValue.Text = sv; SessionUnit.Text = su;
+        if (CanRefreshSessionTrafficBreakdown()) RefreshSessionTrafficBreakdown(have);
         LatencyValue.Text = connected && latency.HasValue ? latency.Value.ToString() : "—";
         LatencyUnit.Text = connected && latency.HasValue ? "ms" : "";
         UptimeValue.Text = connected && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), have);
+    }
+
+    private bool CanRefreshSessionTrafficBreakdown() =>
+        _sessionTrafficBreakdownOpen && _page == "0" && !_closed && !_hiddenToTray && !IsMinimized();
+
+    private void SessionTrafficBreakdown_Opening(object? sender, object args)
+    {
+        _sessionTrafficBreakdownOpen = true;
+        if (CanRefreshSessionTrafficBreakdown()) RefreshSessionTrafficBreakdown(_model.IsConnected && _traffic.Count > 0);
+    }
+
+    private void SessionTrafficBreakdown_Closed(object? sender, object args) => _sessionTrafficBreakdownOpen = false;
+
+    private void CloseSessionTrafficDetails_Click(object sender, RoutedEventArgs e) => SessionTrafficBreakdownFlyout.Hide();
+
+    private void RefreshSessionTrafficBreakdown(bool haveSample)
+    {
+        (long Down, long Up)? totals = haveSample ? (_traffic.TotalDown, _traffic.TotalUp) : null;
+        if (_shownSessionTrafficTotals == totals) return;
+        _shownSessionTrafficTotals = totals;
+
+        SessionTrafficNoSamples.Visibility = haveSample ? Visibility.Collapsed : Visibility.Visible;
+        SessionTrafficTotals.Visibility = haveSample ? Visibility.Visible : Visibility.Collapsed;
+        SessionTrafficUnavailable.Visibility = totals is { } value && (value.Down < 0 || value.Up < 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+        SessionDownloadedValue.Text = totals is { } down ? FormatSessionTrafficVolume(down.Down) : "";
+        SessionUploadedValue.Text = totals is { } up ? FormatSessionTrafficVolume(up.Up) : "";
+    }
+
+    private static string FormatSessionTrafficVolume(long bytes)
+    {
+        if (bytes < 0) return "—"; // A signed overflow must not be presented as a measured zero.
+        // Unlike the compact card, retain sub-KB samples so activity is not printed as zero.
+        if (bytes < 1024) return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes} B");
+        var (value, unit) = RateFormat.Total(bytes);
+        return value + " " + unit;
     }
 
     private void StartUptimeTimer()
@@ -339,6 +378,7 @@ public sealed partial class MainWindow
     private void NavigateTo(string page)
     {
         if (_page == page) return;
+        if (_sessionTrafficBreakdownOpen) SessionTrafficBreakdownFlyout.Hide();
         _scrollOffsets[_page] = ContentScroll.VerticalOffset;
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;

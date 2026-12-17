@@ -182,7 +182,43 @@
                                     <local:TrafficChart x:Name="Chart" Grid.Row="1" MinHeight="116" Margin="0,16,0,14"/>
                                     <Grid Grid.Row="2" ColumnSpacing="0" Padding="0,14,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,1,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="6"><TextBlock Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="SessionUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
+                                        <Button x:Name="SessionTrafficButton" Style="{StaticResource IconButton}" Width="Auto" Height="Auto" MinWidth="0" MinHeight="38" CornerRadius="8" Padding="0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                AutomationProperties.Name="{Binding SessionTrafficDetails, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SessionTrafficDetails, Source={StaticResource UiText}}">
+                                            <StackPanel Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <TextBlock Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}"/>
+                                                    <FontIcon Glyph="&#xE946;" FontSize="10" VerticalAlignment="Center" Foreground="{ThemeResource WeaveMutedBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/>
+                                                    <TextBlock x:Name="SessionUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button.Flyout>
+                                                <Flyout x:Name="SessionTrafficBreakdownFlyout" Placement="BottomEdgeAlignedLeft" Opening="SessionTrafficBreakdown_Opening" Closed="SessionTrafficBreakdown_Closed">
+                                                    <StackPanel Width="224" Spacing="12">
+                                                        <Grid ColumnSpacing="8">
+                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                            <TextBlock Style="{StaticResource BodyStrongText}" FontSize="15" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" Text="{Binding SessionTrafficDetails, Source={StaticResource UiText}}"/>
+                                                            <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="28" Height="28" MinWidth="28" MinHeight="28" Click="CloseSessionTrafficDetails_Click" AutomationProperties.Name="{Binding CloseSessionTrafficDetails, Source={StaticResource UiText}}">
+                                                                <FontIcon Glyph="&#xE711;" FontSize="10"/>
+                                                            </Button>
+                                                        </Grid>
+                                                        <TextBlock x:Name="SessionTrafficNoSamples" Style="{StaticResource CaptionText}" Text="{Binding SessionTrafficWaiting, Source={StaticResource UiText}}"/>
+                                                        <Grid x:Name="SessionTrafficTotals" Visibility="Collapsed" ColumnSpacing="8" RowSpacing="8">
+                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding SessionTrafficDownloaded, Source={StaticResource UiText}}"/>
+                                                            <TextBlock x:Name="SessionDownloadedValue" Grid.Column="1" TextAlignment="Right" Style="{StaticResource NumberText}" FontSize="16" Typography.NumeralAlignment="Tabular"/>
+                                                            <TextBlock Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding SessionTrafficUploaded, Source={StaticResource UiText}}"/>
+                                                            <TextBlock x:Name="SessionUploadedValue" Grid.Row="1" Grid.Column="1" TextAlignment="Right" Style="{StaticResource NumberText}" FontSize="16" Typography.NumeralAlignment="Tabular"/>
+                                                        </Grid>
+                                                        <TextBlock x:Name="SessionTrafficUnavailable" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding SessionTrafficUnavailable, Source={StaticResource UiText}}"/>
+                                                        <TextBlock Style="{StaticResource CaptionText}" Text="{Binding SessionTrafficEstimate, Source={StaticResource UiText}}"/>
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
                                         <StackPanel Grid.Column="1" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Latency, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="LatencyValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="LatencyUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
                                         <StackPanel Grid.Column="2" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Uptime, Source={StaticResource UiText}}"/><TextBlock x:Name="UptimeValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/></StackPanel>
                                     </Grid>
