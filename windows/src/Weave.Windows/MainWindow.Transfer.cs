@@ -9,7 +9,7 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private OneTimeLanTransferServer? _transferServer;
-    private IReadOnlyList<TransferSubscription> _pendingTransfer = Array.Empty<TransferSubscription>();
+    private TransferReceivePreview? _receivePreview;
     private bool _cameraScanning;
     private int _shareCount;
     private void RefreshShareLanguage()
@@ -20,12 +20,30 @@ public sealed partial class MainWindow
             ShareStatus.Text = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
         }
         else ShareStatus.Text = L.T("尚未开始分享");
+        RefreshReceivePreviewLanguage();
+    }
+
+    private void RefreshReceivePreviewLanguage()
+    {
+        if (_receivePreview is not { } current) return;
+        var hadValidSelection = current.TryGetPositions(ReceivePreview.SelectedItems.ToArray(), out var chosenPositions);
+        current.Relabel(L.Language);
+        ReceivePreview.ItemsSource = current.Rows;
+        ReceivePreview.SelectedItems.Clear();
+        if (!hadValidSelection) return;
+        foreach (var position in chosenPositions)
+            ReceivePreview.SelectedItems.Add(current.Rows[position]);
     }
 
     private async void ShareLan_Click(object sender, RoutedEventArgs e)
     {
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("先在订阅列表勾选要同步的订阅"); return; }
+        if (selected.Any(record => LanTransferCodec.ExceedsNameByteLimit(record.Name)))
+        {
+            MessageText.Text = L.T("本次未发送。所选订阅中有名称过长，请缩短名称或取消勾选后重试。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             await StopShareAsync();
@@ -78,14 +96,15 @@ public sealed partial class MainWindow
     {
         await RunCancellableAsync(async token =>
         {
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
+            _receivePreview = null; ReceivePreview.ItemsSource = null;
             ReceiveConfirmArea.Visibility = Visibility.Collapsed;
             var link = LanTransferLink.Parse(ReceiveLink.Text);
             try
             {
                 if (ReceiveCode.Text.Trim() != link.ConfirmationCode()) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
-                _pendingTransfer = await LanTransferClient.FetchAsync(link, token);
-                ReceivePreview.ItemsSource = _pendingTransfer;
+                var received = await LanTransferClient.FetchAsync(link, token);
+                _receivePreview = TransferReceivePreview.Create(received, L.Language);
+                ReceivePreview.ItemsSource = _receivePreview.Rows;
                 ReceivePreview.SelectAll();
                 ReceiveConfirmArea.Visibility = Visibility.Visible;
                 MessageText.Text = L.T("已解密，尚未写入。请确认勾选要导入的订阅；同源订阅会更新，不删除其他订阅。");
@@ -95,12 +114,24 @@ public sealed partial class MainWindow
     }
     private async void ConfirmTransfer_Click(object sender, RoutedEventArgs e)
     {
-        var selected = ReceivePreview.SelectedItems.Cast<TransferSubscription>().ToArray();
-        if (selected.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
+        var choices = ReceivePreview.SelectedItems.ToArray();
+        if (choices.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
+        var current = _receivePreview;
+        if (current is null || !current.TryGetPositions(choices, out _))
+        {
+            MessageText.Text = L.T("接收预览已更新，请重新勾选后确认。");
+            return;
+        }
         await RunCancellableAsync(async token =>
         {
+            if (!ReferenceEquals(_receivePreview, current) || !current.TryGetItems(choices, out var selected))
+            {
+                MessageText.Text = L.T("接收预览已更新，请重新勾选后确认。");
+                return;
+            }
             await _model.ImportTransferAsync(selected, token);
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
+            if (!ReferenceEquals(_receivePreview, current)) return;
+            _receivePreview = null; ReceivePreview.ItemsSource = null;
             ReceiveConfirmArea.Visibility = Visibility.Collapsed;
             MessageText.Text = L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。");
         });

@@ -18,6 +18,7 @@ public sealed partial class UiText
     public string ReconnectNetwork => L.T("重新连接并应用");
     public string TrayCloseNotice => L.T("关闭窗口后继续在系统托盘运行；右键托盘图标可断开并退出。");
     public string Appearance => L.T("外观");
+    public string FindCommonSettings => L.T("查找常用设置");
     public string Connect => L.T("连接");
     public string Subscriptions => L.T("订阅");
     public string Routing => L.T("分流规则");

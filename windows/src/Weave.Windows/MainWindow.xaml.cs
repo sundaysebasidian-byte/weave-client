@@ -492,6 +492,7 @@ public sealed partial class MainWindow : Window
     }
     private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (TryDismissSettingsQuickFind()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_probeCancellation is { } probe) probe.Cancel();

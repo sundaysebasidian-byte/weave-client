@@ -355,6 +355,7 @@ public sealed partial class MainWindow
         PageTitle.Text = titles[index];
         // Connect and Subscriptions are built from titled tiles; the other pages carry a quiet heading.
         PageHeader.Visibility = index is 0 or 1 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSettingsQuickFind(index == 3);
         // Selection, hover and focus visuals are visual states of the nav item style; only the checked item changes here.
         new[] { Nav0, Nav1, Nav2, Nav3, Nav4, Nav5 }[index].IsChecked = true;
     }
