@@ -5,6 +5,7 @@ const q = (s, r = document) => r.querySelector(s), all = (s, r = document) => [.
 const root = document.documentElement, NS = 'http://www.w3.org/2000/svg';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const still = reduced.matches;
+const quick = root.classList.contains('quick-nav');
 const hover = matchMedia('(hover:hover)').matches;
 /* 双语的 aria-label（不加 title，避免悬停提示） */
 function labels() {
@@ -68,7 +69,7 @@ function tick(now) {
 }
 function runLoom() { if (!reduced.matches && !document.hidden && !raf && loomVisible) raf = requestAnimationFrame(tick) }
 if (loom) {
-  if (!still) { loom.classList.add('intro'); setTimeout(() => loom.classList.remove('intro'), 3600) }
+  if (!still && !quick) { loom.classList.add('intro'); setTimeout(() => loom.classList.remove('intro'), 3600) }
   buildLoom();
   new ResizeObserver(() => { buildLoom() }).observe(loom);
   new IntersectionObserver(([e]) => { loomVisible = e.isIntersecting; runLoom() }).observe(loom);
@@ -83,7 +84,7 @@ if (loom) {
 
 /* 首屏数字从 0 数上来 */
 for (const b of all('[data-count]')) {
-  if (still) break;
+  if (still || quick) break;
   const n = +b.dataset.count, t0 = performance.now() + 350;
   b.textContent = '0';
   const step = now => {

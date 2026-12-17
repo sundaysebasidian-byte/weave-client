@@ -52,7 +52,7 @@
 .dl [role=tabpanel]{margin-top:22px}
 .rel-list{margin:0 -14px}
 .rel{position:relative;isolation:isolate;display:grid;grid-template-columns:250px minmax(0,1fr) auto;align-items:center;gap:10px 28px;
-  padding:17px 14px;border-top:1px solid var(--line);animation:rise .5s var(--ease) backwards;animation-delay:calc(var(--i,0) * 22ms)}
+  padding:17px 14px;border-top:1px solid var(--line);animation:rise .32s var(--ease) backwards;animation-delay:calc(min(var(--i,0),4) * 16ms)}
 .rel:last-child{border-bottom:1px solid var(--line)}
 .rel::before{content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:12px;background:var(--lav);opacity:0;transition:opacity .2s}
 .rel:hover::before{opacity:.75}

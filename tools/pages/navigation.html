@@ -1,0 +1,40 @@
+<!-- weave-navigation -->
+<style>
+/* A return visit keeps the live illustration but does not replay the cover reveal. */
+.quick-nav :is(.hero h1,.stats,.loom,.fx-loom,.fx-chip,.fx-tag,.fx-cta,.walk,.preview,.fx-tabs,.get,.rel,.notice),
+.quick-nav .entry.show>:is(.stamp,.card){animation:none}
+.quick-nav .entry.pre>:is(.stamp,.card){opacity:1;transform:none}
+.navlinks a:active{background:var(--lav);color:var(--ink)}
+</style>
+<script>
+(() => {
+  const root = document.documentElement;
+  const source = document.referrer;
+  if (source && new URL(source).origin === location.origin) root.classList.add('quick-nav');
+  // Set the palette before the browser paints the header.
+  let theme;
+  try {
+    theme = localStorage.getItem('weave-theme');
+    if (localStorage.getItem('weave-lang') === 'en') root.lang = 'en';
+  } catch { /* Storage may be unavailable in private windows. */ }
+  root.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+  const network = navigator.connection;
+  if (!location.protocol.startsWith('http') || network?.saveData || /2g|3g/.test(network?.effectiveType)) return;
+  const requested = new Set();
+  function warm(event) {
+    if (event.pointerType === 'touch') return;
+    const link = event.target.closest?.('.navlinks a:not([aria-current])');
+    if (!link || link.origin !== location.origin || requested.has(link.href)) return;
+    requested.add(link.href);
+    const hint = document.createElement('link');
+    hint.rel = 'prefetch';
+    hint.as = 'document';
+    hint.href = link.href;
+    document.head.append(hint);
+  }
+  document.addEventListener('pointerover', warm, { passive:true });
+  document.addEventListener('focusin', warm);
+})();
+</script>
+<!-- /weave-navigation -->

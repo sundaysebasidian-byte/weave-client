@@ -1,6 +1,5 @@
 /* The three guide steps control the illustration beside them. */
 .manual { overflow:clip }
-.manual [hidden] { display:none }
 .manual .fx-top { align-items:center }
 .manual .fx-tag { max-width:21em }
 .walk,.phone strong,.trail,.option,.rates,.mockopts,.url,.preview figcaption>div { display:flex; align-items:center; gap:12px }
@@ -13,25 +12,25 @@
 .walk button[aria-pressed=true] .ic { color:var(--on-solid); background:var(--solid); box-shadow:0 0 0 5px var(--lav),var(--shadow) }
 
 .walk button:active .ic { transform:scale(.91) }
-.preview { flex:0 0 43%; height:472px; display:grid; place-items:center; position:relative; margin:0; animation:fx-in .85s .15s var(--ease) backwards }
+.preview { flex:0 0 43%; height:488px; display:grid; place-items:center; position:relative; margin:0; animation:fx-in .85s .15s var(--ease) backwards }
 .preview::before,.preview::after { content:""; position:absolute; pointer-events:none; width:94%; aspect-ratio:1; border:1px dashed var(--edge); border-radius:50%; z-index:-1 }
 .preview::after { width:82%; border-style:solid; background:radial-gradient(ellipse,var(--glow-c),transparent 70%) }
 .phone { width:252px; height:430px; padding:28px 18px; border-radius:38px; border:5px solid var(--paper); outline:1px solid var(--edge); box-shadow:0 3px 6px #19283212,0 30px 48px -24px #12243755,inset 0 0 0 1px var(--edge); background:radial-gradient(ellipse at 95% 5%,var(--glow-a),transparent 45%),var(--paper); position:relative }
 .phone::after { content:""; position:absolute; width:68px; height:4px; border-radius:9px; background:var(--ink); bottom:12px; left:calc(50% - 34px); opacity:.55 }
 .phone strong { font-size:14px; gap:6px }
 .phone strong .ic { width:20px; height:20px }
-.phone strong span { margin-left:auto; font-size:10px; letter-spacing:2px }
+.phone strong small { margin-left:auto; font-weight:400; color:var(--sub) }
 .scene b { display:block; margin:24px 0 12px; font:26px/1.25 var(--serif) }
-.scene .url,.scene em,.option { padding:11px 12px; font-size:13px; background:var(--lav); border-radius:13px; margin:6px 0 }
+.scene .url,.scene .advance,.option { padding:11px 12px; font-size:13px; background:var(--lav); border-radius:13px; margin:6px 0 }
 .scene .url { font-family:var(--mono); color:var(--sub) }
-.scene em { display:block; text-align:center; background:var(--solid); color:var(--on-solid); font-style:normal; border-radius:24px }
+.scene .advance { display:block; width:100%; transition:transform .2s var(--ease); text-align:center; background:var(--solid); color:var(--on-solid); font-style:normal; border-radius:24px }
 .mockopts,.rates { justify-content:center; color:var(--sub); font-size:12px; gap:7px; margin:15px 0 19px }
 .mockopts .ic:nth-child(3) { margin-left:8px }
 .constellation svg,.inkline svg { width:100%; height:108px; color:var(--accent) }
 .constellation g { opacity:.65 }
 .option small,.option i { margin-left:auto; color:var(--good) }
 .option.auto { background:color-mix(in srgb,var(--good) 11%,transparent); color:var(--good) }
-.latency { display:flex; align-items:end; gap:6px; height:44px; margin:0 12px }
+.latency { display:flex; align-items:end; gap:6px; height:32px; margin:0 12px 14px }
 .latency i { flex:1; height:30%; background:var(--good); border-radius:10px; opacity:.65 }
 .latency i:nth-child(2n) { height:55% }
 .latency i:nth-child(3n) { height:72% }
@@ -39,7 +38,34 @@
 .preview figcaption { position:absolute; bottom:0; right:0; border:1px solid var(--glass-edge); box-shadow:var(--lift); border-radius:19px; padding:14px 18px; font-size:13px; background:var(--glass-strong); backdrop-filter:blur(22px) }
 .preview figcaption>div { font-weight:600; gap:8px }
 .preview figcaption .ic,.manual i { color:var(--good); font-style:normal }
-.preview a { display:inline-block; padding-top:5px; margin-left:24px; color:var(--accent); text-underline-offset:4px }
+.preview figcaption a { display:inline-block; padding-top:5px; margin-left:24px; color:var(--accent); text-underline-offset:4px }
+
+.advance:active,.meter:active { transform:scale(.95) }
+.connected { padding-top:27px }
+.connected small { display:block; font-size:12px; color:var(--sub) }
+.connected b { margin:4px 0; font-size:30px }
+html:lang(en) .connected b { font-size:24px }
+.connected .rates { margin:10px 0 12px }
+.connected a { text-decoration:none }
+.inkline { background:repeating-linear-gradient(90deg,transparent 0 10px,var(--line) 11px); mask-image:linear-gradient(transparent,#000 34%,#000 80%,transparent) }
+.meter { float:right; width:59px; aspect-ratio:1; margin:5px 0 0 5px; border-radius:50%; padding:2px; background:conic-gradient(var(--accent) 0 78%,transparent 92%,var(--accent)); transition:transform .25s var(--ease) }
+.meter[aria-pressed=true] { background:conic-gradient(var(--good) 0 78%,var(--coral) 78%) }
+.meter span { display:grid; align-content:center; background:var(--paper); border-radius:inherit; height:100%; font:17px/1.2 var(--serif) }
+.meter small { font:10px var(--sans) }
+.flow,.priority { display:flex; gap:12px; align-items:center; justify-content:center }
+.flow { margin:22px auto; max-width:620px }
+.flow span { font:500 clamp(14px,2vw,21px)/1.4 var(--serif); white-space:nowrap }
+.flow svg { flex:1; min-width:0; height:auto; color:var(--good) }
+.flow svg:first-of-type { color:var(--accent) }
+.examples { max-width:780px; margin:auto }
+.switches:not([hidden])+.examples { display:grid }
+.examples>div { grid-area:1/1 }
+.examples>div[aria-hidden=true] { visibility:hidden }
+.examples h3 { font-weight:600; font-size:16px }
+.examples p { font-size:15px; color:var(--sub); line-height:1.75; margin-top:6px }
+.reading .priority { flex-wrap:wrap; margin:0 0 18px; padding:0; justify-content:start; list-style:none; font-size:14px }
+.priority li { padding:0; margin:0 }
+.priority li+li::before { content:"→"; margin-right:12px; color:var(--good) }
 
 /* Reading steps sit on the same chapter rail as Features. */
 .reading { overflow-wrap:anywhere }
@@ -49,6 +75,9 @@
 .reading li { padding-left:8px; margin:12px 0 }
 .reading li::marker { color:var(--accent); font:500 14px var(--mono) }
 .reading a { text-underline-offset:4px }
+.reading .continue { margin-top:12px; font-size:14px; display:inline-flex; align-items:center; gap:8px; min-height:44px; text-decoration:none; font-weight:600 }
+.continue .ic { transition:transform .2s var(--ease) }
+.continue:hover .ic { transform:translateX(4px) }
 .reading details { background:var(--card); border:1px solid var(--glass-edge); box-shadow:var(--shadow); border-radius:18px; padding:0 20px; margin:12px 0 }
 .reading summary { display:flex; align-items:center; gap:16px; font-weight:550; cursor:pointer; padding:15px 0; list-style:none }
 .reading summary::-webkit-details-marker { display:none }
@@ -71,7 +100,7 @@
 
 .switches { position:relative; margin:auto; display:flex; max-width:320px; padding:4px; border-radius:14px; background:var(--lav) }
 .switches .fx-ink { left:4px; width:calc((100% - 8px) / 3); transform:translateX(calc(100% * var(--position,0))) }
-.switches button { position:relative; flex:1; min-height:36px; font-size:14px; color:var(--sub); transition:color .25s,transform .18s var(--ease) }
+.switches button { position:relative; z-index:1; flex:1; min-height:36px; font-size:14px; color:var(--sub); transition:color .25s,transform .18s var(--ease) }
 .switches button:active { transform:scale(.96) }
 .switches [aria-pressed=true] { color:var(--ink); font-weight:600 }
 .lanes { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; margin:20px 0 6px }
@@ -93,18 +122,18 @@
 .map[data-mode=direct] .lanes>div:last-child>span:first-child { opacity:.45 }
 /* Stack mode descriptions so shorter explanations cannot move the next chapter. */
 .map p>span { grid-area:1/1 }
-.map p>span[hidden] { display:block; visibility:hidden }
+.map p>span[aria-hidden=true] { visibility:hidden }
 
 @media(max-width:920px) {
   .manual .fx-top { display:flex; gap:14px }
-  .preview { height:410px }
+  .preview { height:438px }
   .phone { transform:scale(.87); transform-origin:top }
   .walk { margin-top:32px }
 }
 @media(max-width:760px) {
   .manual .fx-top { display:block }
   .walk { margin:32px auto 0 }
-  .preview { max-width:400px; margin:24px auto 0; height:380px }
+  .preview { max-width:400px; margin:24px auto 0; height:397px }
   .preview figcaption { padding:10px 14px }
   .phone { transform:scale(.82) }
   .manual .fx-loom { margin-top:-103px; pointer-events:none; z-index:-2 }
@@ -122,19 +151,25 @@
   .page-guide .brand small { display:none }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .scene:not([hidden]),.preview figcaption>div,.map p>span:not([hidden]) { animation:panel .42s var(--ease) backwards }
-  .scene .option,.scene em,.reading details[open] p { animation:rise .5s var(--ease) backwards }
+  .scene:not([hidden]),.preview figcaption>div,.map p>span:not([aria-hidden=true]) { animation:panel .42s var(--ease) backwards }
+  .scene .option,.reading details[open] p { animation:rise .5s var(--ease) backwards }
   .scene .option:nth-of-type(2) { animation-delay:50ms }
   .scene .option:nth-of-type(3) { animation-delay:100ms }
-  .scene .option:nth-of-type(4) { animation-delay:150ms }
+
+  .inkline,.flow svg { animation:unfold .85s var(--ease) backwards }
+  .examples>div:not([aria-hidden=true]) { animation:rise .35s var(--ease) }
+  .scene .advance { animation:rise .45s var(--ease) backwards,land 1.5s .5s var(--ease) }
+  /* A moving glint over a solid stroke. Dashes on a stretched non-scaling path leave holes. */
+  .lanes svg { mask-image:linear-gradient(100deg,#000b 42%,#000 50%,#000b 58%); mask-size:260% 100%; animation:pass 2.8s linear infinite }
   .latency i { transform-origin:bottom; animation:grow .65s .2s var(--ease) backwards }
   .constellation ellipse { stroke-dasharray:1; animation:draw 1.4s var(--ease) backwards }
   .constellation ellipse:nth-child(2) { animation-delay:.12s }
   .constellation ellipse:nth-child(3) { animation-delay:.24s }
   .constellation circle[r="4"],.constellation circle[r="5"] { transform-box:fill-box; transform-origin:center; animation:knot .55s .65s var(--ease) backwards }
-  .inkline path,.lanes path,.diagram.show path[pathLength] { stroke-dasharray:1; animation:draw 1s var(--ease) backwards }
-  .diagram.show:not(.map) path[pathLength] { animation-delay:calc(var(--d,0ms) + .25s) }
+  .diagram.show path[pathLength] { stroke-dasharray:1; animation:draw 1s calc(var(--d,0ms) + .25s) var(--ease) backwards }
   .delivery.show .ic { animation:pop .6s calc(var(--d,0ms) + .2s) var(--ease) backwards }
   .delivery.show div:nth-of-type(2) .ic { animation-delay:calc(var(--d,0ms) + .4s) }
   .delivery.show div:nth-of-type(3) .ic { animation-delay:calc(var(--d,0ms) + .6s) }
 }
+@keyframes unfold { from { clip-path:inset(0 100% 0 0) } to { clip-path:inset(0) } }
+@keyframes pass { from { mask-position:100% 0 } to { mask-position:0 0 } }
