@@ -12,8 +12,8 @@
   pages.css       各页共用的样式，追加在更新记录页的样式之后
   pages.js        各页共用的交互：主题、语言、平台标签、下载反馈
   features.html   功能页正文；{{中文|English}} 展开成双语，{{icon:名字}} 展开成图标
-  features.css    功能页自己的样式
-  features.js     功能页的动效：首屏织线、分类导航、滚动进场和插图
+  showcase.css / showcase.js   功能页和使用指南共用的排版、织线、分类导航和滚动进场
+  features.css / features.js   功能页的专属插图和动效
 
 各页沿用 quality-log.html 的样式变量、页头、主题和语言设置，所以改更新记录页的外观会自动带过来。
 每个平台各自取最新正式版，不依赖 GitHub 全仓库唯一的 Latest 标记。重复运行结果相同。
@@ -183,6 +183,9 @@ def page(css, head, *, file, kind, title, desc, main='', body=None, extra_css=''
     if body is None:
         body = (f'<section class="hero" aria-labelledby="overview"><div class="headline"><h1 id="overview" tabindex="-1">{bi(zh, en)}</h1></div></section>\n'
                 f'<div class="layout"><main id="content">\n{main}\n</main></div>')
+    if kind in ('features', 'guide'):
+        extra_css = (HERE / 'showcase.css').read_text(encoding='utf-8') + extra_css
+        extra_js = (HERE / 'showcase.js').read_text(encoding='utf-8') + extra_js
     script = f'<script>{(HERE / "pages.js").read_text(encoding="utf-8")}</script>' + (f'<script>{extra_js}</script>' if extra_js else '')
     return f'''<!doctype html>
 <html lang="zh-CN" class="dl page-{kind}" data-title-zh="{zh}" data-title-en="{en}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

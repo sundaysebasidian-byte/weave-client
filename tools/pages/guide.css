@@ -1,28 +1,21 @@
-/* The illustration shares the curves and ink colours of the connection page. */
-.page-guide .manual { overflow:clip }
-.manual { max-width:1184px; margin:auto; padding:0 36px 100px }
-.manual .intro { width:100%; max-width:none; display:grid; grid-template-columns:54% 46%; align-items:center; padding:52px 0 66px }
-.prologue { align-self:end }
-.platform,.starts,.walk,.phone strong,.trail,.option,.rates,.mockopts,.url,.preview figcaption>div { display:flex; align-items:center; gap:12px }
-.platform { color:var(--sub); font:14px var(--mono); margin-bottom:24px; gap:9px }
-.platform .ic { width:23px; height:23px; color:var(--good) }
-.platform span { border:1px solid var(--edge); border-radius:7px; padding:4px 6px; font-size:12px }
-.manual h1 { line-height:1.1; font-size:clamp(56px,7.3vw,100px); text-wrap:balance }
-.manual h1 .en { font-size:.84em; line-height:1.02 }
-.lead { font:clamp(18px,1.95vw,25px)/1.6 var(--serif); color:var(--sub); margin:16px 0 30px; max-width:21em }
-.starts { flex-wrap:wrap }
-.starts .pill { height:48px; border-radius:14px; padding:0 21px; font-size:15px }
+/* The three guide steps control the illustration beside them. */
+.manual { overflow:clip }
 .manual [hidden] { display:none }
-.walk { align-self:start; max-width:398px; margin:56px 0 14px; gap:0; justify-content:space-between; position:relative }
+.manual .fx-top { align-items:center }
+.manual .fx-tag { max-width:21em }
+.walk,.phone strong,.trail,.option,.rates,.mockopts,.url,.preview figcaption>div { display:flex; align-items:center; gap:12px }
+.walk { margin-top:46px; max-width:388px; justify-content:space-between; position:relative; isolation:isolate; animation:rise .8s .28s var(--ease) backwards }
 .walk::before { content:""; position:absolute; inset:22px 10% auto; border-top:1px dashed var(--faint); opacity:.65; z-index:-1 }
 .walk button { display:grid; justify-items:center; gap:10px; min-width:74px; font-size:14px; color:var(--sub) }
 .walk .ic { height:44px; width:44px; padding:10px; border-radius:50%; background:var(--paper); border:1px solid var(--edge); transition:transform .3s var(--ease),background .3s }
 .walk button:hover .ic { transform:translateY(-3px) }
 .walk button[aria-pressed=true] { color:var(--ink); font-weight:600 }
 .walk button[aria-pressed=true] .ic { color:var(--on-solid); background:var(--solid); box-shadow:0 0 0 5px var(--lav),var(--shadow) }
-.preview { grid-area:1 / 2 / 3 / 3; height:506px; display:grid; place-items:center; position:relative; isolation:isolate; margin:0 }
-.preview::before { content:""; position:absolute; inset:0 -5%; background:radial-gradient(ellipse,var(--glow-c),transparent 68%); z-index:-2 }
-.silk { position:absolute; width:151%; height:auto; z-index:-1; mask-image:linear-gradient(90deg,transparent 1%,black 20%,black 72%,transparent 86%) }
+
+.walk button:active .ic { transform:scale(.91) }
+.preview { flex:0 0 43%; height:472px; display:grid; place-items:center; position:relative; margin:0; animation:fx-in .85s .15s var(--ease) backwards }
+.preview::before,.preview::after { content:""; position:absolute; pointer-events:none; width:94%; aspect-ratio:1; border:1px dashed var(--edge); border-radius:50%; z-index:-1 }
+.preview::after { width:82%; border-style:solid; background:radial-gradient(ellipse,var(--glow-c),transparent 70%) }
 .phone { width:252px; height:430px; padding:28px 18px; border-radius:38px; border:5px solid var(--paper); outline:1px solid var(--edge); box-shadow:0 3px 6px #19283212,0 30px 48px -24px #12243755,inset 0 0 0 1px var(--edge); background:radial-gradient(ellipse at 95% 5%,var(--glow-a),transparent 45%),var(--paper); position:relative }
 .phone::after { content:""; position:absolute; width:68px; height:4px; border-radius:9px; background:var(--ink); bottom:12px; left:calc(50% - 34px); opacity:.55 }
 .phone strong { font-size:14px; gap:6px }
@@ -43,32 +36,28 @@
 .latency i:nth-child(2n) { height:55% }
 .latency i:nth-child(3n) { height:72% }
 .latency i:nth-child(7) { height:90% }
-.preview figcaption { position:absolute; bottom:24px; right:0; border:1px solid var(--glass-edge); box-shadow:var(--lift); border-radius:19px; padding:14px 18px; font-size:13px; background:var(--glass-strong); backdrop-filter:blur(22px) }
+.preview figcaption { position:absolute; bottom:0; right:0; border:1px solid var(--glass-edge); box-shadow:var(--lift); border-radius:19px; padding:14px 18px; font-size:13px; background:var(--glass-strong); backdrop-filter:blur(22px) }
 .preview figcaption>div { font-weight:600; gap:8px }
 .preview figcaption .ic,.manual i { color:var(--good); font-style:normal }
 .preview a { display:inline-block; padding-top:5px; margin-left:24px; color:var(--accent); text-underline-offset:4px }
-.chapters { display:grid; grid-template-columns:220px minmax(0,1fr); gap:52px; border-top:1px solid var(--edge); padding-top:40px }
-.contents { display:grid; position:sticky; top:calc(var(--top) + 28px); align-self:start; gap:4px }
-.contents a { color:var(--sub); font-size:15px; text-decoration:none; padding:10px 14px; border-radius:12px }
-.contents a:hover,.contents a[aria-current] { color:var(--ink); background:var(--lav) }
-.reading section { margin:0 0 40px; padding-bottom:40px; border-bottom:1px solid var(--edge) }
-.reading h2 { font:500 clamp(28px,3vw,38px)/1.3 var(--serif); color:var(--ink); margin:0 0 18px }
-.reading { font:16px/1.9 var(--sans); overflow-wrap:anywhere }
-.reading ol { margin:0; padding-left:1.5em }
+
+/* Reading steps sit on the same chapter rail as Features. */
+.reading { overflow-wrap:anywhere }
+.fx-body>p,.reading ol,.reading details { font-size:15px; line-height:1.8; text-wrap:pretty }
+.fx-body>p,.reading ol,.trail { margin:18px 0 }
+.reading ol { padding-left:1.5em }
 .reading li { padding-left:8px; margin:12px 0 }
-.reading li::marker,.reading a { color:var(--accent) }
-.reading a { text-decoration:underline; text-underline-offset:4px }
-.reading p { margin:16px 0 }
-.reading dl { display:grid; grid-template-columns:25% 1fr; gap:16px; margin:24px 0 }
-.reading dt { font-weight:600 }
-.reading dd { color:var(--sub); margin:0 }
-.reading details { background:var(--card); border:1px solid var(--edge); border-radius:18px; padding:0 20px; margin:12px 0 }
-.reading summary { font-weight:550; cursor:pointer; padding:14px 0 }
+.reading li::marker { color:var(--accent); font:500 14px var(--mono) }
+.reading a { text-underline-offset:4px }
+.reading details { background:var(--card); border:1px solid var(--glass-edge); box-shadow:var(--shadow); border-radius:18px; padding:0 20px; margin:12px 0 }
+.reading summary { display:flex; align-items:center; gap:16px; font-weight:550; cursor:pointer; padding:15px 0; list-style:none }
+.reading summary::-webkit-details-marker { display:none }
+.reading summary::after { content:""; flex:none; width:8px; height:8px; margin-left:auto; border:solid var(--sub); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); transition:transform .4s var(--ease) }
+.reading details[open] summary::after { transform:rotate(225deg) }
 .reading details p { margin:0 0 18px; color:var(--sub) }
-.check { border-left:3px solid var(--good); padding-left:16px }
-.trail { flex-wrap:wrap; gap:4px 12px; color:var(--accent); font-weight:550 }
-.manual i { color:var(--good); font-style:normal }
-.diagram { background:linear-gradient(125deg,var(--card),transparent),var(--lav); border:1px solid var(--edge); border-radius:24px; margin:22px 0 26px; padding:26px 32px }
+.check { border-left:2px solid var(--good); padding-left:16px }
+.trail { flex-wrap:wrap; gap:4px 12px; color:var(--accent); font-weight:550; font-size:15px }
+.diagram { padding:28px 32px }
 .delivery,.network { display:flex; align-items:center; justify-content:space-between; text-align:center }
 .delivery>div { display:grid; justify-items:center; width:27%; line-height:1.55 }
 .delivery .ic { width:44px; height:44px; padding:10px; color:var(--accent); background:var(--paper); border-radius:15px; box-shadow:var(--shadow); margin-bottom:10px }
@@ -79,11 +68,12 @@
 .network svg { width:28%; height:auto; color:var(--good) }
 .network path+path { opacity:.35 }
 .network span { font-size:14px; font-weight:600 }
-.reading .methods dt { display:flex; align-items:baseline; gap:10px }
-.methods .ic { color:var(--accent); transform:translateY(4px); width:21px; height:21px }
-.switches { margin:auto; display:flex; max-width:320px; padding:4px; border-radius:30px; background:var(--lav) }
-.switches button { width:33.33%; padding:5px 0; font-size:14px; color:var(--sub); border-radius:26px }
-.switches [aria-pressed=true] { color:var(--ink); box-shadow:var(--shadow); background:var(--paper); font-weight:600 }
+
+.switches { position:relative; margin:auto; display:flex; max-width:320px; padding:4px; border-radius:14px; background:var(--lav) }
+.switches .fx-ink { left:4px; width:calc((100% - 8px) / 3); transform:translateX(calc(100% * var(--position,0))) }
+.switches button { position:relative; flex:1; min-height:36px; font-size:14px; color:var(--sub); transition:color .25s,transform .18s var(--ease) }
+.switches button:active { transform:scale(.96) }
+.switches [aria-pressed=true] { color:var(--ink); font-weight:600 }
 .lanes { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; margin:20px 0 6px }
 .lanes>div { display:grid; align-items:center; font-size:15px; font-weight:550 }
 .lanes svg { width:100%; height:120px; overflow:visible }
@@ -91,30 +81,34 @@
 .lanes .direct { stroke:var(--good) }
 .lanes .both,.map[data-mode=global] .direct,.map[data-mode=direct] .proxy { display:none }
 .map[data-mode=global] .proxy.both,.map[data-mode=direct] .direct.both { display:block }
-.map p { text-align:center; margin:0; font-size:14px; color:var(--sub) }
+.map p { display:grid; align-items:center; text-align:center; margin:0; font-size:14px; color:var(--sub) }
 .probe { display:flex; gap:10%; align-items:center }
-.probe figcaption { flex:none; font-size:14px; color:var(--sub) }
+.probe figcaption { padding:0; flex:none; font-size:14px; color:var(--sub) }
 .probe b { display:block; color:var(--ink); font:42px var(--serif) }
 .probe small { font:14px var(--mono) }
 .probe svg { flex:1; min-width:0; height:auto; color:var(--good) }
-@media(max-width:800px) {
-  .manual { padding:0 20px 52px }
-  .manual .intro { grid-template-columns:minmax(0,1fr); padding:36px 0 24px }
-  .platform { margin-bottom:16px; font-size:13px }
-  .manual h1 { font-size:clamp(47px,13.8vw,70px) }
-  .lead { margin:10px 0 20px; font-size:18px }
-  .walk { margin:32px auto 0; width:100% }
-  .preview { grid-area:auto; height:421px; width:100%; max-width:440px; justify-self:center }
-  .silk { width:164%; mask-image:none }
-  .phone { transform:scale(.83); align-self:start }
-  .preview figcaption { right:0; bottom:8px; padding:10px 14px }
-  .chapters { grid-template-columns:minmax(0,1fr); gap:28px; padding-top:24px }
-  .contents { position:static; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 }
-  .contents a { padding:9px 4px }
-  .reading dl { display:block }
-  .reading dd { margin-bottom:14px }
-  .starts .pill { padding:0 14px; font-size:14px }
-  .diagram { padding:20px 12px; border-radius:19px }
+
+.lanes>div:last-child>span { transition:opacity .4s }
+.map[data-mode=global] .lanes>div:last-child>span:last-child,
+.map[data-mode=direct] .lanes>div:last-child>span:first-child { opacity:.45 }
+/* Stack mode descriptions so shorter explanations cannot move the next chapter. */
+.map p>span { grid-area:1/1 }
+.map p>span[hidden] { display:block; visibility:hidden }
+
+@media(max-width:920px) {
+  .manual .fx-top { display:flex; gap:14px }
+  .preview { height:410px }
+  .phone { transform:scale(.87); transform-origin:top }
+  .walk { margin-top:32px }
+}
+@media(max-width:760px) {
+  .manual .fx-top { display:block }
+  .walk { margin:32px auto 0 }
+  .preview { max-width:400px; margin:24px auto 0; height:380px }
+  .preview figcaption { padding:10px 14px }
+  .phone { transform:scale(.82) }
+  .manual .fx-loom { margin-top:-103px; pointer-events:none; z-index:-2 }
+  .diagram { padding:20px 12px }
   .delivery>div { width:30% }
   .delivery small { font:11px/1.8 var(--sans) }
   .delivery strong,.lanes>div,.network span { font-size:13px }
@@ -123,14 +117,24 @@
   .probe { gap:6% }
 }
 @media(max-width:360px) {
+  .manual .fx-cta .pill { padding-inline:14px }
   .page-guide .brand { margin-right:0 }
   .page-guide .brand small { display:none }
-  .page-guide .topbar { padding-inline:12px }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .scene:not([hidden]) { animation:rise .38s var(--ease) both }
-  .lanes path,.inkline path { stroke-dasharray:1; stroke-dashoffset:1; animation:trace .85s var(--ease) forwards }
-  .silk .spark { stroke-dasharray:.015 .985; animation:thread-run 10s linear infinite }
+  .scene:not([hidden]),.preview figcaption>div,.map p>span:not([hidden]) { animation:panel .42s var(--ease) backwards }
+  .scene .option,.scene em,.reading details[open] p { animation:rise .5s var(--ease) backwards }
+  .scene .option:nth-of-type(2) { animation-delay:50ms }
+  .scene .option:nth-of-type(3) { animation-delay:100ms }
+  .scene .option:nth-of-type(4) { animation-delay:150ms }
+  .latency i { transform-origin:bottom; animation:grow .65s .2s var(--ease) backwards }
+  .constellation ellipse { stroke-dasharray:1; animation:draw 1.4s var(--ease) backwards }
+  .constellation ellipse:nth-child(2) { animation-delay:.12s }
+  .constellation ellipse:nth-child(3) { animation-delay:.24s }
+  .constellation circle[r="4"],.constellation circle[r="5"] { transform-box:fill-box; transform-origin:center; animation:knot .55s .65s var(--ease) backwards }
+  .inkline path,.lanes path,.diagram.show path[pathLength] { stroke-dasharray:1; animation:draw 1s var(--ease) backwards }
+  .diagram.show:not(.map) path[pathLength] { animation-delay:calc(var(--d,0ms) + .25s) }
+  .delivery.show .ic { animation:pop .6s calc(var(--d,0ms) + .2s) var(--ease) backwards }
+  .delivery.show div:nth-of-type(2) .ic { animation-delay:calc(var(--d,0ms) + .4s) }
+  .delivery.show div:nth-of-type(3) .ic { animation-delay:calc(var(--d,0ms) + .6s) }
 }
-@keyframes trace { to { stroke-dashoffset:0 } }
-@keyframes thread-run { to { stroke-dashoffset:-1 } }

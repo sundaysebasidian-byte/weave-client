@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,6 +109,22 @@ class SitePagesTest(unittest.TestCase):
             self.assertIn('第一次连接', doc)
             self.assertIn('Your first connection', doc)
             self.assertNotIn('{{', doc)
+
+    def test_guide_and_features_share_motion_and_match_tabs_to_chapters(self):
+        _, _, read = self.build()
+        for page in ('features.html', 'guide/index.html', 'guide/en.html'):
+            doc = read(page)
+            self.assertEqual(doc.count('id="fx-loom"'), 1)
+            self.assertEqual(doc.count('function buildLoom()'), 1)
+            self.assertIn('@keyframes fx-in', doc)
+            # pages.css uses .pre for release badges. Reusing it here changes font metrics during a jump.
+            self.assertNotIn("classList.add('pre')", doc)
+            self.assertEqual('function dnsStep()' in doc, page == 'features.html')
+            nav = doc.split('<nav class="fx-nav"', 1)[1].split('</nav>', 1)[0]
+            links = re.findall(r'href="#([^"]+)"', nav)
+            sections = re.findall(r'<section class="fx-sec" id="([^"]+)"', doc)
+            self.assertTrue(links)
+            self.assertEqual(links, sections)
 
     def test_features_page_expands_bilingual_text_and_icons(self):
         _, _, read = self.build()
