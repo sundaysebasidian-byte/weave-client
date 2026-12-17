@@ -649,7 +649,7 @@
                         <StackPanel Spacing="16">
                             <TextBlock Text="{Binding ConnectYourPhoneAndPCToThe, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                             <Expander x:Name="ReceiveSection" Header="{Binding ReceiveFromPhone, Source={StaticResource UiText}}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
-                                <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
+                                <TextBox x:Name="ReceiveLink" BeforeTextChanging="ReceiveLink_BeforeTextChanging" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
                                 <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown"/>
                                 <local:FlowPanel>
                                     <Button x:Name="ReceiveButton" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>

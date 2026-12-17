@@ -12,6 +12,18 @@ public sealed partial class MainWindow
     private TransferReceivePreview? _receivePreview;
     private bool _cameraScanning;
     private int _shareCount;
+    private void ReceiveLink_BeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
+    {
+        // Only a real edit invalidates a manually entered code; leave passive updates alone.
+        if (_initialized && !string.Equals(sender.Text, args.NewText, StringComparison.Ordinal)) ResetReceiveCode();
+    }
+
+    private void ResetReceiveCode()
+    {
+        if (ReceiveCode.Text.Length != 0) ReceiveCode.Text = "";
+        ReceiveCode.ClearUndoRedoHistory();
+    }
+
     private void RefreshShareLanguage()
     {
         if (_transferServer is { } server && !server.Completion.IsCompleted)
@@ -150,8 +162,10 @@ public sealed partial class MainWindow
     {
         if (value.StartsWith("weave://", StringComparison.OrdinalIgnoreCase))
         {
+            if (!_initialized) return;
             var link = LanTransferLink.Parse(value);
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
+            ResetReceiveCode(); // A newly validated scan needs a fresh code even if its link is identical.
             ReceiveLink.Text = value; NavigateTo("5");
             ReceiveSection.IsExpanded = true; SendSection.IsExpanded = false;
             MessageText.Text = L.T("已识别手机互传二维码，请核对发送端六位码再接收");
