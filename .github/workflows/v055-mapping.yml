@@ -1,0 +1,87 @@
+name: Weave Android v0.5.5 R8 evidence
+on:
+  push:
+    branches: ['qa/android-v055-release-mapping-20261217']
+permissions:
+  contents: read
+jobs:
+  mapping:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.ref == 'refs/heads/qa/android-v055-release-mapping-20261217' && github.sha == github.event.after && github.event.before == '2f16aa16aa3a01647883fa62a48dceabdc5a7357' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2f16aa16aa3a01647883fa62a48dceabdc5a7357
+          persist-credentials: false
+      - name: Verify build source and wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2f16aa16aa3a01647883fa62a48dceabdc5a7357
+          test "$(git rev-parse HEAD^{tree})" = 41e1d3bd9fb910ddbde65fb7cbdf9fa72bc49f44
+          test -z "$(git status --porcelain)"
+          echo 'aed171fb114f82e6eaea4970a245a200e0582a7dcc8ec0891ca41b6e4a62b754  gradlew' | sha256sum -c -
+          echo '55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo '519280ee807cb83ee0f7be30bb3aa51b71d0e14905cb3ecc285a4243b2ce4ac8  gradle/wrapper/gradle-wrapper.properties' | sha256sum -c -
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-disabled: true
+          build-scan-publish: false
+          generate-job-summary: false
+      - name: Recreate mapping without signing
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          java -version 2>&1 | tee evidence/java.txt
+          ./gradlew assembleRelease --no-daemon --no-configuration-cache 2>&1 | tee "$RUNNER_TEMP/assemble.log"
+          sha256sum < "$RUNNER_TEMP/assemble.log" > evidence/assembly.sha256
+      - name: Require exact DEX, R8 map ID and mapping body
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, re, zipfile, shutil
+          def check(ok, what):
+              if not ok: raise SystemExit("Mismatch: " + what)
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          p = pathlib.Path("app/build/outputs")
+          apk = p/"apk/release/app-arm64-v8a-release-unsigned.apk"
+          mapping = p/"mapping/release/mapping.txt"
+          mid = "ceb17d620b0b59cadc632610fbd390a9600e522de11c3b1484f68ac22e12e96d"
+          with zipfile.ZipFile(apk) as z:
+              check([n for n in z.namelist() if n.endswith(".dex")] == ["classes.dex"], "dex inventory")
+              dex = z.read("classes.dex")
+          print("classes.dex", len(dex), sha(dex))
+          check(len(dex)==6601260 and sha(dex)=="8e90a84b2bdb37b629a70890a40ca73cf7104062ec6521e02ae2e3a4a1055e15", "classes.dex")
+          markers = re.findall(rb'~~R8({[^}]*})', dex)
+          check(len(markers)==1, "R8 markers")
+          r = json.loads(markers[0])
+          check(r.get("pg-map-id")==mid and r.get("version")=="9.2.14", "DEX map ID")
+          m = mapping.read_bytes()
+          prefix, sep, rest = m.partition(b"# pg_map_hash: SHA-256 ")
+          declared, nl, body = rest.partition(b"\n")
+          check(sep and nl and body and sha(body).encode()==declared,"map body")
+          check(("# pg_map_id: "+mid).encode() in prefix.splitlines() and b"# compiler_version: 9.2.14" in prefix.splitlines(), "R8 mapping header")
+          info = {"source":"2f16aa16aa3a01647883fa62a48dceabdc5a7357","r8":r,"dex":sha(dex),"mapping":sha(m),"mappingBody":sha(body),"rebuiltUnsignedApk":sha(apk.read_bytes())}
+          print(info)
+          pathlib.Path("evidence/checks.json").write_text(json.dumps(info, sort_keys=True, indent=2)+"\n")
+          shutil.copyfile(mapping,"evidence/mapping.txt")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-v055-R8-evidence
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            evidence/mapping.txt
+            evidence/checks.json
+            evidence/java.txt
+            evidence/assembly.sha256
