@@ -1,4 +1,5 @@
 {
+  "确认码只能填写数字。": "Use digits only for the confirmation code.",
   "无法读取所选订阅文件。请检查文件是否仍在原位置，以及是否有读取权限。": "Unable to read the selected subscription file. Check that it still exists and that you have permission to read it.",
   "所选订阅文件超过 5 MiB。请使用较小的 Clash/Mihomo 配置。": "The selected subscription file exceeds 5 MiB. Choose a smaller Clash/Mihomo configuration.",
   "订阅文件编码无效。请重新保存为 UTF-8 文本后再导入。": "The subscription file contains invalid text encoding. Save it as UTF-8 text and try again.",

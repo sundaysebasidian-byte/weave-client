@@ -107,32 +107,22 @@ public sealed partial class MainWindow
     }
     private void ReceiveDraft_TextChanged(object sender, TextChangedEventArgs e) => UpdateReceiveDraftUi();
 
-    private static (int Digits, bool HasOther) DescribeReceiveCode(string value)
-    {
-        // Same surrounding whitespace and invariant ASCII code as the existing receive comparison.
-        var trimmed = value.AsSpan().Trim();
-        var digits = 0;
-        foreach (var ch in trimmed)
-            if (char.IsAsciiDigit(ch)) digits++;
-        return (digits, digits != trimmed.Length);
-    }
-
     private bool IsReceiveDraftReady((int Digits, bool HasOther) code) =>
-        !_busy && !string.IsNullOrWhiteSpace(ReceiveLink.Text) && code is (6, false);
+        !_busy && !string.IsNullOrWhiteSpace(ReceiveLink.Text) && code is (LanConfirmationInput.Length, false);
 
     private void UpdateReceiveDraftUi()
     {
         if (!_initialized || _closed) return;
-        var code = DescribeReceiveCode(ReceiveCode.Text);
+        var code = LanConfirmationInput.Describe(ReceiveCode.Text);
         ReceiveButton.IsEnabled = IsReceiveDraftReady(code);
-        var progress = FormattableString.Invariant($"{code.Digits}/6");
-        if (code.HasOther) progress += " · " + L.T("确认码仅使用 0–9 数字。");
+        var progress = FormattableString.Invariant($"{code.Digits}/{LanConfirmationInput.Length}");
+        if (code.HasOther) progress += " · " + L.T("确认码只能填写数字。");
         if (ReceiveCodeProgress.Text != progress) ReceiveCodeProgress.Text = progress;
     }
 
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
-        if (!_initialized || _closed || !IsReceiveDraftReady(DescribeReceiveCode(ReceiveCode.Text))) return;
+        if (!_initialized || _closed || !IsReceiveDraftReady(LanConfirmationInput.Describe(ReceiveCode.Text))) return;
         await RunCancellableAsync(async token =>
         {
             _receivePreview = null; ReceivePreview.ItemsSource = null;
@@ -140,7 +130,7 @@ public sealed partial class MainWindow
             var link = LanTransferLink.Parse(ReceiveLink.Text);
             try
             {
-                if (ReceiveCode.Text.Trim() != link.ConfirmationCode()) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
+                if (!LanConfirmationInput.Matches(ReceiveCode.Text, link.ConfirmationCode())) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
                 var received = await LanTransferClient.FetchAsync(link, token);
                 _receivePreview = TransferReceivePreview.Create(received, L.Language);
                 ReceivePreview.ItemsSource = _receivePreview.Rows;
