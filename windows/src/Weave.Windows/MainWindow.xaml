@@ -558,6 +558,7 @@
                                         <ToggleSwitch x:Name="AutomaticWindowsUpdates" Grid.Column="1" IsOn="True" VerticalAlignment="Center" Toggled="AutomaticWindowsUpdates_Toggled" OnContent="{Binding On, Source={StaticResource UiText}}" OffContent="{Binding Off, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding AutomaticWindowsUpdates, Source={StaticResource UiText}}"/>
                                     </Grid>
                                     <Button x:Name="ManualWindowsUpdateButton" Content="{Binding CheckWindowsUpdates, Source={StaticResource UiText}}" Click="WindowsUpdate_Click" Margin="0,4,0,4"/>
+                                    <TextBlock x:Name="ManualWindowsUpdateStatusText" Style="{StaticResource CaptionText}" Visibility="Collapsed" Margin="0,0,0,4"/>
 
                                     <Button AutomationProperties.AutomationId="OpenConnections" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" Margin="0,4,0,4"/>
                                     <Button AutomationProperties.AutomationId="OpenSessionEvents" Content="{Binding SessionEventsLabel, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" Margin="0,4,0,4"/>
@@ -649,10 +650,14 @@
                         <StackPanel Spacing="16">
                             <TextBlock Text="{Binding ConnectYourPhoneAndPCToThe, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                             <Expander x:Name="ReceiveSection" Header="{Binding ReceiveFromPhone, Source={StaticResource UiText}}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
-                                <TextBox x:Name="ReceiveLink" BeforeTextChanging="ReceiveLink_BeforeTextChanging" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
-                                <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown"/>
+                                <TextBox x:Name="ReceiveLink" BeforeTextChanging="ReceiveLink_BeforeTextChanging" TextChanged="ReceiveDraft_TextChanged" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
+                                <StackPanel Spacing="4">
+                                    <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown" TextChanged="ReceiveDraft_TextChanged"
+                                             AutomationProperties.HelpText="{Binding Text, ElementName=ReceiveCodeProgress}"/>
+                                    <TextBlock x:Name="ReceiveCodeProgress" Style="{StaticResource CaptionText}" Text="0/6" AutomationProperties.AccessibilityView="Raw"/>
+                                </StackPanel>
                                 <local:FlowPanel>
-                                    <Button x:Name="ReceiveButton" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
+                                    <Button x:Name="ReceiveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
                                     <Button Content="{Binding ReadQRImage, Source={StaticResource UiText}}" Click="QrFile_Click"/>
                                     <Button Content="{Binding CameraScan, Source={StaticResource UiText}}" Click="CameraQr_Click"/>
                                 </local:FlowPanel>

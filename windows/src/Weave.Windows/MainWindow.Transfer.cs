@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         }
         else ShareStatus.Text = L.T("尚未开始分享");
         RefreshReceivePreviewLanguage();
+        UpdateReceiveDraftUi();
     }
 
     private void RefreshReceivePreviewLanguage()
@@ -104,8 +105,34 @@ public sealed partial class MainWindow
         if (ShareLink.Text.Length == 0) { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
         CopyText(ShareLink.Text, L.T("已复制一次性链接，已请求禁用剪贴板历史和跨设备漫游；不要发到公开群聊"));
     }
+    private void ReceiveDraft_TextChanged(object sender, TextChangedEventArgs e) => UpdateReceiveDraftUi();
+
+    private static (int Digits, bool HasOther) DescribeReceiveCode(string value)
+    {
+        // Same surrounding whitespace and invariant ASCII code as the existing receive comparison.
+        var trimmed = value.AsSpan().Trim();
+        var digits = 0;
+        foreach (var ch in trimmed)
+            if (char.IsAsciiDigit(ch)) digits++;
+        return (digits, digits != trimmed.Length);
+    }
+
+    private bool IsReceiveDraftReady((int Digits, bool HasOther) code) =>
+        !_busy && !string.IsNullOrWhiteSpace(ReceiveLink.Text) && code is (6, false);
+
+    private void UpdateReceiveDraftUi()
+    {
+        if (!_initialized || _closed) return;
+        var code = DescribeReceiveCode(ReceiveCode.Text);
+        ReceiveButton.IsEnabled = IsReceiveDraftReady(code);
+        var progress = FormattableString.Invariant($"{code.Digits}/6");
+        if (code.HasOther) progress += " · " + L.T("确认码仅使用 0–9 数字。");
+        if (ReceiveCodeProgress.Text != progress) ReceiveCodeProgress.Text = progress;
+    }
+
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
+        if (!_initialized || _closed || !IsReceiveDraftReady(DescribeReceiveCode(ReceiveCode.Text))) return;
         await RunCancellableAsync(async token =>
         {
             _receivePreview = null; ReceivePreview.ItemsSource = null;

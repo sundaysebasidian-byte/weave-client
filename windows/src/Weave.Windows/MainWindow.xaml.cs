@@ -391,6 +391,7 @@ public sealed partial class MainWindow : Window
         SubscriptionsPanel.IsEnabled = false;
         try
         {
+            UpdateReceiveDraftUi();
             await action();
         }
         catch (OperationCanceledException)
@@ -416,7 +417,11 @@ public sealed partial class MainWindow : Window
             ImportPanel.IsEnabled = true;
             RoutesPanel.IsEnabled = true;
             SubscriptionsPanel.IsEnabled = true;
-            if (!_closed) UpdateStatus();
+            if (!_closed)
+            {
+                UpdateReceiveDraftUi();
+                UpdateStatus();
+            }
         }
 
         UpdateStatus();

@@ -8,6 +8,10 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
+    private enum ManualUpdateCheck { None, Checking, UnsupportedArchitecture, DisabledBuild, Current, Available, Incomplete }
+    private ManualUpdateCheck _manualUpdateCheck;
+    private Version? _manualAvailableVersion;
+
     private bool _updateInFlight;
     private bool _updatePreferenceReady;
     private CancellationTokenSource? _automaticFeedCheck;
@@ -17,6 +21,38 @@ public sealed partial class MainWindow
     private static readonly HttpClient UpdateHttp = WindowsUpdate.CreateHttpClient();
     private static readonly string UpdateCache = Path.Combine(AppPaths.DataRoot, "windows-updates");
     private string UpdateText(string zh, string en) => L.Language == "en" ? en : zh;
+    private void SetManualUpdateCheck(bool manual, ManualUpdateCheck status, Version? availableVersion = null)
+    {
+        if (!manual || !_initialized || _closed || _shuttingDown) return;
+        _manualUpdateCheck = status;
+        _manualAvailableVersion = status == ManualUpdateCheck.Available ? availableVersion : null;
+        RefreshManualUpdateCheckText();
+    }
+
+    private void CompleteManualUpdateCheck(bool manual)
+    {
+        if (_manualUpdateCheck == ManualUpdateCheck.Checking)
+            SetManualUpdateCheck(manual, ManualUpdateCheck.Incomplete);
+    }
+
+    private void RefreshManualUpdateCheckText()
+    {
+        if (!_initialized || _closed || _shuttingDown) return;
+        var text = _manualUpdateCheck switch
+        {
+            ManualUpdateCheck.None => "",
+            ManualUpdateCheck.Checking => L.T("正在检查更新…"),
+            ManualUpdateCheck.UnsupportedArchitecture => L.T("这台设备的架构暂不支持此更新检查。"),
+            ManualUpdateCheck.DisabledBuild => L.T("此构建未启用更新检查。"),
+            ManualUpdateCheck.Current => L.T("上次手动检查：已是最新版本。"),
+            ManualUpdateCheck.Available when _manualAvailableVersion is { } version =>
+                L.F($"上次手动检查：发现可用版本 v{version.ToString(version.Build < 0 ? 2 : 3)}。"),
+            _ => L.T("上次手动检查未完成。"),
+        };
+        ManualWindowsUpdateStatusText.Text = text;
+        ManualWindowsUpdateStatusText.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private async void WindowsUpdate_Click(object sender, RoutedEventArgs e) => await CheckWindowsUpdatesAsync(manual:true);
 
     private void AutomaticWindowsUpdates_Toggled(object sender, RoutedEventArgs e)
@@ -75,10 +111,11 @@ public sealed partial class MainWindow
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         try
         {
-            if (RuntimeInformation.ProcessArchitecture != Architecture.X64) { if (manual) Toast(UpdateText("当前架构暂无更新","No updates for this architecture")); return; }
+            SetManualUpdateCheck(manual, ManualUpdateCheck.Checking);
+            if (RuntimeInformation.ProcessArchitecture != Architecture.X64) { SetManualUpdateCheck(manual, ManualUpdateCheck.UnsupportedArchitecture); if (manual) Toast(UpdateText("当前架构暂无更新","No updates for this architecture")); return; }
             var assembly = typeof(MainWindow).Assembly;
             using var key = assembly.GetManifestResourceStream("Weave.Windows.UpdateKey");
-            if (key is null) { if (manual) Toast(UpdateText("此构建未启用自动更新","Updates are not enabled in this build")); return; }
+            if (key is null) { SetManualUpdateCheck(manual, ManualUpdateCheck.DisabledBuild); if (manual) Toast(UpdateText("此构建未启用自动更新","Updates are not enabled in this build")); return; }
             using var bytes = new MemoryStream();
             key.CopyTo(bytes);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -93,7 +130,8 @@ public sealed partial class MainWindow
             finally { _automaticFeedCheck = null; }
             deadline.Token.ThrowIfCancellationRequested();
             var update = WindowsUpdate.Read(feed,bytes.ToArray());
-            if (!update.IsNewerThan(assembly.GetName().Version!)) { if (manual) Toast(UpdateText("已是最新版本","You're up to date")); return; }
+            if (!update.IsNewerThan(assembly.GetName().Version!)) { SetManualUpdateCheck(manual, ManualUpdateCheck.Current); if (manual) Toast(UpdateText("已是最新版本","You're up to date")); return; }
+            SetManualUpdateCheck(manual, ManualUpdateCheck.Available, update.Version);
             if (!manual && (_lastOffered == update.Version || !_updatePreference.Enabled || _hiddenToTray || IsMinimized())) return;
             if (_closed || _shuttingDown || lifetime.IsCancellationRequested || RootGrid.XamlRoot is null) return;
             deadline.CancelAfter(Timeout.InfiniteTimeSpan);
@@ -140,6 +178,7 @@ public sealed partial class MainWindow
             if (directory is not null && !installerStillRunning) RemoveUpdateDownload(directory);
             _updateInFlight = false;
             if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+            CompleteManualUpdateCheck(manual);
         }
     }
 
