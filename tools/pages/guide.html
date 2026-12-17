@@ -4,6 +4,18 @@
   <symbol id="g-check" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-4.8 8.5-8 10-3.2-1.5-8-5-8-10v-6zM8.5 12l2.4 2.4 4.6-5"/></symbol>
   <symbol id="g-qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v2h4m-6 4h2m4 0h.1M21 13v.1"/></symbol>
   <symbol id="g-file" viewBox="0 0 24 24"><path d="M5 2.5h9l5 5v14H5zM14 3v5h5M9 13h6M9 17h3"/></symbol>
+  <!-- OneStroke in HomeWeaveField. A 96-unit window, radius 48 and a 0.7 vertical scale. -->
+  <symbol id="g-strand" viewBox="0 0 320 120">
+    <g stroke-width=".56" opacity=".4">
+      <path d="M1 76Q65 62 112 88M208 88Q254 64 319 83"/>
+      <path d="M1 99Q54 106 112 88M208 88Q262 106 319 95"/>
+      <path d="M1 65Q65 73 112 88M208 88Q258 51 319 79" opacity=".5"/>
+    </g>
+    <path stroke="none" fill="currentColor" d="M0 88Q51 86.9 112 86.9v2.2Q51 89.1 0 88M320 88Q269 86.9 208 86.9v2.2Q269 89.1 320 88"/>
+    <path stroke-width="2.3" d="M112 88C145.13 88 176 72 184 54.4S177.13 20.8 160 20.8S128 36.8 136 54.4C144 72 174.87 88 208 88"/>
+    <path stroke-width="5" stroke="var(--paper)" d="M136 54.4C144 72 174.87 88 208 88"/>
+    <path stroke-width="2.3" d="M136 54.4C144 72 174.87 88 208 88"/>
+  </symbol>
 </defs></svg>
 <div class="manual" id="main">
   <section class="hero fx-hero" aria-labelledby="overview">
@@ -21,9 +33,9 @@
           <button type="button" aria-controls="example" aria-pressed="false" data-step="checks">{{icon:g-check}}{{连接检测|Check VPN}}</button>
         </div>
       </div>
-      <figure class="preview" id="example">
-        <div class="phone" aria-hidden="true">
-          <strong>{{icon:i-brand}} Weave <span>•••</span></strong>
+      <figure class="preview" id="example" aria-label="操作演示" data-aria-zh="操作演示" data-aria-en="Walkthrough">
+        <div class="phone">
+          <strong>{{icon:i-brand}} Weave <small>{{操作演示|Demo}}</small></strong>
           <div class="scene">
             <b>{{添加订阅|Add subscription}}</b>
             <div class="constellation">
@@ -41,23 +53,31 @@
             </div>
             <span class="url">{{icon:g-link}} https://…</span>
             <div class="mockopts">{{icon:g-qr}}{{扫描二维码|Scan QR}} {{icon:g-file}}{{选择文件|File}}</div>
-            <em>{{导入|Import}}</em>
+            <button type="button" class="advance" hidden>{{导入示例|Import sample}} →</button>
           </div>
           <div class="scene" hidden>
             <b>{{选择出口|Choose exit}}</b>
             <div class="option auto">{{icon:g-pick}}{{自动选择|Automatic}} <i>✓</i></div>
-            <div class="option">Osaka <small>34 ms</small></div>
+            <div class="option">Hong Kong 01 <small>34 ms</small></div>
             <div class="option">Tokyo <small>52 ms</small></div>
-            <div class="option">Berlin <small>68 ms</small></div>
-            <div class="latency"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="latency" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button type="button" class="advance" hidden>{{模拟连接|Simulate connection}} →</button>
           </div>
-          <div class="scene" hidden>
+          <div class="scene connected" hidden>
+            <button class="meter" aria-label="查看示例流量明细" type="button" aria-pressed="false" data-aria-zh="查看示例流量明细" data-aria-en="Show sample traffic split">
+              <span>28.3<small>MB</small></span>
+            </button>
+            <small>{{连通性未检测|Not yet tested}}</small>
             <b>{{已连接|Connected}}</b>
+            <small>Hong Kong 01 · {{规则|Rule}}</small>
             <div class="inkline">
-              <svg viewBox="0 0 210 98"><path pathLength="1" d="M1 65 Q33 55 85 62 C169 68 134 16 105 16 S41 68 125 62 Q174 56 209 64"/></svg>
+              <svg viewBox="0 0 320 120" aria-hidden="true"><use href="#g-strand"/></svg>
             </div>
-            <div class="rates"><span>↓ 2.4 MB/s</span><span>↑ 86 KB/s</span></div>
-            <div class="option auto">{{网络与隐私检测|Network checks}} <i>›</i></div>
+            <div class="rates" aria-live="polite">
+              <span>{{点流量环查看明细|Tap the ring for totals}}</span>
+              <span hidden>↓ 22.1 MB · ↑ 6.2 MB</span>
+            </div>
+            <a class="option auto" href="#checks">{{网络与隐私检测|Network checks}} <i>›</i></a>
           </div>
         </div>
         <figcaption aria-live="polite">
@@ -72,13 +92,15 @@
   </section>
   <nav class="fx-nav" aria-label="指南目录" data-aria-zh="指南目录" data-aria-en="Guide sections">
     <div class="fx-tabs contents">
-      <a href="#install">{{安装与升级|Installation}}</a>
+      <a href="#install">{{安装|Install}}</a>
       <a href="#import">{{导入订阅|Import}}</a>
-      <a href="#connect">{{选择出口与连接|Connect}}</a>
-      <a href="#modes">{{模式与应用分流|Routing}}</a>
-      <a href="#checks">{{检测网络|Network checks}}</a>
-      <a href="#trouble">{{排查与连接守护|Troubleshooting}}</a>
-      <a href="#backup">{{备份与迁移|Backups}}</a>
+      <a href="#connect">{{连接|Connect}}</a>
+      <a href="#modes">{{分流|Routing}}</a>
+      <a href="#tools">{{进阶设置|Tools}}</a>
+      <a href="#share">{{共享|Share}}</a>
+      <a href="#checks">{{检测|Checks}}</a>
+      <a href="#trouble">{{排障|Troubleshooting}}</a>
+      <a href="#backup">{{换机|Transfer}}</a>
       <span class="fx-ink" aria-hidden="true"></span>
     </div>
   </nav>
@@ -101,6 +123,7 @@
           <details data-r><summary>{{装不上，或提示签名不同？|Installation failed or signature mismatch?}}</summary>
             <p>{{保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。|Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.}}</p>
           </details>
+          <a class="continue" href="#import">{{已安装，去导入订阅|Installed · Import a subscription}}{{icon:i-right}}</a>
         </div>
       </section>
       <section class="fx-sec" id="import" aria-labelledby="h-import">
@@ -114,6 +137,13 @@
             <article class="fx-card" data-r><span class="os">{{icon:g-file}}</span><h3>{{配置文件|File}}</h3><p>{{点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。|Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.}}</p></article>
           </div>
           <p data-r class="check">{{导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。|Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.}}</p>
+          <details data-r><summary>{{只有服务器参数，或想从旧客户端搬过来？|Only have server details, or moving from another client?}}</summary>
+            <p>{{在「添加订阅」里手动新建节点。先选协议，再按服务方资料填写地址、端口和认证信息。已有 Clash、CMFA 或 Karing 配置时，优先导入兼容的配置文件，逐项核对节点、分流和 DNS。|Create a node in Add subscription. Choose a protocol and enter the host, port and credentials from your provider. For Clash, CMFA or Karing, import a compatible configuration file and check nodes, routing and DNS individually.}}</p>
+          </details>
+          <details data-r><summary>{{如何更新订阅、查看余量？|Refresh a subscription or check its quota}}</summary>
+            <p>{{在「设置 → DNS 与连接 → 自动更新订阅」选择更新间隔。在「数据管理 → 订阅用量」查看已启用订阅的用量与到期信息。服务方没返回额度时，以服务方记录为准。连接页圆环只统计本次会话。|Choose a refresh interval in Settings → DNS &amp; connection → Auto-update subscriptions. Open Data management → Subscription usage for provider quotas and expiry. Check with your provider if a quota is missing. The ring on Connect counts the current session only.}}</p>
+          </details>
+          <a class="continue" href="#connect">{{已导入，去选出口|Imported · Choose an exit}}{{icon:i-right}}</a>
         </div>
       </section>
       <section class="fx-sec" id="connect" aria-labelledby="h-connect">
@@ -121,7 +151,7 @@
         <div class="fx-body">
           <div class="network diagram fx-vis" data-r>
             <span>{{手机|Phone}}</span>
-            <svg viewBox="0 0 240 80" aria-hidden="true"><path pathLength="1" d="M1 40Q60 40 96 40C174 40 141 6 120 6S66 40 144 40H239"/><path d="M1 40Q75 73 120 51T239 40"/></svg>
+            <svg viewBox="0 0 320 120" aria-hidden="true"><use href="#g-strand"/></svg>
             <span>{{出口|Exit}}</span>
             <svg viewBox="0 0 240 80" aria-hidden="true"><path pathLength="1" d="M1 40Q110 6 239 40"/><path d="M1 40Q110 73 239 40"/></svg>
             <span>{{网站|Website}}</span>
@@ -132,6 +162,7 @@
             <li data-r>{{看到「已连接」后，打开你实际要用的应用确认可访问。点流量圆环可分别查看本次上传和下载。结束时点断开。|Once Connected appears, test the app you actually need. Tap the ring to inspect the session’s upload and download totals. Tap Disconnect when finished.}}</li>
           </ol>
           <p data-r>{{还没有订阅？|No subscription yet? }}<a href="demo/">{{在线体验|Try the demo}}</a>{{使用示例数据，不会建立 VPN 或检测网络。| with sample data, without establishing a VPN or testing your network.}}</p>
+          <a class="continue" href="#checks">{{已连接，去验证出口|Connected · Check the exit}}{{icon:i-right}}</a>
         </div>
       </section>
       <section class="fx-sec" id="modes" aria-labelledby="h-modes">
@@ -147,25 +178,87 @@
             <div class="lanes">
               <div><span>{{浏览器|Browser}}</span><span>{{阅读器|Reader}}</span></div>
               <svg viewBox="0 0 320 120" preserveAspectRatio="none" aria-hidden="true">
-                <path pathLength="1" class="proxy" d="M0 30C115 1 164 30 320 30"/>
-                <path pathLength="1" class="direct" d="M0 90C115 119 164 90 320 90"/>
-                <path pathLength="1" class="proxy both" d="M0 90C160 90 160 30 320 30"/>
-                <path pathLength="1" class="direct both" d="M0 30C160 30 160 90 320 90"/>
+                <path class="proxy" d="M0 30C115 1 164 30 320 30"/>
+                <path class="direct" d="M0 90C115 119 164 90 320 90"/>
+                <path class="proxy both" d="M0 90C160 90 160 30 320 30"/>
+                <path class="direct both" d="M0 30C160 30 160 90 320 90"/>
               </svg>
               <div><span>{{代理出口|Proxy}}</span><span>{{原网络|Direct}}</span></div>
             </div>
             <p aria-live="polite">
               <span>{{示例中，规则模式让浏览器走代理，阅读器直连。|In this example, Rule sends the browser through the proxy and the reader directly.}}</span>
-              <span hidden>{{全局模式下，两款应用都使用所选代理出口。|In Global, both apps use the selected proxy.}}</span>
-              <span hidden>{{直连模式下，两款应用都使用原网络。|In Direct, both apps use the original network.}}</span>
+              <span aria-hidden="true">{{全局模式下，两款应用都使用所选代理出口。|In Global, both apps use the selected proxy.}}</span>
+              <span aria-hidden="true">{{直连模式下，两款应用都使用原网络。|In Direct, both apps use the original network.}}</span>
             </p>
           </div>
           <p data-r>{{例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。|For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.}}</p>
           <p data-r>{{全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。|Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.}}</p>
+          <details data-r><summary>{{同一个应用命中多条规则，哪条生效？|Which rule wins?}}</summary>
+            <p>{{在「设置 → 路由与规则 → 高级路由」查看优先级。先看应用有没有被单独指定动作，再从上到下检查。第一次命中就停止。|Open Settings → Routing &amp; rules → Advanced routing. Check whether the app has its own action, then follow the list until the first match.}}</p>
+            <ol class="priority">
+              <li>{{应用规则|App rule}}</li><li>{{本地域名或 IP|Local domain or IP}}</li><li>{{远程规则集|Remote rule set}}</li><li>{{国内智能直连|Smart direct routing for China}}</li><li>{{默认出口|Default exit}}</li>
+            </ol>
+          </details>
+        </div>
+      </section>
+      <section class="fx-sec" id="tools" aria-labelledby="h-tools">
+        <header class="fx-side" data-r><span class="fx-no">05</span><h2 id="h-tools">{{想调整什么？|What would you like to change?}}</h2></header>
+        <div class="fx-body">
+          <div class="trail" data-r>{{设置|Settings}} <i>›</i> {{路由与规则|Routing &amp; rules}}</div>
+          <div class="lab diagram fx-vis" data-r>
+            <div class="switches" hidden>
+              <button type="button" aria-pressed="true">{{换网|Networks}}</button>
+              <button type="button" aria-pressed="false">{{多跳|Chain}}</button>
+              <button type="button" aria-pressed="false">{{方案|Presets}}</button>
+              <span class="fx-ink on" aria-hidden="true"></span>
+            </div>
+            <div class="examples" aria-live="polite">
+              <div>
+                <div class="flow"><span>Wi-Fi</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 30C72 30 68 6 140 6M0 30H140M0 30C72 30 68 54 140 54"/></svg><span>{{网络场景|Scene}}</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 6C72 6 68 30 140 30M0 30H140M0 54C72 54 68 30 140 30"/></svg><span>DNS</span></div>
+                <h3>{{换 Wi-Fi 后自动切换配置|Use different settings on another Wi-Fi}}</h3>
+                <p>{{打开「网络场景」，按当前网络配置自动节点策略、策略组范围、DNS 和检测间隔。保持连接，换到另一个网络后核对当前场景与出口。场景只在连接期间生效。|In Network scenes, set the automatic exit policy, group scope, DNS and check interval for this network. Stay connected, switch networks and verify the active scene and exit. Scenes only apply during a connection.}}</p>
+              </div>
+              <div>
+                <div class="flow"><span>{{手机|Phone}}</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 30Q70 -10 140 30M0 30Q70 70 140 30"/></svg><span>{{入口|Entry}}</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 30H140"/></svg><span>{{出口|Exit}}</span></div>
+                <h3>{{把两个节点串起来|Chain two nodes}}</h3>
+                <p>{{进入「自定义策略组与链式代理」，按顺序选择入口和出口，可跨订阅选择，再指定入口备援。保存后回到连接页选用这条链路，用网络检测核对最后一跳的出口。|In Custom groups and chains, choose the entry and exit in order, even across subscriptions. Set a backup entry. Save, choose the chain on Connect and check that the exit matches the last hop.}}</p>
+              </div>
+              <div>
+                <div class="flow"><span>{{当前|Current}}</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 30C68 30 64 6 140 6M0 30C68 30 64 54 140 54"/></svg><span>A / B</span><svg viewBox="0 0 140 60" aria-hidden="true"><path d="M0 6C74 6 66 30 140 30M0 54C74 54 66 30 140 30"/></svg><span>{{应用|Apply}}</span></div>
+                <h3>{{保留当前方案，再试另一套规则|Keep your setup while testing another}}</h3>
+                <p>{{打开「路由方案」，保留当前方案，再对比候选方案。导入 Clash 路由时，分开核对策略组、规则和 DNS。先离线审查变化，确认本机规则优先，再应用。需要回退时切回原方案。|Open Routing presets and retain your current preset before comparing another. For Clash imports, review groups, rules and DNS separately. Check the differences offline and confirm local rule priority before applying. Select the original preset to roll back.}}</p>
+              </div>
+            </div>
+          </div>
+          <details data-r><summary>{{手动添加域名、IP 或远程规则|Add a domain, IP or remote rule}}</summary>
+            <p>{{少量站点用「本地域名 / IP 规则」，填域名、关键词或 CIDR，再选动作。已有 HTTPS 规则列表时用「远程规则集」，手动刷新后检查校验结果。离线文件可在「离线策略包」中管理。|For individual sites, open Local domain / IP rules, enter a domain, keyword or CIDR and choose an action. For HTTPS lists, use Remote rule sets and check the result after a manual refresh. Manage offline files in Offline policy packs.}}</p>
+          </details>
+          <details data-r><summary>{{按用途选出口、调 DNS 与 IPv6|Choose an exit, DNS or IPv6 mode}}</summary>
+            <p>{{在「DNS 与连接 → 自动节点策略」选择适合的策略。游戏看抖动，视频看下载采样，AI 服务可参考 HTTPS 响应。需要加密解析时进入 DNS。只有确认网络支持后，才在「连接进阶 → IPv4 / IPv6」切换到仅 IPv6。|Select an automatic node policy in DNS &amp; connection. Check jitter for gaming, download samples for video and HTTPS responses for AI services. Open DNS to choose encrypted resolution. If the network supports it, select IPv6 only under Advanced connection → IPv4 / IPv6.}}</p>
+          </details>
+          <details data-r><summary>{{切换主题、语言和页面|Change the theme, language or page}}</summary>
+            <p>{{在四个主页面或设置分区左右滑动，也可以直接点图标。「外观与语言」可切换极简风、艺术风、配色和语言。|Swipe across the four main pages or settings sections, or tap an icon. In Appearance &amp; language, choose a minimalist or artistic style, a colour scheme and the display language.}}</p>
+          </details>
+        </div>
+      </section>
+      <section class="fx-sec" id="share" aria-labelledby="h-share">
+        <header class="fx-side" data-r><span class="fx-no">06</span><h2 id="h-share">{{让另一台设备使用连接|Share a connection}}</h2></header>
+        <div class="fx-body">
+          <div class="trail" data-r>{{设置|Settings}} <i>›</i> {{DNS 与连接|DNS &amp; connection}} <i>›</i> Weave Share</div>
+          <div class="delivery diagram fx-vis" data-r>
+            <div>{{icon:i-android}}<strong>{{手机|Phone}}</strong><small>Weave Share</small></div>
+            <span></span><div>{{icon:g-qr}}<strong>{{配对|Pair}}</strong><small>{{临时授权|Grant}}</small></div>
+            <span></span><div>{{icon:g-check}}<strong>{{设备|Device}}</strong><small>{{核对出口|Check exit}}</small></div>
+          </div>
+          <ol>
+            <li data-r>{{手机先连好出口。两台设备接入同一可信局域网，再开启 Weave Share。Android 16 及以上也可以通过个人热点配对。|Connect the phone to an exit. Join both devices to the same trusted LAN, then enable Weave Share. Android 16 or later also supports pairing over a personal hotspot.}}</li>
+            <li data-r>{{给另一台设备创建临时授权，设置到期时间和上下行限速。用配对二维码，或在对方支持 HTTP 或 SOCKS5 的客户端中填入显示的地址、端口与凭据。不要公开二维码。|Create a temporary grant with an expiry and upload and download limits. Use the pairing QR or enter the displayed address, port and credentials in an HTTP or SOCKS5 client on the other device. Keep the code private.}}</li>
+            <li data-r>{{在活动连接中核对设备，可单独选择出口或故障切换组。用完撤销授权，关闭共享，并在另一台设备上移除代理设置。|Check the device in active connections. Choose a dedicated exit or failover group. When finished, revoke access, turn off sharing and clear the other device’s proxy settings.}}</li>
+          </ol>
         </div>
       </section>
       <section class="fx-sec" id="checks" aria-labelledby="h-checks">
-        <header class="fx-side" data-r><span class="fx-no">05</span><h2 id="h-checks">{{确认流量走到了哪里|Check the actual route}}</h2></header>
+        <header class="fx-side" data-r><span class="fx-no">07</span><h2 id="h-checks">{{确认流量走到了哪里|Check the actual route}}</h2></header>
         <div class="fx-body">
           <div class="trail" data-r>{{连接|Connect}} <i>›</i> {{网络与隐私检测|Network & privacy checks}} <i>›</i> {{完整检测|Full check}}</div>
           <figure class="probe diagram fx-vis" data-r>
@@ -180,10 +273,14 @@
           </figure>
           <p data-r>{{先核对网络名称和检测时间，再看出口、延迟和目标可达性。固定节点，检测一次。只换一个节点，再测一次。切换 Wi-Fi 后也要重测。|Check the network and time, then read the exit, latency and reachability results. Run once with a pinned node. Change only the node and repeat. Retest after changing Wi-Fi.}}</p>
           <p data-r>{{超时只代表这次探测未成功，重定向也不能证明最终页面可用。「未知」表示证据不足。WebRTC 和浏览器标识结果只描述内置浏览器，其他应用需分别测试。|A timeout means this probe failed. A redirect cannot confirm the final page loads. Unknown means there is insufficient evidence. WebRTC and browser identity results apply to the embedded browser. Test other apps separately.}}</p>
+          <details data-r><summary>{{检测正常，某个应用还是连不上？|Checks pass but one app still fails?}}</summary>
+            <p>{{从「设置 → 诊断 → 实时连接」查看当前连接。回到目标应用重新发起请求，对照目标、流量和出口，再回到分流页检查该应用的动作。启用「直连应用绕过 VPN」时，绕过隧道的请求可能不会显示。|Open Settings → Diagnostics → Live connections. Retry the request in the app and compare destination, traffic and exit. Check its action under Routing. Apps set to bypass the VPN may not appear here.}}</p>
+          </details>
+          <a class="continue" href="#trouble">{{检测异常，开始排查|Troubleshoot a failed check}}{{icon:i-right}}</a>
         </div>
       </section>
       <section class="fx-sec" id="trouble" aria-labelledby="h-trouble">
-        <header class="fx-side" data-r><span class="fx-no">06</span><h2 id="h-trouble">{{连不上，还是容易断？|Troubleshooting}}</h2></header>
+        <header class="fx-side" data-r><span class="fx-no">08</span><h2 id="h-trouble">{{连不上，还是容易断？|Troubleshooting}}</h2></header>
         <div class="fx-body">
           <details data-r open><summary>{{已连接，但网页打不开|Connected but pages will not load}}</summary>
             <p>{{先检查原网络是否可用。确认模式和分流动作，再用同一目标比较两个固定节点。只在允许直连时使用直连对照，直连会暴露原网络出口。|Check the underlying network, mode and routing action. Compare two pinned nodes against one destination. Only try Direct if exposing the underlying network address is acceptable.}}</p>
@@ -199,7 +296,7 @@
         </div>
       </section>
       <section class="fx-sec" id="backup" aria-labelledby="h-backup">
-        <header class="fx-side" data-r><span class="fx-no">07</span><h2 id="h-backup">{{备份与换机|Move to another device}}</h2></header>
+        <header class="fx-side" data-r><span class="fx-no">09</span><h2 id="h-backup">{{备份与换机|Move to another device}}</h2></header>
         <div class="fx-body">
           <div class="trail" data-r>{{设置|Settings}} <i>›</i> {{数据管理|Data management}} <i>›</i> {{备份与恢复|Backup and restore}}</div>
           <div class="delivery diagram fx-vis" data-r>
@@ -212,6 +309,10 @@
             <li data-r>{{先备份新手机的现有数据，再选择原文件，输入密码，点「读取备份」。核对日期、订阅和规则数，确认无误才点「恢复」。|Back up existing data on the new phone. Choose the original file, enter its password and read the preview. Verify the date, subscriptions and rule counts before confirming Restore.}}</li>
             <li data-r>{{订阅、规则集和策略包按标识合并。应用分流、策略组、本地规则和设置会被替换。已固定的规则集不迁移。核对出口、共享和系统代理，验证连接后再移除旧应用。|Subscriptions, rule sets and policy packs merge by ID. App routes, groups, local rules and settings are replaced. Pinned rule sets do not migrate. Verify the exit, sharing, system proxy and connectivity before removing the old app.}}</li>
           </ol>
+          <details data-r><summary>{{两台设备怎么同步？|How can I sync devices?}}</summary>
+            <p>{{只搬订阅时，两台设备接入同一可信局域网，打开「数据管理 → 订阅互传」。发送端勾选订阅，生成一次性二维码或链接。接收端核对六位确认码再导入。|For subscriptions only, put both devices on the same trusted LAN and open Data management → Subscription transfer. Select items, generate a one-time code or link and verify the six digits on the receiving device before importing.}}</p>
+            <p>{{跨网络时，在「备份与恢复」配置自己的 WebDAV，上传加密备份。另一台设备先预览远端内容，再选择恢复范围。如果只需要分流，选择仅合并应用分流。|For remote sync, configure your own WebDAV server in Backup and restore. Upload an encrypted backup. Preview it on the second device before choosing what to restore. You can merge app routing only.}}</p>
+          </details>
           <a href="quality-log.html">{{查看更新记录|Read the changelog}} →</a>
         </div>
       </section>

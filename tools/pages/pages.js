@@ -106,7 +106,9 @@ function progress() { pending = 0; const m = root.scrollHeight - innerHeight; ba
 addEventListener('scroll', () => { if (!pending) pending = requestAnimationFrame(progress) }, { passive: true });
 
 /* 初始状态：链接指定的版本或平台 > 访客的系统（该平台有发布时）> Android */
-const hash = decodeURIComponent(location.hash.slice(1)), ua = navigator.userAgent;
+const ua = navigator.userAgent;
+let hash = location.hash.slice(1);
+try { hash = decodeURIComponent(hash) } catch { /* An incomplete escape is a literal fragment. */ }
 const detected = /Windows/.test(ua) ? 'windows' : /Mac OS X/.test(ua) && !/Mobile/.test(ua) ? 'macos' : /iPhone|iPad/.test(ua) ? 'ios'
   : /HarmonyOS|OpenHarmony/.test(ua) ? 'harmonyos' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'android';
 const has = id => { const b = q('#tab-' + id); return b && !b.hasAttribute('data-empty') };

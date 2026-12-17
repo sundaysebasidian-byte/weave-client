@@ -300,7 +300,11 @@ def main(site_dir, releases_json):
         'quality-log.html': with_nav(changelog, 'quality-log.html'),
     }
     (site_dir / 'guide').mkdir(exist_ok=True)
+    navigation = (HERE / 'navigation.html').read_text(encoding='utf-8')
     for name, doc in pages.items():
+        # quality-log.html is also the input for subsequent builds.
+        doc = re.sub(r'<!-- weave-navigation -->.*?<!-- /weave-navigation -->\n?', '', doc, flags=re.S)
+        doc = doc.replace('</head>', navigation + '</head>', 1)
         (site_dir / name).write_text(doc, encoding='utf-8')
 
     missing = [r['tag_name'] for rs in by_plat.values() for r in rs if changelog_id(r['tag_name']) not in entry_ids]

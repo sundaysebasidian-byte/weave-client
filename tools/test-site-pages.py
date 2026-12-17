@@ -100,7 +100,7 @@ class SitePagesTest(unittest.TestCase):
             self.assertIn('href="../guide/" aria-current="page"', doc)
             for link in ('index.html#get-android', 'features.html', 'quality-log.html', 'demo/'):
                 self.assertIn(f'href="../{link}"', doc)
-            for section in ('main', 'install', 'import', 'connect', 'modes', 'checks', 'trouble', 'backup'):
+            for section in ('main', 'install', 'import', 'connect', 'modes', 'tools', 'share', 'checks', 'trouble', 'backup'):
                 self.assertEqual(doc.count(f'id="{section}"'), 1)
             for step in ('import', 'connect', 'checks'):
                 self.assertEqual(doc.count(f'data-step="{step}"'), 1)
@@ -109,6 +109,31 @@ class SitePagesTest(unittest.TestCase):
             self.assertIn('第一次连接', doc)
             self.assertIn('Your first connection', doc)
             self.assertNotIn('{{', doc)
+
+    def test_guide_uses_solid_routes_and_one_connected_stroke(self):
+        _, _, read = self.build()
+        for name in ('guide/index.html', 'guide/en.html'):
+            doc = read(name)
+            lanes = doc.split('<div class="lanes">', 1)[1].split('</svg>', 1)[0]
+            self.assertEqual(lanes.count('<path '), 4)
+            # A normalized dash plus non-scaling stroke breaks wide routes in Chromium.
+            self.assertNotIn('pathLength', lanes)
+            self.assertNotRegex(doc, r'\.lanes path[^{]*\{[^}]*stroke-dasharray')
+            self.assertEqual(doc.count('href="#g-strand"'), 2)
+            self.assertEqual(doc.count('class="advance"'), 2)
+            self.assertIn('class="meter"', doc)
+
+    def test_navigation_hints_are_scoped_and_not_duplicated(self):
+        site, _, read = self.build()
+        with contextlib.redirect_stdout(io.StringIO()):
+            pages.main(site, site / 'releases.json')
+        for name in ('index.html', 'features.html', 'releases.html', 'quality-log.html',
+                     'guide/index.html', 'guide/en.html'):
+            doc = read(name)
+            self.assertEqual(doc.count('<!-- weave-navigation -->'), 1)
+            self.assertIn('.navlinks a:not([aria-current])', doc)
+            self.assertIn('link.origin !== location.origin', doc)
+            self.assertIn('network?.saveData', doc)
 
     def test_guide_and_features_share_motion_and_match_tabs_to_chapters(self):
         _, _, read = self.build()

@@ -60,7 +60,7 @@ html:is(.page-features,.page-guide) .hero{max-width:1040px}
 .fx-sec.in::after{transform:scale(1);opacity:1}
 .fx-sec.cur::after{background:var(--accent);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 15%,transparent);transform:scale(1.12)}
 .fx-side{display:flex;align-items:baseline;gap:14px;padding:0 0 22px}
-.fx-no{display:block;font:500 12px/1 var(--mono);letter-spacing:.1em;color:var(--faint);transition:color .3s}
+.fx-no{display:block;flex:none;white-space:nowrap;font:500 12px/1 var(--mono);letter-spacing:.1em;color:var(--faint);transition:color .3s}
 .fx-sec.cur .fx-no{color:var(--accent)}
 .fx-side h2{margin:0;font:500 40px/1.1 var(--serif);letter-spacing:-.015em;text-wrap:balance}
 .fx-body{min-width:0}
