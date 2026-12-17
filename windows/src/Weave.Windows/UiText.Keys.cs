@@ -55,6 +55,7 @@ public sealed partial class UiText
     public string DeviceEntryExitWebsiteSelectTheExit => L.T("本机 → 入口 → 出口 → 网站。出口必须手动指定；单独指定出口的应用规则不走此默认链。UDP 能否使用取决于两端协议。");
     public string ReconnectToApplyChanges => L.T("设置修改后重新连接生效。");
     public string AppRouting => L.T("应用分流");
+    public string ExplainWindowsRoute => L.T("解释分流");
     public string RouteByWindowsProcessNameReconnectAfter => L.T("按 Windows 进程名分流。添加或修改规则后，需要断开再连接才能应用。");
     public string ProcessName => L.T("进程名");
     public string ExitType => L.T("出口类型");

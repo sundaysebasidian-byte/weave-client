@@ -468,6 +468,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Text="{Binding AppRouting, Source={StaticResource UiText}}" Style="{StaticResource SubtitleText}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
                                 <Button Style="{StaticResource InfoButton}" Content="&#xE946;" ToolTipService.ToolTip="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}"/>
+                                <Button x:Name="ExplainRouteButton" Content="{Binding ExplainWindowsRoute, Source={StaticResource UiText}}" Click="ExplainRoute_Click"/>
                             </StackPanel>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
                                 <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
