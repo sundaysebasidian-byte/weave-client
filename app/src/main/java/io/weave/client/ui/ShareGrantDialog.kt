@@ -116,17 +116,7 @@ internal fun ShareGrantDialog(
     } else emptyMap()
     val term = query.trim()
     var advanced by remember { mutableStateOf(!hotspotOnly) }
-    val matching = when {
-        !edits || !advanced -> emptyList()
-        term.isEmpty() -> nodes
-        else -> {
-            val searchScope = remember(nodes, term) { Any() }
-            val filter = remember(searchScope) {
-                { check: () -> Unit -> filterNodeChoices(nodes, term, checkActive = check) }
-            }
-            rememberNodeProjection(nodes.size, searchScope, filter, debounceMillis = 75)
-        }
-    }
+    val matching = if (edits && advanced) rememberNodeChoices(nodes, term) else emptyList()
 
     LaunchedEffect(store) {
         try {

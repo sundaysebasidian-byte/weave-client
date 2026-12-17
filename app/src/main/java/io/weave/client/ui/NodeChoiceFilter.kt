@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import io.weave.client.domain.ProxyNode
 import io.weave.client.routing.NodeRef
 
@@ -21,4 +23,16 @@ internal fun filterNodeChoices(
             if (byProvider == null) reserved.none { it.subscriptionId == node.subscriptionId && it.nodeId == node.id }
             else byProvider[node.subscriptionId]?.contains(node.id) != true
     }
+}
+
+@Composable
+internal fun rememberNodeChoices(
+    nodes: List<ProxyNode>, query: String, reserved: List<NodeRef> = emptyList(),
+): List<ProxyNode>? {
+    val picker = remember(nodes, reserved) {
+        RankedPickerNodes(Any(), nodes) { rows, term, check -> filterNodeChoices(rows, term, reserved, check) }
+    }
+    if (reserved.isEmpty() || query.isNotBlank()) return rememberFilteredPickerNodes(picker, query)
+    val project = remember(picker) { picker.Search("")::run }
+    return rememberNodeProjection(nodes.size, picker.scope, project)
 }

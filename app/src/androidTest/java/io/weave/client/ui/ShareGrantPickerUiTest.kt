@@ -5,6 +5,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -43,10 +44,12 @@ class ShareGrantPickerUiTest {
         search.performTextReplacement("Rare Start")
         search.performTextReplacement("Rare End")
         val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+        // Both the field and its matching row expose the query text. Only a result is selectable.
+        val result = hasText("Rare End") and isSelectable() and hasClickAction()
         compose.waitUntil("Latest search result is shown", 10_000) {
-            runCatching { list.performScrollToNode(hasText("Rare End")); true }.getOrDefault(false)
+            runCatching { list.performScrollToNode(result); true }.getOrDefault(false)
         }
-        compose.onNodeWithText("Rare End").assertIsDisplayed()
+        compose.onNode(result).assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Rare Start").assertDoesNotExist()
         // Do not issue or save a grant or use the network.
     }

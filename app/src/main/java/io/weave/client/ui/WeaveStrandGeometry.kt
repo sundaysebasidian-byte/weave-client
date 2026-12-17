@@ -58,6 +58,23 @@ internal class OneStroke(val count: Int) {
 
     private val wave = StrandWave(count, 0.8f)
     private val envelope = FloatArray(count) { sin(PI.toFloat() * (it.toFloat() / (count - 1))) }
+    // Window changes only on resize. Keep the unit loop independent of the breathing radius.
+    private val loopX = FloatArray(count)
+    private val loopY = FloatArray(count)
+    private var loopWindow = Float.NaN
+
+    private fun prepareLoop(window: Float) {
+        if (window == loopWindow) return
+        loopWindow = window
+        val lead = 0.5f - window / 2f
+        for (i in 0 until count) {
+            val q = (i.toFloat() / (count - 1) - lead) / window
+            val phi = if (q > 0f && q < 1f) TAU_F * q else 0f
+            loopX[i] = sin(phi)
+            loopY[i] = 1f - cos(phi)
+        }
+    }
+
     private var tapered = 0
     private var fullWidth = 0f
     private var tipWidth = 0f
@@ -75,17 +92,15 @@ internal class OneStroke(val count: Int) {
         drift: Float, driftPhase: Float, sag: Float = 0f, sagSpan: Float = 0.16f, drawn: Int = count,
     ) {
         val last = count - 1
-        val lead = 0.5f - window / 2f
+        if (radius > 0f) prepareLoop(window)
         wave.shift(driftPhase)
         for (i in 0 until drawn) {
             val u = i.toFloat() / last
             var px = x0 + (x1 - x0) * u
             var py = base + drift * wave.value(i) * envelope[i]
-            val q = (u - lead) / window
-            if (radius > 0f && q > 0f && q < 1f) {
-                val phi = TAU_F * q
-                px += radius * sin(phi)
-                py -= radius * (1f - cos(phi)) * 0.7f
+            if (radius > 0f) {
+                px += radius * loopX[i]
+                py -= radius * loopY[i] * 0.7f
             }
             if (sag > 0f) {
                 val visible = i.toFloat() / (drawn - 1)

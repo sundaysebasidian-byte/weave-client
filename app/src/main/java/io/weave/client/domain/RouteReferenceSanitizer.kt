@@ -22,30 +22,28 @@ object RouteReferenceSanitizer {
         return routes.mapNotNull { route ->
             if (!seenPackages.add(route.packageName)) return@mapNotNull null
             val target = route.target
-            when (target.kind) {
-                RouteKind.GROUP -> groups[target.groupId]?.let { name ->
-                    route.copy(target = target.copy(label = name))
-                } ?: route.copy(target = target.copy(kind = RouteKind.BLOCK, label = "出口已失效，请重新选择"))
-                RouteKind.DIRECT -> route.copy(target = target.copy(label = "直连"))
-                RouteKind.BLOCK -> route.copy(target = target.copy(label = target.blockedDisplayLabel()))
-                RouteKind.AUTO -> {
-                    if (target.subscriptionId in subscriptionIds) {
-                        route.copy(target = target.copy(label = "自动选择"))
-                    } else {
-                        route.copy(target = target.copy(kind = RouteKind.BLOCK, label = "出口已失效，请重新选择"))
-                    }
-                }
-                RouteKind.FIXED -> {
-                    val node = fixedNodes[target.subscriptionId]?.get(target.nodeId)
-                    if (node != null) {
-                        route.copy(target = target.copy(label = NodeDisplayName.core(node.name)))
-                    } else {
-                        route.copy(target = target.copy(kind = RouteKind.BLOCK,
-                            label = "出口已失效，请重新选择"))
-                    }
-                }
-            }
+            val refreshed = target.refreshLabel(groups, appRule = true,
+                usable = { target.subscriptionId in subscriptionIds },
+                fixed = { fixedNodes[target.subscriptionId]?.get(target.nodeId) })
+            if (refreshed === target) route else route.copy(target = refreshed)
         }
+    }
+
+    private inline fun RouteTarget.refreshLabel(
+        groups: Map<String, String>, appRule: Boolean,
+        usable: () -> Boolean, fixed: () -> ProxyNode?,
+    ): RouteTarget {
+        val updated = when (kind) {
+            RouteKind.DIRECT -> "直连"
+            RouteKind.BLOCK -> if (appRule) blockedDisplayLabel() else return this
+            RouteKind.GROUP -> groups[groupId]
+            RouteKind.AUTO -> if (usable()) "自动选择" else null
+            RouteKind.FIXED -> if (usable()) fixed()?.let { NodeDisplayName.core(it.name) } else null
+        }
+        // Keep the default reference for strict validation. Only per-app rules become blocks.
+        val nextKind = if (appRule && updated == null) RouteKind.BLOCK else kind
+        val nextLabel = updated ?: INVALID_EXIT
+        return if (nextKind == kind && nextLabel == label) this else copy(kind = nextKind, label = nextLabel)
     }
 
     private fun fixedNodeMatches(
@@ -82,33 +80,13 @@ object RouteReferenceSanitizer {
         subscriptions: List<Subscription>,
         nodes: List<ProxyNode>,
         groups: Map<String, String> = emptyMap(),
-    ): RouteTarget? {
-        target ?: return null
-        return when (target.kind) {
-            RouteKind.GROUP -> groups[target.groupId]?.let { target.copy(label = it) }
-                ?: target.copy(label = "出口已失效，请重新选择")
-            RouteKind.DIRECT -> target.copy(label = "直连")
-            RouteKind.BLOCK -> target
-            RouteKind.AUTO -> if (subscriptions.any { it.id == target.subscriptionId && it.hasRuntimePayload }) {
-                target.copy(label = "自动选择")
-            } else {
-                // A deleted proxy target is not user consent to expose the physical address.
-                // Preserve the invalid reference so strict validation requires a new choice.
-                target.copy(label = "出口已失效，请重新选择")
-            }
-            RouteKind.FIXED -> {
-                val node = if (subscriptions.any { it.id == target.subscriptionId && it.hasRuntimePayload }) {
-                    nodes.firstOrNull { it.subscriptionId == target.subscriptionId && it.id == target.nodeId }
-                } else null
-                when {
-                    node != null -> target.copy(label = NodeDisplayName.core(node.name))
-                    else -> target.copy(label = "出口已失效，请重新选择")
-                }
-            }
-        }
-    }
+    ): RouteTarget? = target?.refreshLabel(groups, appRule = false,
+        usable = { subscriptions.any { it.id == target.subscriptionId && it.hasRuntimePayload } },
+        fixed = { nodes.firstOrNull { it.subscriptionId == target.subscriptionId && it.id == target.nodeId } })
 }
+
+private const val INVALID_EXIT = "出口已失效，请重新选择"
 
 /** A preserved reference distinguishes an invalid exit from a user's explicit block. */
 internal fun RouteTarget.blockedDisplayLabel(): String =
-    if (nodeId != null || subscriptionId != null || groupId != null) "出口已失效，请重新选择" else "阻止联网"
+    if (nodeId != null || subscriptionId != null || groupId != null) INVALID_EXIT else "阻止联网"

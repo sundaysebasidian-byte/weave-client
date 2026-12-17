@@ -307,7 +307,7 @@ private fun TrafficRing(
             Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
         } else {
             val density = LocalDensity.current
-            val description = if (focus == null) total else rememberAppOwnedCopy()(focus.label) + " " + percent
+            val description = if (focus == null || percent == null) total else rememberAppOwnedCopy()(focus.label) + " " + percent
             Column(
                 Modifier.fillMaxWidth(0.6f).clearAndSetSemantics { contentDescription = description },
                 horizontalAlignment = Alignment.CenterHorizontally,
