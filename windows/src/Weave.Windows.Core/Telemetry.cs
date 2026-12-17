@@ -137,23 +137,64 @@ public static class ChartMath
     }
 }
 
-/// <summary>Delay measurements per node kept for this run only. Shows a trend once a node has been measured more than once.</summary>
+/// <summary>Bounded in-memory measurements for this run, scoped to live subscription and node objects.</summary>
 public sealed class NodeHistory(int capacity = 12)
 {
-    private readonly Dictionary<string, List<int?>> _samples = new(StringComparer.Ordinal);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SubscriptionRecord, NodeProbeSamples> _owners = new();
 
-    public void Record(string nodeId, int? milliseconds)
+    public NodeProbeSamples? For(SubscriptionRecord? owner) =>
+        owner is not null && _owners.TryGetValue(owner, out var samples) ? samples : null;
+
+    public void Record(SubscriptionRecord owner, ProxyNode node, int? milliseconds)
     {
-        if (!_samples.TryGetValue(nodeId, out var list)) _samples[nodeId] = list = new();
-        list.Add(milliseconds);
-        if (list.Count > capacity) list.RemoveAt(0);
+        if (!_owners.TryGetValue(owner, out var samples))
+            samples = _owners.GetValue(owner, _ => new NodeProbeSamples(capacity));
+        samples.Record(node, milliseconds);
     }
 
-    public IReadOnlyList<int?> Samples(string nodeId) => _samples.TryGetValue(nodeId, out var list) ? list : Array.Empty<int?>();
-    public (bool Tested, int? Last) Latest(string nodeId) =>
-        _samples.TryGetValue(nodeId, out var list) && list.Count > 0 ? (true, list[^1]) : (false, null);
-    public void Forget(string nodeId) => _samples.Remove(nodeId);
-    public void Clear() => _samples.Clear();
+    public void Forget(SubscriptionRecord owner) => _owners.Remove(owner);
+    public void Clear() => _owners.Clear();
+}
+
+public sealed class NodeProbeSamples
+{
+    private readonly int _capacity;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProxyNode, List<int?>> _nodes = new();
+
+    internal NodeProbeSamples(int capacity) => _capacity = Math.Max(1, capacity);
+
+    internal void Record(ProxyNode node, int? milliseconds)
+    {
+        var list = _nodes.GetValue(node, static _ => new());
+        list.Add(milliseconds);
+        if (list.Count > _capacity) list.RemoveAt(0);
+    }
+
+    public (bool Tested, int? Last, IReadOnlyList<int?> Samples) Read(ProxyNode node) =>
+        _nodes.TryGetValue(node, out var samples) && samples.Count > 0
+            ? (true, samples[^1], samples) : (false, null, Array.Empty<int?>());
+}
+
+/// <summary>Detached presentation snapshot, only produced on demand for the open history panel.</summary>
+public sealed record NodeProbeSnapshot(int?[] NewestFirst, int Replied, int? Minimum, double? Median, int? Maximum)
+{
+    public static NodeProbeSnapshot Create(IReadOnlyList<int?> samples)
+    {
+        if (samples.Count == 0) return new([], 0, null, null, null);
+        var newest = new int?[samples.Count];
+        var good = new List<int>(samples.Count);
+        for (var i = 0; i < newest.Length; i++)
+        {
+            var value = samples[newest.Length - i - 1];
+            newest[i] = value;
+            if (value is { } received) good.Add(received);
+        }
+        if (good.Count == 0) return new(newest, 0, null, null, null);
+        good.Sort();
+        var middle = good.Count / 2;
+        var median = good.Count % 2 == 0 ? ((long)good[middle - 1] + good[middle]) / 2.0 : good[middle];
+        return new(newest, good.Count, good[0], median, good[^1]);
+    }
 }
 
 public static class SubscriptionHealth
@@ -162,17 +203,17 @@ public static class SubscriptionHealth
     /// Share of a subscription's nodes that answered in the last measurement; null while nothing has been measured.
     /// A subscription with no node measured yet is "unknown", not "bad".
     /// </summary>
-    public static double? Fraction(IEnumerable<ProxyNode> nodes, NodeHistory history)
+    public static double? Fraction(SubscriptionRecord record, NodeHistory history)
     {
-        int total = 0, tested = 0, alive = 0;
-        foreach (var node in nodes)
+        if (history.For(record) is not { } scope) return null;
+        int tested = 0, alive = 0;
+        foreach (var node in record.Nodes)
         {
-            total++;
-            var (done, last) = history.Latest(node.Id);
+            var (done, last, _) = scope.Read(node);
             if (!done) continue;
             tested++;
             if (last is not null) alive++;
         }
-        return tested == 0 || total == 0 ? null : (double)alive / tested;
+        return tested == 0 ? null : (double)alive / tested;
     }
 }

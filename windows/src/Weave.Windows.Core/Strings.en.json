@@ -505,5 +505,14 @@
   "首页": "Home",
   "订阅概览": "Profiles",
   "会话事件": "Session events",
-  "撤销刷新": "Undo refresh"
+  "撤销刷新": "Undo refresh",
+  "测速记录": "Probe history",
+  "仅显示本次运行已记录的样本，不会再次测速，也不代表当前网络状态。": "Shows samples already collected in this app run. It does not run a test or describe the current connection.",
+  "订阅已变化，请关闭后重新打开。": "This subscription changed. Close and reopen this panel.",
+  "此节点已变化，请关闭后重新打开。": "This node changed. Close and reopen this panel.",
+  "本次运行尚未测过此节点。": "This node has not been tested in this app run.",
+  "{0} 次 · {1} 次响应 · {2} 次无响应": "{0} samples · {1} replies · {2} no reply",
+  "中位数 {0:0.#} ms · 范围 {1}–{2} ms": "Median {0:0.#} ms · range {1}–{2} ms",
+  "最新在前": "Newest first",
+  "{0}. 无响应": "{0}. No reply"
 }

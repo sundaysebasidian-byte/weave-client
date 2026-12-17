@@ -143,6 +143,7 @@ public sealed partial class UiText
     public string DropToImport => L.T("拖入链接、文件或二维码图片");
     public string Protocol => L.T("协议");
     public string Trend => L.T("趋势");
+    public string NodeProbeHistory => L.T("测速记录");
     public string SetAsExit => L.T("设为出口");
     public string CopyName => L.T("复制名称");
     public string Behavior => L.T("行为");

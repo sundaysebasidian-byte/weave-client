@@ -411,7 +411,7 @@
                         <!-- Nodes: filter by region, search, test; delay as signal bars, number and a per-run trend. -->
                         <ContentControl x:Name="NodesPanel" local:ResponsiveGrid.Weight="3.2" Style="{StaticResource Tile}">
                             <Grid Padding="18,14,18,12" RowSpacing="6">
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid ColumnSpacing="8" MinHeight="38">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <ListView x:Name="RegionChips" SelectionMode="Single" ItemContainerStyle="{StaticResource WeaveChipItem}" SelectionChanged="RegionChips_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center" AutomationProperties.Name="{Binding Node, Source={StaticResource UiText}}">
@@ -456,6 +456,8 @@
                                 <TextBlock x:Name="NodeTableNotice" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource CaptionText}"
                                            TextWrapping="Wrap" VerticalAlignment="Top" Margin="14,12,14,6" AutomationProperties.LiveSetting="Polite"/>
                                 <TextBlock x:Name="NodeTestText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource CaptionText}" Margin="14,2,0,0"/>
+                                <Button x:Name="NodeHistoryButton" Grid.Row="4" IsEnabled="False" HorizontalAlignment="Left" Margin="14,2,0,0"
+                                        Content="{Binding NodeProbeHistory, Source={StaticResource UiText}}" Click="NodeHistory_Click"/>
                             </Grid>
                         </ContentControl>
                     </local:ResponsiveGrid>

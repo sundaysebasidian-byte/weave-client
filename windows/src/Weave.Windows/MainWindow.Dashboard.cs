@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     // Replaced as soon as the saved appearance is applied; the default keeps early selection events from drawing with nulls.
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private string? _shownSubscriptionId;
+    private SubscriptionRecord? _shownSubscription;
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private string?[] _shownNodeLabels = Array.Empty<string?>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
@@ -81,12 +82,13 @@ public sealed partial class MainWindow
         {
             var code = NodeRegion.Code(node);
             var protocol = node.Protocol.ToUpperInvariant();
-            var (tested, last) = _history.Latest(node.Id);
+            var (tested, last, _) = _history.For(record)?.Read(node) ?? default;
             return new(NodeRegion.Title(node.Name, code, english), (code.Length > 0 ? code + " · " : "") + protocol, protocol, tested ? last : null);
         }
         if (record is not null)
         {
-            var known = record.Nodes.Select(item => _history.Latest(item.Id)).Where(item => item.Tested && item.Last.HasValue).Select(item => item.Last!.Value).ToArray();
+            var history = _history.For(record);
+            var known = history is null ? Array.Empty<int>() : record.Nodes.Select(history.Read).Where(item => item.Tested && item.Last.HasValue).Select(item => item.Last!.Value).ToArray();
             return new(L.T("自动"), "AUTO · " + record.Name, "", known.Length > 0 ? known.Min() : null);
         }
         return new(L.T("尚未连接"), "", "", null);
@@ -447,18 +449,16 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node) => RowFor(node, null, null);
-
-    private NodeRow RowFor(ProxyNode node, string? regionCode, string? pickerLabel)
+    private static NodeRow RowFor(ProxyNode node, NodeProbeSamples? history, string? regionCode = null, string? pickerLabel = null)
     {
-        var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id), regionCode, pickerLabel);
+        var (tested, last, samples) = history?.Read(node) ?? (false, null, Array.Empty<int?>());
+        return new NodeRow(node, tested, last, samples, regionCode, pickerLabel);
     }
 
     private void RefreshHealthRings()
     {
         foreach (var record in _model.Subscriptions)
-            record.Health = SubscriptionHealth.Fraction(record.Nodes, _history) ?? double.NaN;
+            record.Health = SubscriptionHealth.Fraction(record, _history) ?? double.NaN;
     }
 
     private void RefreshQuickNodes()
@@ -471,14 +471,15 @@ public sealed partial class MainWindow
             if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord record) { QuickNodes.ItemsSource = null; return; }
             var current = NodeComboBox.SelectedItem as ProxyNode;
             // Fastest known first; before any test the subscription's own order stands.
+            var history = _history.For(record);
             var ranked = record.Nodes
-                .Select(node => (Node: node, Seen: _history.Latest(node.Id)))
+                .Select(node => (Node: node, Seen: history?.Read(node) ?? default))
                 .OrderBy(item => item.Seen.Tested ? item.Seen.Last ?? int.MaxValue - 1 : int.MaxValue)
                 .ThenBy(item => item.Node.Index)
                 .Select(item => item.Node).Take(5).ToList();
             if (current is not null && ranked.Count > 0 && !ranked.Contains(current)) ranked[^1] = current;
             var rows = new List<NodeRow> { new(null, isAuto: true) };
-            rows.AddRange(ranked.Select(RowFor));
+            rows.AddRange(ranked.Select(node => RowFor(node, history)));
             QuickNodes.ItemsSource = rows;
         }
         finally { _syncingQuick = previous; }
@@ -523,6 +524,7 @@ public sealed partial class MainWindow
             _nodeQuery = "";
             if (NodeSearchBox.Text.Length != 0) NodeSearchBox.Text = "";
         }
+        _shownSubscription = subscription;
         _shownNodes = subscription?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
         // Keep ordinals in their original subscription slots, independent of search or latency.
         _shownNodeLabels = SubscriptionNodeLabels.Build(_shownNodes);
@@ -532,13 +534,14 @@ public sealed partial class MainWindow
     private void RebuildRows(bool reuseRegions = true)
     {
         var previous = reuseRegions && _shownSubscriptionId is not null ? _allNodeRows : Array.Empty<NodeRow>();
+        var history = _history.For(_shownSubscription);
         var rows = new NodeRow[_shownNodes.Length];
         for (var i = 0; i < rows.Length; i++)
         {
             var node = _shownNodes[i];
             var region = i < previous.Length ? previous[i].RegionForReplacement(node) : null;
             var label = _shownNodeLabels.Length == 0 ? null : _shownNodeLabels[i];
-            rows[i] = RowFor(node, region, label);
+            rows[i] = RowFor(node, history, region, label);
         }
         _allNodeRows = rows;
         RebuildRegionChips();
@@ -580,8 +583,11 @@ public sealed partial class MainWindow
         rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
         var list = rows.ToArray();
         SubscriptionNodesList.ItemsSource = list;
+        var hasVisibleNodes = list.Length > 0;
+        if (NodeHistoryButton.IsEnabled != hasVisibleNodes) NodeHistoryButton.IsEnabled = hasVisibleNodes;
         if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
         RefreshNodeTableNotice();
+        _refreshNodeHistory?.Invoke();
     }
 
     private void RefreshNodeTableNotice()
@@ -682,7 +688,7 @@ public sealed partial class MainWindow
                     (name, delay) => DispatcherQueue.TryEnqueue(() =>
                     {
                         if (_closed || !EvidenceStillCurrent(bundle, revision)) return;
-                        foreach (var node in byName[name]) _history.Record(node.Id, delay);
+                        foreach (var node in byName[name]) _history.Record(record, node, delay);
                         done++;
                         NodeTestText.Text = L.F($"测速中 {done} / {total}");
                         ScheduleProbeRefresh();
@@ -691,7 +697,8 @@ public sealed partial class MainWindow
                 if (!EvidenceStillCurrent(bundle, revision)) return;
                 _probeRefreshTimer?.Stop();
                 FlushProbeRefresh();
-                var answered = nodes.Count(node => _history.Latest(node.Id).Last.HasValue);
+                var history = _history.For(record);
+                var answered = history is null ? 0 : nodes.Count(node => history.Read(node).Last.HasValue);
                 NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {answered} 个。点击节点可选为默认出口，重新连接后生效。");
             }
             finally { _probeCancellation = null; }
@@ -738,7 +745,7 @@ public sealed partial class MainWindow
             foreach (var record in selected)
             {
                 await _model.RemoveAsync(record.Id, _lifetime.Token);
-                foreach (var node in record.Nodes) _history.Forget(node.Id);
+                _history.Forget(record);
             }
             if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord stillThere || !_model.Subscriptions.Contains(stillThere))
                 SubscriptionComboBox.SelectedIndex = _model.Subscriptions.Count > 0 ? 0 : -1;

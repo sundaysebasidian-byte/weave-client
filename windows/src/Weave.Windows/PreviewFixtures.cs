@@ -42,9 +42,9 @@ internal static class PreviewFixtures
             for (var i = 0; i < record.Nodes.Count; i++)
             {
                 var delay = source[i].Delay;
-                history.Record(record.Nodes[i].Id, delay is null ? null : delay + 9);
-                history.Record(record.Nodes[i].Id, delay is null ? null : Math.Max(8, delay.Value - 4 + i % 3 * 3));
-                history.Record(record.Nodes[i].Id, delay);
+                history.Record(record, record.Nodes[i], delay is null ? null : delay + 9);
+                history.Record(record, record.Nodes[i], delay is null ? null : Math.Max(8, delay.Value - 4 + i % 3 * 3));
+                history.Record(record, record.Nodes[i], delay);
             }
         }
     }

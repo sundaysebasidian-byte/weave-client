@@ -246,23 +246,81 @@ public class TelemetryTests
     public void HistoryKeepsRecentSamplesAndDistinguishesUntested()
     {
         var history = new NodeHistory(3);
-        Assert.Equal((false, (int?)null), history.Latest("n1"));
-        foreach (var ms in new int?[] { 40, null, 50, 60 }) history.Record("n1", ms);
-        Assert.Equal(new int?[] { null, 50, 60 }, history.Samples("n1"));
-        Assert.Equal((true, (int?)60), history.Latest("n1"));
-        history.Record("n2", null);
-        Assert.Equal((true, (int?)null), history.Latest("n2"));
+        var n1 = Node("duplicate");
+        var n2 = Node("failure");
+        var owner = Subscription("provider", n1, n2);
+        Assert.Null(history.For(owner));
+        foreach (var ms in new int?[] { 40, null, 50, 60 }) history.Record(owner, n1, ms);
+        var seen = history.For(owner)!.Read(n1);
+        Assert.True(seen.Tested);
+        Assert.Equal((int?)60, seen.Last);
+        Assert.Equal(new int?[] { null, 50, 60 }, seen.Samples);
+        Assert.False(history.For(owner)!.Read(n2).Tested);
+        history.Record(owner, n2, null);
+        Assert.True(history.For(owner)!.Read(n2).Tested);
+        Assert.Null(history.For(owner)!.Read(n2).Last);
+    }
+
+    [Fact]
+    public void HistoryDoesNotCrossLiveSubscriptionOrNodeReplacement()
+    {
+        var a = Node("same");
+        var b = Node("same");
+        var a1 = Subscription("a", a);
+        var b1 = Subscription("b", b);
+        var replacement = Subscription("a", Node("same"));
+        var history = new NodeHistory();
+        history.Record(a1, a, 7);
+        Assert.Null(history.For(b1));
+        history.Record(b1, b, 82);
+        Assert.Equal((int?)7, history.For(a1)!.Read(a).Last);
+        Assert.False(history.For(a1)!.Read(replacement.Nodes[0]).Tested);
+        Assert.False(history.For(b1)!.Read(a).Tested);
+        Assert.Null(history.For(replacement));
+        // A queued result for the old provider/node has no impact on its replacement.
+        history.Record(a1, a, 8);
+        Assert.False(history.For(replacement)?.Read(replacement.Nodes[0]).Tested ?? false);
+        history.Forget(a1);
+        Assert.Null(history.For(a1));
+        Assert.Equal((int?)82, history.For(b1)!.Read(b).Last);
+    }
+
+    [Fact]
+    public void SnapshotShowsNewestFirstAndKeepsFailureSeparateFromNoSample()
+    {
+        var empty = NodeProbeSnapshot.Create([]);
+        Assert.Empty(empty.NewestFirst);
+        Assert.Null(empty.Median);
+        var failed = NodeProbeSnapshot.Create([null, null]);
+        Assert.Equal(2, failed.NewestFirst.Length);
+        Assert.Equal(0, failed.Replied);
+        Assert.Null(failed.Median);
+        var source = new int?[] { 12, null, 37, 25, 60 };
+        var snap = NodeProbeSnapshot.Create(source);
+        source[0] = 999;
+        Assert.Equal(new int?[] { 60, 25, 37, null, 12 }, snap.NewestFirst);
+        Assert.Equal(4, snap.Replied);
+        Assert.Equal((int?)12, snap.Minimum);
+        Assert.Equal((double?)31, snap.Median);
+        Assert.Equal((int?)60, snap.Maximum);
+        Assert.Equal((double?)(int.MaxValue - .5), NodeProbeSnapshot.Create([int.MaxValue, int.MaxValue - 1]).Median);
     }
 
     [Fact]
     public void HealthIsUnknownUntilSomethingIsMeasured()
     {
-        var nodes = Enumerable.Range(1, 4).Select(i => new ProxyNode { Id = "n" + i, Name = "N" + i, Protocol = "vmess" }).ToArray();
+        var nodes = Enumerable.Range(1, 4).Select(i => Node("n" + i)).ToArray();
+        var owner = Subscription("provider", nodes);
         var history = new NodeHistory();
-        Assert.Null(SubscriptionHealth.Fraction(nodes, history));
-        history.Record("n1", 30); history.Record("n2", null); history.Record("n3", 70);
-        Assert.Equal(2.0 / 3, SubscriptionHealth.Fraction(nodes, history)!.Value, 6);
+        Assert.Null(SubscriptionHealth.Fraction(owner, history));
+        history.Record(owner, nodes[0], 30); history.Record(owner, nodes[1], null); history.Record(owner, nodes[2], 70);
+        Assert.Equal(2.0 / 3, SubscriptionHealth.Fraction(owner, history)!.Value, 6);
     }
+
+    private static ProxyNode Node(string id) => new() { Id = id, Name = id, Protocol = "vmess" };
+
+    private static SubscriptionRecord Subscription(string id, params ProxyNode[] nodes) => new()
+    { Id = id, Name = id, Source = "test-only", Payload = "", ProviderYaml = "", Nodes = nodes.ToList() };
 }
 
 public class NodeRegionTests
