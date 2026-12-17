@@ -291,7 +291,47 @@ dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop
 @media(max-width:400px){.flat .md-label,#expand-text{display:none}.stats{gap:20px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.entry.pre>.stamp,.entry.pre>.card{opacity:1!important;transform:none!important}.tabbar,.rail,.chrome,.notice,.note,.loom,.end::before,body::before,body::after{display:none!important}.card{box-shadow:none;border-color:#ccc}.entry::before,.entry::after{display:none}}
-</style><noscript><style>[role=tabpanel][hidden]{display:block!important}.noscript-platform{display:block;font-size:20px;margin:32px 0 12px}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language,.toc-mobile,.loom,.stats,.tab-ink{display:none}</style></noscript></head>
+</style><noscript><style>[role=tabpanel][hidden]{display:block!important}.noscript-platform{display:block;font-size:20px;margin:32px 0 12px}.tabbar,.note,.rail,.notice,.md,.search-open,#theme,#language,.toc-mobile,.loom,.stats,.tab-ink{display:none}</style></noscript><!-- weave-navigation -->
+<style>
+/* A return visit keeps the live illustration but does not replay the cover reveal. */
+.quick-nav :is(.hero h1,.stats,.loom,.fx-loom,.fx-chip,.fx-tag,.fx-cta,.walk,.preview,.fx-tabs,.get,.rel,.notice),
+.quick-nav .entry.show>:is(.stamp,.card){animation:none}
+.quick-nav .entry.pre>:is(.stamp,.card){opacity:1;transform:none}
+.navlinks a:active{background:var(--lav);color:var(--ink)}
+</style>
+<script>
+(() => {
+  const root = document.documentElement;
+  const source = document.referrer;
+  if (source && new URL(source).origin === location.origin) root.classList.add('quick-nav');
+  // Set the palette before the browser paints the header.
+  let theme;
+  try {
+    theme = localStorage.getItem('weave-theme');
+    if (localStorage.getItem('weave-lang') === 'en') root.lang = 'en';
+  } catch { /* Storage may be unavailable in private windows. */ }
+  root.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+  const network = navigator.connection;
+  if (!location.protocol.startsWith('http') || network?.saveData || /2g|3g/.test(network?.effectiveType)) return;
+  const requested = new Set();
+  function warm(event) {
+    if (event.pointerType === 'touch') return;
+    const link = event.target.closest?.('.navlinks a:not([aria-current])');
+    if (!link || link.origin !== location.origin || requested.has(link.href)) return;
+    requested.add(link.href);
+    const hint = document.createElement('link');
+    hint.rel = 'prefetch';
+    hint.as = 'document';
+    hint.href = link.href;
+    document.head.append(hint);
+  }
+  document.addEventListener('pointerover', warm, { passive:true });
+  document.addEventListener('focusin', warm);
+})();
+</script>
+<!-- /weave-navigation -->
+</head>
 <body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-collapse" viewBox="0 0 24 24"><path d="m7 3 5 5 5-5 M7 21l5-5 5 5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
 <a class="brand" href="features.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
 <nav class="navlinks" aria-label="Weave"><a href="features.html"><span class="zh">功能</span><span class="en" lang="en">Features</span></a><a href="index.html"><span class="zh">下载</span><span class="en" lang="en">Download</span></a><a href="guide/"><span class="zh">使用指南</span><span class="en" lang="en">Guide</span></a><a href="releases.html"><span class="zh">所有版本</span><span class="en" lang="en">Releases</span></a><a href="quality-log.html" aria-current="page"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav>
