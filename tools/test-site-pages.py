@@ -101,6 +101,10 @@ class SitePagesTest(unittest.TestCase):
                 self.assertIn(f'href="../{link}"', doc)
             for section in ('main', 'install', 'import', 'connect', 'modes', 'checks', 'trouble', 'backup'):
                 self.assertEqual(doc.count(f'id="{section}"'), 1)
+            for step in ('import', 'connect', 'checks'):
+                self.assertEqual(doc.count(f'data-step="{step}"'), 1)
+            for mode in ('rule', 'global', 'direct'):
+                self.assertEqual(doc.count(f'data-route="{mode}"'), 1)
             self.assertIn('第一次连接', doc)
             self.assertIn('Your first connection', doc)
             self.assertNotIn('{{', doc)
