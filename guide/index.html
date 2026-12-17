@@ -1,1 +1,743 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Android 使用指南 · Weave</title><link rel="icon" href="../weave-favicon-v1.png"><link rel="stylesheet" href="guide.css"></head><body><a class="skip" href="#main">跳至正文</a><header><div><a class="brand" href="../"><img src="../weave-favicon-v1.png" alt="" width="28" height="28">Weave</a><a lang="en" href="en.html">English</a></div></header><div class="layout"><aside><nav aria-label="目录"><a href="#install">安装与原地升级</a><a href="#import">导入自己的订阅</a><a href="#connect">选出口，第一次连接</a><a href="#modes">三种模式怎么选</a><a href="#checks">看懂网络与隐私检测</a><a href="#trouble">连不上或容易断线</a><a href="#backup">备份与恢复</a></nav></aside><main id="main"><h1>Android 使用指南</h1><p class="lead">Android ARM64 安装与使用指南</p><p class="actions"><a class="download-entry" href="../#android-download">前往下载页</a><a href="../demo/">试用交互演示</a></p><p class="note">网页演示使用示例数据，不会建立 VPN，也不会检测你的网络。</p><section id="install"><h2>安装与原地升级</h2><dl><dt>第一次安装</dt><dd>打开下载页，确认设备支持 ARM64 且系统为 Android 8.0 或更高版本。下载 APK，按页面核对 SHA-256，再用 Android 安装程序打开。若系统要求安装许可，只为实际打开 APK 的来源授权，装完可关闭。</dd><dt>已有 Weave Next</dt><dd>在「设置 → 关于 → 应用更新」点「检查更新」。出现新版本后点「下载并安装」，然后在 Android 系统窗口确认。若应用内更新不可用，可从下载页获取并校验官方 APK，再直接覆盖安装。遇到签名不匹配时，保留现有应用和数据，先确认已安装版本和下载的 APK 是否都来自官方发布。</dd><dt>从旧版 Weave 迁移</dt><dd>旧版与 Next 是不同应用，可以并存。先在旧版导出加密备份，在 Next 读取，核对并恢复后再决定是否移除旧版。</dd></dl></section><section id="import"><h2>导入自己的订阅</h2><dl><dt>链接或节点文本</dt><dd>打开底部「订阅」→「添加订阅」。名称可不填；将服务方提供给你的 HTTPS 订阅链接或兼容节点文本粘贴到输入框，点「导入」。成功后检查该订阅的节点数。Weave 不提供节点。</dd><dt>二维码或配置文件</dt><dd>在同一窗口选择「扫描二维码」「识别图片」或「选择文件」。来自其他客户端的兼容配置可能只导入节点快照，并不保留原订阅的自动更新地址、分流和 DNS。</dd><dt>为什么导入后为空？</dt><dd>确认粘贴的是订阅内容，不是供应商登录页或付款页。打开订阅详情查看实际导入的节点；兼容格式不代表其中每种协议或私有扩展都受支持。不要把订阅地址、二维码或备份贴到公开反馈中。</dd></dl></section><section id="connect"><h2>选出口，第一次连接</h2><dl><dt>选节点</dt><dd>回到连接首页，点出口区域，打开已导入的订阅并选一个节点，也可用自动选择。想手动验证某条线路，先指定一个节点，避免自动切换影响对照。</dd><dt>建立连接</dt><dd>选「规则」或「全局」，按连接按钮；首次使用时在 Android 的 VPN 授权窗口确认。看到「已连接」说明隧道已建立。再打开你想用的服务，或进入下方的网络检测，确认实际可达。</dd><dt>重新看引导</dt><dd>跳过了初次引导也没关系：「设置 → 关于 → 新手引导」可重新打开。</dd></dl></section><section id="modes"><h2>三种模式怎么选</h2><dl><dt>规则 · 按需分流</dt><dd>想让不同应用或流量走不同路径时选择。到「分流」核对目标应用和规则，确认动作是代理、直连还是阻止，再用目标应用验证。</dd><dt>全局 · 使用选定出口</dt><dd>想不受应用分流规则影响，集中测试所选代理出口时使用。分流页里的应用规则在此模式不生效；是否到达目标网站，仍要实际检测。</dd><dt>直连 · 不走代理出口</dt><dd>想比较手机原网络与代理线路时使用。在直连模式中，不使用选定的代理出口，也不执行应用分流规则。切回规则或全局再测试代理。</dd></dl></section><section id="checks"><h2>看懂网络与隐私检测</h2><dl><dt>从哪里进</dt><dd>连接首页右上角菜单 → 网络与隐私检测。先看当前网络和检测时间，再对照出口、延迟和目标可达性。换节点或 Wi-Fi 后重新检测，历史值不是新结果。</dd><dt>怎么看结果</dt><dd>某个目标超时，只说明当次探测没成功；从同一网络重测，再更换目标或节点对照。重定向不等于最终页面可达。「未知」表示没有足够证据，不等于关闭或安全。</dd><dt>隐私结果的范围</dt><dd>WebRTC、浏览器标识等检测反映 Weave 内置浏览器在本次检测时的表现。排查其他应用时，直接在那个应用里验证。</dd></dl></section><section id="trouble"><h2>连不上或容易断线</h2><dl><dt>能连接，但网页打不开</dt><dd>先判断手机原网络是否可用，再核对模式、节点与分流动作。用同一目标分别比较直连和选定出口，每次只改一项；不要一开始就重置配置。</dd><dt>切网或重启后断开</dt><dd>在 Android 系统 VPN 设置中选择 Weave，按需打开「始终开启」。若另开「无 VPN 时阻止连接」，隧道不可用时其他网络访问也可能被阻断。应用内的恢复上次连接不是系统断网保护，手动断开后也不会自动恢复。</dd><dt>反馈前</dt><dd>记录应用版本、Android 版本、切网前后、所选模式，以及能否重复出现。若要公开反馈，优先用脱敏检测摘要，不附真实 IP、订阅、节点凭据或未检查的日志。</dd></dl></section><section id="backup"><h2>备份与恢复</h2><dl><dt>导出</dt><dd>设置 → 数据管理 → 备份与恢复。输入至少 8 个字符的密码，重复一次，点「导出备份」并选择文件位置。密码没有找回入口，请与文件分开保管。</dd><dt>恢复前先看预览</dt><dd>先备份目标设备的现有数据。输入原备份密码，点「读取备份」，核对日期、订阅和规则数量。读取不等于恢复：确认后才点「恢复」。</dd><dt>哪些会被替换？</dt><dd>订阅、规则集和策略包按标识合并；应用分流、策略组、本地规则和设置被替换。已固定的规则集不迁移。恢复后检查所选出口，按需重新开启系统代理和局域网共享。</dd></dl></section><footer><a href="../quality-log.html">版本更新记录</a><a href="https://github.com/sundaysebasidian-byte/weave-client/issues">反馈问题</a></footer></main></div></body></html>
+<!doctype html>
+<html lang="zh-CN" class="dl page-guide" data-title-zh="Android 使用指南" data-title-en="Android Guide"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android 使用指南 | Weave Next</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../weave-favicon-v1.png">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0e13" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Weave Next for Android · 安装、订阅、连接、分流、排障与迁移">
+<style>*{box-sizing:border-box}
+:root{color-scheme:light;
+--canvas:#f4f6f8;--paper:#fbfcfd;--ink:#1d252d;--sub:#5d6873;--faint:#7d8894;--line:#1d252d14;--edge:#1d252d21;--lav:#e8edf1;
+--accent:#3f596f;--coral:#9b6254;--good:#3d6f63;--ring:#3f596f;--solid:#1d252d;--on-solid:#fbfcfd;
+--glass:rgba(248,250,251,.7);--glass-strong:rgba(250,251,252,.86);--glass-edge:rgba(255,255,255,.78);
+--card:rgba(255,255,255,.64);--card-hover:rgba(255,255,255,.86);
+--shadow:0 1px 2px #1d273312,0 10px 28px -14px #1d273330;--lift:0 2px 6px #1d273314,0 22px 44px -18px #1d273348;
+--glow-a:#d7e3ee;--glow-b:#f2e7db;--glow-c:#dcebe5;
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","Noto Serif SC",Georgia,serif;
+--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",Roboto,sans-serif;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+--ease:cubic-bezier(.2,.7,.2,1);--top:61px;--thread:154px;--col:176px;font-family:var(--sans)}
+:root[data-theme=dark]{color-scheme:dark;
+--canvas:#0b0e13;--paper:#171c23;--ink:#f1f3f6;--sub:#adb6c2;--faint:#838e9b;--line:#ffffff12;--edge:#ffffff1f;--lav:#ffffff0d;
+--accent:#c5dceb;--coral:#dfafa6;--good:#8cccb3;--ring:#c5dceb;--solid:#f1f3f6;--on-solid:#0b0e13;
+--glass:rgba(15,19,25,.66);--glass-strong:rgba(22,27,34,.88);--glass-edge:rgba(255,255,255,.08);
+--card:rgba(255,255,255,.035);--card-hover:rgba(255,255,255,.06);
+--shadow:inset 0 1px 0 #ffffff0a,0 10px 30px -16px #000c;--lift:inset 0 1px 0 #ffffff12,0 24px 48px -20px #000;
+--glow-a:#16283a;--glow-b:#2a2026;--glow-c:#10302a}
+html{scroll-padding-top:calc(var(--top) + 18px);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(55% 45% at 8% -6%,var(--glow-a),transparent 72%),radial-gradient(42% 38% at 96% -4%,var(--glow-b),transparent 70%),radial-gradient(48% 40% at 64% 58%,var(--glow-c),transparent 72%)}
+body::after{content:"";position:absolute;left:0;right:0;top:0;height:640px;z-index:-1;pointer-events:none;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:28px 28px;background-position:-1px -1px;-webkit-mask-image:radial-gradient(70% 90% at 50% 0,#000,transparent 78%);mask-image:radial-gradient(70% 90% at 50% 0,#000,transparent 78%);opacity:.7}
+h1,h2,h3,h4,p{margin:0}
+a{color:var(--accent);text-underline-offset:3px}button,input{font:inherit}button{color:inherit;cursor:pointer;background:none;border:0;padding:0}button,a,summary,input{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:6px}
+[hidden]{display:none!important}
+html:lang(zh) .en,html:lang(en) .zh{display:none}
+svg{display:block;width:18px;height:18px;pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.skip{position:fixed;left:12px;top:-100px;z-index:30;background:var(--paper);padding:8px 12px;border-radius:8px}.skip:focus{top:8px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Header: one sheet of frosted glass */
+.chrome{position:sticky;top:0;z-index:10;background:var(--glass);-webkit-backdrop-filter:saturate(1.7) blur(20px);backdrop-filter:saturate(1.7) blur(20px);border-bottom:1px solid var(--line)}
+.topbar{min-height:60px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 24px}
+.brand{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-size:20px;line-height:1;text-decoration:none;letter-spacing:-.6px;margin-right:18px;border-radius:8px}
+.brand svg{width:26px;height:26px;stroke-width:2.1}.brand b{font-weight:650}
+.brand small{font:500 10.5px/1 var(--mono);letter-spacing:.04em;color:var(--sub);border:1px solid var(--edge);border-radius:6px;padding:3px 5px;align-self:center}
+.navlinks{display:flex;align-items:center;gap:2px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{padding:6px 12px;color:var(--sub);text-decoration:none;border-radius:9px;font-size:14px;line-height:20px;transition:color .15s,background-color .15s}
+.navlinks a:hover{color:var(--ink);background:var(--lav)}.navlinks a[aria-current]{color:var(--ink);background:var(--lav);font-weight:600}
+.actions{margin-left:auto;display:flex;align-items:center;gap:6px}
+.search-open{height:36px;min-width:228px;border:1px solid var(--edge);border-radius:10px;background:color-mix(in srgb,var(--paper) 55%,transparent);display:flex;align-items:center;gap:9px;color:var(--sub);padding:0 8px 0 12px;font-size:13.5px;margin-right:4px;transition:border-color .15s,background-color .15s,transform .18s var(--ease)}.search-open:active{transform:scale(.98)}
+.search-open svg{width:16px;height:16px}.search-open:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--edge));background:var(--paper)}
+.search-open kbd{margin-left:auto;color:var(--faint);font:11px/1 var(--mono);border:1px solid var(--edge);border-radius:5px;padding:3px 5px;background:var(--paper)}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;border-radius:10px;padding:0 14px;white-space:nowrap;font-size:13.5px;text-decoration:none;color:var(--ink);font-weight:550;transition:background-color .15s,border-color .15s,opacity .15s,transform .15s}
+.ghost{border:1px solid var(--edge)}.ghost:hover{background:var(--lav)}
+.primary{background:var(--solid);color:var(--on-solid)}.primary:hover{opacity:.86}.pill:active{transform:scale(.97)}
+.icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--sub);transition:background-color .15s,color .15s,transform .18s var(--ease)}
+.icon:active{transform:scale(.92)}
+.icon:hover{background:var(--lav);color:var(--ink)}
+.progress{position:absolute;left:0;right:0;bottom:-1px;height:2px;overflow:hidden;pointer-events:none}
+.progress i{display:block;height:100%;transform-origin:0 50%;transform:scaleX(var(--p,0));background:linear-gradient(90deg,var(--accent),var(--good) 60%,var(--coral))}
+
+/* Hero */
+.hero{width:calc(100% - 64px);max-width:1180px;margin:0 auto;padding:52px 0 6px;position:relative}
+.notice{display:inline-flex;align-items:center;gap:10px;min-height:34px;padding:3px 4px 3px 14px;border-radius:100px;background:var(--glass-strong);border:1px solid var(--glass-edge);box-shadow:var(--shadow);font-size:13px;color:var(--sub);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);animation:rise .7s var(--ease) both}
+.notice::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--coral);box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 55%,transparent);animation:beat 2.6s ease-out infinite}
+.notice a{color:var(--ink);font-weight:600;text-decoration:none;white-space:nowrap;margin-left:4px}
+.notice a::after{content:"→";display:inline-block;margin-left:5px;transition:transform .2s var(--ease)}.notice a:hover::after{transform:translateX(3px)}
+.notice .icon{width:26px;height:26px;border-radius:50%}.notice .icon svg{width:14px;height:14px}
+.headline{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-top:22px}
+h1{font-family:var(--serif);font-weight:500;font-size:clamp(46px,7.2vw,88px);line-height:1;letter-spacing:-.025em;padding-bottom:.08em;background:linear-gradient(180deg,var(--ink) 35%,color-mix(in srgb,var(--accent) 75%,var(--ink)));-webkit-background-clip:text;background-clip:text;color:transparent;animation:rise .8s .05s var(--ease) both}
+h1 .en{letter-spacing:-.03em}
+.stats{display:flex;gap:34px;margin:0 0 10px;animation:rise .8s .12s var(--ease) both}
+.stats div{display:grid;gap:4px;justify-items:end}
+.stats b{font:500 32px/1 var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.02em}
+.stats span{font-size:12px;color:var(--faint);letter-spacing:.02em}
+.loom{position:relative;height:150px;margin-top:30px;animation:rise .9s .18s var(--ease) both}
+.loom svg{width:100%;height:100%;overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.loom .base{stroke:var(--edge);stroke-width:1}
+.loom .weft{fill:none;stroke-width:2.2;stroke-linecap:round}.loom .wa{stroke:var(--accent);opacity:.42}.loom .wb{stroke:var(--good);opacity:.4}
+.loom .drift{animation:drift var(--loop,18s) linear infinite}
+.loom .warp line{stroke:var(--accent);stroke-width:2;stroke-linecap:round;opacity:.5;transition:opacity .2s,stroke-width .2s}
+.loom .warp circle{fill:var(--paper);stroke:var(--accent);stroke-width:1.6;transition:fill .2s,r .2s}
+.loom .warp.win line,.loom .warp.win circle{stroke:var(--good)}
+.loom .warp.latest circle{fill:var(--coral);stroke:var(--coral)}
+.loom .warp.on line{opacity:1;stroke-width:2.6}.loom .warp.on circle{fill:var(--accent)}.loom .warp.win.on circle{fill:var(--good)}
+.loom .halo{fill:var(--coral);opacity:0;transform-box:fill-box;transform-origin:center;animation:halo 2.6s ease-out infinite}
+.loom text{font:11px var(--sans);fill:var(--faint)}
+.loom .hit{position:absolute;top:0;bottom:22px;display:block;border-radius:6px}
+.loom-tip{position:absolute;bottom:calc(100% - 26px);z-index:3;transform:translate(-50%,-6px);background:var(--glass-strong);border:1px solid var(--glass-edge);box-shadow:var(--lift);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:12px;padding:8px 12px;font-size:12.5px;line-height:1.45;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .2s var(--ease);max-width:min(340px,80vw)}
+.loom-tip.on{opacity:1;transform:translate(-50%,-12px);transition:opacity .15s,transform .2s var(--ease),left .24s var(--ease)}
+.loom-tip b{font:600 13px var(--serif);margin-right:6px}.loom-tip small{color:var(--faint);font:11px var(--mono)}.loom-tip span{display:block;color:var(--sub);overflow:hidden;text-overflow:ellipsis}
+
+/* Layout */
+.layout{width:calc(100% - 64px);max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 212px;gap:56px;align-items:start;padding:30px 0 96px}
+main{min-width:0}
+.tabbar{display:inline-flex;max-width:100%;position:relative;padding:4px;gap:2px;border-radius:13px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none}
+.tabbar::-webkit-scrollbar{display:none}
+.tabbar button{flex:none;position:relative;z-index:1;height:34px;padding:0 14px;border-radius:9px;font-size:14px;color:var(--sub);white-space:nowrap;display:inline-flex;align-items:center;gap:7px;transition:color .2s,transform .18s var(--ease)}
+.tabbar button:active{transform:scale(.96)}
+.tabbar button:hover{color:var(--ink)}
+.tabbar button[aria-selected=true]{color:var(--ink);font-weight:600}
+.tabbar button[data-empty]{opacity:.55}.tabbar button[data-empty][aria-selected=true]{opacity:1}
+.tabbar button:focus-visible{outline-offset:-2px}
+.tab-count{font:500 11px/1 var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
+.tab-ink{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;border-radius:9px;background:var(--paper);box-shadow:0 1px 2px #1d273318,0 4px 12px -6px #1d273340;transition:transform .4s var(--ease),width .4s var(--ease)}
+:root[data-theme=dark] .tab-ink{background:#ffffff14;box-shadow:inset 0 1px 0 #ffffff12}
+.note{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;margin:18px 0 14px;font-size:13px;color:var(--sub)}
+#scope-note{font-variant-numeric:tabular-nums}
+.note-actions{display:flex;align-items:center;gap:2px}
+.flat{height:32px;padding:0 10px;border-radius:9px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap;font-size:13px;transition:background-color .15s,transform .18s var(--ease)}.flat:active{transform:scale(.96)}
+.flat:hover{background:var(--lav)}.flat svg{width:15px;height:15px}
+.toc-mobile{display:none}
+
+/* Timeline: the warp thread with a knot per release */
+[role=tabpanel]{outline:none}.noscript-platform{display:none}
+.entry{display:grid;grid-template-columns:132px minmax(0,1fr);column-gap:44px;position:relative;padding-bottom:22px;scroll-margin-top:4px}
+.entry::before{content:"";position:absolute;left:var(--thread);top:0;bottom:0;width:3px;margin-left:-1.5px;border-radius:3px;background:repeating-linear-gradient(-58deg,color-mix(in srgb,var(--accent) 50%,transparent) 0 2.6px,color-mix(in srgb,var(--good) 42%,transparent) 2.6px 5.2px);opacity:.75}
+.entry:first-of-type::before{top:28px}
+.entry::after{content:"";position:absolute;left:var(--thread);top:22px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--paper);border:2px solid var(--accent);transition:background-color .3s,transform .3s var(--ease),border-color .3s}
+.entry[data-tab=windows]::after{border-color:var(--good)}
+.entry.is-current::after{background:var(--accent);transform:scale(1.15)}
+.entry[data-tab=windows].is-current::after{background:var(--good)}
+.entry.is-latest::after{background:var(--coral);border-color:var(--coral);box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 50%,transparent);animation:beat 2.6s ease-out infinite}
+.stamp{padding-top:14px;text-align:right}
+.stamp h2{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;font:500 22px/1.15 var(--serif);letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
+.stamp h2>a{overflow-wrap:anywhere;color:inherit;text-decoration:none;border-radius:4px}.stamp h2>a:hover{color:var(--accent)}
+.stamp time{display:block;margin-top:6px;color:var(--faint);font:12px var(--mono);font-variant-numeric:tabular-nums}
+.latest{order:-1;font:600 10.5px/18px var(--sans);letter-spacing:.03em;padding:0 8px;border-radius:100px;color:var(--coral);background:color-mix(in srgb,var(--coral) 14%,transparent)}
+.card{position:relative;background:var(--card);border:1px solid var(--glass-edge);border-radius:18px;padding:20px 24px 14px;box-shadow:var(--shadow);transition:transform .45s var(--ease),box-shadow .45s var(--ease),background-color .3s}
+.entry.is-latest .card{background-image:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--coral) 9%,transparent),transparent 62%)}
+@media(hover:hover){.card:hover{transform:translateY(-2px);box-shadow:var(--lift);background-color:var(--card-hover)}}
+.card h3{font-size:19px;line-height:1.4;font-weight:620;letter-spacing:-.012em;text-wrap:balance}
+.card>p{color:var(--sub);font-size:14.5px;line-height:1.7;margin-top:6px;text-wrap:pretty}
+.group{margin-top:14px;border-top:1px solid var(--line)}
+.group summary{display:flex;align-items:center;gap:12px;min-height:46px;padding-top:2px;list-style:none;cursor:pointer;font-size:13px;color:var(--sub);border-radius:8px}
+.group summary::-webkit-details-marker{display:none}
+.group summary:focus-visible{outline-offset:2px}
+.weft{display:flex;align-items:center;gap:10px;min-width:0}
+.weft-bar{display:flex;gap:2px;width:84px;height:6px;flex:none}
+.weft-bar i{height:100%;border-radius:3px;background:var(--k);opacity:.85;transition:opacity .2s}
+.weft-label{color:var(--ink);font-weight:550;white-space:nowrap}
+.count{margin-left:auto;color:var(--faint);font:12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{flex:none;width:16px;height:16px;color:var(--faint);transition:transform .3s var(--ease)}
+.group[open] .chev{transform:rotate(180deg)}
+@media(hover:hover){.group summary:hover,.group summary:hover .chev{color:var(--ink)}}
+.items{padding:2px 0 10px}
+.change-group{--k:var(--accent);min-width:0;margin-top:12px}
+.change-group[data-kind=fix],.weft-bar .fix{--k:var(--coral)}
+.change-group[data-kind=improve],.weft-bar .improve{--k:var(--good)}
+.weft-bar .perf{--k:var(--accent)}
+.change-group h4{display:inline-flex;align-items:center;gap:7px;margin:0 0 6px;font-size:12px;line-height:1.4;font-weight:650;letter-spacing:.03em;color:var(--k)}
+.change-group h4::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--k);transform:rotate(45deg)}
+.change-group ul{list-style:none;margin:0;padding:0}
+.change-item.item{display:grid;grid-template-columns:14px minmax(0,1fr);gap:4px;padding:3px 0;font-size:14px;line-height:1.68;color:color-mix(in srgb,var(--ink) 88%,var(--sub));overflow-wrap:anywhere;border-radius:6px}
+.items .dot{font-size:0;width:7px;height:2px;margin-top:11px;border-radius:2px;background:var(--k);opacity:.75;user-select:none}
+.group.opening .change-item{animation:rise .45s var(--ease) backwards;animation-delay:calc(min(var(--i,0),14) * 16ms + 40ms)}
+.change-item{transition:background-color .4s}.change-item:target,.change-item:focus{background:color-mix(in srgb,var(--accent) 10%,transparent);outline:none}
+.release-empty{margin-top:6px;padding:56px 24px 60px;text-align:center;border-radius:20px;border:1px dashed var(--edge);background:var(--card);color:var(--sub);font-size:15px}
+.release-empty::before{content:"";display:block;width:132px;height:44px;margin:0 auto 18px;background:linear-gradient(90deg,var(--accent),var(--good));opacity:.6;-webkit-mask:var(--loose) center/contain no-repeat;mask:var(--loose) center/contain no-repeat}
+:root{--loose:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 132 44' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 30c14 0 18-20 32-20s18 24 32 24c10 0 14-8 20-14'/%3E%3Cpath d='M4 14c14 0 18 20 32 20s18-24 32-24c10 0 14 8 20 14' stroke-dasharray='1 6'/%3E%3Cpath d='M98 18c6-6 14-6 20 0s14 6 10-2' stroke-dasharray='1 6'/%3E%3C/svg%3E");--knot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 34' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 0v10c0 6-8 7-8 14s9 9 14 4-2-11-6-6 0 10 4 12'/%3E%3C/svg%3E")}
+.end{position:relative;margin:0;padding:18px 0 0 var(--col);font-size:13px}
+.end::before{content:"";position:absolute;left:calc(var(--thread) - 12px);top:0;width:24px;height:34px;background:linear-gradient(var(--accent),var(--good));opacity:.7;-webkit-mask:var(--knot) center/contain no-repeat;mask:var(--knot) center/contain no-repeat}
+.end a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--edge);color:var(--ink);text-decoration:none;font-weight:550;transition:background-color .15s,transform .18s var(--ease)}.end a:active{transform:scale(.97)}
+#content:has([role=tabpanel]:not([hidden]) .release-empty) .end{padding-left:0;text-align:center}#content:has([role=tabpanel]:not([hidden]) .release-empty) .end::before{display:none}.end a::after{content:"↗";color:var(--faint)}.end a:hover{background:var(--lav)}
+
+/* Rail */
+.rail{position:sticky;top:calc(var(--top) + 26px);max-height:calc(100vh - var(--top) - 52px);overflow:auto;overscroll-behavior:contain;padding:14px 8px 10px;border-radius:16px;background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font-size:13px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.rail h2{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 6px 10px}
+.rail a,#toc-mobile-links a{overflow-wrap:anywhere;display:flex;align-items:center;gap:9px;color:var(--sub);text-decoration:none;line-height:20px;padding:4px 10px;border-radius:8px;font-variant-numeric:tabular-nums;transition:color .15s,background-color .15s}
+.rail a:hover,#toc-mobile-links a:hover{color:var(--ink);background:var(--lav)}
+.rail a[aria-current],#toc-mobile-links a[aria-current]{color:var(--ink);background:var(--lav);font-weight:600}
+.toc-overview{font-weight:600;color:var(--ink)!important}
+.toc-versions{list-style:none;margin:4px 0 0;padding:0;position:relative}
+.toc-versions::before{content:"";position:absolute;left:12.5px;top:6px;bottom:6px;width:1px;background:var(--edge)}
+.toc-versions li{margin:0;padding:0;position:relative}
+.toc-versions a::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--canvas);border:1.5px solid var(--faint);transition:all .2s;position:relative}
+.toc-versions a[aria-current]::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.toc-series{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:10px 10px 3px 26px}
+.toc-series:first-child{padding-top:4px}
+
+/* Command palette */
+dialog{color:var(--ink);background:var(--glass-strong);border:1px solid var(--glass-edge);border-radius:18px;width:min(620px,calc(100% - 28px));padding:0;margin-top:12vh;max-height:76vh;box-shadow:0 30px 80px -20px #0b0e1366,0 0 0 1px #1d273310;-webkit-backdrop-filter:saturate(1.8) blur(28px);backdrop-filter:saturate(1.8) blur(28px)}
+dialog[open]{animation:pop .24s var(--ease)}dialog[open]::backdrop{animation:fade .24s ease-out}
+dialog.closing{animation:unpop .16s ease-in forwards}dialog.closing::backdrop{animation:fade .16s ease-in reverse forwards}
+dialog::backdrop{background:#0b0e1338;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.dialoghead{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-bottom:1px solid var(--line);min-height:60px}
+.dialoghead>svg{color:var(--faint)}
+.dialoghead label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dialoghead input{flex:1;min-width:0;border:none;background:transparent;color:var(--ink);outline:none!important;font-size:17px}
+.dialoghead input::-webkit-search-cancel-button{display:none}
+.dialoghead strong{flex:1;font-weight:600}
+.results{padding:8px;max-height:52vh;overflow:auto}
+.result{display:block;width:100%;color:var(--ink);text-align:left;padding:10px 12px;border-radius:10px;text-decoration:none;font-size:14px;line-height:1.45;outline:none;transition:background-color .12s}.result:active{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.result mark{color:inherit;background:color-mix(in srgb,var(--accent) 20%,transparent);border-radius:3px;padding:0 1px}
+.result small{display:block;color:var(--faint);font-size:12px;margin-top:2px}
+.result:hover,.result:focus{background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.result:focus-visible{box-shadow:inset 0 0 0 1.5px var(--ring)}
+.empty{padding:22px 18px;color:var(--sub);font-size:14px}
+.export{padding:16px}.export pre{white-space:pre-wrap;max-height:44vh;overflow:auto;background:var(--lav);padding:14px 16px;border-radius:12px;font:12.5px/1.65 var(--mono);margin:0 0 14px}
+.copyrow{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:13px;color:var(--sub)}.copyrow [role=status]{margin-right:auto}
+
+
+/* Motion and feedback */
+@supports (interpolate-size:allow-keywords){
+ :root{interpolate-size:allow-keywords}
+ .group::details-content{height:0;overflow:clip;transition:height .36s var(--ease),content-visibility .36s allow-discrete}
+ .group[open]::details-content{height:auto}
+ .group.instant::details-content{transition:none}
+}
+.card{isolation:isolate}
+@media(hover:hover){.card::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .35s;background:radial-gradient(380px circle at var(--mx,50%) var(--my,0),color-mix(in srgb,var(--accent) 8%,transparent),transparent 62%)}.card:hover::before{opacity:1}}
+.entry.pre>.stamp,.entry.pre>.card{opacity:0;transform:translateY(14px)}
+.entry.pre::after{transform:scale(0)}
+.entry.show>.stamp{animation:reveal .55s var(--ease) backwards;animation-delay:var(--d,0ms)}
+.entry.show>.card{animation:reveal .65s var(--ease) backwards;animation-delay:calc(var(--d,0ms) + 50ms)}
+.entry.show::after{animation:knot .5s var(--ease) backwards;animation-delay:var(--d,0ms)}
+.entry.show.is-latest::after{animation:knot .5s var(--ease) backwards var(--d,0ms),beat 2.6s ease-out .6s infinite}
+.card.landed{animation:land 1.3s var(--ease)}
+.entry.landed::after{animation:knot .6s var(--ease)}
+.change-item.landed{animation:mark 1.6s var(--ease)}
+[role=tabpanel].enter{animation:panel .34s var(--ease)}
+.notice.leaving{animation:leave .24s ease-in forwards;pointer-events:none}
+.toc-mobile[open] #toc-mobile-links{animation:pop .2s var(--ease);transform-origin:100% 0}
+#toc{position:relative}
+#toc .toc-ink{position:absolute;left:0;right:0;top:0;height:28px;border-radius:8px;background:var(--lav);opacity:0;pointer-events:none;transition:transform .38s var(--ease),height .38s var(--ease),opacity .2s}
+#toc .toc-ink.on{opacity:1}
+#toc:has(.toc-ink.on) a[aria-current]{background:transparent}
+#toc a{position:relative}
+.loom svg.intro .warp line{transform-box:fill-box;transform-origin:50% 100%;animation:grow .75s var(--ease) backwards;animation-delay:calc(var(--i,0) * var(--step,18ms) + .2s)}
+.loom svg.intro .warp circle:not(.halo){animation:fade .35s ease-out backwards;animation-delay:calc(var(--i,0) * var(--step,18ms) + .55s)}
+.loom svg.intro .weft{animation:fade 1.1s ease-out .1s backwards}
+.copyrow .pill{min-width:84px}
+.pill[data-done]{gap:6px}.pill[data-done]>span{display:none}
+.pill[data-done]::before{content:"";width:14px;height:14px;background:currentColor;-webkit-mask:var(--check) center/contain no-repeat;mask:var(--check) center/contain no-repeat;animation:knot .35s var(--ease)}
+.pill[data-done]::after{content:attr(data-done)}
+:root{--check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+:root.vt-theme::view-transition-old(root),:root.vt-theme::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.24s}
+
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.985)}}
+@keyframes beat{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--coral) 50%,transparent)}70%,100%{box-shadow:0 0 0 9px transparent}}
+@keyframes halo{0%{opacity:.45;transform:scale(1)}80%,100%{opacity:0;transform:scale(3.2)}}
+@keyframes drift{to{transform:translateX(calc(var(--period,300px) * -1))}}
+@keyframes reveal{from{opacity:0;transform:translateY(14px)}}
+@keyframes knot{from{transform:scale(0)}60%{transform:scale(1.35)}}
+@keyframes land{0%,100%{box-shadow:var(--shadow),0 0 0 0 transparent}22%{box-shadow:var(--lift),0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}}
+@keyframes mark{from{background-color:color-mix(in srgb,var(--accent) 24%,transparent)}}
+@keyframes panel{from{opacity:0;transform:translateX(calc(var(--dir,1) * 10px))}}
+@keyframes leave{to{opacity:0;transform:translateY(-4px) scale(.98)}}
+@keyframes unpop{to{opacity:0;transform:translateY(-6px) scale(.985)}}
+@keyframes fade{from{opacity:0}}
+@keyframes grow{from{transform:scaleY(0)}}
+
+@media(max-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 176px;gap:36px}.search-open{min-width:170px}}
+@media(max-width:920px){
+ :root{--top:101px}
+ .navlinks{order:3;flex-basis:100%;margin:0 -10px;padding-bottom:6px}
+ .layout{display:block;padding-top:24px}.rail{display:none}
+ .toc-mobile{display:block;position:relative}
+ .toc-mobile summary{display:flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:9px;list-style:none;color:var(--ink);cursor:pointer;white-space:nowrap;font-size:13px}
+ .toc-mobile summary::-webkit-details-marker{display:none}
+ .toc-mobile summary svg{width:14px;height:14px;transition:transform .2s}
+ .toc-mobile[open] summary{background:var(--lav)}.toc-mobile[open] summary svg{transform:rotate(180deg)}
+ #toc-mobile-links{position:absolute;z-index:6;right:0;top:calc(100% + 6px);min-width:200px;max-height:min(55dvh,420px);overflow:auto;padding:6px;background:var(--glass-strong);border:1px solid var(--glass-edge);border-radius:14px;box-shadow:var(--lift);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+ #toc-mobile-links a{min-height:40px}
+}
+@media(max-width:700px){
+ :root{--top:97px;--thread:7px;--col:26px}
+ .topbar{padding:0 12px;gap:2px;min-height:54px}.brand{margin-right:auto;font-size:19px}.actions{gap:2px}.actions .ghost{display:none}
+ .search-open{min-width:0;width:34px;height:34px;padding:0;border:0;background:none;display:grid;place-items:center;margin:0}.search-open span,.search-open kbd{display:none}
+ .navlinks{margin:0 -4px}
+ .hero,.layout{width:calc(100% - 32px)}
+ .hero{padding-top:28px}
+ .headline{display:block;margin-top:18px}
+ h1{font-size:50px}
+ .stats{gap:26px;margin:18px 0 0}.stats div{justify-items:start}.stats b{font-size:26px}
+ .loom{height:124px;margin-top:22px}
+ .note{margin-top:14px}
+ .entry{display:block;padding:0 0 18px var(--col)}
+ .entry::after{top:5px}.entry:first-of-type::before{top:12px}
+ .stamp{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:0 0 9px;text-align:left}
+ .stamp h2{font-size:20px;justify-content:flex-start}.latest{order:2}
+ .stamp time{margin:0}
+ .card{padding:16px 16px 10px;border-radius:16px}.card h3{font-size:17px}.card>p{font-size:14.5px}
+ .weft-bar{width:56px}
+ .count{max-width:42%}
+ .note-actions{margin-right:-8px}
+ .flat{padding:0 8px}
+ .release-empty{padding:44px 18px}
+}
+@media(max-width:400px){.flat .md-label,#expand-text{display:none}.stats{gap:20px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{.entry.pre>.stamp,.entry.pre>.card{opacity:1!important;transform:none!important}.tabbar,.rail,.chrome,.notice,.note,.loom,.end::before,body::before,body::after{display:none!important}.card{box-shadow:none;border-color:#ccc}.entry::before,.entry::after{display:none}}
+
+/* ===== 下载页与所有版本页 =====
+   颜色、字体、阴影、缓动都来自更新记录页的变量（--ink --sub --faint --line --lav --card --card-hover
+   --glass-edge --shadow --lift --accent --coral --serif --sans --mono --ease），这里只写布局和细节。 */
+
+.dl .layout{grid-template-columns:minmax(0,960px)}
+.dl .hero{padding-bottom:6px}
+
+/* 图标：下载完成后换成对勾 */
+.ic{width:16px;height:16px;flex:none}
+.ic-ok,.when-done{display:none}
+.started .ic-dl,.started .when-idle{display:none}
+.started .ic-ok{display:block;animation:ok-in .42s var(--ease)}
+.started .when-done{display:inline;animation:rise .3s var(--ease)}
+@keyframes ok-in{from{opacity:0;transform:scale(.4) rotate(-20deg)}60%{transform:scale(1.15)}}
+
+/* ----- 下载页 ----- */
+.gets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px}
+.get{position:relative;isolation:isolate;display:flex;flex-direction:column;padding:28px 28px 26px;border-radius:22px;
+  background:var(--card) radial-gradient(130% 100% at 0 0,color-mix(in srgb,var(--coral) 7%,transparent),transparent 58%);
+  border:1px solid var(--glass-edge);box-shadow:var(--shadow);
+  transition:transform .5s var(--ease),box-shadow .5s var(--ease),background-color .3s;
+  animation:reveal .7s var(--ease) backwards;animation-delay:calc(var(--i,0) * 90ms + 60ms)}
+/* 跟随指针的柔光 */
+.get::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .4s;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,0),color-mix(in srgb,var(--accent) 10%,transparent),transparent 62%)}
+@media(hover:hover){.get:hover{transform:translateY(-3px);box-shadow:var(--lift);background-color:var(--card-hover)}.get:hover::before{opacity:1}}
+
+.get h2{display:flex;align-items:center;gap:12px;margin:0;font:620 17px/1.2 var(--sans);letter-spacing:-.005em}
+.os{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;color:var(--ink);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 5%,transparent));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 40%,transparent)}
+.os .ic{width:20px;height:20px}
+
+.get-ver{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:28px 0 0}
+.get-ver b{font:500 46px/1 var(--serif);letter-spacing:-.025em;font-variant-numeric:lining-nums}
+.get-ver time,.rel time{color:var(--faint);font:12px/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+
+.specs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 30px;padding:0;list-style:none}
+.specs li{padding:0 9px;border-radius:7px;font:12px/24px var(--mono);color:var(--sub);font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,var(--ink) 4%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent)}
+
+.get-btn{position:relative;overflow:hidden;margin-top:auto;height:48px;border-radius:13px;gap:9px;font-size:15px;letter-spacing:.01em;
+  box-shadow:0 1px 0 color-mix(in srgb,#fff 12%,transparent) inset,0 8px 20px -10px color-mix(in srgb,var(--solid) 70%,transparent)}
+.get-btn .ic{width:18px;height:18px;transition:transform .35s var(--ease)}
+.get-btn::after{content:"";position:absolute;inset:0;pointer-events:none;transform:translateX(-110%);transition:transform .9s var(--ease);
+  background:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--on-solid) 16%,transparent) 50%,transparent 65%)}
+.get-btn:hover{opacity:1;filter:brightness(1.08)}
+.get-btn:hover::after{transform:translateX(110%)}
+.get-btn:hover .ic-dl{transform:translateY(2px)}
+
+/* ----- 所有版本页 ----- */
+.dl [role=tabpanel]{margin-top:22px}
+.rel-list{margin:0 -14px}
+.rel{position:relative;isolation:isolate;display:grid;grid-template-columns:250px minmax(0,1fr) auto;align-items:center;gap:10px 28px;
+  padding:17px 14px;border-top:1px solid var(--line);animation:rise .5s var(--ease) backwards;animation-delay:calc(var(--i,0) * 22ms)}
+.rel:last-child{border-bottom:1px solid var(--line)}
+.rel::before{content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:12px;background:var(--lav);opacity:0;transition:opacity .2s}
+.rel:hover::before{opacity:.75}
+.rel:target::before{opacity:1;background:color-mix(in srgb,var(--coral) 11%,transparent);animation:target-fade 2.6s 1s var(--ease) forwards}
+@keyframes target-fade{to{opacity:0}}
+
+.rel-ver{display:flex;align-items:center;gap:10px;min-width:0}
+.rel-ver .latest{order:0}
+.ver{display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none;font:500 22px/1.2 var(--serif);letter-spacing:-.012em;font-variant-numeric:lining-nums}
+.ver>span:first-child{background:linear-gradient(currentColor,currentColor) 0 100%/0 1px no-repeat;transition:background-size .4s var(--ease)}
+.ver .go{width:0;height:15px;margin-left:-6px;color:var(--faint);opacity:0;transform:translateX(-5px);transition:width .3s var(--ease),margin .3s var(--ease),opacity .2s,transform .35s var(--ease),color .2s}
+a.ver:hover>span:first-child,a.ver:focus-visible>span:first-child{background-size:100% 1px}
+a.ver:hover .go,a.ver:focus-visible .go{width:15px;margin-left:0;opacity:1;transform:none;color:var(--accent)}
+.pre{flex:none;font:600 10.5px/18px var(--sans);letter-spacing:.03em;padding:0 8px;border-radius:100px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+
+.rel ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.file{display:inline-flex;align-items:center;gap:10px;margin:-6px 0 -6px -10px;padding:6px 12px 6px 10px;border-radius:10px;
+  color:var(--ink);text-decoration:none;font-size:14.5px;transition:background-color .2s,color .2s}
+.file .ic{color:var(--faint);transition:color .2s,transform .35s var(--ease)}
+.file:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.file:hover .ic-dl{color:var(--accent);transform:translateY(1.5px)}
+.file.started .ic-ok{color:var(--good,var(--accent))}
+.rel time{text-align:right}
+
+@media(max-width:700px){
+  .get{padding:24px 22px 22px;border-radius:20px}
+  .get-ver b{font-size:40px}
+  .rel-list{margin:0 -8px}
+  .rel{grid-template-columns:minmax(0,1fr) auto;padding:15px 8px;gap:8px 16px}
+  .rel ul{grid-column:1/-1;grid-row:2}
+}
+@media(prefers-reduced-motion:reduce){.get,.rel{animation:none}}
+/* Use the same paper, ink and type scales as the features page. */
+.manual { max-width:1104px; margin:auto; padding:0 32px 100px }
+.manual .intro { width:100%; display:grid; grid-template-columns:1.3fr 1fr; align-items:center; padding:62px 0 54px }
+.platform,.starts,.walk,.phone strong,.trail,.option,.flows>div { display:flex; align-items:center; gap:12px }
+.platform { color:var(--sub); font:13px var(--mono); margin-bottom:22px }
+.manual h1 { line-height:1.14; font-size:clamp(46px,6vw,82px); text-wrap:balance }
+.lead { font:clamp(19px,2vw,23px)/1.65 var(--serif); color:var(--sub); margin:14px 0 26px; max-width:22em }
+.starts { flex-wrap:wrap }
+.starts .pill { height:46px; border-radius:13px; padding:0 20px; font-size:15px }
+.walk[hidden] { display:none }
+.preview a { color:var(--accent); text-underline-offset:4px }
+.walk { margin-top:36px; gap:0 }
+.walk button { font:inherit; font-size:15px; padding:10px 0; background:none; color:var(--sub); border:0; cursor:pointer }
+.walk button+button::before { content:"→"; margin:0 14px; color:var(--faint) }
+.walk button[aria-pressed=true] { color:var(--ink); font-weight:650; text-decoration:underline; text-underline-offset:9px; text-decoration-color:var(--good) }
+.preview { display:grid; place-items:center; position:relative; isolation:isolate; margin:0 }
+.preview::before { content:""; position:absolute; inset:0; background:radial-gradient(ellipse,var(--glow-c),transparent 70%); z-index:-2 }
+.strand { position:absolute; width:100%; height:auto; color:var(--accent); z-index:-1; opacity:.65 }
+.strand path:nth-child(2) { stroke:var(--good) }
+.strand path:last-child { stroke:var(--coral) }
+.phone { width:228px; height:310px; padding:26px 18px; border-radius:32px; border:1px solid var(--edge); box-shadow:var(--lift); background:var(--paper); position:relative }
+.phone::after { content:""; position:absolute; width:64px; height:4px; border-radius:9px; background:var(--ink); bottom:10px; left:calc(50% - 32px); opacity:.5 }
+.phone strong { font-size:14px; gap:6px }
+.scene b { display:block; margin:20px 0; font:23px/1.2 var(--serif) }
+.scene .url,.scene em,.option { display:flex; justify-content:space-between; padding:10px; font-size:13px; background:var(--lav); border-radius:12px; margin:6px 0 }
+.scene .url { font-family:var(--mono); color:var(--sub) }
+.scene em { justify-content:center; background:var(--solid); color:var(--on-solid); font-style:normal }
+.mockopts { text-align:center; color:var(--sub); font-size:12px; margin:18px 0 }
+.scene svg { width:100%; height:78px; color:var(--accent); stroke-width:2.5 }
+.preview figcaption { margin-top:18px; font-size:13px; color:var(--sub) }
+.chapters { display:grid; grid-template-columns:220px minmax(0,1fr); gap:52px; border-top:1px solid var(--edge); padding-top:40px }
+.contents { display:grid; position:sticky; top:calc(var(--top) + 28px); align-self:start; gap:4px }
+.contents a { color:var(--sub); font-size:15px; text-decoration:none; padding:10px 14px; border-radius:12px }
+.contents a:hover,.contents a[aria-current] { color:var(--ink); background:var(--lav) }
+.reading section { margin:0 0 40px; padding-bottom:40px; border-bottom:1px solid var(--edge) }
+.reading h2 { font:500 clamp(28px,3vw,38px)/1.3 var(--serif); color:var(--ink); margin:0 0 18px }
+.reading { font:16px/1.9 var(--sans); overflow-wrap:anywhere }
+.reading ol { margin:0; padding-left:1.5em }
+.reading li { padding-left:8px; margin:12px 0 }
+.reading li::marker,.reading a { color:var(--accent) }
+.reading a { text-decoration:underline; text-underline-offset:4px }
+.reading p { margin:16px 0 }
+.reading dl { display:grid; grid-template-columns:25% 1fr; gap:16px; margin:24px 0 }
+.reading dt { font-weight:600 }
+.reading dd { color:var(--sub); margin:0 }
+.reading details,.flows { background:var(--card); border:1px solid var(--edge); border-radius:18px; padding:0 20px; margin:12px 0 }
+.reading summary { font-weight:550; cursor:pointer; padding:14px 0 }
+.reading details p { margin:0 0 18px; color:var(--sub) }
+.check { border-left:3px solid var(--good); padding-left:16px }
+.trail { flex-wrap:wrap; gap:4px 12px; color:var(--accent); font-weight:550 }
+.manual i { color:var(--good); font-style:normal }
+.flows>div { padding:14px 0 }
+.flows>div+div { border-top:1px solid var(--edge) }
+.flows i { margin:0 8px }
+@media(max-width:800px) {
+  .manual { padding:0 20px 52px }
+  .manual .intro { grid-template-columns:1fr; padding:36px 0 26px; gap:28px }
+  .walk { margin-top:20px }
+  .walk button { font-size:14px }
+  .walk button+button::before { margin:0 7px }
+  .preview { max-width:450px; width:100%; justify-self:center }
+  .chapters { grid-template-columns:minmax(0,1fr); gap:28px; padding-top:24px }
+  .contents { position:static; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 }
+  .contents a { padding:9px 4px }
+  .reading dl { display:block }
+  .reading dd { margin-bottom:14px }
+  .starts .pill { padding:0 14px; font-size:14px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .scene:not([hidden]) { animation:rise .38s var(--ease) both }
+}
+</style></head>
+<body><svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false"><defs><symbol id="i-brand" viewBox="0 0 24 24"><path d="M2 15c4 0 5-9 9-9s4 12 8 12c1.3 0 2.4-1 3-2 M2 9c3 0 4 9 8 9s5-12 9-12c1.3 0 2.4 1 3 2"/></symbol><symbol id="i-find" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></symbol><symbol id="i-theme" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 7 7 0 0 0 9 9Z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M2 5h13 M8.5 2v3 M5 5c1 4.5 3 7.5 7 10 M12 5c-1 5-4 9-9 12 M13 21l4.5-12 4.5 12 M15 17h5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5 M7 16l5 5 5-5"/></symbol><symbol id="i-collapse" viewBox="0 0 24 24"><path d="m7 3 5 5 5-5 M7 21l5-5 5 5"/></symbol><symbol id="i-md" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 15V9l2.5 3L11 9v6 M16 9v6 M14 13l2 2 2-2"/></symbol><symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol><symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.6 10.4 4.6v7H3zM11.6 4.4 21 3v8.6h-9.4zM3 12.6h7.4v7L3 18.6zM11.6 12.6H21V21l-9.4-1.3z"/></symbol><symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0zM7.2 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0zM14.6 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0z"/><path d="m6.6 9.6-1.9-3M17.4 9.6l1.9-3"/></symbol></defs></svg><a class="skip" href="#content"><span class="zh">跳到正文</span><span class="en" lang="en">Skip to content</span></a><header class="chrome"><div class="topbar">
+<a class="brand" href="../features.html" aria-label="Weave Next"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg><b>Weave</b><small>Next</small></a>
+<nav class="navlinks" aria-label="Weave"><a href="../features.html"><span class="zh">功能</span><span class="en" lang="en">Features</span></a><a href="../index.html"><span class="zh">下载</span><span class="en" lang="en">Download</span></a><a href="../guide/" aria-current="page"><span class="zh">使用指南</span><span class="en" lang="en">Guide</span></a><a href="../releases.html"><span class="zh">所有版本</span><span class="en" lang="en">Releases</span></a><a href="../quality-log.html"><span class="zh">更新记录</span><span class="en" lang="en">Changelog</span></a></nav>
+<div class="actions"><a class="pill ghost" href="https://github.com/sundaysebasidian-byte/weave-client">GitHub</a><a class="pill primary" href="../index.html"><span class="zh">下载</span><span class="en" lang="en">Download</span></a>
+<button type="button" class="icon" id="theme" aria-label="切换明暗主题" data-label-en="Toggle light or dark theme" data-label-zh="切换明暗主题" title="切换明暗主题"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-theme"/></svg></button><button type="button" class="icon" id="language" aria-label="Switch to English" data-label-en="切换到中文" data-label-zh="Switch to English" title="Switch to English"><svg class="" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lang"/></svg></button></div></div>
+<div class="progress" aria-hidden="true"><i id="progress"></i></div></header>
+<main id="content" class="manual">
+  <section class="hero intro" aria-labelledby="overview" id="main">
+    <div>
+      <p class="platform"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-android"/></svg> Weave Next · Android 8.0+ · ARM64</p>
+      <h1 id="overview" tabindex="-1"><span class="zh">第一次连接</span><span class="en" lang="en">Your first connection</span></h1>
+      <p class="lead"><span class="zh">准备好自己的订阅链接、二维码或配置文件。Weave 不提供节点。</span><span class="en" lang="en">Bring your own subscription link, QR code or configuration file. Weave does not supply nodes.</span></p>
+      <div class="starts">
+        <a class="pill primary" href="../index.html#get-android"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-dl"/></svg><span class="zh">下载 Android 版</span><span class="en" lang="en">Get Android</span></a>
+        <a class="pill ghost" href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a>
+      </div>
+      <div class="walk" hidden>
+        <button type="button" aria-controls="example" aria-pressed="true" data-step="import"><span class="zh">导入订阅</span><span class="en" lang="en">Import</span></button>
+        <button type="button" aria-controls="example" aria-pressed="false" data-step="connect"><span class="zh">选择出口</span><span class="en" lang="en">Select exit</span></button>
+        <button type="button" aria-controls="example" aria-pressed="false" data-step="checks"><span class="zh">连接并检测</span><span class="en" lang="en">Check VPN</span></button>
+      </div>
+    </div>
+    <figure class="preview" id="example">
+      <svg class="strand" viewBox="0 0 520 300" aria-hidden="true">
+        <path d="M1 185Q80 40 228 162T519 90"/><path d="M1 145Q140 225 268 123T519 166"/>
+        <path d="M1 165Q155 75 279 164T519 124"/>
+      </svg>
+      <div class="phone" aria-hidden="true">
+        <strong><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-brand"/></svg> Weave</strong>
+        <div class="scene">
+          <b><span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span></b>
+          <span class="url">https://…</span>
+          <div class="mockopts"><span class="zh">扫描二维码</span><span class="en" lang="en">Scan QR</span>　<span class="zh">选择文件</span><span class="en" lang="en">Choose file</span></div>
+          <em><span class="zh">导入</span><span class="en" lang="en">Import</span></em>
+        </div>
+        <div class="scene" hidden>
+          <b><span class="zh">选择出口</span><span class="en" lang="en">Choose exit</span></b>
+          <div class="option"><span class="zh">自动选择</span><span class="en" lang="en">Automatic</span> <i>✓</i></div>
+          <div class="option">Osaka <small>34 ms</small></div>
+          <div class="option">Berlin <small>68 ms</small></div>
+        </div>
+        <div class="scene" hidden>
+          <b><span class="zh">已连接</span><span class="en" lang="en">Connected</span></b>
+          <svg viewBox="0 0 200 80"><path d="M1 54 H80 C145 54 127 8 100 8 S55 54 120 54 H199"/></svg>
+          <div class="option"><span class="zh">网络与隐私检测</span><span class="en" lang="en">Network & privacy checks</span> <i>›</i></div>
+        </div>
+      </div>
+      <figcaption><span class="zh">示例数据</span><span class="en" lang="en">Sample data</span> · <a href="#import"><span class="zh">查看步骤</span><span class="en" lang="en">See steps</span> ↓</a></figcaption>
+    </figure>
+  </section>
+
+  <div class="chapters">
+    <nav class="contents" aria-label="Guide">
+      <a href="#install"><span class="zh">安装与升级</span><span class="en" lang="en">Installation</span></a>
+      <a href="#import"><span class="zh">导入订阅</span><span class="en" lang="en">Import</span></a>
+      <a href="#connect"><span class="zh">选择出口与连接</span><span class="en" lang="en">Connect</span></a>
+      <a href="#modes"><span class="zh">模式与应用分流</span><span class="en" lang="en">Routing</span></a>
+      <a href="#checks"><span class="zh">检测网络</span><span class="en" lang="en">Network checks</span></a>
+      <a href="#trouble"><span class="zh">排查与连接守护</span><span class="en" lang="en">Troubleshooting</span></a>
+      <a href="#backup"><span class="zh">备份与迁移</span><span class="en" lang="en">Backups</span></a>
+    </nav>
+    <div class="reading">
+      <section id="install">
+        <h2><span class="zh">安装与升级</span><span class="en" lang="en">Install or update</span></h2>
+        <ol>
+          <li><span class="zh">先确认手机运行 Android 8.0 或更高版本，并支持 64 位 ARM 应用。在</span><span class="en" lang="en">Check that your phone runs Android 8.0 or later and supports 64-bit ARM apps. On the </span><a href="../index.html#get-android"><span class="zh">下载页</span><span class="en" lang="en">download page</span></a><span class="zh">找到 Android，点「下载 APK」，文件名应以 </span><span class="en" lang="en">, choose Android and select Download APK. The file should end in </span><code>arm64-v8a.apk</code><span class="zh">。</span><span class="en" lang="en">.</span></li>
+          <li><span class="zh">在</span><span class="en" lang="en">On </span><a href="https://github.com/sundaysebasidian-byte/weave-client/releases"><span class="zh">GitHub 发布页</span><span class="en" lang="en">GitHub Releases</span></a><span class="zh">找到相同版本，核对文件的 SHA-256。打开 APK，按系统提示安装。如需「允许来自此来源的应用」，只给打开文件的应用授权，装好后可关掉。</span><span class="en" lang="en">, find the same version and compare the SHA-256 digest. Open the APK. If Android asks, allow installs only for the app opening the file. You can turn that permission off afterwards.</span></li>
+          <li><span class="zh">打开 Weave Next。已有新版应用的用户，可在「设置 → 关于 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。</span><span class="en" lang="en">Open Weave Next. To update an existing installation, go to Settings → About → App updates, check for updates, choose Download and install, then confirm in Android.</span></li>
+        </ol>
+        <details><summary><span class="zh">装不上，或提示签名不同？</span><span class="en" lang="en">Installation failed or signature mismatch?</span></summary>
+          <p><span class="zh">保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。</span><span class="en" lang="en">Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.</span></p>
+        </details>
+      </section>
+      <section id="import">
+        <h2><span class="zh">导入自己的订阅</span><span class="en" lang="en">Import a subscription</span></h2>
+        <div class="trail"><span class="zh">订阅</span><span class="en" lang="en">Subscriptions</span> <i>›</i> <span class="zh">添加订阅</span><span class="en" lang="en">Add subscription</span> <i>›</i> <span class="zh">导入</span><span class="en" lang="en">Import</span></div>
+        <p><span class="zh">点底部「订阅」再添加。选一种方式即可，名称可以留空。</span><span class="en" lang="en">Open Subscriptions in the bottom bar and add a source. Pick one method. A name is optional.</span></p>
+        <dl>
+          <dt><span class="zh">链接或文本</span><span class="en" lang="en">Link or text</span></dt><dd><span class="zh">粘贴服务方给你的完整 HTTPS 订阅地址或兼容的节点文本。不要复制账号登录页或付款页。</span><span class="en" lang="en">Paste the full HTTPS subscription URL from your provider or compatible node text. A sign-in or payment page will not work.</span></dd>
+          <dt><span class="zh">二维码</span><span class="en" lang="en">QR code</span></dt><dd><span class="zh">另一台设备上有二维码时选「扫描二维码」。图片已存到本机时选「识别图片」。</span><span class="en" lang="en">Scan a QR code on another screen, or choose the image recognition option for a saved picture.</span></dd>
+          <dt><span class="zh">配置文件</span><span class="en" lang="en">File</span></dt><dd><span class="zh">点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。</span><span class="en" lang="en">Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.</span></dd>
+        </dl>
+        <p class="check"><span class="zh">导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。</span><span class="en" lang="en">Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.</span></p>
+      </section>
+      <section id="connect">
+        <h2><span class="zh">选择出口，建立连接</span><span class="en" lang="en">Choose an exit and connect</span></h2>
+        <ol>
+          <li><span class="zh">回到「连接」，点「选择出口」，打开刚导入的订阅。日常使用可选「自动选择」。要对照测试，先固定一个节点。</span><span class="en" lang="en">Return to Connect, tap Choose exit and open your subscription. Choose Automatic for everyday use or pin a node for a repeatable test.</span></li>
+          <li><span class="zh">选择「规则」，点连接按钮。首次使用需同意 Android 的 VPN 请求。如果已有其他 VPN 在运行，先确认可以中断它。</span><span class="en" lang="en">Select Rule and tap Connect. Approve the Android VPN prompt the first time. If another VPN is running, make sure it is safe to interrupt it.</span></li>
+          <li><span class="zh">看到「已连接」后，打开你实际要用的应用确认可访问。点流量圆环可分别查看本次上传和下载。结束时点断开。</span><span class="en" lang="en">Once Connected appears, test the app you actually need. Tap the ring to inspect the session’s upload and download totals. Tap Disconnect when finished.</span></li>
+        </ol>
+        <p><span class="zh">还没有订阅？</span><span class="en" lang="en">No subscription yet? </span><a href="../demo/"><span class="zh">在线体验</span><span class="en" lang="en">Try the demo</span></a><span class="zh">使用示例数据，不会建立 VPN 或检测网络。</span><span class="en" lang="en"> with sample data, without establishing a VPN or testing your network.</span></p>
+      </section>
+      <section id="modes">
+        <h2><span class="zh">三种模式，怎么选？</span><span class="en" lang="en">Which mode should I use?</span></h2>
+        <div class="flows">
+          <div><span class="zh">规则</span><span class="en" lang="en">Rule</span><i>→</i><span class="zh">按应用和规则选择路径</span><span class="en" lang="en">Decide by app and rule</span></div>
+          <div><span class="zh">全局</span><span class="en" lang="en">Global</span><i>→</i><span class="zh">使用所选代理出口</span><span class="en" lang="en">Use the selected exit</span></div>
+          <div><span class="zh">直连</span><span class="en" lang="en">Direct</span><i>→</i><span class="zh">使用原网络</span><span class="en" lang="en">Use the underlying network</span></div>
+        </div>
+        <p><span class="zh">例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。</span><span class="en" lang="en">For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.</span></p>
+        <p><span class="zh">全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。</span><span class="en" lang="en">Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.</span></p>
+      </section>
+      <section id="checks">
+        <h2><span class="zh">确认流量走到了哪里</span><span class="en" lang="en">Check the actual route</span></h2>
+        <div class="trail"><span class="zh">连接</span><span class="en" lang="en">Connect</span> <i>›</i> <span class="zh">网络与隐私检测</span><span class="en" lang="en">Network & privacy checks</span> <i>›</i> <span class="zh">完整检测</span><span class="en" lang="en">Full check</span></div>
+        <p><span class="zh">先核对网络名称和检测时间，再看出口、延迟和目标可达性。固定节点，检测一次。只换一个节点，再测一次。切换 Wi-Fi 后也要重测。</span><span class="en" lang="en">Check the network and time, then read the exit, latency and reachability results. Run once with a pinned node. Change only the node and repeat. Retest after changing Wi-Fi.</span></p>
+        <p><span class="zh">超时只代表这次探测未成功，重定向也不能证明最终页面可用。「未知」表示证据不足。WebRTC 和浏览器标识结果只描述内置浏览器，其他应用需分别测试。</span><span class="en" lang="en">A timeout means this probe failed. A redirect cannot confirm the final page loads. Unknown means there is insufficient evidence. WebRTC and browser identity results apply to the embedded browser. Test other apps separately.</span></p>
+      </section>
+      <section id="trouble">
+        <h2><span class="zh">连不上，还是容易断？</span><span class="en" lang="en">Troubleshooting</span></h2>
+        <details open><summary><span class="zh">已连接，但网页打不开</span><span class="en" lang="en">Connected but pages will not load</span></summary>
+          <p><span class="zh">先检查原网络是否可用。确认模式和分流动作，再用同一目标比较两个固定节点。只在允许直连时使用直连对照，直连会暴露原网络出口。</span><span class="en" lang="en">Check the underlying network, mode and routing action. Compare two pinned nodes against one destination. Only try Direct if exposing the underlying network address is acceptable.</span></p>
+        </details>
+        <details><summary><span class="zh">熄屏或切网后断开</span><span class="en" lang="en">Disconnects after locking or switching networks</span></summary>
+          <p><span class="zh">在设置里搜索「连接守护」，查看系统后台限制和最近退出原因。按手机提示核对后台运行、电池和自启动权限。系统无法确认时，手动检查厂商设置。</span><span class="en" lang="en">Search Settings for Connection guard. Review background restrictions and the last exit reason. Check battery, background and auto-start settings on the device. Some vendor controls need manual verification.</span></p>
+          <p><span class="zh">若系统支持，在 Android 的 VPN 设置里为 Weave Next 打开「始终开启 VPN」。启用「无 VPN 时阻止连接」会在隧道不可用时阻断网络。没有始终开启时，应用内恢复只会在系统允许时尝试，手动断开后不会自动重连。</span><span class="en" lang="en">If supported, enable Always-on VPN for Weave Next in Android VPN settings. Block connections without VPN can cut network access when the tunnel is down. Without Always-on, recovery depends on Android allowing it. It respects manual disconnects.</span></p>
+        </details>
+        <details><summary><span class="zh">导入后找不到可用节点</span><span class="en" lang="en">No usable nodes after import</span></summary>
+          <p><span class="zh">清空搜索，确认订阅已启用。核对供应方的有效期和用量，再确认节点协议与格式受支持。更新订阅后，重新选择已失效的固定节点。</span><span class="en" lang="en">Clear the search and check the subscription is enabled. Check expiry and quota with your provider and verify protocol compatibility. After refreshing, replace any missing pinned exit.</span></p>
+        </details>
+        <p><a href="https://github.com/sundaysebasidian-byte/weave-client/issues"><span class="zh">反馈问题</span><span class="en" lang="en">Report an issue</span></a><span class="zh">时写明版本、网络变化、模式和复现步骤。请隐去 IP、订阅、二维码、备份和节点凭据。</span><span class="en" lang="en"> with the app and OS versions, network changes, mode and reproduction steps. Remove IPs, subscription links, QR codes, backups and credentials.</span></p>
+      </section>
+      <section id="backup">
+        <h2><span class="zh">备份与换机</span><span class="en" lang="en">Move to another device</span></h2>
+        <div class="trail"><span class="zh">设置</span><span class="en" lang="en">Settings</span> <i>›</i> <span class="zh">数据管理</span><span class="en" lang="en">Data management</span> <i>›</i> <span class="zh">备份与恢复</span><span class="en" lang="en">Backup and restore</span></div>
+        <ol>
+          <li><span class="zh">在原手机输入至少 8 个字符的密码，重复一次，点「导出备份」。把文件与密码分开保管，忘记密码无法找回。</span><span class="en" lang="en">On the old phone enter a password of at least eight characters twice and export a backup. Keep it separate from the file. A lost password cannot be recovered.</span></li>
+          <li><span class="zh">先备份新手机的现有数据，再选择原文件，输入密码，点「读取备份」。核对日期、订阅和规则数，确认无误才点「恢复」。</span><span class="en" lang="en">Back up existing data on the new phone. Choose the original file, enter its password and read the preview. Verify the date, subscriptions and rule counts before confirming Restore.</span></li>
+          <li><span class="zh">订阅、规则集和策略包按标识合并。应用分流、策略组、本地规则和设置会被替换。已固定的规则集不迁移。核对出口、共享和系统代理，验证连接后再移除旧应用。</span><span class="en" lang="en">Subscriptions, rule sets and policy packs merge by ID. App routes, groups, local rules and settings are replaced. Pinned rule sets do not migrate. Verify the exit, sharing, system proxy and connectivity before removing the old app.</span></li>
+        </ol>
+        <a href="../quality-log.html"><span class="zh">查看更新记录</span><span class="en" lang="en">Read the changelog</span> →</a>
+      </section>
+    </div>
+  </div>
+</main>
+<p id="live" class="sr-only" aria-live="polite"></p>
+<script>(() => {
+'use strict';
+const q = (s, r = document) => r.querySelector(s), all = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement, tabs = all('[role=tab]'), ink = q('.tab-ink');
+const store = {
+  get(k) { try { return localStorage.getItem('weave-' + k) } catch { return null } },
+  set(k, v) { try { localStorage.setItem('weave-' + k, v) } catch {} },
+};
+const sys = matchMedia('(prefers-color-scheme:dark)'), reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let english = false, active = null, inked = false;
+const t = (zh, en) => english ? en : zh;
+
+/* 主题：与更新记录页共用 weave-theme，切换时从按钮处圆形展开 */
+function theme() {
+  root.dataset.theme = store.get('theme') || (sys.matches ? 'dark' : 'light');
+  q('#theme').setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+}
+theme(); sys.addEventListener('change', theme);
+function swap(update, origin) {
+  if (reduced.matches || !document.startViewTransition) { update(); return }
+  if (origin) root.classList.add('vt-theme');
+  const vt = document.startViewTransition(update);
+  if (origin) vt.ready.then(() => {
+    const r = origin.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] },
+      { duration: 520, easing: 'cubic-bezier(.2,.7,.2,1)', pseudoElement: '::view-transition-new(root)' });
+  }).catch(() => {});
+  vt.finished.finally(() => root.classList.remove('vt-theme'));
+}
+q('#theme').onclick = e => { store.set('theme', root.dataset.theme === 'dark' ? 'light' : 'dark'); swap(theme, e.currentTarget) };
+
+/* 语言：与更新记录页共用 weave-lang */
+function setLang(en) {
+  english = en; root.lang = en ? 'en' : 'zh-CN';
+  document.title = t(root.dataset.titleZh, root.dataset.titleEn) + ' | Weave Next';
+  for (const b of all('[data-label-en]')) { const l = en ? b.dataset.labelEn : b.dataset.labelZh; b.setAttribute('aria-label', l); b.title = l }
+  q('.tabbar')?.setAttribute('aria-label', t('平台', 'Platforms'));
+  placeInk();
+}
+q('#language').onclick = () => { store.set('lang', english ? 'zh' : 'en'); const next = !english; swap(() => setLang(next)) };
+
+/* 平台标签（所有版本页） */
+function placeInk() {
+  const tab = tabs.find(x => x.getAttribute('aria-selected') === 'true');
+  if (!tab || !ink) return;
+  ink.style.width = tab.offsetWidth + 'px';
+  ink.style.transform = `translateX(${tab.offsetLeft - 4}px)`;
+  if (!inked) { ink.style.transition = 'none'; ink.offsetWidth; ink.style.transition = '' }
+}
+function choose(id) {
+  active = id;
+  for (const tab of tabs) {
+    const on = tab.id === 'tab-' + id;
+    tab.setAttribute('aria-selected', on); tab.tabIndex = on ? 0 : -1;
+    q('#' + tab.getAttribute('aria-controls')).hidden = !on;
+  }
+  placeInk();
+}
+tabs.forEach((tab, index) => {
+  tab.onclick = () => {
+    const from = tabs.findIndex(x => x.getAttribute('aria-selected') === 'true'), id = tab.id.slice(4), changed = id !== active;
+    choose(id); history.replaceState(null, '', '#' + id); tab.focus();
+    if (changed && !reduced.matches) {
+      const p = q('#panel-' + id);
+      p.style.setProperty('--dir', index < from ? -1 : 1);
+      p.classList.remove('enter'); p.offsetWidth; p.classList.add('enter');
+      p.addEventListener('animationend', () => p.classList.remove('enter'), { once: true });
+    }
+  };
+  tab.onkeydown = e => {
+    const i = ({ ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 })[e.key];
+    if (i !== undefined) { e.preventDefault(); tabs[i].click() }
+  };
+});
+if (tabs.length) new ResizeObserver(placeInk).observe(q('.tabbar'));
+document.fonts?.ready.then(placeInk);
+
+/* 下载反馈：点了之后图标变对勾、按钮文字变「已开始下载」，读屏也会播报 */
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[download]');
+  if (!a || e.button !== 0) return;
+  a.classList.add('started'); clearTimeout(a.doneTimer);
+  a.doneTimer = setTimeout(() => a.classList.remove('started'), 2800);
+  q('#live').textContent = t('已开始下载', 'Download started');
+});
+
+/* 下载卡片：跟随指针的柔光 */
+if (matchMedia('(hover:hover)').matches) {
+  let frame = 0, ev = null;
+  document.addEventListener('pointermove', e => {
+    ev = e;
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const c = ev.target.closest?.('.get'); if (!c) return;
+      const r = c.getBoundingClientRect();
+      c.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
+      c.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
+    });
+  }, { passive: true });
+}
+
+/* 滚动进度条 */
+const bar = q('#progress'); let pending = 0;
+function progress() { pending = 0; const m = root.scrollHeight - innerHeight; bar?.style.setProperty('--p', m > 0 ? Math.min(1, scrollY / m).toFixed(4) : 0) }
+addEventListener('scroll', () => { if (!pending) pending = requestAnimationFrame(progress) }, { passive: true });
+
+/* 初始状态：链接指定的版本或平台 > 访客的系统（该平台有发布时）> Android */
+const hash = decodeURIComponent(location.hash.slice(1)), ua = navigator.userAgent;
+const detected = /Windows/.test(ua) ? 'windows' : /Mac OS X/.test(ua) && !/Mobile/.test(ua) ? 'macos' : /iPhone|iPad/.test(ua) ? 'ios'
+  : /HarmonyOS|OpenHarmony/.test(ua) ? 'harmonyos' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'android';
+const has = id => { const b = q('#tab-' + id); return b && !b.hasAttribute('data-empty') };
+setLang(root.lang === 'en' || store.get('lang') === 'en');
+const mine = q('#get-' + detected); if (mine) mine.parentNode.prepend(mine);
+if (tabs.length) {
+  const row = hash && document.getElementById(hash)?.closest('.rel');
+  if (row) { choose(row.closest('[role=tabpanel]').id.slice(6)); requestAnimationFrame(() => row.scrollIntoView({ block: 'center' })) }
+  else choose(tabs.some(x => x.id === 'tab-' + hash) ? hash : has(detected) ? detected : 'android');
+}
+progress(); requestAnimationFrame(() => { inked = true });
+})();
+</script><script>(() => {
+  const steps = [...document.querySelectorAll('.walk button')];
+  const scenes = document.querySelectorAll('.scene');
+  const chapters = [...document.querySelectorAll('.contents a')];
+  const jump = document.querySelector('.preview a');
+  document.querySelector('.walk').hidden = false;
+  for (const step of steps) {
+    step.addEventListener('click', () => {
+      jump.hash = step.dataset.step;
+      steps.forEach((button, i) => {
+        button.setAttribute('aria-pressed', String(button === step));
+        scenes[i].hidden = button !== step;
+      });
+    });
+  }
+  const sections = chapters.map(link => document.getElementById(link.hash.slice(1)));
+  function markChapter() {
+    const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    let current = 0;
+    sections.forEach((section, i) => {
+      if (end || section.getBoundingClientRect().top <= window.innerHeight * 0.34) current = i;
+    });
+    chapters.forEach((link, i) => {
+      if (i === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('scroll', markChapter, { passive:true });
+  window.addEventListener('resize', markChapter);
+  markChapter();
+})();
+</script></body></html>
