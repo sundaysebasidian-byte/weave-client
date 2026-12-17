@@ -8,7 +8,8 @@
 <p align="center">A local-first proxy client for Android and Windows.</p>
 
 <p align="center">
-  <a href="#下载">下载 / Download</a> ·
+  <a href="https://sundaysebasidian-byte.github.io/weave-client/index.html">下载 / Download</a> ·
+  <a href="https://sundaysebasidian-byte.github.io/weave-client/features.html">功能 / Features</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/guide/">使用指南 / Guide</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/quality-log.html">更新记录 / Changelog</a> ·
   <a href="https://sundaysebasidian-byte.github.io/weave-client/demo/">在线体验 / Demo</a>

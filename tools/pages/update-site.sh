@@ -16,5 +16,5 @@ gh api 'repos/sundaysebasidian-byte/weave-client/releases?per_page=100' --pagina
 
 python3 -I "$here/build_pages.py" "$site" "$data"
 if git -C "$site" rev-parse --git-dir >/dev/null 2>&1; then
-  git -C "$site" status --short -- features.html index.html releases.html quality-log.html
+  git -C "$site" status --short -- features.html index.html releases.html quality-log.html guide/
 fi
