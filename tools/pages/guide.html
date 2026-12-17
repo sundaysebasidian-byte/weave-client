@@ -1,0 +1,130 @@
+<main id="content" class="manual">
+  <section class="hero intro" aria-labelledby="overview" id="main">
+    <div>
+      <p class="platform">{{icon:i-android}} Weave Next · Android 8.0+ · ARM64</p>
+      <h1 id="overview" tabindex="-1">{{第一次连接|Your first connection}}</h1>
+      <p class="lead">{{准备好自己的订阅链接、二维码或配置文件。Weave 不提供节点。|Bring your own subscription link, QR code or configuration file. Weave does not supply nodes.}}</p>
+      <div class="starts">
+        <a class="pill primary" href="index.html#get-android">{{icon:i-dl}}{{下载 Android 版|Get Android}}</a>
+        <a class="pill ghost" href="demo/">{{在线体验|Try the demo}}</a>
+      </div>
+      <div class="walk" hidden>
+        <button type="button" aria-controls="example" aria-pressed="true" data-step="import">{{导入订阅|Import}}</button>
+        <button type="button" aria-controls="example" aria-pressed="false" data-step="connect">{{选择出口|Select exit}}</button>
+        <button type="button" aria-controls="example" aria-pressed="false" data-step="checks">{{连接并检测|Check VPN}}</button>
+      </div>
+    </div>
+    <figure class="preview" id="example">
+      <svg class="strand" viewBox="0 0 520 300" aria-hidden="true">
+        <path d="M1 185Q80 40 228 162T519 90"/><path d="M1 145Q140 225 268 123T519 166"/>
+        <path d="M1 165Q155 75 279 164T519 124"/>
+      </svg>
+      <div class="phone" aria-hidden="true">
+        <strong>{{icon:i-brand}} Weave</strong>
+        <div class="scene">
+          <b>{{添加订阅|Add subscription}}</b>
+          <span class="url">https://…</span>
+          <div class="mockopts">{{扫描二维码|Scan QR}}　{{选择文件|Choose file}}</div>
+          <em>{{导入|Import}}</em>
+        </div>
+        <div class="scene" hidden>
+          <b>{{选择出口|Choose exit}}</b>
+          <div class="option">{{自动选择|Automatic}} <i>✓</i></div>
+          <div class="option">Osaka <small>34 ms</small></div>
+          <div class="option">Berlin <small>68 ms</small></div>
+        </div>
+        <div class="scene" hidden>
+          <b>{{已连接|Connected}}</b>
+          <svg viewBox="0 0 200 80"><path d="M1 54 H80 C145 54 127 8 100 8 S55 54 120 54 H199"/></svg>
+          <div class="option">{{网络与隐私检测|Network & privacy checks}} <i>›</i></div>
+        </div>
+      </div>
+      <figcaption>{{示例数据|Sample data}} · <a href="#import">{{查看步骤|See steps}} ↓</a></figcaption>
+    </figure>
+  </section>
+
+  <div class="chapters">
+    <nav class="contents" aria-label="Guide">
+      <a href="#install">{{安装与升级|Installation}}</a>
+      <a href="#import">{{导入订阅|Import}}</a>
+      <a href="#connect">{{选择出口与连接|Connect}}</a>
+      <a href="#modes">{{模式与应用分流|Routing}}</a>
+      <a href="#checks">{{检测网络|Network checks}}</a>
+      <a href="#trouble">{{排查与连接守护|Troubleshooting}}</a>
+      <a href="#backup">{{备份与迁移|Backups}}</a>
+    </nav>
+    <div class="reading">
+      <section id="install">
+        <h2>{{安装与升级|Install or update}}</h2>
+        <ol>
+          <li>{{先确认手机运行 Android 8.0 或更高版本，并支持 64 位 ARM 应用。在|Check that your phone runs Android 8.0 or later and supports 64-bit ARM apps. On the }}<a href="index.html#get-android">{{下载页|download page}}</a>{{找到 Android，点「下载 APK」，文件名应以 |, choose Android and select Download APK. The file should end in }}<code>arm64-v8a.apk</code>{{。|.}}</li>
+          <li>{{在|On }}<a href="https://github.com/sundaysebasidian-byte/weave-client/releases">{{GitHub 发布页|GitHub Releases}}</a>{{找到相同版本，核对文件的 SHA-256。打开 APK，按系统提示安装。如需「允许来自此来源的应用」，只给打开文件的应用授权，装好后可关掉。|, find the same version and compare the SHA-256 digest. Open the APK. If Android asks, allow installs only for the app opening the file. You can turn that permission off afterwards.}}</li>
+          <li>{{打开 Weave Next。已有新版应用的用户，可在「设置 → 关于 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。|Open Weave Next. To update an existing installation, go to Settings → About → App updates, check for updates, choose Download and install, then confirm in Android.}}</li>
+        </ol>
+        <details><summary>{{装不上，或提示签名不同？|Installation failed or signature mismatch?}}</summary>
+          <p>{{保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。|Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.}}</p>
+        </details>
+      </section>
+      <section id="import">
+        <h2>{{导入自己的订阅|Import a subscription}}</h2>
+        <div class="trail">{{订阅|Subscriptions}} <i>›</i> {{添加订阅|Add subscription}} <i>›</i> {{导入|Import}}</div>
+        <p>{{点底部「订阅」再添加。选一种方式即可，名称可以留空。|Open Subscriptions in the bottom bar and add a source. Pick one method. A name is optional.}}</p>
+        <dl>
+          <dt>{{链接或文本|Link or text}}</dt><dd>{{粘贴服务方给你的完整 HTTPS 订阅地址或兼容的节点文本。不要复制账号登录页或付款页。|Paste the full HTTPS subscription URL from your provider or compatible node text. A sign-in or payment page will not work.}}</dd>
+          <dt>{{二维码|QR code}}</dt><dd>{{另一台设备上有二维码时选「扫描二维码」。图片已存到本机时选「识别图片」。|Scan a QR code on another screen, or choose the image recognition option for a saved picture.}}</dd>
+          <dt>{{配置文件|File}}</dt><dd>{{点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。|Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.}}</dd>
+        </dl>
+        <p class="check">{{导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。|Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.}}</p>
+      </section>
+      <section id="connect">
+        <h2>{{选择出口，建立连接|Choose an exit and connect}}</h2>
+        <ol>
+          <li>{{回到「连接」，点「选择出口」，打开刚导入的订阅。日常使用可选「自动选择」。要对照测试，先固定一个节点。|Return to Connect, tap Choose exit and open your subscription. Choose Automatic for everyday use or pin a node for a repeatable test.}}</li>
+          <li>{{选择「规则」，点连接按钮。首次使用需同意 Android 的 VPN 请求。如果已有其他 VPN 在运行，先确认可以中断它。|Select Rule and tap Connect. Approve the Android VPN prompt the first time. If another VPN is running, make sure it is safe to interrupt it.}}</li>
+          <li>{{看到「已连接」后，打开你实际要用的应用确认可访问。点流量圆环可分别查看本次上传和下载。结束时点断开。|Once Connected appears, test the app you actually need. Tap the ring to inspect the session’s upload and download totals. Tap Disconnect when finished.}}</li>
+        </ol>
+        <p>{{还没有订阅？|No subscription yet? }}<a href="demo/">{{在线体验|Try the demo}}</a>{{使用示例数据，不会建立 VPN 或检测网络。| with sample data, without establishing a VPN or testing your network.}}</p>
+      </section>
+      <section id="modes">
+        <h2>{{三种模式，怎么选？|Which mode should I use?}}</h2>
+        <div class="flows">
+          <div>{{规则|Rule}}<i>→</i>{{按应用和规则选择路径|Decide by app and rule}}</div>
+          <div>{{全局|Global}}<i>→</i>{{使用所选代理出口|Use the selected exit}}</div>
+          <div>{{直连|Direct}}<i>→</i>{{使用原网络|Use the underlying network}}</div>
+        </div>
+        <p>{{例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。|For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.}}</p>
+        <p>{{全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。|Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.}}</p>
+      </section>
+      <section id="checks">
+        <h2>{{确认流量走到了哪里|Check the actual route}}</h2>
+        <div class="trail">{{连接|Connect}} <i>›</i> {{网络与隐私检测|Network & privacy checks}} <i>›</i> {{完整检测|Full check}}</div>
+        <p>{{先核对网络名称和检测时间，再看出口、延迟和目标可达性。固定节点，检测一次。只换一个节点，再测一次。切换 Wi-Fi 后也要重测。|Check the network and time, then read the exit, latency and reachability results. Run once with a pinned node. Change only the node and repeat. Retest after changing Wi-Fi.}}</p>
+        <p>{{超时只代表这次探测未成功，重定向也不能证明最终页面可用。「未知」表示证据不足。WebRTC 和浏览器标识结果只描述内置浏览器，其他应用需分别测试。|A timeout means this probe failed. A redirect cannot confirm the final page loads. Unknown means there is insufficient evidence. WebRTC and browser identity results apply to the embedded browser. Test other apps separately.}}</p>
+      </section>
+      <section id="trouble">
+        <h2>{{连不上，还是容易断？|Troubleshooting}}</h2>
+        <details open><summary>{{已连接，但网页打不开|Connected but pages will not load}}</summary>
+          <p>{{先检查原网络是否可用。确认模式和分流动作，再用同一目标比较两个固定节点。只在允许直连时使用直连对照，直连会暴露原网络出口。|Check the underlying network, mode and routing action. Compare two pinned nodes against one destination. Only try Direct if exposing the underlying network address is acceptable.}}</p>
+        </details>
+        <details><summary>{{熄屏或切网后断开|Disconnects after locking or switching networks}}</summary>
+          <p>{{在设置里搜索「连接守护」，查看系统后台限制和最近退出原因。按手机提示核对后台运行、电池和自启动权限。系统无法确认时，手动检查厂商设置。|Search Settings for Connection guard. Review background restrictions and the last exit reason. Check battery, background and auto-start settings on the device. Some vendor controls need manual verification.}}</p>
+          <p>{{若系统支持，在 Android 的 VPN 设置里为 Weave Next 打开「始终开启 VPN」。启用「无 VPN 时阻止连接」会在隧道不可用时阻断网络。没有始终开启时，应用内恢复只会在系统允许时尝试，手动断开后不会自动重连。|If supported, enable Always-on VPN for Weave Next in Android VPN settings. Block connections without VPN can cut network access when the tunnel is down. Without Always-on, recovery depends on Android allowing it. It respects manual disconnects.}}</p>
+        </details>
+        <details><summary>{{导入后找不到可用节点|No usable nodes after import}}</summary>
+          <p>{{清空搜索，确认订阅已启用。核对供应方的有效期和用量，再确认节点协议与格式受支持。更新订阅后，重新选择已失效的固定节点。|Clear the search and check the subscription is enabled. Check expiry and quota with your provider and verify protocol compatibility. After refreshing, replace any missing pinned exit.}}</p>
+        </details>
+        <p><a href="https://github.com/sundaysebasidian-byte/weave-client/issues">{{反馈问题|Report an issue}}</a>{{时写明版本、网络变化、模式和复现步骤。请隐去 IP、订阅、二维码、备份和节点凭据。| with the app and OS versions, network changes, mode and reproduction steps. Remove IPs, subscription links, QR codes, backups and credentials.}}</p>
+      </section>
+      <section id="backup">
+        <h2>{{备份与换机|Move to another device}}</h2>
+        <div class="trail">{{设置|Settings}} <i>›</i> {{数据管理|Data management}} <i>›</i> {{备份与恢复|Backup and restore}}</div>
+        <ol>
+          <li>{{在原手机输入至少 8 个字符的密码，重复一次，点「导出备份」。把文件与密码分开保管，忘记密码无法找回。|On the old phone enter a password of at least eight characters twice and export a backup. Keep it separate from the file. A lost password cannot be recovered.}}</li>
+          <li>{{先备份新手机的现有数据，再选择原文件，输入密码，点「读取备份」。核对日期、订阅和规则数，确认无误才点「恢复」。|Back up existing data on the new phone. Choose the original file, enter its password and read the preview. Verify the date, subscriptions and rule counts before confirming Restore.}}</li>
+          <li>{{订阅、规则集和策略包按标识合并。应用分流、策略组、本地规则和设置会被替换。已固定的规则集不迁移。核对出口、共享和系统代理，验证连接后再移除旧应用。|Subscriptions, rule sets and policy packs merge by ID. App routes, groups, local rules and settings are replaced. Pinned rule sets do not migrate. Verify the exit, sharing, system proxy and connectivity before removing the old app.}}</li>
+        </ol>
+        <a href="quality-log.html">{{查看更新记录|Read the changelog}} →</a>
+      </section>
+    </div>
+  </div>
+</main>

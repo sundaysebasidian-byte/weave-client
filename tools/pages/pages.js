@@ -110,7 +110,7 @@ const hash = decodeURIComponent(location.hash.slice(1)), ua = navigator.userAgen
 const detected = /Windows/.test(ua) ? 'windows' : /Mac OS X/.test(ua) && !/Mobile/.test(ua) ? 'macos' : /iPhone|iPad/.test(ua) ? 'ios'
   : /HarmonyOS|OpenHarmony/.test(ua) ? 'harmonyos' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'android';
 const has = id => { const b = q('#tab-' + id); return b && !b.hasAttribute('data-empty') };
-setLang(store.get('lang') === 'en');
+setLang(root.lang === 'en' || store.get('lang') === 'en');
 const mine = q('#get-' + detected); if (mine) mine.parentNode.prepend(mine);
 if (tabs.length) {
   const row = hash && document.getElementById(hash)?.closest('.rel');

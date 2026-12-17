@@ -89,6 +89,22 @@ class SitePagesTest(unittest.TestCase):
             pages.main(site, site / 'releases.json')
         self.assertEqual(first, {n: read(n) for n in first})
 
+    def test_guide_is_linked_bilingual_and_preserves_old_anchors(self):
+        _, _, read = self.build()
+        for page in ('features.html', 'index.html', 'releases.html', 'quality-log.html'):
+            self.assertIn('href="guide/"', read(page))
+        for page, lang in [('guide/index.html', 'zh-CN'), ('guide/en.html', 'en')]:
+            doc = read(page)
+            self.assertIn(f'<html lang="{lang}"', doc)
+            self.assertIn('href="../guide/" aria-current="page"', doc)
+            for link in ('index.html#get-android', 'features.html', 'quality-log.html', 'demo/'):
+                self.assertIn(f'href="../{link}"', doc)
+            for section in ('main', 'install', 'import', 'connect', 'modes', 'checks', 'trouble', 'backup'):
+                self.assertEqual(doc.count(f'id="{section}"'), 1)
+            self.assertIn('第一次连接', doc)
+            self.assertIn('Your first connection', doc)
+            self.assertNotIn('{{', doc)
+
     def test_features_page_expands_bilingual_text_and_icons(self):
         _, _, read = self.build()
         doc = read('features.html')

@@ -1,4 +1,4 @@
-"""生成 Weave 网站的「功能」(features.html)、「下载」(index.html) 和「所有版本」(releases.html)，并同步「更新记录」(quality-log.html) 的顶部导航。
+"""生成 Weave 网站的「使用指南」(guide/) 、「功能」(features.html)、「下载」(index.html) 和「所有版本」(releases.html)，并同步「更新记录」(quality-log.html) 的顶部导航。
 
 发版时用 update-site.sh，它会先从 GitHub 拉发布数据再调用本文件：
   tools/pages/update-site.sh <gh-pages 检出目录>
@@ -32,6 +32,7 @@ TZ = timezone(timedelta(hours=8))
 # 顶部导航：(文件, 中文, 英文)
 NAV = [('features.html', '功能', 'Features'),
        ('index.html', '下载', 'Download'),
+       ('guide/', '使用指南', 'Guide'),
        ('releases.html', '所有版本', 'Releases'),
        ('quality-log.html', '更新记录', 'Changelog')]
 
@@ -198,12 +199,12 @@ def page(css, head, *, file, kind, title, desc, main='', body=None, extra_css=''
 
 
 # ---------- 功能页：正文写在 features.html，这里只展开双语和图标 ----------
-def features_body():
-    src = (HERE / 'features.html').read_text(encoding='utf-8')
+def bilingual_body(template):
+    src = (HERE / template).read_text(encoding='utf-8')
     src = re.sub(r'^<!--.*?-->\n', '', src, flags=re.S)
     src = re.sub(r'\{\{icon:([\w-]+)\}\}', lambda m: icon(m.group(1)), src)
     src = re.sub(r'\{\{([^{}|]+)\|([^{}|]+)\}\}', lambda m: bi(m.group(1), m.group(2)), src)
-    assert '{{' not in src, '功能页里有没展开的 {{…}}'
+    assert '{{' not in src, f'{template} 里有没展开的双语文本'
     return src.strip()
 
 
@@ -262,6 +263,19 @@ def releases_main(by_plat, latest, entry_ids):
 
 
 # ---------- 入口 ----------
+def guide_page(css, head, *, english=False):
+    doc = page(css, head, file='guide/', kind='guide', title=('Android 使用指南', 'Android Guide'),
+               desc='Weave Next for Android · 安装、订阅、连接、分流、排障与迁移',
+               body=bilingual_body('guide.html'), extra_css=(HERE / 'guide.css').read_text(encoding='utf-8'),
+               extra_js=(HERE / 'guide.js').read_text(encoding='utf-8'))
+    # Guide URLs are one level deeper. Keep in-page anchors and SVG references local.
+    doc = re.sub(r'href="(?!#|https?://)(?:\./)?', 'href="../', doc)
+    if english:
+        doc = doc.replace('<html lang="zh-CN"', '<html lang="en"', 1)
+        doc = doc.replace('<title>Android 使用指南', '<title>Android Guide', 1)
+    return doc
+
+
 def main(site_dir, releases_json):
     site_dir = Path(site_dir)
     changelog, by_plat, latest, entry_ids = load(site_dir, releases_json)
@@ -272,14 +286,17 @@ def main(site_dir, releases_json):
     pages = {
         'features.html': page(css, head, file='features.html', kind='features', title=('功能', 'Features'),
                               desc='Weave 的功能：连接、分流、订阅、检测、共享、外观、备份与更新、隐私和 Windows 版。',
-                              body=features_body(), extra_css=(HERE / 'features.css').read_text(encoding='utf-8'),
+                              body=bilingual_body('features.html'), extra_css=(HERE / 'features.css').read_text(encoding='utf-8'),
                               extra_js=(HERE / 'features.js').read_text(encoding='utf-8')),
         'index.html': page(css, head, file='index.html', kind='download', title=('下载', 'Download'),
                            desc='下载 Weave 各平台的最新正式版。', main=download_main(latest)),
         'releases.html': page(css, head, file='releases.html', kind='releases', title=('所有版本', 'Releases'),
                               desc='Weave 各平台的全部已发布版本。', main=releases_main(by_plat, latest, entry_ids)),
+        'guide/index.html': guide_page(css, head),
+        'guide/en.html': guide_page(css, head, english=True),
         'quality-log.html': with_nav(changelog, 'quality-log.html'),
     }
+    (site_dir / 'guide').mkdir(exist_ok=True)
     for name, doc in pages.items():
         (site_dir / name).write_text(doc, encoding='utf-8')
 
