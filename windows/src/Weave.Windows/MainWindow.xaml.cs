@@ -188,8 +188,12 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         MarkSettingsDirty();
         // Keep the library highlight in step when the subscription is picked on the connect page.
-        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked && !SubscriptionListView.SelectedItems.Contains(picked))
-            SubscriptionListView.SelectedItem = picked;
+        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+        {
+            // An already highlighted member of a multi-selection raises no new library event.
+            ShowNodes(picked);
+            if (!SubscriptionListView.SelectedItems.Contains(picked)) SubscriptionListView.SelectedItem = picked;
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -198,11 +202,11 @@ public sealed partial class MainWindow : Window
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized) return;
-        if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
-        {
+        if (e.AddedItems.FirstOrDefault() is not SubscriptionRecord selected) return;
+        if (!ReferenceEquals(SubscriptionComboBox.SelectedItem, selected))
             SubscriptionComboBox.SelectedItem = selected;
-            ShowNodes(selected.Nodes);
-        }
+        else if (_shownSubscriptionId != selected.Id || !_shownNodes.SequenceEqual(selected.Nodes, ReferenceEqualityComparer.Instance))
+            ShowNodes(selected); // Rebinding may set the combo value before the library event.
     }
 
     private void RouteSubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -437,7 +441,8 @@ public sealed partial class MainWindow : Window
             if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
-                ShowNodes((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes);
+                ShowNodes(SubscriptionComboBox.SelectedItem as SubscriptionRecord ??
+                    _model.Subscriptions.FirstOrDefault(item => item.Id == _shownSubscriptionId));
                 NodeTestText.Text = L.T("网络已变化，请重新测速");
             }
             _observedBundle = _model.ActiveConnection;

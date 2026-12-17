@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             NodeComboBox.SelectedItem = updated.Nodes.FirstOrDefault(node => node.Id == nodeId);
             _missingFixedNodeId = nodeId is not null && NodeComboBox.SelectedItem is null ? nodeId : null;
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
-            ShowNodes(updated.Nodes);
+            ShowNodes(updated);
         }
         return changed;
     }
@@ -73,7 +73,7 @@ public sealed partial class MainWindow
                 NodeComboBox.SelectedItem = restored.Nodes.FirstOrDefault(n => n.Id == desiredId);
                 _missingFixedNodeId = desiredId is not null && NodeComboBox.SelectedItem is null ? desiredId : null;
                 NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
-                ShowNodes(restored.Nodes);
+                ShowNodes(restored);
             }
             MessageText.Text = L.T("已恢复上次更新前的订阅");
         });

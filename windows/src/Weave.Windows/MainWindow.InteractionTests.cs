@@ -6,12 +6,60 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
+    private async Task<string> CheckNodeFilterScopeAsync()
+    {
+        // Stock isolated acceptance starts with an empty library, not a preview session.
+        if (_model.IsConnected || _model.Subscriptions.Count != 0 || _missingSubscriptionId is not null ||
+            _missingFixedNodeId is not null || SubscriptionComboBox.SelectedItem is not null || NodeComboBox.SelectedItem is not null)
+            return "Node filter scope: SKIPPED (requires an empty disconnected fixture).";
+
+        var fixtures = PreviewFixtures.Subscriptions().ToArray();
+        var comboSource = SubscriptionComboBox.ItemsSource;
+        var listSource = SubscriptionListView.ItemsSource;
+        try
+        {
+            // Bind controls only. Never add fixtures to the model or its backing store.
+            SubscriptionComboBox.ItemsSource = SubscriptionListView.ItemsSource = fixtures;
+            SubscriptionListView.SelectedItem = fixtures[0];
+            await Task.Yield();
+            if (SubscriptionNodesList.ItemsSource is not NodeRow[] initial || initial.Length != fixtures[0].Nodes.Count)
+                throw new InvalidOperationException("Initial subscription did not populate the node table.");
+            RegionChips.SelectedIndex = _regionCodes.IndexOf("JP");
+            NodeSearchBox.Text = "东京";
+            await Task.Yield();
+            if (_regionFilter != "JP" || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 2 })
+                throw new InvalidOperationException("The first subscription was not filtered.");
+            ShowNodes(PreviewFixtures.Subscriptions()[0]); // Same ID, fresh record and nodes.
+            if (_regionFilter != "JP" || NodeSearchBox.Text != "东京" || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 2 })
+                throw new InvalidOperationException("A refresh discarded the current node filters.");
+            SubscriptionListView.SelectedItem = fixtures[1];
+            await Task.Yield();
+            if (NodeSearchBox.Text.Length != 0 || RegionChips.SelectedIndex != 0 ||
+                SubscriptionNodesList.ItemsSource is not NodeRow[] rows || rows.Length != fixtures[1].Nodes.Count ||
+                rows.Any(row => row.Node is null || !fixtures[1].Nodes.Contains(row.Node)))
+                throw new InvalidOperationException("The next subscription inherited filters or rows.");
+        }
+        finally
+        {
+            SubscriptionListView.SelectedItem = null;
+            SubscriptionComboBox.SelectedItem = null;
+            SubscriptionListView.ItemsSource = listSource;
+            SubscriptionComboBox.ItemsSource = comboSource;
+            ShowNodes(null);
+        }
+        if (_shownSubscriptionId is not null || SubscriptionNodesList.ItemsSource is not NodeRow[] { Length: 0 } ||
+            _model.Subscriptions.Count != 0 || SubscriptionComboBox.SelectedItem is not null || NodeComboBox.SelectedItem is not null)
+            throw new InvalidOperationException("The empty subscription view was not restored.");
+        return "Node filter scope: PASS (initial, same ID, switch, empty).";
+    }
+
     // Explicit acceptance mode, restricted to an isolated data directory and a capture run.
     private async Task CheckInteractionsAsync(string capture)
     {
         if (Environment.GetEnvironmentVariable("WEAVE_UI_SELF_TEST") != "1") return;
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
             throw new InvalidOperationException("Interaction acceptance requires isolated user data.");
+        var nodeScope = await CheckNodeFilterScopeAsync();
         var originalPage = _page;
         foreach (var page in AcceleratorPages)
         {
@@ -68,6 +116,6 @@ public sealed partial class MainWindow
             throw new InvalidOperationException($"UI dispatcher stalled during animation: {ticks} ticks, {maxGap:F0} ms gap.");
         Knot.Apply(_knotPalette, KnotState.Idle);
         await Knot.WaitForRenderAsync();
-        File.WriteAllText(capture + ".interaction.txt", $"Navigation and busy recovery passed. UI heartbeat: {ticks} ticks, maximum gap {maxGap:F1} ms.");
+        File.WriteAllText(capture + ".interaction.txt", $"Navigation and busy recovery passed. UI heartbeat: {ticks} ticks, maximum gap {maxGap:F1} ms. {nodeScope}");
     }
 }

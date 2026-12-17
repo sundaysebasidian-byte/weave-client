@@ -19,6 +19,7 @@ public sealed partial class MainWindow
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
     // Replaced as soon as the saved appearance is applied; the default keeps early selection events from drawing with nulls.
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
+    private string? _shownSubscriptionId;
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
     private readonly List<string> _regionCodes = new() { "*" };
@@ -372,7 +373,9 @@ public sealed partial class MainWindow
         // With a library the import form folds away behind the + button; with none it is the whole point of the page.
         ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
         UpdateListHeights();
-        if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
+        // Collection replacement can transiently clear selection. Only a missing ID ends the view.
+        if (!any || (_shownSubscriptionId is { } id && !_model.Subscriptions.Any(item => item.Id == id)))
+            ShowNodes(null);
         UpdateDashboard();
     }
 
@@ -465,9 +468,17 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- node table
 
-    private void ShowNodes(IEnumerable<ProxyNode>? nodes)
+    private void ShowNodes(SubscriptionRecord? subscription)
     {
-        _shownNodes = nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        // Filters belong to the displayed subscription, not the library selection or its node instances.
+        if (subscription is null || _shownSubscriptionId != subscription.Id)
+        {
+            _shownSubscriptionId = subscription?.Id;
+            _regionFilter = "*";
+            _nodeQuery = "";
+            if (NodeSearchBox.Text.Length != 0) NodeSearchBox.Text = "";
+        }
+        _shownNodes = subscription?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
         RebuildRows();
     }
 
@@ -528,7 +539,9 @@ public sealed partial class MainWindow
 
     private void NodeSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        _nodeQuery = NodeSearchBox.Text.Trim();
+        var query = NodeSearchBox.Text.Trim();
+        if (query == _nodeQuery) return; // A programmatic reset must not re-filter the previous rows.
+        _nodeQuery = query;
         ApplyNodeFilter();
     }
 
@@ -578,7 +591,8 @@ public sealed partial class MainWindow
             {
                 // Snapshot on the UI thread; the probes run on workers, three at a time.
                 var nodes = record.Nodes.ToArray();
-                if (!ReferenceEquals(_shownNodes.FirstOrDefault(), nodes.FirstOrDefault())) ShowNodes(nodes);
+                if (_shownSubscriptionId != record.Id || !ReferenceEquals(_shownNodes.FirstOrDefault(), nodes.FirstOrDefault()))
+                    ShowNodes(record);
                 var prefix = MihomoConfigBuilder.NodePrefix(record.Id);
                 var byName = nodes.ToLookup(node => prefix + node.RawName, StringComparer.Ordinal);
                 var total = byName.Count;
