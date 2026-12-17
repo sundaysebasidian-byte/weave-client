@@ -124,8 +124,10 @@ class CoreApi(private val context: Context) {
         }
     }
 
-    internal suspend fun sharedDevices(): List<SharedDevice> = withContext(Dispatchers.IO) {
-        LanShareTopology.read(JSONObject(request("GET", "/connections/share", MAX_RESPONSE_BYTES)))
+    internal suspend fun sharedDevices(): List<SharedDevice> = sharedDeviceSnapshot().devices
+
+    internal suspend fun sharedDeviceSnapshot(): SharedDeviceSnapshot = withContext(Dispatchers.IO) {
+        LanShareTopology.readSnapshot(JSONObject(request("GET", "/connections/share", MAX_RESPONSE_BYTES)))
     }
 
     /** Local socket only; a version response proves controller liveness, not internet access. */
@@ -154,10 +156,17 @@ class CoreApi(private val context: Context) {
         closePath("/connections/share/$user")
     }
 
-    internal suspend fun disconnectSharedDevice(key: SharedDeviceKey): Boolean = withContext(Dispatchers.IO) {
-        val device = sharedDevices().firstOrNull { it.key == key } ?: return@withContext true
-        closeSharedConnections(device.connectionIds, ::close)
-    }
+    internal suspend fun disconnectSharedDevice(key: SharedDeviceKey, expectedRevision: Long? = null): Boolean =
+        withContext(Dispatchers.IO) {
+            fun current(): Boolean = expectedRevision == null ||
+                io.weave.client.core.vpn.VpnRuntimeState.acceptsEvidence(expectedRevision)
+            if (!current()) return@withContext false
+            val snapshot = sharedDeviceSnapshot()
+            if (!current()) return@withContext false
+            closeSharedDeviceInSnapshot(snapshot, key) { ids ->
+                closeSharedConnections(ids) { id -> current() && close(id) } && current()
+            }
+        }
 
     internal data class DnsAttempt(
         val endpoint: String,

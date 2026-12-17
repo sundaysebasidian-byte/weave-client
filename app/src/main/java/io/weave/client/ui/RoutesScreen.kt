@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -86,7 +85,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -777,22 +775,13 @@ private fun CollapsedGroup(
                 for (index in 0 until minOf(4, routes.size)) {
                     val route = routes[index]
                     androidx.compose.runtime.key(route.packageName) {
-                        val badge = appBadgeColors(route.tint)
-                        val icon = rememberAppIcon(route.packageName, 22.dp)
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (icon != null) MaterialTheme.colorScheme.surface else badge.background),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (icon != null) {
-                                Image(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                            } else {
-                                Text(RouteBadgeMonogram.first(route.monogram), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = badge.content, maxLines = 1, translate = false)
-                            }
-                        }
+                        RouteAppBadge(
+                            artwork = rememberRouteIconArtwork(route.packageName, 22.dp),
+                            monogram = RouteBadgeMonogram.first(route.monogram),
+                            tint = route.tint, size = 26.dp, imageSize = 22.dp, radius = 8.dp,
+                            modifier = Modifier.border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+                            compact = true,
+                        )
                     }
                 }
             }
@@ -836,7 +825,6 @@ private fun AppRouteRow(
             onDispose { observer(route.packageName, false) }
         }
     }
-    val badge = appBadgeColors(route.tint)
     val scheme = MaterialTheme.colorScheme
     val dot = when (route.target.kind) {
         RouteKind.DIRECT -> RouteDot.DIRECT
@@ -852,20 +840,11 @@ private fun AppRouteRow(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val icon = rememberAppIcon(route.packageName, WeaveUiTokens.iconTile)
-        if (icon != null) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(WeaveUiTokens.iconTile))
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(WeaveUiTokens.iconTile)
-                    .clip(RoundedCornerShape(WeaveUiTokens.iconTileRadius))
-                    .background(badge.background),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(route.monogram, color = badge.content, fontWeight = FontWeight.Bold, fontSize = 13.sp, translate = false)
-            }
-        }
+        RouteAppBadge(
+            artwork = rememberRouteIconArtwork(route.packageName, 32.dp),
+            monogram = route.monogram, tint = route.tint, size = WeaveUiTokens.iconTile,
+            imageSize = 32.dp, radius = WeaveUiTokens.iconTileRadius,
+        )
         Spacer(Modifier.width(12.dp))
         Text(
             route.appName,
@@ -914,26 +893,16 @@ internal data class AppBadgeColors(
 @Composable
 internal fun appBadgeColors(tint: Long): AppBadgeColors {
     val base = Color(tint)
-    return when (LocalWeavePalette.current) {
-        WeavePalette.MINIMAL_DARK -> AppBadgeColors(
-            // The stored app tints are intentionally light for light themes. Blend them into
-            // the dark surface so the hue remains recognizable without
-            // leaving a pale square that competes with the row text.
-            background = androidx.compose.ui.graphics.lerp(
-                MaterialTheme.colorScheme.surfaceVariant,
-                base,
-                0.30f,
-            ),
-            content = MaterialTheme.colorScheme.onSurface,
-        )
-        WeavePalette.MINIMAL_LIGHT,
-        WeavePalette.MINIMAL_WHITE_GREEN -> AppBadgeColors(
-            background = base,
-            content = Color(0xFF1D252D),
-        )
-        else -> AppBadgeColors(
-            background = base,
-            content = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+    val background = when (LocalWeavePalette.current) {
+        // Keep the app's original hue on the minimal dark canvas.
+        WeavePalette.MINIMAL_DARK -> androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceVariant, base, 0.30f)
+        else -> base
+    }.copy(alpha = 1f)
+    val luma = background.luminance().toDouble()
+    val content = if (RouteIconLegibility.contrast(luma, 1.0) >= RouteIconLegibility.contrast(luma, 0.0)) {
+        Color.White
+    } else {
+        Color.Black
     }
+    return AppBadgeColors(background, content)
 }

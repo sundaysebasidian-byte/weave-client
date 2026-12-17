@@ -3,6 +3,7 @@
     <string name="share_grant_rename">تغيير الاسم</string>
     <string name="share_active_bytes">الاتصالات النشطة: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_counter_scope">تُحسب الاتصالات الحالية فقط دون الجلسات المنتهية. تشير — إلى نقص البيانات.</string>
+    <string name="share_observation_incomplete">قائمة الاتصالات غير مكتملة. لإيقاف المشاركة بالكامل، أوقف تشغيل Weave Share.</string>
     <string name="tun_ip_saved">الإعداد المحفوظ: %1$s</string>
     <string name="tun_ip_installed">المطبّق في VPN على Android: %1$s</string>
     <string name="tun_ip_unavailable">المطبّق في VPN على Android: غير متاح</string>

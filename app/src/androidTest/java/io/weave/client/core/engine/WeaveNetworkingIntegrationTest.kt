@@ -1,6 +1,8 @@
 package io.weave.client.core.engine
 
 import io.weave.client.core.diagnostics.LanShareTopology
+import io.weave.client.core.diagnostics.SharedDeviceKey
+import io.weave.client.core.diagnostics.closeSharedDeviceInSnapshot
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.NetworkPreferences
@@ -17,9 +19,11 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -107,14 +111,58 @@ class WeaveNetworkingIntegrationTest {
             .put("metadata", JSONObject().put("sourceIP", "192.168.1.7").put("inboundPort", 7890)
                 .put("inboundUser", "local"))
         rows.put(row("observed"))
-        repeat(999) { rows.put(JSONObject()) }
+        repeat(998) { rows.put(JSONObject()) }
         val input = JSONObject().put("connections", rows)
+        assertTrue(LanShareTopology.readSnapshot(input).complete)
         assertTrue(LanShareTopology.read(input).single().uploadComplete)
+        rows.put(JSONObject())
+        assertFalse(LanShareTopology.readSnapshot(input).complete)
+        assertFalse(LanShareTopology.read(input).single().uploadComplete)
         rows.put(row("beyond-limit"))
         val sampled = LanShareTopology.read(input).single()
         assertEquals(listOf("observed"), sampled.connectionIds)
         assertFalse(sampled.uploadComplete)
         assertFalse(sampled.downloadComplete)
+    }
+
+    @Test fun shareDisconnectRequiresUnambiguousInventory() = runBlocking {
+        val known = SharedDeviceKey("192.168.1.7", null)
+        val other = SharedDeviceKey("192.168.1.8", null)
+        fun row(id: String, key: SharedDeviceKey) = JSONObject().put("id", id)
+            .put("metadata", JSONObject().put("sourceIP", key.address).put("inboundPort", 7890)
+                .put("inboundUser", "test"))
+        val calls = mutableListOf<List<String>>()
+        suspend fun close(ids: List<String>) = calls.add(ids)
+        val rows = JSONArray(listOf(row("first", known), row("second", known)))
+        val input = JSONObject().put("connections", rows)
+        val complete = LanShareTopology.readSnapshot(input)
+        assertTrue(closeSharedDeviceInSnapshot(complete, other, ::close))
+        assertEquals(emptyList<List<String>>(), calls)
+        assertTrue(closeSharedDeviceInSnapshot(complete, known, ::close))
+        assertEquals(listOf(listOf("first", "second")), calls)
+        assertFalse(closeSharedDeviceInSnapshot(complete, known) { false })
+        rows.put(row("second", other))
+        val conflicting = LanShareTopology.readSnapshot(input)
+        assertFalse(conflicting.complete)
+        assertFalse(closeSharedDeviceInSnapshot(conflicting, known, ::close))
+        assertFalse(closeSharedDeviceInSnapshot(conflicting, other, ::close))
+        rows.put(row("first", known))
+        repeat(996) { rows.put(JSONObject()) }
+        val capped = LanShareTopology.readSnapshot(input)
+        assertFalse(capped.complete)
+        assertFalse(closeSharedDeviceInSnapshot(capped, known, ::close))
+        assertFalse(closeSharedDeviceInSnapshot(capped, other, ::close))
+        assertEquals(listOf(listOf("first", "second")), calls)
+    }
+
+    @Test fun missingShareInventoryIsNotAnEmptyInventory() {
+        assertThrows(JSONException::class.java) { LanShareTopology.readSnapshot(JSONObject()) }
+        assertThrows(JSONException::class.java) {
+            LanShareTopology.readSnapshot(JSONObject().put("connections", JSONObject()))
+        }
+        val empty = LanShareTopology.readSnapshot(JSONObject().put("connections", JSONArray()))
+        assertTrue(empty.complete)
+        assertTrue(empty.devices.isEmpty())
     }
 
     @Test fun shareTopologySeparatesConcurrentGrantsFromOneAddress() {

@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +73,9 @@ import io.weave.client.domain.TrafficFormat
 import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -123,31 +127,45 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val phase = remember { mutableFloatStateOf(0f) }
     val pulse = remember { mutableFloatStateOf(0f) }
-    val bytes by rememberUpdatedState(traffic.totalBytes)
-    // One clock drives both sizes. Only drawing reads it, and the cumulative counters
-    // remain the sole source of the amounts and the split between the heavy and fine parts.
+    val sample by rememberUpdatedState(traffic)
+    // Observe actual counter progress, not UI time. There are no frame requests while idle,
+    // backgrounded, off-page or reduced-motion; the first resumed sample establishes a baseline.
     LaunchedEffect(motion, lifecycle) {
-        if (!motion) {
-            pulse.floatValue = 0f
-            return@LaunchedEffect
-        }
+        phase.floatValue = 0f
+        pulse.floatValue = 0f
+        if (!motion) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var last = 0L
-            var previous = bytes
-            while (true) {
-                withInfiniteAnimationFrameNanos { now ->
-                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
-                    last = now
-                    val sample = bytes
-                    // Traffic keeps the glint going; it finishes its pass a few seconds after the last byte.
-                    pulse.floatValue = if (sample > previous) 1f else (pulse.floatValue - dt * 0.25f).coerceAtLeast(0f)
-                    previous = sample
-                    phase.floatValue = (phase.floatValue + dt) % ENSO_BREATH_SECONDS
+            val ink = SessionInkMotion()
+            var frames: Job? = null
+            try {
+                snapshotFlow { sample }.collect { counters ->
+                    if (!ink.observe(counters.uploadedBytes, counters.downloadedBytes)) {
+                        frames?.cancel()
+                        frames = null
+                        phase.floatValue = 0f
+                        pulse.floatValue = 0f
+                    } else if (frames?.isActive != true) {
+                        // One finite child clock. More samples update its envelope without restarting
+                        // the time base, so a busy run cannot starve its own drawing.
+                        frames = launch {
+                            var last = withFrameNanos { it }
+                            while (ink.active) {
+                                withFrameNanos { now ->
+                                    ink.advance(((now - last) / 1e9f).coerceIn(0f, 0.24f))
+                                    last = now
+                                    phase.floatValue = ink.progress
+                                    pulse.floatValue = ink.strength
+                                }
+                            }
+                        }
+                    }
                 }
+            } finally {
+                phase.floatValue = 0f
+                pulse.floatValue = 0f
             }
         }
     }
-    val restingAngle = remember(expanded) { phase.floatValue }
     Box(
         modifier.size(diameter).testTag("home-session-total")
             .pressScale(interaction, 0.94f)
@@ -157,8 +175,8 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
     ) {
         Box(Modifier.clearAndSetSemantics {}) {
             TrafficRing(traffic.downloadShare, total, diameter, download, upload, glint,
-                phase = { if (expanded) restingAngle else phase.floatValue },
-                pulse = { if (expanded) 0f else pulse.floatValue })
+                phase = { if (expanded) 0f else phase.floatValue },
+                pulse = { if (expanded) 0f else pulse.floatValue }, motion = motion)
         }
     }
     if (expanded) {
@@ -186,7 +204,7 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
                     Spacer(Modifier.height(8.dp))
                     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TrafficRing(share, total, minOf(maxWidth, 190.dp), download, upload, glint,
-                            phase = { phase.floatValue }, pulse = { pulse.floatValue }, focus = focus)
+                            phase = { phase.floatValue }, pulse = { pulse.floatValue }, motion = motion, focus = focus)
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(
@@ -241,9 +259,6 @@ private fun DirectionAmount(
     }
 }
 
-/** The ensō's slow sway repeats over this many seconds; its glint passes ten times in one sway. */
-private const val ENSO_BREATH_SECONDS = 32f
-private const val ENSO_GLINT_SECONDS = ENSO_BREATH_SECONDS / 10f
 private const val ENSO_POINTS = 181
 /** The circle is left open by this share, as a brush lifts before it closes. */
 private const val ENSO_SWEEP = 0.92f
@@ -258,14 +273,18 @@ private fun TrafficRing(
     glint: Color,
     phase: () -> Float,
     pulse: () -> Float,
+    motion: Boolean,
     focus: Direction? = null,
 ) {
     val empty = share == null
-    val progress = key(empty) {
-        animateFloatAsState(share ?: 0f, tween(480), label = "download-share")
+    val progress = key(empty, motion) {
+        if (motion) animateFloatAsState(share ?: 0f, tween(480), label = "download-share")
+        else rememberUpdatedState(share ?: 0f)
     }
-    val downAlpha = animateFloatAsState(if (focus == Direction.UP) 0.16f else 1f, label = "down-emphasis")
-    val upAlpha = animateFloatAsState(if (focus == Direction.DOWN) 0.16f else 1f, label = "up-emphasis")
+    val targetDownAlpha = if (focus == Direction.UP) 0.16f else 1f
+    val targetUpAlpha = if (focus == Direction.DOWN) 0.16f else 1f
+    val downAlpha = if (motion) animateFloatAsState(targetDownAlpha, label = "down-emphasis") else rememberUpdatedState(targetDownAlpha)
+    val upAlpha = if (motion) animateFloatAsState(targetUpAlpha, label = "up-emphasis") else rememberUpdatedState(targetUpAlpha)
     val ink = MaterialTheme.colorScheme.onSurface
     val tag = LocalReleasedAppCopy.current?.renderer?.languageTag ?: LocalWeaveLanguage.current.localeTag
     val percent = if (focus != null && share != null) {
@@ -283,21 +302,20 @@ private fun TrafficRing(
         Modifier.size(diameter).drawWithCache {
             val enso = Enso(size.minDimension, Offset(size.width / 2f, size.height / 2f), density)
             onDrawBehind {
-                val t = phase()
                 val split = if (empty) null else 0.12f + 0.76f * progress.value
                 enso.shape(split)
-                // A sway of a couple of degrees, never a spin: the heavy part keeps its place.
-                rotate(2f * sin(2f * PI.toFloat() * t / ENSO_BREATH_SECONDS)) {
+                val strength = if (empty || focus != null) 0f else pulse()
+                // Static rings should not observe the shared clock.
+                val t = if (strength > 0f) phase() else 0f
+                // A bare brush at rest. Actual byte arrivals produce one easing glint and a small sway.
+                rotate(1.4f * strength * sin(2f * PI.toFloat() * t)) {
                     if (empty) {
                         drawPath(enso.heavy, download, alpha = 0.3f)
                     } else {
                         drawPath(enso.heavy, download, alpha = downAlpha.value)
                         drawPath(enso.fine, upload, alpha = upAlpha.value)
                     }
-                    val cycle = (t % ENSO_GLINT_SECONDS) / ENSO_GLINT_SECONDS
-                    val strength = if (empty || focus != null || cycle >= 0.75f) 0f
-                        else pulse() * 0.85f * sin(PI.toFloat() * smootherStep(cycle / 0.75f))
-                    if (strength > 0.01f) enso.glint(this, smootherStep(cycle / 0.75f), glint, strength)
+                    if (strength > 0.01f) enso.glint(this, smootherStep(t), glint, strength)
                 }
             }
         },
@@ -352,6 +370,8 @@ private class Enso(diameter: Float, center: Offset, density: Float) {
     private val nx = FloatArray(ENSO_POINTS)
     private val ny = FloatArray(ENSO_POINTS)
     private val width = FloatArray(ENSO_POINTS)
+    private val touchDown = FloatArray(ENSO_POINTS)
+    private val dryOut = FloatArray(ENSO_POINTS)
     /** Line weights follow the ring's size; the home ring is about 97 dp across. */
     private val unit = diameter / (97f * density)
     private val heavyWidth = 3.1f * density * unit
@@ -370,10 +390,12 @@ private class Enso(diameter: Float, center: Offset, density: Float) {
             val a = start + sweep * u
             // The small unevenness of a hand-drawn circle.
             val r = radius * (1f + 0.012f * sin(u * 7f + 1.3f) + 0.006f * sin(u * 19f))
-            x[i] = center.x + r * cos(a)
-            y[i] = center.y + r * sin(a)
             nx[i] = cos(a)
             ny[i] = sin(a)
+            x[i] = center.x + r * nx[i]
+            y[i] = center.y + r * ny[i]
+            touchDown[i] = 0.55f + 0.45f * minOf(1f, u / 0.04f)
+            dryOut[i] = Math.pow(minOf(1f, (1f - u) / 0.14f).toDouble(), 0.8).toFloat()
         }
     }
 
@@ -384,10 +406,9 @@ private class Enso(diameter: Float, center: Offset, density: Float) {
         for (i in 0 until ENSO_POINTS) {
             val u = i.toFloat() / (ENSO_POINTS - 1)
             // The brush lands with a press, carries the download share and lifts to a fine line.
-            val head = 0.55f + 0.45f * minOf(1f, u / 0.04f)
             val lift = if (split == null) 0f else 1f - smootherStep((u - (s - 0.035f)) / 0.055f)
-            val full = heavyWidth * head * (0.86f + 0.14f * sin(PI.toFloat() * minOf(1f, u / s.coerceAtLeast(0.01f))))
-            val tail = Math.pow(minOf(1f, (1f - u) / 0.14f).toDouble(), 0.8).toFloat()
+            val full = heavyWidth * touchDown[i] * (0.86f + 0.14f * sin(PI.toFloat() * minOf(1f, u / s.coerceAtLeast(0.01f))))
+            val tail = dryOut[i]
             width[i] = (fineWidth + (full - fineWidth) * lift) * (tail + (1f - tail) * lift)
         }
         val k = if (split == null) ENSO_POINTS - 1 else (s * (ENSO_POINTS - 1)).toInt().coerceIn(1, ENSO_POINTS - 2)
@@ -411,8 +432,11 @@ private class Enso(diameter: Float, center: Offset, density: Float) {
     /** A short run of light centred at [position] along the circle. */
     fun glint(scope: androidx.compose.ui.graphics.drawscope.DrawScope, position: Float, color: Color, strength: Float) {
         val half = 0.09f
-        for (i in 1 until ENSO_POINTS) {
-            val d = kotlin.math.abs(i.toFloat() / (ENSO_POINTS - 1) - position)
+        val steps = ENSO_POINTS - 1
+        val first = ((position - half) * steps).toInt().coerceAtLeast(1)
+        val last = (((position + half) * steps).toInt() + 1).coerceAtMost(steps)
+        for (i in first..last) {
+            val d = kotlin.math.abs(i.toFloat() / steps - position)
             if (d > half) continue
             val fade = cos(PI.toFloat() / 2f * d / half)
             scope.drawLine(

@@ -51,6 +51,24 @@ jobs:
         run: test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
       - name: Verify bundled core hashes
         run: bash tools/verify-android-core-hashes.sh
+      - name: Record ARM64 release build inputs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk)
+          test "${#apks[@]}" -eq 1
+          mapping=app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping"
+          output=app/build/outputs/weave-release-build.txt
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+            printf 'workflow_run=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            sha256sum "${apks[0]}" "$mapping" LICENSE NOTICE core-lock.properties
+          } > "$output"
+
       # The authorized ARM64 device and signing host use these exact bytes; no keys leave it.
       - name: Preserve unsigned ARM64 acceptance APKs
         if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
@@ -61,6 +79,8 @@ jobs:
             app/build/outputs/apk/debug/*-arm64-v8a-debug.apk
             app/build/outputs/apk/androidTest/debug/*.apk
             app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/weave-release-build.txt
           if-no-files-found: error
           retention-days: 1
 

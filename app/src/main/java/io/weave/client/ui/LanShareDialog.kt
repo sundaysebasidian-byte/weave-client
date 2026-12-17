@@ -53,7 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.core.diagnostics.CoreApi
-import io.weave.client.core.diagnostics.SharedDevice
+import io.weave.client.core.diagnostics.SharedDeviceSnapshot
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.vpn.HotspotObservation
 import io.weave.client.core.vpn.HotspotState
@@ -74,6 +74,7 @@ import io.weave.client.transfer.QrCodeGenerator
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,12 +118,14 @@ internal fun LanProxySharingDialog(
         }
     }
     DisposableEffect(foreground, locationGranted, app) {
+        var observing = true
         val watcher = if (foreground && locationGranted) {
             TrustedWifiWatcher(app.getSystemService(ConnectivityManager::class.java)) { found ->
-                scope.launch { links = found }
+                scope.launch { if (observing) links = found }
             }.also { runCatching(it::start) }
         } else null
         onDispose {
+            observing = false
             watcher?.close()
             links = emptyList()
         }
@@ -140,9 +143,14 @@ internal fun LanProxySharingDialog(
     var addresses by remember { mutableStateOf(emptyList<String>()) }
     var selectedAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var protocol by rememberSaveable { mutableStateOf("socks5") }
-    var devices by remember { mutableStateOf<List<SharedDevice>?>(null) }
+    val devicePage = remember(active, trustedLink, page, runtime.revision) { Any() }
+    var deviceSnapshot by remember(devicePage) { mutableStateOf<SharedDeviceSnapshot?>(null) }
+    val devices = deviceSnapshot?.devices
     var failed by remember { mutableStateOf(false) }
-    var disconnecting by remember { mutableStateOf(false) }
+    var disconnecting by remember(devicePage) { mutableStateOf(false) }
+    var disconnectFailed by remember(devicePage) { mutableStateOf(false) }
+    var disconnectJob by remember(devicePage) { mutableStateOf<Job?>(null) }
+    DisposableEffect(devicePage) { onDispose { disconnectJob?.cancel() } }
     var managingHotspot by remember { mutableStateOf(false) }
     var grantAddress by remember { mutableStateOf<String?>(null) }
 
@@ -174,14 +182,12 @@ internal fun LanProxySharingDialog(
             delay(4_500)
         }
     }
-    var deviceReadFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(active, trustedLink, page) {
-        devices = null
-        deviceReadFailed = false
+    var deviceReadFailed by remember(devicePage) { mutableStateOf(false) }
+    LaunchedEffect(devicePage) {
         if (!active || page != 1) return@LaunchedEffect
         while (true) {
-            devices = try {
-                api.sharedDevices().also { deviceReadFailed = false }
+            deviceSnapshot = try {
+                api.sharedDeviceSnapshot().also { deviceReadFailed = false }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -256,7 +262,7 @@ internal fun LanProxySharingDialog(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 WeaveStatusPill(stringResource(status), tone, inProgress = status == R.string.local_link_reading, translate = false)
-                                if (page == 1) devices?.let { observed ->
+                                if (page == 1) devices?.takeIf { deviceSnapshot?.complete == true }?.let { observed ->
                                     ShareFlowStrip(shareFlowStage(enabled, active, address != null, observed.size))
                                 }
                                 if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
@@ -394,16 +400,20 @@ internal fun LanProxySharingDialog(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text("实时连接", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                        devices?.takeIf { it.isNotEmpty() }?.let { WeaveCountBadge(it.size.toString(), translate = false) }
+                                        devices?.takeIf { it.isNotEmpty() && deviceSnapshot?.complete == true }?.let {
+                                            WeaveCountBadge(it.size.toString(), translate = false)
+                                        }
                                     }
-                                    if (deviceReadFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                                    if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                                    if (deviceReadFailed || disconnectFailed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                                    if (deviceSnapshot?.complete == false) Text(stringResource(R.string.share_observation_incomplete), translate = false,
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (devices?.isEmpty() == true) Text("暂无连接")
+                                    else if (!devices.isNullOrEmpty()) Text(stringResource(R.string.share_counter_scope), translate = false,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (devices?.isEmpty() == true && deviceSnapshot?.complete == true) Text("暂无连接")
                                     if (!deviceReadFailed && devices == null) Text("等待连接数据")
                                     val configuration = LocalResources.current.configuration
                                     val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                                    devices?.takeIf { it.size > 1 }?.let { list ->
+                                    devices?.takeIf { it.size > 1 && deviceSnapshot?.complete == true }?.let { list ->
                                         ShareTrafficBar(
                                             list.filter { it.downloadComplete }.map { device ->
                                                 (device.key.grantUser?.let(grantLabels::get) ?: device.address) to device.downloaded
@@ -419,22 +429,24 @@ internal fun LanProxySharingDialog(
                                             device.key.grantLabel).joinToString(" · ")
                                         Text(source, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                         WeaveHopChain(listOf("Weave") + device.exits.ifEmpty { listOf("—") })
-                                        val configuration = LocalResources.current.configuration
-                                        val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
-                                        val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
-                                        val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
-                                        Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false,
-                                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        TextButton(enabled = !disconnecting, onClick = {
+                                        if (deviceSnapshot?.complete == true) {
+                                            val configuration = LocalResources.current.configuration
+                                            val formatContext = remember(context, configuration) { context.createConfigurationContext(configuration) }
+                                            val up = if (device.uploadComplete) Formatter.formatShortFileSize(formatContext, device.uploaded) else "—"
+                                            val down = if (device.downloadComplete) Formatter.formatShortFileSize(formatContext, device.downloaded) else "—"
+                                            Text(stringResource(R.string.share_active_bytes, device.connectionIds.size, up, down), translate = false,
+                                                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        TextButton(enabled = !disconnecting && deviceSnapshot?.complete == true, onClick = {
                                             disconnecting = true
-                                            failed = false
-                                            scope.launch {
+                                            disconnectFailed = false
+                                            disconnectJob = scope.launch {
                                                 try {
-                                                    failed = !api.disconnectSharedDevice(device.key)
+                                                    disconnectFailed = !api.disconnectSharedDevice(device.key, runtime.revision)
                                                 } catch (cancelled: CancellationException) {
                                                     throw cancelled
                                                 } catch (_: Exception) {
-                                                    failed = true
+                                                    disconnectFailed = true
                                                 } finally {
                                                     disconnecting = false
                                                 }
