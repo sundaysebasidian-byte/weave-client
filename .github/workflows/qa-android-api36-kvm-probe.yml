@@ -1,0 +1,65 @@
+name: Android API 36 KVM runner probe
+on:
+  push:
+    branches: ['qa/android-api36-kvm-probe-20261218']
+    paths: ['.github/workflows/qa-android-api36-kvm-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 5ee60750a2834035a694b97f42edebaa98a4f7c1
+          persist-credentials: false
+      - name: Prove hardware access on the standard hosted job account
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '5ee60750a2834035a694b97f42edebaa98a4f7c1'
+          test "$(git rev-parse 'HEAD^{tree}')" = 'd84edeef69aae8113ad9c7cd7a347a8297f9080d'
+          test $(uname -m) = x86_64
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          test -n "$sdk"
+          stat -c 'Mode=%a owner=%U group=%G' /dev/kvm
+          id
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          check=$("$sdk/emulator/emulator" -accel-check 2>&1); printf '%s\n' "$check"
+          grep -qi 'KVM.*usable' <<<"$check"
+      - name: Qualify stock Google APIs Android 36 guest before package install
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          export ANDROID_HOME="$sdk"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/weave/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/weave/prefs" ANDROID_AVD_HOME="$RUNNER_TEMP/weave/avd"
+          export ANDROID_ADB_SERVER_PORT=5041 WEAVE_TEST_ADB_PORT=5041 ADB_MDNS_AUTO_CONNECT='' WEAVE_ISOLATED_EMULATOR=1 WEAVE_TEST_BOOT_TIMEOUT=420
+          export WEAVE_TEST_STOCK_LAUNCHER=com.google.android.apps.nexuslauncher
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$RUNNER_TEMP/weave/evidence"
+          tools="$sdk/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" 'system-images;android-36;google_apis;x86_64'
+          printf 'no\n' | "$tools/avdmanager" create avd -n weave-linux-kvm-control -k 'system-images;android-36;google_apis;x86_64'
+          adb="$sdk/platform-tools/adb"
+          "$adb" -P 5041 --one-device weave-isolated-no-usb start-server
+          guest=''
+          cleanup() {
+            if [[ -n "$guest" ]]; then kill "$guest" 2>/dev/null || true; wait "$guest" 2>/dev/null || true; fi
+            "$adb" -P 5041 kill-server || true
+          }
+          trap cleanup EXIT
+          "$sdk/emulator/emulator" @weave-linux-kvm-control -port 5580 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -memory 3072 -show-kernel -camera-back none -camera-front none > "$RUNNER_TEMP/weave/evidence/guest.log" 2>&1 &
+          guest=$!; export WEAVE_TEST_EMULATOR_PID="$guest"
+          if ! python3 tools/wait-android-ready.py emulator-5580 "$RUNNER_TEMP/weave/evidence/guest-ui.txt" | tee "$RUNNER_TEMP/weave/evidence/readiness.txt"; then
+            python3 tools/collect-android-failure.py "$adb" 5041 emulator-5580 "$RUNNER_TEMP/weave/evidence" || true
+            exit 1
+          fi
+          printf '%s\n' 'Stock Settings preflight passed; no Weave packages were installed.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Weave-Android-KVM-probe-evidence
+          path: ${{ runner.temp }}/weave/evidence/
+          if-no-files-found: ignore
+          retention-days: 3
