@@ -1,0 +1,131 @@
+name: Android v0.5.7 exact release build custody
+on:
+  push:
+    branches: ['release-custody/android-v0.5.7-229fcb6b5767']
+    paths: ['.github/workflows/qa-android-v057-release-build.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-v057-release-custody
+  cancel-in-progress: false
+jobs:
+  android-exact-unsigned:
+    if: github.repository == 'sundaysebasidian-byte/weave-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PRODUCT: '229fcb6b5767268f5afdd34a65f22c7f66fe9431'
+      PRODUCT_TREE: '7cb3bb5924c1b5e676a23109d78831df9259150b'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '229fcb6b5767268f5afdd34a65f22c7f66fe9431'
+          persist-credentials: false
+      - name: Verify exact release checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git status --porcelain --untracked-files=no)"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Build and record exact unsigned APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;36.0.0' 'platforms;android-37.0' 'ndk;29.0.14206865' 'cmake;3.31.6'
+          ./gradlew assembleRelease --no-daemon --no-configuration-cache
+          bash tools/verify-android-core-hashes.sh
+          test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          mapping=app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test "$("$aapt" dump packagename "$apk")" = io.weave.client.next
+          out=app/build/outputs/weave-release-custody
+          mkdir -p "$out"
+          "$aapt" dump badging "$apk" > "$out/unsigned-badging.txt"
+          grep -E "^package: .*versionCode='158' .*versionName='0\.5\.7'" "$out/unsigned-badging.txt"
+          grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" "$out/unsigned-badging.txt"
+          python3 - "$apk" "$out" <<'PY'
+          import pathlib
+          import re
+          import sys
+          import zipfile
+
+          apk, out = sys.argv[1], pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(apk) as archive:
+              names = archive.namelist()
+              native = [name for name in names if re.fullmatch(r"lib/arm64-v8a/[A-Za-z0-9_.+-]+\.so", name)]
+              assert native and len(names) == len(set(names)), "empty or ambiguous APK"
+              assert {name for name in names if name.startswith("lib/") and name.endswith(".so")} == set(native), "non-ARM64 ABI"
+              assert "lib/arm64-v8a/libbridge.so" in native, "missing APK libbridge"
+              for name in native:
+                  (out / ("packaged-" + pathlib.PurePosixPath(name).name)).write_bytes(archive.read(name))
+          PY
+          ndk="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          readelf="$ndk/llvm-readelf"
+          test -x "$readelf"
+          build_id() {
+            "$readelf" --notes "$1" | awk '
+              /Build ID:/ { n++; id = $NF }
+              END { if (n != 1 || id !~ /^[0-9A-Fa-f]+$/) exit 1; print tolower(id) }
+            '
+          }
+          packaged_id="$(build_id "$out/packaged-libbridge.so")"
+          candidates=()
+          for dir in app/build/intermediates/cxx app/.cxx; do
+            if [[ -d "$dir" ]]; then
+              while IFS= read -r -d '' binary; do
+                if ! binary_id="$(build_id "$binary")" || [[ "$binary_id" != "$packaged_id" ]]; then
+                  continue
+                fi
+                if "$readelf" --sections --wide "$binary" | grep -E '[[:space:]]\.symtab[[:space:]]' > /dev/null; then
+                  candidates+=("$binary")
+                fi
+              done < <(find "$dir" -type f -path '*/arm64-v8a/libbridge.so' -print0)
+            fi
+          done
+          test "${#candidates[@]}" -gt 0
+          first="${candidates[0]}"
+          for binary in "${candidates[@]}"; do
+            cmp "$first" "$binary"
+          done
+          cp "$first" "$out/libbridge-unstripped.so"
+          test "$(build_id "$out/libbridge-unstripped.so")" = "$packaged_id"
+          "$readelf" --symbols --wide "$out/libbridge-unstripped.so" > "$out/libbridge-symbols.txt"
+          {
+            for binary in "$out"/packaged-*.so; do
+              printf '%s\n' "${binary##*/packaged-}"
+              sha256sum "$binary"
+              "$readelf" --file-header --notes "$binary"
+              "$readelf" --dyn-syms --wide "$binary"
+            done
+          } > "$out/native-abi-buildids-exports.txt"
+          {
+            printf 'commit=%s\ntree=%s\nwrapper=%s\nworkflow_run=%s\nrun_attempt=%s\nlibbridge_build_id=%s\n' "$PRODUCT" "$PRODUCT_TREE" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$packaged_id"
+            sha256sum "$apk" "$mapping" LICENSE NOTICE core-lock.properties "$out/libbridge-unstripped.so" "$out/libbridge-symbols.txt" "$out/native-abi-buildids-exports.txt" "$out/unsigned-badging.txt"
+          } > "$out/build-inputs.txt"
+          test -z "$(git status --porcelain --untracked-files=no)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-158-exact-main-unsigned
+          path: |
+            app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/weave-release-custody/build-inputs.txt
+            app/build/outputs/weave-release-custody/unsigned-badging.txt
+            app/build/outputs/weave-release-custody/libbridge-unstripped.so
+            app/build/outputs/weave-release-custody/libbridge-symbols.txt
+            app/build/outputs/weave-release-custody/native-abi-buildids-exports.txt
+          if-no-files-found: error
+          retention-days: 2
