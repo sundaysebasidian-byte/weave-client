@@ -186,6 +186,7 @@ jobs:
         timeout-minutes: 80
         env:
           WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
+          WEAVE_EMULATOR_GPU: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'lavapipe' || 'swiftshader' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -228,13 +229,24 @@ jobs:
             echo 'Android device acceptance needs a runner with an available host hypervisor. Check runner hardware acceleration and device permissions.' >&2
             exit 1
           fi
+          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
+            [[ "${RUNNER_OS:-}" == Linux && "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
+            "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$WEAVE_TEST_RESULTS/emulator-version.txt"
+            sha256sum "$ANDROID_HOME/emulator/emulator" >> "$WEAVE_TEST_RESULTS/emulator-version.txt"
+            "$ANDROID_HOME/emulator/emulator" -help-gpu > "$WEAVE_TEST_RESULTS/emulator-gpu-help.txt" 2>&1
+            if ! grep -iqw lavapipe "$WEAVE_TEST_RESULTS/emulator-gpu-help.txt"; then
+              echo 'The installed emulator does not advertise the selected lavapipe renderer.' >&2
+              exit 1
+            fi
+            printf '%s\n' 'Requested emulator renderer: lavapipe (Mesa software rendering)' | tee "$WEAVE_TEST_RESULTS/emulator-renderer-request.txt"
+          fi
           start_guest() {
             local name=$1
             log="$WEAVE_TEST_RESULTS/$name-emulator.log"
             printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
             "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
               -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-              -gpu swiftshader -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
+              -gpu "$WEAVE_EMULATOR_GPU" -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
               > "$log" 2>&1 &
             emulator_pid=$!
             export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
@@ -266,6 +278,13 @@ jobs:
                 emulator-5580 "$WEAVE_TEST_RESULTS" || true
               exit 1
             fi
+          fi
+          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
+            # Keep startup logs; some emulator builds don’t print their renderer without verbose logging.
+            grep -iE 'lavapipe|llvmpipe|gpu emulation|graphics backend|gfxstream' "$log" \
+              > "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt" || true
+            timeout 10s "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 shell dumpsys SurfaceFlinger |
+              grep -iE 'GLES:|VkPhysicalDevice|llvmpipe|lavapipe' > "$WEAVE_TEST_RESULTS/guest-renderer.txt" || true
           fi
           bash tools/test-android-storage.sh emulator-5580
           # The storage suite includes the three startup catalog regressions and the no-removal pin-store regression.
