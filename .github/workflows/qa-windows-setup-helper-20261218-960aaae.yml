@@ -1,0 +1,97 @@
+name: QA Weave Windows native setup helper compile only
+
+on:
+  push:
+    branches:
+      - qa/windows-setup-helper-20261218-960aaae
+    paths:
+      - .github/workflows/qa-windows-setup-helper-20261218-960aaae.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compile-helper:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.actor == 'sundaysebasidian-byte' && github.event.before == '74b39987d934b590579a4e54309dfe977af35b15'
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, same pin as the public product
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit only exact known public source plus this workflow
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '74b39987d934b590579a4e54309dfe977af35b15'
+          $workflow = '.github/workflows/qa-windows-setup-helper-20261218-960aaae.yml'
+          $pins = [ordered]@{
+            'windows/setup/Weave.Setup.cpp' = '960aaae4d463db5f1156596a87e158d79c48d52e'
+            'windows/setup/Build-Setup.ps1' = '37be1679bed8da4a258cd4ffef03dd422d263aea'
+          }
+          function Git([string[]]$a) {
+            & git.exe @a
+            if ($LASTEXITCODE -ne 0) { throw 'git prerequisite failed' }
+          }
+          if ((Git @('rev-parse','HEAD')) -cne $env:GITHUB_SHA) { throw 'Unexpected checked-out commit' }
+          if ((Git @('rev-parse','HEAD^')) -cne $base) { throw 'Expected immutable public parent' }
+          if ((Git @('rev-parse',($base+'^{tree}'))) -cne '8f0246e24b038c89971b57ff44eb29e1e79e72c6') { throw 'Public source root mismatch' }
+          $delta = @(Git @('diff','--no-renames','--name-status',$base,'HEAD'))
+          if ($delta.Count -ne 1 -or $delta[0] -cne ('A'+[char]9+$workflow)) { throw 'Scope is not a single new workflow file' }
+          foreach ($path in $pins.Keys) {
+            if ((Git @('rev-parse',($base+':'+$path))) -cne $pins[$path] -or
+                (Git @('rev-parse',('HEAD:'+$path))) -cne $pins[$path]) { throw 'Input Git blob mismatch' }
+            Git @('-c','core.autocrlf=false','checkout-index','--force','--',$path)
+            if ((Git @('hash-object','--no-filters','--',$path)) -cne $pins[$path]) { throw 'On-disk input byte mismatch' }
+          }
+          Write-Output 'WEAVE_SETUP_HELPER_PUBLIC_SOURCE_ADMITTED cpp=960aaae4d463db5f1156596a87e158d79c48d52e build=37be1679bed8da4a258cd4ffef03dd422d263aea'
+      - name: Compile exact helper and statically inspect PE (never execute it)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Existing MSVC x64 not available; no setup permitted' }
+          $vsver = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+          if ($LASTEXITCODE -ne 0 -or !$vsver) { throw 'Cannot pin runner compiler version' }
+          $msvc = (Get-Content -LiteralPath (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          if ($msvc -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unexpected MSVC version' }
+          $loc = Join-Path $vs ('VC/Tools/MSVC/'+$msvc+'/bin/Hostx64/x64')
+          foreach ($n in @('cl.exe','link.exe','dumpbin.exe')) {
+            $p = Join-Path $loc $n
+            if (!(Test-Path -LiteralPath $p -PathType Leaf)) { throw ('Expected existing x64 '+$n) }
+            $f = Get-Item -LiteralPath $p
+            Write-Output ("TOOL $n version="+$f.VersionInfo.FileVersion+" sha256="+(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant())
+          }
+          Write-Output "TOOLCHAIN vs=$vsver msvc=$msvc image=$env:ImageOS/$env:ImageVersion"
+
+          if (Test-Path -LiteralPath './windows/artifacts/setup') { throw 'Expected no preexisting helper output' }
+          & ./windows/setup/Build-Setup.ps1
+          $helper = (Get-Item -LiteralPath './windows/artifacts/setup/Weave.Setup.exe').FullName
+          if (!(Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Helper output absent' }
+          Write-Output 'WEAVE_SETUP_HELPER_COMPILE_EXIT_ZERO'
+
+          $bytes = [IO.File]::ReadAllBytes($helper)
+          if ($bytes.Length -lt 512 -or [BitConverter]::ToUInt16($bytes,0) -ne 0x5a4d) { throw 'Not a PE' }
+          $pe = [BitConverter]::ToInt32($bytes,0x3c)
+          if ($pe -lt 64 -or $pe -gt $bytes.Length-100 -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550) { throw 'Invalid PE offset' }
+          $machine = [BitConverter]::ToUInt16($bytes,$pe+4)
+          $magic = [BitConverter]::ToUInt16($bytes,$pe+24)
+          $flags = [BitConverter]::ToUInt16($bytes,$pe+24+70)
+          if ($machine -ne 0x8664 -or $magic -ne 0x20b -or ($flags -band 0x4140) -ne 0x4140) {
+            throw 'Expected AMD64 PE32+, Control Flow Guard, Dynamic Base and NX Compatible'
+          }
+          $dump = Join-Path $loc 'dumpbin.exe'
+          $load = @(& $dump /nologo /loadconfig $helper)
+          if ($LASTEXITCODE -ne 0 -or -not ($load -match 'CF Instrumented')) { throw 'CFG instrumentation missing' }
+          $load | Where-Object { $_ -match 'Guard Flags|CF Instrumented|FID table' } | Write-Output
+          $deps = @(& $dump /nologo /dependents $helper)
+          if ($LASTEXITCODE -ne 0) { throw 'Import inspection failed' }
+          $imports = @($deps | ForEach-Object { if ($_ -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') { $Matches[1].ToUpperInvariant() } } | Sort-Object -Unique)
+          if (!$imports.Count -or 'KERNEL32.DLL' -notin $imports -or ($imports -match '^(VCRUNTIME|MSVCP|UCRTBASE|API-MS-WIN-CRT)')) {
+            throw 'Missing expected OS imports or unexpected dynamic C/C++ runtime'
+          }
+          $digest=(Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output ("WEAVE_SETUP_HELPER_PE_VERIFIED machine={0:x4} magic={1:x4} dllchars={2:x4} bytes={3} sha256={4} imports={5}" -f $machine,$magic,$flags,$bytes.Length,$digest,($imports -join ','))
+          Write-Output 'WEAVE_SETUP_HELPER_ONLY_NOT_EXECUTED_NO_UPLOAD'
