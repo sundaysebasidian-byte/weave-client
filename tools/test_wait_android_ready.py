@@ -12,6 +12,7 @@ ready = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ready)
 
 LAUNCHER = "  mCurrentFocus=Window{abc u0 com.android.launcher3/.QuickstepLauncher}\n"
+GOOGLE_LAUNCHER = "  mCurrentFocus=Window{abc u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity}\n"
 SETUP = "  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{abc u0 com.android.sdksetup/.DefaultActivity t7}\n"
 RESOLVED = "com.android.settings/.Settings\n"
 STARTED = "Status: ok\nActivity: com.android.settings/.Settings\n"
@@ -28,11 +29,11 @@ class GuestUiTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.report = Path(tmp.name) / "guest.txt"
 
-    def run_ui(self, steps, before_settings=None):
+    def run_ui(self, steps, before_settings=None, **kwargs):
         startup = [self.result(LAUNCHER)] if before_settings is None else before_settings
         with patch.object(ready.subprocess, "run", side_effect=[self.result("")] * 3 + startup + steps) as run, \
              patch.object(ready.time, "sleep"):
-            ready.check_guest_ui("adb", "emulator-5580", 5041, self.report)
+            ready.check_guest_ui("adb", "emulator-5580", 5041, self.report, **kwargs)
         self.assertTrue(all(c.args[0][:6] == [
             "adb", "-P", "5041", "-s", "emulator-5580", "shell"]
             for c in run.call_args_list))
@@ -84,3 +85,23 @@ class GuestUiTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "did not reach the stock launcher"):
                 self.run_ui([], before_settings=[self.result(no_window)])
         self.assertNotIn("Launch platform Settings", self.report.read_text())
+
+    def test_google_image_requires_its_own_stock_launcher(self):
+        self.run_ui([self.result(RESOLVED), self.result(STARTED),
+                     self.result(SETTINGS), self.result("")],
+                    before_settings=[self.result(LAUNCHER), self.result(GOOGLE_LAUNCHER)],
+                    launcher="com.google.android.apps.nexuslauncher")
+        log = self.report.read_text()
+        self.assertLess(log.index("com.google.android.apps.nexuslauncher/"),
+                        log.index("Launch platform Settings"))
+
+    def test_default_image_does_not_accept_google_launcher(self):
+        with patch.object(ready.time, "monotonic", side_effect=[0, 1, 91]):
+            with self.assertRaisesRegex(RuntimeError, "did not reach the stock launcher"):
+                self.run_ui([], before_settings=[self.result(GOOGLE_LAUNCHER)])
+        self.assertNotIn("Launch platform Settings", self.report.read_text())
+
+    def test_launcher_configuration_cannot_accept_an_arbitrary_package(self):
+        with self.assertRaisesRegex(ValueError, "supported stock launcher"):
+            ready.check_guest_ui("adb", "emulator-5580", 5041, self.report,
+                                 launcher="com.example.launcher")
