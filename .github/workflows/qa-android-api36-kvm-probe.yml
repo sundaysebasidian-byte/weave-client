@@ -22,12 +22,36 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = 'd84edeef69aae8113ad9c7cd7a347a8297f9080d'
           test $(uname -m) = x86_64
           sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          test -n "$sdk"
-          stat -c 'Mode=%a owner=%U group=%G' /dev/kvm
-          id
-          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
-          check=$("$sdk/emulator/emulator" -accel-check 2>&1); printf '%s\n' "$check"
-          grep -qi 'KVM.*usable' <<<"$check"
+          [[ -n "$sdk" && -d "$sdk" ]] || { echo 'Android SDK missing' >&2; exit 1; }
+          sdktools="$sdk/cmdline-tools/latest/bin"
+          if [[ ! -x "$sdktools/sdkmanager" || ! -x "$sdktools/avdmanager" ]]; then
+            echo 'Official Android SDK command-line tools not installed at latest/bin' >&2
+            exit 1
+          fi
+          if [[ ! -x "$sdk/emulator/emulator" ]]; then
+            "$sdktools/sdkmanager" --sdk_root="$sdk" emulator
+          fi
+          [[ -x "$sdk/emulator/emulator" ]] || { echo 'Android emulator not installed' >&2; exit 1; }
+          [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' && "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_REF" == 'refs/heads/qa/android-api36-kvm-probe-20261218' &&
+             "$(id -u)" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
+          [[ "$(stat -c '%a %U %G' /dev/kvm)" == '660 root kvm' ]] || exit 1
+          command -v setfacl >/dev/null && command -v getfacl >/dev/null || exit 1
+          uid="$(id -u)"
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            # Keep the existing rw ACL mask implied by 0660. Never grant group/other access.
+            ! getfacl -cpn /dev/kvm | grep -q "^user:$uid:" || exit 1
+            sudo -n setfacl -n -m "u:$uid:rw" /dev/kvm
+            printf '%s\n' "$uid" > "$RUNNER_TEMP/weave-pr196-kvm-uid"
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'Job UID cannot open KVM for read/write' >&2; exit 1
+          fi
+          if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
+            printf '%s\n' "$check" >&2; exit 1
+          fi
+          printf '%s\n' "$check"
+          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
       - name: Qualify stock Google APIs Android 36 guest before package install
         shell: bash
         run: |
@@ -56,6 +80,18 @@ jobs:
             exit 1
           fi
           printf '%s\n' 'Stock Settings preflight passed; no Weave packages were installed.'
+      - name: Revoke this job UID's temporary KVM permission
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/weave-pr196-kvm-uid"
+          if [[ -f "$receipt" ]]; then
+            read -r uid < "$receipt"
+            [[ "$uid" == "$(id -u)" && "$uid" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
+            sudo -n setfacl -n -x "u:$uid" /dev/kvm
+            if getfacl -cpn /dev/kvm | grep -q "^user:$uid:"; then exit 1; fi
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
