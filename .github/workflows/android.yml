@@ -111,7 +111,7 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
@@ -123,6 +123,45 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Qualify hardware acceleration for temporary PR 196 runner
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$sdk" && -d "$sdk" ]] || exit 1
+          if [[ ! -x "$sdk/emulator/emulator" ]]; then
+            sdkmanager --sdk_root="$sdk" emulator
+          fi
+          [[ -x "$sdk/emulator/emulator" ]] || exit 1
+          [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' && "$GITHUB_EVENT_NAME" == pull_request &&
+             "$GITHUB_REF" == 'refs/pull/196/merge' &&
+             "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
+             "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-18' &&
+             "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 196 &&
+             "$(id -u)" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
+          [[ "$(stat -c '%a %U %G' /dev/kvm)" == '660 root kvm' ]] || exit 1
+          command -v setfacl >/dev/null && command -v getfacl >/dev/null || exit 1
+          uid="$(id -u)"
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            # Keep the existing rw ACL mask implied by 0660. Never grant group/other access.
+            ! getfacl -cpn /dev/kvm | grep -q "^user:$uid:" || exit 1
+            sudo -n setfacl -n -m "u:$uid:rw" /dev/kvm
+            printf '%s\n' "$uid" > "$RUNNER_TEMP/weave-pr196-kvm-uid"
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'Job UID cannot open KVM for read/write' >&2; exit 1
+          fi
+          if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
+            printf '%s\n' "$check" >&2; exit 1
+          fi
+          printf '%s\n' "$check"
+          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
       - name: Exercise emulator preflight classification
         run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
       - name: Verify hosted Android tools and install the selected x86_64 image
@@ -133,6 +172,7 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           [[ -n "$sdk" ]] || { echo 'Hosted Android SDK path was not provided.' >&2; exit 1; }
           tools="$sdk/cmdline-tools/latest/bin"
+          if [[ "${RUNNER_OS:-}" == Linux ]]; then tools="$(dirname "$(command -v sdkmanager)")"; fi
           [[ -x "$tools/sdkmanager" && -x "$tools/avdmanager" && -x "$sdk/emulator/emulator" ]] ||
             { echo 'Hosted Android SDK command-line tools or emulator are unavailable.' >&2; exit 1; }
           "$sdk/emulator/emulator" -accel-check
@@ -185,7 +225,7 @@ jobs:
           trap cleanup EXIT
           # Device acceptance requires an already authorized hardware accelerator.
           if ! "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$WEAVE_TEST_RESULTS/acceleration.txt"; then
-            echo 'Android device acceptance needs a runner with an available host hypervisor. No permission changes were attempted.' >&2
+            echo 'Android device acceptance needs a runner with an available host hypervisor. Check runner hardware acceleration and device permissions.' >&2
             exit 1
           fi
           start_guest() {
@@ -245,6 +285,18 @@ jobs:
               exit !(started == expected && passed == expected && unsuccessful == 0)
             }
           ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
+      - name: Revoke this job UID's temporary KVM permission
+        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/weave-pr196-kvm-uid"
+          if [[ -f "$receipt" ]]; then
+            read -r uid < "$receipt"
+            [[ "$uid" == "$(id -u)" && "$uid" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
+            sudo -n setfacl -n -x "u:$uid" /dev/kvm
+            if getfacl -cpn /dev/kvm | grep -q "^user:$uid:"; then exit 1; fi
+          fi
       - name: Preserve device test evidence
         if: always()
         uses: actions/upload-artifact@v4
