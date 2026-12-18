@@ -90,6 +90,34 @@ class NetworkProfilesUiTest {
         compose.onNodeWithText("Alpha Photo").assertDoesNotExist()
     }
 
+    @Test fun appPickerResetsToFirstResultWhenQueryOrCategoryChanges() {
+        val catalog = List(64) { index ->
+            io.weave.client.apps.InstalledApp(
+                "org.example.scrollapp$index", "Catalog app $index", "A", 0L,
+                category = if (index % 2 == 0) 0 else 3,
+            )
+        }
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                AppPickerDialog(catalog, {}, {}, onBatch = {})
+            }
+        }
+        val list = compose.onNodeWithTag("app-picker-results")
+        compose.onNodeWithText("Catalog app 0").assertIsDisplayed()
+        list.performScrollToIndex(41)
+        compose.onNodeWithText("Catalog app 41").assertIsDisplayed()
+
+        // Every package key survives this search, including the old first-visible row.
+        compose.onNode(hasSetTextAction()).performTextInput("Catalog")
+        compose.onNodeWithText("Catalog app 0").assertIsDisplayed()
+
+        list.performScrollToIndex(41)
+        compose.onNodeWithText("Catalog app 41").assertIsDisplayed()
+        // The old top row is in this category as well. It must not anchor the result viewport.
+        compose.onNodeWithTag("app-category-3").performClick()
+        compose.onNodeWithText("Catalog app 1").assertIsDisplayed()
+    }
+
     @Test fun remoteControlCanSelectAnAdjacentDestination() {
         var picked = Destination.HOME
         compose.setContent {

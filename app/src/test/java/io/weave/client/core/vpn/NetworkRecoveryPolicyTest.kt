@@ -48,6 +48,38 @@ class NetworkRecoveryPolicyTest {
         assertEquals(2, checks)
     }
 
+    @Test fun ambiguousSnapshotDoesNotHideConfirmedRouteLoss() = runBlocking {
+        val reports = listOf(null, false, false).iterator()
+        val waits = mutableListOf<Long>()
+        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next) { waits += it }
+        assertEquals(PathCheck.RECONNECT, result)
+        assertEquals(listOf(500L, 1_500L, 1_500L), waits)
+    }
+
+    @Test fun aRouteThatReturnsAfterAmbiguousSamplesDoesNotRequestReplacement() = runBlocking {
+        val reports = listOf(false, null, true).iterator()
+        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next, {})
+        assertEquals(PathCheck.READY, result)
+    }
+
+    @Test fun uncertainSnapshotsBreakTheConsecutiveMissingRun() = runBlocking {
+        val reports = listOf(false, null, false, null).iterator()
+        val waits = mutableListOf<Long>()
+        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next) { waits += it }
+        assertEquals(PathCheck.UNKNOWN, result)
+        assertEquals(listOf(500L, 1_500L, 1_500L, 1_500L), waits)
+    }
+
+    @Test fun callbackInvalidatesTheSessionWhileAnAmbiguousObservationIsSettling() = runBlocking {
+        var current = true
+        var checks = 0
+        val result = NetworkRecoveryPolicy.checkPath({ current }, { checks++; null }) {
+            if (checks == 2) current = false
+        }
+        assertEquals(PathCheck.STALE, result)
+        assertEquals(2, checks)
+    }
+
     @Test fun controllerTimeoutIsNotAReasonToDropAHealthyTunnel() = runBlocking {
         // The production decision deliberately takes no controller or diagnostics dependency.
         val result = NetworkRecoveryPolicy.checkPath({ true }, { true }, {})

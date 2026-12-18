@@ -114,6 +114,9 @@ internal fun AppPickerDialog(
         if (onBatch == null) emptyList() else apps.map { it.category }.distinct().sorted()
     }
     val selected = category?.takeIf { it in categories }
+    // A new search or category starts at its first result, even when the old top row's key
+    // survives in the new list. A catalog refresh in the same scope still preserves that key.
+    val listState = key(term, selected) { rememberLazyListState() }
     val candidates = remember(apps, selected) {
         if (selected == null) apps else apps.filter { it.category == selected }
     }
@@ -175,9 +178,11 @@ internal fun AppPickerDialog(
                     )
                 } else {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 420.dp),
+                            .heightIn(max = 420.dp)
+                            .testTag("app-picker-results"),
                     ) {
                         items(
                             items = filtered,

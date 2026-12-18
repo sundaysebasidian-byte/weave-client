@@ -91,7 +91,7 @@ internal fun loadRouteIconArtwork(manager: PackageManager, app: InstalledApp, si
 
 internal fun legibleRouteIconArtwork(image: ImageBitmap): RouteIconArtwork? {
     val bitmap = image.asAndroidBitmap()
-    val samples = RouteIconLegibility.Samples()
+    var samples = RouteIconLegibility.Samples()
     val columns = minOf(12, bitmap.width)
     val rows = minOf(12, bitmap.height)
     for (y in 0 until rows) for (x in 0 until columns) {
@@ -100,17 +100,17 @@ internal fun legibleRouteIconArtwork(image: ImageBitmap): RouteIconArtwork? {
             (2 * y + 1) * bitmap.height / (2 * rows),
         ))
     }
-    var matte = samples.matte()
-    if (matte == RouteIconLegibility.Matte.MISSING) {
-        // Thin line art can fall between the sample centers. Only a sparse-looking icon needs a scan.
-        // Bound the allocation to a single row, even for the largest cacheable bitmap.
+    if ((columns < bitmap.width || rows < bitmap.height) && samples.isSparse()) {
+        // Thin strokes can miss the grid even when a different stroke hits it. Rescan from
+        // scratch, with one row of memory, so the grid hits are not counted twice.
+        samples = RouteIconLegibility.Samples()
         val row = IntArray(bitmap.width)
         for (y in 0 until bitmap.height) {
             bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
             for (pixel in row) samples.add(pixel)
         }
-        matte = samples.matte()
     }
+    val matte = samples.matte()
     return if (matte == RouteIconLegibility.Matte.MISSING) null else RouteIconArtwork(image, matte)
 }
 
@@ -130,6 +130,7 @@ internal fun RouteAppBadge(
     val backdrop = when (artwork?.matte) {
         RouteIconLegibility.Matte.LIGHT -> Color(RouteIconLegibility.LIGHT_MATTE)
         RouteIconLegibility.Matte.DARK -> Color(RouteIconLegibility.DARK_MATTE)
+        RouteIconLegibility.Matte.MID -> Color(RouteIconLegibility.MID_MATTE)
         RouteIconLegibility.Matte.THEME -> MaterialTheme.colorScheme.surfaceVariant
         else -> requireNotNull(badge).background
     }

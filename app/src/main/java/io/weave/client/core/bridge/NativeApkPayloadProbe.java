@@ -1,7 +1,9 @@
 package io.weave.client.core.bridge;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /** Checks the packaged payload without extracting or loading native code. */
@@ -10,6 +12,18 @@ final class NativeApkPayloadProbe {
 
     interface ArchiveOpener {
         ZipFile open(String path) throws IOException;
+    }
+
+    static boolean containsExtractedPair(File dir) {
+        return isNonEmptyFile(new File(dir, "libbridge.so")) && isNonEmptyFile(new File(dir, "libclash.so"));
+    }
+
+    private static boolean isNonEmptyFile(File file) {
+        return file.isFile() && file.length() > 0;
+    }
+
+    static boolean isPayload(ZipEntry entry) {
+        return entry != null && !entry.isDirectory() && entry.getSize() > 0;
     }
 
     static boolean containsPair(List<String> paths, String[] abis) {
@@ -23,8 +37,8 @@ final class NativeApkPayloadProbe {
                 for (String abi : abis) {
                     String prefix = "lib/" + abi + "/";
                     try {
-                        if (archive.getEntry(prefix + "libbridge.so") != null
-                                && archive.getEntry(prefix + "libclash.so") != null) {
+                        if (isPayload(archive.getEntry(prefix + "libbridge.so"))
+                                && isPayload(archive.getEntry(prefix + "libclash.so"))) {
                             return true;
                         }
                     } catch (IllegalArgumentException ignored) {

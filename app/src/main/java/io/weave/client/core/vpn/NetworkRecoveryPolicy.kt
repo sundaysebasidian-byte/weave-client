@@ -56,22 +56,29 @@ internal object NetworkRecoveryPolicy {
     }
 
     // The system can briefly publish the physical default before reinstating the VPN.
-    // Check twice before rebuilding; never let a late reply replace a newer session.
+    // A missing capability snapshot during that handover should not consume the retry
+    // opportunity. Require two consecutive confirmed misses; never replace on ambiguity.
     suspend fun checkPath(
         current: () -> Boolean,
         routePresent: () -> Boolean?,
-        settle: suspend (Long) -> Unit = { delay(it) },
+    ): PathCheck = checkPath(current, routePresent) { delay(it) }
+
+    suspend fun checkPath(
+        current: () -> Boolean,
+        routePresent: () -> Boolean?,
+        settle: suspend (Long) -> Unit,
     ): PathCheck {
-        var misses = 0
-        for (index in 0..1) {
-            settle(retrySchedule[index])
-            when (val decision = beforeReplacement(current, false, routePresent)) {
-                PathCheck.UNKNOWN -> Unit
-                PathCheck.RECONNECT -> misses++
-                else -> return decision
+        val window = RouteObservationWindow()
+        while (true) {
+            settle(window.delayMillis())
+            val decision = beforeReplacement(current, false, routePresent)
+            if (decision == PathCheck.STALE || decision == PathCheck.READY) return decision
+            when (window.record(decision == PathCheck.RECONNECT)) {
+                RouteObservationWindow.Outcome.CHECK_AGAIN -> Unit
+                RouteObservationWindow.Outcome.INCONCLUSIVE -> return PathCheck.UNKNOWN
+                RouteObservationWindow.Outcome.RECONNECT -> return PathCheck.RECONNECT
             }
         }
-        return if (misses == 2) PathCheck.RECONNECT else PathCheck.UNKNOWN
     }
 
     fun retryDelays(): LongArray = retrySchedule.copyOf()
