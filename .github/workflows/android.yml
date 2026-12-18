@@ -231,13 +231,11 @@ jobs:
           fi
           if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
             [[ "${RUNNER_OS:-}" == Linux && "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
-            "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$WEAVE_TEST_RESULTS/emulator-version.txt"
-            sha256sum "$ANDROID_HOME/emulator/emulator" >> "$WEAVE_TEST_RESULTS/emulator-version.txt"
-            "$ANDROID_HOME/emulator/emulator" -help-gpu > "$WEAVE_TEST_RESULTS/emulator-gpu-help.txt" 2>&1
-            if ! grep -iqw lavapipe "$WEAVE_TEST_RESULTS/emulator-gpu-help.txt"; then
-              echo 'The installed emulator does not advertise the selected lavapipe renderer.' >&2
-              exit 1
-            fi
+            # Read SDK metadata without starting QEMU; readiness is tested on the real guest below.
+            {
+              grep -E '^Pkg\.Revision[[:space:]]*=' "$ANDROID_HOME/emulator/source.properties"
+              sha256sum "$ANDROID_HOME/emulator/emulator"
+            } | tee "$WEAVE_TEST_RESULTS/emulator-version.txt"
             printf '%s\n' 'Requested emulator renderer: lavapipe (Mesa software rendering)' | tee "$WEAVE_TEST_RESULTS/emulator-renderer-request.txt"
           fi
           start_guest() {
