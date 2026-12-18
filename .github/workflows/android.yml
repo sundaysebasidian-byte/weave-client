@@ -250,8 +250,15 @@ jobs:
             export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
           }
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
-            stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
-              jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
+            stable_control_sha=''
+            # Use the verified public stable release for the one scoped PR acceptance.
+            if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
+              stable=weave-next-v0.5.6
+              stable_control_sha=aaf971fe9f8cd1e5f2c85bd0aa53351abb13e824
+            else
+              stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
+                jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
+            fi
             [[ "$stable" =~ ^weave-next-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             # Only the selected control tree is needed, not its full history.
             # Retry one failed transport before creating any worktree.
@@ -259,6 +266,10 @@ jobs:
               echo "Stable tag fetch failed; retrying once: $stable" >&2
               sleep 3
               git fetch --no-tags --depth=1 origin "refs/tags/$stable"
+            fi
+            if [[ -n "$stable_control_sha" && "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$stable_control_sha" ]]; then
+              echo 'Stable control tag did not resolve to the verified public Android release commit.' >&2
+              exit 1
             fi
             control="$RUNNER_TEMP/weave-stable-control"
             git worktree add --detach "$control" FETCH_HEAD
