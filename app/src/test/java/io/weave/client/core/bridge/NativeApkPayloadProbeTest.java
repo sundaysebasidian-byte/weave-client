@@ -66,6 +66,36 @@ public class NativeApkPayloadProbeTest {
     }
 
     @Test
+    public void emptyOrDirectoryPayloadDoesNotHideAValidSplit() throws IOException {
+        String core = "lib/arm64-v8a/libclash.so";
+        String bridge = "lib/arm64-v8a/libbridge.so";
+        String empty = zip("empty.apk", core, "~" + bridge);
+        String directory = zip("directory.apk", core, bridge + "/");
+        String valid = zip("valid.apk", core, bridge);
+        assertFalse(NativeApkPayloadProbe.containsPair(List.of(empty), SUPPORTED));
+        assertFalse(NativeApkPayloadProbe.containsPair(List.of(directory), SUPPORTED));
+        var opened = new ArrayList<String>();
+        assertTrue(NativeApkPayloadProbe.containsPair(List.of(empty, directory, valid), SUPPORTED, path -> {
+            opened.add(path);
+            return new ZipFile(path);
+        }));
+        assertEquals(List.of(empty, directory, valid), opened);
+    }
+
+    @Test
+    public void extractedLibrariesMustBothContainBytes() throws IOException {
+        var dir = folder.newFolder("native");
+        var clash = dir.toPath().resolve("libclash.so");
+        Files.write(clash, new byte[]{1});
+        var bridge = dir.toPath().resolve("libbridge.so");
+        assertFalse(NativeApkPayloadProbe.containsExtractedPair(dir));
+        Files.createFile(bridge);
+        assertFalse(NativeApkPayloadProbe.containsExtractedPair(dir));
+        Files.write(bridge, new byte[]{2});
+        assertTrue(NativeApkPayloadProbe.containsExtractedPair(dir));
+    }
+
+    @Test
     public void noSupportedAbiDoesNotOpenAnArchive() {
         assertFalse(NativeApkPayloadProbe.containsPair(List.of("fixture.apk"), new String[0], path -> {
             throw new AssertionError("unexpected archive open");
@@ -76,7 +106,10 @@ public class NativeApkPayloadProbeTest {
         var file = folder.getRoot().toPath().resolve(name);
         try (var output = new ZipOutputStream(Files.newOutputStream(file))) {
             for (String nameInZip : entries) {
-                output.putNextEntry(new ZipEntry(nameInZip));
+                boolean empty = nameInZip.startsWith("~");
+                String actual = empty ? nameInZip.substring(1) : nameInZip;
+                output.putNextEntry(new ZipEntry(actual));
+                if (!empty && !actual.endsWith("/")) output.write(1);
                 output.closeEntry();
             }
         }

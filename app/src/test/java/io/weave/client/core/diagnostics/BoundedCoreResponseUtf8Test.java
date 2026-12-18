@@ -8,6 +8,7 @@ import java.util.Arrays;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -46,6 +47,42 @@ public class BoundedCoreResponseUtf8Test {
         } catch (IOException actual) {
             assertSame(failure, actual);
         }
+    }
+
+    @Test
+    public void controllerDecodesOnlyItsBodyAndKeepsTruncatedUtf8Replacement() throws IOException {
+        byte[] prefix = "HTTP/1.0 200 OK\r\nX: 你好\r\n\r\n🚀".getBytes(StandardCharsets.UTF_8);
+        byte[] wire = Arrays.copyOf(prefix, prefix.length + 2);
+        wire[prefix.length] = (byte) 0xe2;
+        wire[prefix.length + 1] = (byte) 0x82;
+        InputStream shortReads = new ByteArrayInputStream(wire) {
+            @Override public int read(byte[] target, int offset, int length) {
+                return super.read(target, offset, Math.min(length, 3));
+            }
+        };
+        assertEquals("🚀\ufffd", BoundedCoreResponse.readControllerBody(shortReads, wire.length, 200, 299));
+    }
+
+    @Test
+    public void controllerPreservesTheExistingDecodedCharacterHeaderLimit() throws IOException {
+        String prefix = "HTTP/1.0 200 OK\r\nX: ";
+        String exact = prefix + "中".repeat(16_384 - prefix.length());
+        byte[] wire = (exact + "\r\n\r\nbody").getBytes(StandardCharsets.UTF_8);
+        assertEquals("body", BoundedCoreResponse.readControllerBody(new ByteArrayInputStream(wire), wire.length, 200, 299));
+
+        byte[] tooLong = (exact + "中\r\n\r\nbody").getBytes(StandardCharsets.UTF_8);
+        assertEquals("bad response headers", assertThrows(IOException.class, () ->
+                BoundedCoreResponse.readControllerBody(new ByteArrayInputStream(tooLong), tooLong.length, 200, 299)).getMessage());
+    }
+
+    @Test
+    public void controllerKeepsStatusAndWholeResponseByteCeiling() throws IOException {
+        byte[] noBody = "HTTP/1.0 204 No Content\r\n\r\n".getBytes(StandardCharsets.UTF_8);
+        assertEquals("", BoundedCoreResponse.readControllerBody(new ByteArrayInputStream(noBody), noBody.length, 200, 299));
+        assertEquals("HTTP 204", assertThrows(IOException.class, () ->
+                BoundedCoreResponse.readControllerBody(new ByteArrayInputStream(noBody), noBody.length, 200, 200)).getMessage());
+        assertEquals("Local response too large", assertThrows(IllegalStateException.class, () ->
+                BoundedCoreResponse.readControllerBody(new ByteArrayInputStream(noBody), noBody.length - 1, 200, 299)).getMessage());
     }
 
     private static InputStream malformedThenFails(IOException failure) {

@@ -15,10 +15,26 @@ class RouteIconLegibilityTest {
         assertEquals(Matte.LIGHT, sample(0, 0xFF101010.toInt(), 0xC0101010.toInt(), 0))
     }
 
-    @Test fun fullyOpaqueBrandAndBalancedCutoutKeepTheTheme() {
+    @Test fun fullyOpaqueBrandKeepsTheTheme() {
         assertEquals(Matte.THEME, sample(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt()))
         assertEquals(Matte.THEME, sample(0xFF901D4E.toInt(), 0xFFFCFCFC.toInt()))
-        assertEquals(Matte.THEME, sample(0, 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0))
+    }
+
+    @Test fun balancedOppositeInksGetAStableNeutralMatteButTinyAccentsDoNot() {
+        assertEquals("MID", sample(0, 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0).name)
+        assertEquals(Matte.LIGHT, sample(0, *IntArray(11) { 0xFF000000.toInt() }, 0xFFFFFFFF.toInt()))
+        assertEquals(Matte.DARK, sample(0, *IntArray(11) { 0xFFFFFFFF.toInt() }, 0xFF000000.toInt()))
+    }
+
+    @Test fun sparseGridHitsRequestAnExactPassButOrdinaryIconsDoNot() {
+        fun sparse(visible: Int) = RouteIconLegibility.Samples().apply {
+            repeat(144) { add(if (it < visible) 0xFFFFFFFF.toInt() else 0x0FFFFFFF) }
+        }.isSparse()
+        assertTrue(sparse(0))
+        assertTrue(sparse(1))
+        assertTrue(sparse(12))
+        assertTrue(!sparse(13))
+        assertTrue(!sparse(144))
     }
 
     @Test fun invisiblePixelsCannotAffectVisibleArtwork() {

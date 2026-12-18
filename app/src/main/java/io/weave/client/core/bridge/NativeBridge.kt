@@ -57,8 +57,7 @@ object NativeBridge {
     fun isInstalled(context: Context): Boolean {
         context.applicationInfo.nativeLibraryDir?.let { nativeDirectory ->
             if (
-                File(nativeDirectory, "libbridge.so").isFile &&
-                    File(nativeDirectory, "libclash.so").isFile
+                NativeApkPayloadProbe.containsExtractedPair(File(nativeDirectory))
             ) {
                 return true
             }
@@ -214,17 +213,17 @@ object NativeBridge {
             ?.takeIf(String::isNotBlank)
             ?.let(::File)
         val extractedDirectory = if (
-            nativeDirectory?.let {
-                File(it, "libclash.so").isFile && File(it, "libbridge.so").isFile
-            } == true
+            nativeDirectory?.let(NativeApkPayloadProbe::containsExtractedPair) == true
         ) {
             nativeDirectory
         } else {
             extractNativeLibraries(context)
         }
-        val core = extractedDirectory?.let { File(it, "libclash.so") }
-        val bridge = extractedDirectory?.let { File(it, "libbridge.so") }
-        if (core?.isFile != true || bridge?.isFile != true) throw standardLoadFailure
+        if (extractedDirectory == null || !NativeApkPayloadProbe.containsExtractedPair(extractedDirectory)) {
+            throw standardLoadFailure
+        }
+        val core = File(extractedDirectory, "libclash.so")
+        val bridge = File(extractedDirectory, "libbridge.so")
         runCatching {
             // Absolute paths are a fallback for ROMs that expose the extracted directory but do
             // not resolve the sibling DT_NEEDED library through the normal namespace lookup.
@@ -253,7 +252,9 @@ object NativeBridge {
                         ZipFile(apkPath).use { zip ->
                             val core = zip.getEntry("lib/$abi/libclash.so")
                             val bridge = zip.getEntry("lib/$abi/libbridge.so")
-                            if (core != null && bridge != null) apkPath else null
+                            if (NativeApkPayloadProbe.isPayload(core) && NativeApkPayloadProbe.isPayload(bridge)) {
+                                apkPath
+                            } else null
                         }
                     }.getOrNull()
                     entries?.let { abi to it }
@@ -270,6 +271,7 @@ object NativeBridge {
         ZipFile(apkPath).use { zip ->
             listOf("libclash.so", "libbridge.so").forEach { name ->
                 val entry = checkNotNull(zip.getEntry("lib/$abi/$name"))
+                check(NativeApkPayloadProbe.isPayload(entry))
                 val target = File(destination, name)
                 if (target.isFile && target.length() == entry.size) return@forEach
                 val pending = File(destination, "$name.pending")

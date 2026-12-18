@@ -6,7 +6,6 @@ import android.net.LocalSocketAddress
 import android.os.SystemClock
 import io.weave.client.data.LanShareGrantStore
 import androidx.compose.runtime.Immutable
-import java.io.IOException
 import java.io.InputStream
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicInteger
@@ -461,14 +460,8 @@ internal fun closeControllerSocket(socket: LocalSocket) {
     runCatching { socket.close() }
 }
 
-internal fun readControllerResponse(input: InputStream, limit: Int, success: IntRange = 200..299): String {
-    val response = BoundedCoreResponse.readUtf8(input, limit)
-    val separator = response.indexOf("\r\n\r\n")
-    if (separator !in 0..16_384) throw IOException("bad response headers")
-    val status = BoundedLogLineReader.httpStatus(response.substringBefore("\r\n"))
-    if (status !in success) throw IOException("HTTP $status")
-    return response.substring(separator + 4)
-}
+internal fun readControllerResponse(input: InputStream, limit: Int, success: IntRange = 200..299): String =
+    BoundedCoreResponse.readControllerBody(input, limit, success.first, success.last)
 
 internal fun JSONObject.text(key: String): String = (opt(key) as? String).orEmpty()
 

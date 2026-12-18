@@ -14,6 +14,32 @@ final class BoundedCoreResponse {
         return new String(reply.bytes, 0, reply.length, StandardCharsets.UTF_8);
     }
 
+    static String readControllerBody(InputStream input, int limit, int successMin, int successMax) throws IOException {
+        Reply reply = read(input, limit);
+        final int maxHeaderChars = 16 * 1024;
+        // Delimiters are ASCII. Preserve the old decoded-character limit without
+        // decoding and copying the full JSON document just to find its boundary.
+        int scanEnd = Math.min(reply.length - 4, maxHeaderChars * 4);
+        int statusEnd = -1;
+        int separator = -1;
+        for (int i = 0; i <= scanEnd; i++) {
+            if (reply.bytes[i] != '\r' || reply.bytes[i + 1] != '\n') continue;
+            if (statusEnd < 0) statusEnd = i;
+            if (reply.bytes[i + 2] == '\r' && reply.bytes[i + 3] == '\n') {
+                separator = i;
+                break;
+            }
+        }
+        if (separator < 0 || (separator > maxHeaderChars &&
+                new String(reply.bytes, 0, separator, StandardCharsets.UTF_8).length() > maxHeaderChars)) {
+            throw new IOException("bad response headers");
+        }
+        int status = BoundedLogLineReader.httpStatus(new String(reply.bytes, 0, statusEnd, StandardCharsets.UTF_8));
+        if (status < successMin || status > successMax) throw new IOException("HTTP " + status);
+        int start = separator + 4;
+        return new String(reply.bytes, start, reply.length - start, StandardCharsets.UTF_8);
+    }
+
     static byte[] readBytes(InputStream input, int limit) throws IOException {
         Reply reply = read(input, limit);
         return reply.bytes.length == reply.length ? reply.bytes : Arrays.copyOf(reply.bytes, reply.length);
