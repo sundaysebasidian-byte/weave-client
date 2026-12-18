@@ -3,6 +3,7 @@
     <string name="share_grant_rename">नाम बदलें</string>
     <string name="share_active_bytes">सक्रिय कनेक्शन: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_counter_scope">केवल मौजूदा कनेक्शन शामिल हैं, बंद सत्र नहीं। — का मतलब है कि डेटा अधूरा है।</string>
+    <string name="share_observation_incomplete">कनेक्शन की सूची अधूरी है। सभी शेयरिंग रोकने के लिए Weave Share बंद करें।</string>
     <string name="tun_ip_saved">सहेजी गई सेटिंग: %1$s</string>
     <string name="tun_ip_installed">Android VPN में लागू: %1$s</string>
     <string name="tun_ip_unavailable">Android VPN में लागू: उपलब्ध नहीं</string>

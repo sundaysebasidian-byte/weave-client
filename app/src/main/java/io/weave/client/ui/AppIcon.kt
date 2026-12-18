@@ -24,7 +24,12 @@ internal fun releaseRouteIcons() = appIcons.evictAll()
 // Also charge a minimum per entry so absent/tiny icons cannot fill the process heap with keys.
 internal class RouteIconCache : LruCache<String, Any>(2 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Any): Int {
-        val pixels = if (value is ImageBitmap) value.width * value.height * 4 else 0
+        val image = when (value) {
+            is RouteIconArtwork -> value.image
+            is ImageBitmap -> value
+            else -> null
+        }
+        val pixels = if (image != null) image.width * image.height * 4 else 0
         return maxOf(pixels, (2 * 1024 * 1024 + 95) / 96)
     }
 }
@@ -37,19 +42,23 @@ private val appIconDispatcher = Dispatchers.IO.limitedParallelism(2)
  * package that is gone or hidden from this app, so callers keep their monogram as the fallback.
  */
 @Composable
-internal fun rememberAppIcon(packageName: String, size: Dp): ImageBitmap? {
+internal fun rememberAppIcon(packageName: String, size: Dp): ImageBitmap? =
+    rememberRouteIconArtwork(packageName, size)?.image
+
+@Composable
+internal fun rememberRouteIconArtwork(packageName: String, size: Dp): RouteIconArtwork? {
     val context = LocalContext.current.applicationContext
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceIn(1, 160)
     val cacheKey = remember(packageName, px) { "$packageName@$px" }
     val cached = remember(cacheKey) { appIcons.get(cacheKey) }
-    if (cached != null) return cached as? ImageBitmap
+    if (cached != null) return cached as? RouteIconArtwork
     // A new package/size must not show the previous key's image while loading.
     return key(cacheKey) {
-        val icon by produceState<ImageBitmap?>(null) {
+        val icon by produceState<RouteIconArtwork?>(null) {
             // A sibling may have finished loading since the composition cache miss.
             val hit = appIcons.get(cacheKey)
             if (hit != null) {
-                value = hit as? ImageBitmap
+                value = hit as? RouteIconArtwork
                 return@produceState
             }
             val loaded = withContext(appIconDispatcher) { renderAppIcon(context, packageName, px) }
@@ -60,5 +69,5 @@ internal fun rememberAppIcon(packageName: String, size: Dp): ImageBitmap? {
     }
 }
 
-private fun renderAppIcon(context: Context, packageName: String, px: Int): ImageBitmap? =
-    loadPickerIcon(context.packageManager, InstalledApp(packageName, label = "", monogram = "", tint = 0L), px)
+private fun renderAppIcon(context: Context, packageName: String, px: Int): RouteIconArtwork? =
+    loadRouteIconArtwork(context.packageManager, InstalledApp(packageName, label = "", monogram = "", tint = 0L), px)

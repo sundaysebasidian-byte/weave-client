@@ -3,6 +3,7 @@
     <string name="share_grant_rename">重新命名</string>
     <string name="share_active_bytes">使用中連線：%1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_counter_scope">僅計算目前連線，不含已中斷的流量。— 表示資料不完整。</string>
+    <string name="share_observation_incomplete">連線清單不完整。若要停止所有分享，請關閉 Weave Share。</string>
     <string name="tun_ip_saved">已儲存的設定：%1$s</string>
     <string name="tun_ip_installed">Android VPN 已套用：%1$s</string>
     <string name="tun_ip_unavailable">Android VPN 已套用：無法取得</string>

@@ -3,6 +3,7 @@
     <string name="share_grant_rename">Umbenennen</string>
     <string name="share_active_bytes">Aktive Verbindungen: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_counter_scope">Nur aktuelle Verbindungen, ohne beendete Sitzungen. — steht für unvollständige Daten.</string>
+    <string name="share_observation_incomplete">Die Verbindungsliste ist unvollständig. Schalte Weave Share aus, um die Freigabe vollständig zu beenden.</string>
     <string name="tun_ip_saved">Gespeicherte Einstellung: %1$s</string>
     <string name="tun_ip_installed">In Android-VPN aktiv: %1$s</string>
     <string name="tun_ip_unavailable">In Android-VPN aktiv: nicht verfügbar</string>

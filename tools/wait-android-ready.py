@@ -8,8 +8,11 @@ import sys
 import time
 
 
-def check_guest_ui(adb, serial, port, report):
+def check_guest_ui(adb, serial, port, report, launcher="com.android.launcher3"):
     """An empty emulator must foreground its own Settings before app tests."""
+    if launcher not in {"com.android.launcher3", "com.google.android.apps.nexuslauncher"}:
+        raise ValueError("Expected a supported stock launcher for the selected system image")
+    launcher_window = re.compile(r"\b" + re.escape(launcher) + "/")
     target = [adb, "-P", str(port), "-s", serial, "shell"]
 
     def query(label, *command):
@@ -42,7 +45,7 @@ def check_guest_ui(adb, serial, port, report):
 
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        if any(re.search(r"\bcom\.android\.launcher3/", line) for line in focused_windows()):
+        if any(launcher_window.search(line) for line in focused_windows()):
             break
         time.sleep(2)
     else:
@@ -127,4 +130,5 @@ if __name__ == "__main__":
     wait_ready(adb, serial, port, int(os.environ.get("WEAVE_TEST_BOOT_TIMEOUT", "180")),
                int(os.environ["WEAVE_TEST_EMULATOR_PID"]) if "WEAVE_TEST_EMULATOR_PID" in os.environ else None)
     if len(sys.argv) == 3:
-        check_guest_ui(adb, serial, port, Path(sys.argv[2]))
+        check_guest_ui(adb, serial, port, Path(sys.argv[2]),
+                       os.environ.get("WEAVE_TEST_STOCK_LAUNCHER", "com.android.launcher3"))

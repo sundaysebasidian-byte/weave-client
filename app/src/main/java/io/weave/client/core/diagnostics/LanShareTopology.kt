@@ -23,18 +23,37 @@ internal data class SharedDevice(
     val address: String get() = key.address
 }
 
+internal data class SharedDeviceSnapshot(
+    val devices: List<SharedDevice>,
+    /** False at the native observation ceiling: an unlisted device may still be connected. */
+    val complete: Boolean,
+)
+
+internal suspend fun closeSharedDeviceInSnapshot(
+    snapshot: SharedDeviceSnapshot,
+    key: SharedDeviceKey,
+    close: suspend (List<String>) -> Boolean,
+): Boolean {
+    if (!snapshot.complete) return false
+    val ids = snapshot.devices.firstOrNull { it.key == key }?.connectionIds ?: return true
+    return close(ids)
+}
+
 /** A view of authenticated remote connections on the shared listener. No destination is kept. */
 internal object LanShareTopology {
     private const val MAX_CONNECTIONS = 1_000
     private const val MAX_EXITS = 4
     private val deviceOrder = compareBy<SharedDevice> { it.address }.thenBy { it.key.grantUser.orEmpty() }
 
-    fun read(snapshot: JSONObject): List<SharedDevice> {
-        val rows = snapshot.optJSONArray("connections") ?: return emptyList()
+    fun read(snapshot: JSONObject): List<SharedDevice> = readSnapshot(snapshot).devices
+
+    fun readSnapshot(snapshot: JSONObject): SharedDeviceSnapshot {
+        val rows = snapshot.getJSONArray("connections")
         val devices = linkedMapOf<SharedDeviceKey, Device>()
-        val ids = hashSetOf<String>()
+        val ids = hashMapOf<String, SharedDeviceKey>()
         val addresses = HashMap<String, String>()
-        val withinLimit = rows.length() <= MAX_CONNECTIONS
+        // The bundled GET /connections/share stops at 1,000; exactly 1,000 is ambiguous.
+        var complete = rows.length() < MAX_CONNECTIONS
         repeat(minOf(rows.length(), MAX_CONNECTIONS)) { index ->
             val row = rows.optJSONObject(index) ?: return@repeat
             val metadata = row.optJSONObject("metadata") ?: return@repeat
@@ -48,8 +67,13 @@ internal object LanShareTopology {
                 privateLiteral(source).orEmpty()
             }.takeIf(String::isNotEmpty) ?: return@repeat
             val id = row.optString("id")
-            if (!CoreApi.isConnectionId(id) || !ids.add(id)) return@repeat
+            if (!CoreApi.isConnectionId(id)) return@repeat
             val key = SharedDeviceKey(address, user.takeIf { port == LanShareGrantStore.PORT })
+            val prior = ids.putIfAbsent(id, key)
+            if (prior != null) {
+                if (prior != key) complete = false
+                return@repeat
+            }
             val device = devices.getOrPut(key) { Device() }
             device.ids.add(id)
             device.upload.include(row.opt("upload"))
@@ -57,10 +81,11 @@ internal object LanShareTopology {
             val exit = row.optJSONArray("chains")?.optString(0).orEmpty().take(120)
             if (exit.isNotBlank() && device.exits.size < MAX_EXITS) device.exits.add(exit)
         }
-        return devices.map { (key, device) ->
+        val observed = devices.map { (key, device) ->
             SharedDevice(key, device.ids, device.upload.bytes, device.download.bytes, device.exits.toList(),
-                withinLimit && device.upload.complete, withinLimit && device.download.complete)
+                complete && device.upload.complete, complete && device.download.complete)
         }.sortedWith(deviceOrder)
+        return SharedDeviceSnapshot(observed, complete)
     }
 
     private fun privateLiteral(value: String): String? {
