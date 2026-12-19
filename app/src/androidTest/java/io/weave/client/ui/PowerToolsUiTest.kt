@@ -48,6 +48,22 @@ class PowerToolsUiTest {
         compose.runOnIdle { assertEquals(nodes.map { it.groupRef() }, saved?.members) }
     }
 
+    @Test fun failedSubscriptionRetriesWithoutReplayingSuccess() {
+        val requests = mutableListOf<List<Int>>()
+        compose.setContent {
+            WeaveTheme {
+                LinkBatch({}) { rows, status ->
+                    requests.add(rows.map { it.number })
+                    rows.forEach { status(it.number, it.number == 1 || requests.size > 1) }
+                }
+            }
+        }
+        compose.onNodeWithTag("power-input").performTextInput("https://one.example.org\nhttps://two.example.org")
+        repeat(2) { compose.onNodeWithTag("power-apply").performClick() }
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(listOf(1, 2), listOf(2)), requests) }
+    }
+
     @Test fun invalidBatchCannotCommitAndValidRulesRequireApply() {
         var saved = emptyList<LocalRouteRule>()
         compose.setContent {

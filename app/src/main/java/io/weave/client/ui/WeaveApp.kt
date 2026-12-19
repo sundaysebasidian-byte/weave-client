@@ -1732,7 +1732,9 @@ fun WeaveApp(
     }
 
     if (showConnections) {
-        ConnectionsScreen(onDismiss = { showConnections = false })
+        ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
+            ConnectionsScreen(onDismiss = { showConnections = false })
+        }
     }
 
     if (showLogs) {

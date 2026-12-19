@@ -71,6 +71,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -711,7 +712,12 @@ private fun ConnectionsOverview(
 internal fun ConnectionRow(
     connection: CoreConnection, appName: String, closeEnabled: Boolean = true, onClose: () -> Unit,
 ) {
-    LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    val create = LocalConnectionRule.current
+    val add = androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_new_rule)
+    val tap = if (create != null && connection.destination.isNotBlank()) {
+        Modifier.clickable(onClickLabel = add) { create(connection.destination, connection.network) }
+    } else Modifier
+    LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().then(tap)) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
         ) {
