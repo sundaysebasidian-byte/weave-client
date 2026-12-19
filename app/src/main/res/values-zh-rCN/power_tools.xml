@@ -33,4 +33,6 @@
     <string name="power_saved">收藏</string>
     <string name="power_seed">使用收藏（最多 128 个）</string>
     <string name="power_probe">测速所选订阅</string>
+    <string name="power_repair">修复策略组</string>
+    <string name="power_replace">替换为</string>
 </resources>

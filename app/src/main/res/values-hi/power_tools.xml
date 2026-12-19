@@ -33,4 +33,6 @@
     <string name="power_saved">पसंदीदा</string>
     <string name="power_seed">पसंदीदा उपयोग करें (अधिकतम 128)</string>
     <string name="power_probe">सदस्यता जाँचें</string>
+    <string name="power_repair">समूह सुधारें</string>
+    <string name="power_replace">बदलें</string>
 </resources>

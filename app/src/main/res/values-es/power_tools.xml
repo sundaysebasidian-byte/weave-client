@@ -33,4 +33,6 @@
     <string name="power_saved">Favoritos</string>
     <string name="power_seed">Usar favoritos (máx. 128)</string>
     <string name="power_probe">Probar suscripción</string>
+    <string name="power_repair">Reparar grupos</string>
+    <string name="power_replace">Sustituir por</string>
 </resources>

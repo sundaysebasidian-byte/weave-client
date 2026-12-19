@@ -33,4 +33,6 @@
     <string name="power_saved">Избранное</string>
     <string name="power_seed">Из избранного (до 128)</string>
     <string name="power_probe">Проверить подписку</string>
+    <string name="power_repair">Исправить группы</string>
+    <string name="power_replace">Заменить на</string>
 </resources>

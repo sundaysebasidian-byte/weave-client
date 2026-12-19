@@ -33,4 +33,6 @@
     <string name="power_saved">المفضلة</string>
     <string name="power_seed">استخدام المفضلة (حتى 128)</string>
     <string name="power_probe">اختبار الاشتراك</string>
+    <string name="power_repair">إصلاح المجموعات</string>
+    <string name="power_replace">استبدال بـ</string>
 </resources>

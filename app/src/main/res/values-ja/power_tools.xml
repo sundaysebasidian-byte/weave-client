@@ -33,4 +33,6 @@
     <string name="power_saved">お気に入り</string>
     <string name="power_seed">お気に入りから追加（最大128）</string>
     <string name="power_probe">選択した購読をテスト</string>
+    <string name="power_repair">グループ修復</string>
+    <string name="power_replace">置き換え</string>
 </resources>

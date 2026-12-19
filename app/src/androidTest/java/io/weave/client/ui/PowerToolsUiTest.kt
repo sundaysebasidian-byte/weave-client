@@ -31,6 +31,23 @@ class PowerToolsUiTest {
         compose.runOnIdle { assertEquals(setOf("one.app"), saved.keys) }
     }
 
+    @Test fun groupSpansSubscriptionsOnlyAfterReview() {
+        val nodes = listOf("a", "b").map { ProxyNode("1", "Tokyo", "JP", it, "HTTP", null) }
+        var saved: CustomProxyGroup? = null
+        compose.setContent {
+            WeaveTheme {
+                GroupBuilder(nodes, emptyList(), mapOf("a" to "A", "b" to "B"), emptySet(), false, false, {},
+                    SubscriptionHealthState(), {}, {}) { group, _ -> saved = group }
+            }
+        }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Japan")
+        compose.onNodeWithTag("all-members").performScrollTo().performClick()
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        compose.onNodeWithTag("review-group").performClick()
+        compose.onNodeWithTag("power-apply").performClick()
+        compose.runOnIdle { assertEquals(nodes.map { it.groupRef() }, saved?.members) }
+    }
+
     @Test fun invalidBatchCannotCommitAndValidRulesRequireApply() {
         var saved = emptyList<LocalRouteRule>()
         compose.setContent {

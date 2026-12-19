@@ -19,7 +19,7 @@ import io.weave.client.routing.*
 
 private enum class GroupSource(val title: Int) {
     MANUAL(R.string.power_select), FAVORITES(R.string.power_saved), REGIONS(R.string.library_region),
-    QUALITY(R.string.library_probe),
+    QUALITY(R.string.library_probe), REPAIR(R.string.power_repair),
 }
 
 internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
@@ -44,7 +44,8 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
     val owner = remember { Any() }
     val health by vm.subscriptionHealth.collectAsStateWithLifecycle()
     DisposableEffect(owner) { onDispose { vm.selectRouteHealthSubscription(owner, null) } }
-    GroupBuilder(nodes.orEmpty(), names, favorites, saving, failed, close, health,
+    val groups = remember { vm.customGroups.value }
+    GroupBuilder(nodes.orEmpty(), groups, names, favorites, saving, failed, close, health,
         { vm.selectRouteHealthSubscription(owner, it) }, { vm.checkRouteSubscriptionHealth(owner, it) }) { group, previous ->
         if (!saving) {
             saving = true
@@ -59,7 +60,7 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
 
 @Composable
 internal fun GroupBuilder(
-    nodes: List<ProxyNode>, names: Map<String, String>, favorites: Set<String>, saving: Boolean, failed: Boolean, close: () -> Unit,
+    nodes: List<ProxyNode>, groups: List<CustomProxyGroup>, names: Map<String, String>, favorites: Set<String>, saving: Boolean, failed: Boolean, close: () -> Unit,
     health: SubscriptionHealthState, observe: (String?) -> Unit, probe: (String) -> Unit,
     save: (CustomProxyGroup, CustomProxyGroup?) -> Unit,
 ) {
@@ -73,6 +74,10 @@ internal fun GroupBuilder(
     var selected by remember(mode) { mutableStateOf(emptySet<NodeRef>()) }
     var review by remember(mode) { mutableStateOf(false) }
     val index = remember(nodes) { nodes.associateBy { it.groupRef() } }
+    if (mode == GroupSource.REPAIR) {
+        RepairGroups(groups, index, names, saving, failed, close, { mode = it }, save)
+        return
+    }
     val regions by produceState<Map<String, List<NodeRef>>?>(null, mode) {
         if (mode == GroupSource.REGIONS) value = withContext(Dispatchers.Default) {
             nodes.mapNotNull { node -> ExitMonogram.of(node.name)?.let { it to node.groupRef() } }
@@ -193,4 +198,57 @@ internal fun rankedCandidates(
         counts[node.name] == 1 && score.successfulSamples > 0 &&
             score.latencyMs != null && score.latencyMs <= maxDelay && score.packetLossPercent <= maxLoss
     }.sortedBy { scores[it.name]?.qualityScoreMs }
+}
+
+internal fun repairGroup(group: CustomProxyGroup, swaps: Map<NodeRef, NodeRef>): CustomProxyGroup {
+    require(!group.advanced && group.nodeRefs.containsAll(swaps.keys))
+    fun replace(ref: NodeRef) = swaps[ref] ?: ref
+    val next = group.copy(
+        entry = group.entry?.let(::replace), via = group.via.map(::replace),
+        entryFallbacks = group.entryFallbacks.map(::replace), members = group.members.map(::replace),
+    )
+    require(next.nodeRefs.distinct().size == group.nodeRefs.size)
+    return CustomProxyGroupValidator.normalize(next)
+}
+
+@Composable
+private fun RepairGroups(
+    groups: List<CustomProxyGroup>, index: Map<NodeRef, ProxyNode>, names: Map<String, String>,
+    saving: Boolean, failed: Boolean, close: () -> Unit, switch: (GroupSource) -> Unit,
+    save: (CustomProxyGroup, CustomProxyGroup?) -> Unit,
+) {
+    val broken = remember(groups, index) { groups.filter { g -> !g.advanced && g.nodeRefs.any { it !in index } } }
+    var id by remember { mutableStateOf(broken.firstOrNull()?.id) }
+    val group = broken.firstOrNull { it.id == id }
+    val missing = group?.nodeRefs.orEmpty().filterNot(index::containsKey)
+    var swaps by remember(id) { mutableStateOf(emptyMap<NodeRef, NodeRef>()) }
+    var search by remember(id) { mutableStateOf("") }
+    val options = remember(group, swaps, search) {
+        val used = group?.nodeRefs.orEmpty().toSet() + swaps.values
+        index.keys.filter { it !in used && index.getValue(it).name.contains(search.trim(), true) }
+    }
+    PowerSheet(R.string.power_repair, close, saving, failed,
+        apply = if (group != null && swaps.size == missing.size) ({
+            save(repairGroup(group, swaps), group)
+        }) else null,
+        bar = { PowerTabs(GroupSource.entries, GroupSource.REPAIR, { it.title }, switch) }) {
+        if (group == null) item { Text(stringResource(R.string.power_missing) + " · 0", translate = false) }
+        else {
+            item { PickValue(R.string.power_groups, broken, group, { it.name }) { id = it.id } }
+            item {
+                OutlinedTextField(search, { search = it }, singleLine = true,
+                    label = { Text(stringResource(android.R.string.search_go), translate = false) })
+                PowerButton(R.string.library_reset, "reset-swaps") { swaps = emptyMap() }
+            }
+            items(group.nodeRefs.size) { i ->
+                val ref = group.nodeRefs[i]
+                val node = index[ref]
+                val slot = if (ref in group.members) "→ ${group.members.indexOf(ref) + 1}" else "⇢ ${i + 1}"
+                Text("$slot · " + (node?.name ?: "${names[ref.subscriptionId].orEmpty()} / …${ref.nodeId.takeLast(8)}"), translate = false)
+                if (node == null) PickValue(R.string.power_replace, options + listOfNotNull(swaps[ref]), swaps[ref], {
+                    "${names[it.subscriptionId]} · ${index[it]?.name} · …${it.nodeId.takeLast(5)}"
+                }) { swaps = swaps + (ref to it) }
+            }
+        }
+    }
 }

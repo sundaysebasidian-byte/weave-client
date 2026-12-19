@@ -33,4 +33,6 @@
     <string name="power_saved">Favoriten</string>
     <string name="power_seed">Favoriten übernehmen (max. 128)</string>
     <string name="power_probe">Dieses Abo testen</string>
+    <string name="power_repair">Gruppen reparieren</string>
+    <string name="power_replace">Ersetzen durch</string>
 </resources>
