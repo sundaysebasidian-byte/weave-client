@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -33,8 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -135,11 +132,11 @@ internal fun LibrarySearchField(
             Row(
                 modifier = Modifier
                     .heightIn(min = WeaveUiTokens.minTouchTarget)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(CircleShape)
                     .background(container)
                     // Graphite keeps a lit top edge on the pill so it reads as glass, not a hole.
-                    .then(if (graphite) Modifier.border(0.5.dp, graphiteRim(top = 0.12f, bottom = 0.03f), RoundedCornerShape(14.dp)) else Modifier)
-                    .border(1.dp, edge, RoundedCornerShape(14.dp))
+                    .then(if (graphite) Modifier.border(0.5.dp, graphiteRim(top = 0.12f, bottom = 0.03f), CircleShape) else Modifier)
+                    .border(1.dp, edge, CircleShape)
                     .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -174,20 +171,8 @@ internal fun LibraryHeader(
     pill: @Composable () -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     Layout(
-        modifier = modifier
-            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal)
-            .drawWithCache {
-                onDrawBehind {
-                    drawLine(
-                        scheme.outlineVariant.copy(alpha = 0.54f),
-                        Offset(0f, size.height - 0.5.dp.toPx()),
-                        Offset(size.width, size.height - 0.5.dp.toPx()),
-                        0.5.dp.toPx(),
-                    )
-                }
-            },
+        modifier = modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
         content = {
             Text(
                 title,

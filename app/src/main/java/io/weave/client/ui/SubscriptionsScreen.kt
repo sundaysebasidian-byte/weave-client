@@ -426,7 +426,7 @@ private fun SubscriptionsHeader(
                 modifier = Modifier.size(WeaveUiTokens.headerActionSize),
                 color = scheme.primary,
                 contentColor = scheme.onPrimary,
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Add, localizedContentDescription("添加订阅"), Modifier.size(WeaveUiTokens.iconSize))
@@ -439,12 +439,11 @@ private fun SubscriptionsHeader(
 @Composable
 private fun ManualNodeButton(onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
-    Box(Modifier.heightIn(min = 48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick),
+    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Text(
             androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), translate = false, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-            modifier = Modifier.background(scheme.surfaceVariant.copy(alpha = 0.64f), shape).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.background(scheme.surfaceVariant, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }
@@ -489,12 +488,12 @@ private fun AddMethodTile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(19.dp)
     val tile = modifier
         .heightIn(min = if (compact) WeaveUiTokens.minTouchTarget else 84.dp)
         .pressScale(interaction, pressedScale = 0.96f)
         .clip(shape)
-        .background(scheme.surfaceVariant.copy(alpha = 0.42f))
+        .background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f))))
         .border(0.5.dp, weaveRimBrush(), shape)
         .clickable(
             interactionSource = interaction,
@@ -657,10 +656,11 @@ private fun EmptySubscriptions(
     onMigrate: () -> Unit,
     onTransfer: () -> Unit,
 ) {
-    WeaveEditorialRail(
+    LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth(),
+        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
     ) {
         Column {
             Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp)) {
@@ -1164,11 +1164,12 @@ private fun SubscriptionFindControls(
 /** Shown when search and filters hide every subscription; it offers a way back, not onboarding. */
 @Composable
 private fun NoMatchingSubscriptions(onClear: () -> Unit) {
-    WeaveEditorialRail(
+    LiquidGlassPanel(
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth()
             .testTag("subscription-no-match"),
+        shape = RoundedCornerShape(22.dp),
     ) {
         Column(modifier = Modifier.padding(WeaveUiTokens.cardPadding)) {
             Text(
