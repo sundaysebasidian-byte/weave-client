@@ -17,4 +17,6 @@
     <string name="power_plans">アプリ設定</string>
     <string name="power_packages">パッケージ</string>
     <string name="power_missing">未検出</string>
+    <string name="power_category">カテゴリ</string>
+    <string name="power_overwrite">既存のルールも対象</string>
 </resources>

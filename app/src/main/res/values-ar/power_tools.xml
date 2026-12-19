@@ -17,4 +17,6 @@
     <string name="power_plans">خطط التطبيقات</string>
     <string name="power_packages">الحزم</string>
     <string name="power_missing">غير موجود</string>
+    <string name="power_category">الفئات</string>
+    <string name="power_overwrite">تضمين القواعد الحالية</string>
 </resources>

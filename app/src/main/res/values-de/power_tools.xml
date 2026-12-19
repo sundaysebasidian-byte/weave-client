@@ -17,4 +17,6 @@
     <string name="power_plans">App-Pläne</string>
     <string name="power_packages">Pakete</string>
     <string name="power_missing">Nicht gefunden</string>
+    <string name="power_category">Kategorien</string>
+    <string name="power_overwrite">Bestehende Regeln einbeziehen</string>
 </resources>

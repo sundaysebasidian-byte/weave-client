@@ -17,4 +17,6 @@
     <string name="power_plans">Планы приложений</string>
     <string name="power_packages">Пакеты</string>
     <string name="power_missing">Не найдены</string>
+    <string name="power_category">Категории</string>
+    <string name="power_overwrite">Включить текущие правила</string>
 </resources>

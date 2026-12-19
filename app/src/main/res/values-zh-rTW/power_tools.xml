@@ -17,4 +17,6 @@
     <string name="power_plans">分流方案</string>
     <string name="power_packages">套件清單</string>
     <string name="power_missing">未找到</string>
+    <string name="power_category">應用類別</string>
+    <string name="power_overwrite">包含已有規則</string>
 </resources>

@@ -17,4 +17,6 @@
     <string name="power_plans">ऐप योजनाएँ</string>
     <string name="power_packages">पैकेज</string>
     <string name="power_missing">नहीं मिला</string>
+    <string name="power_category">श्रेणियाँ</string>
+    <string name="power_overwrite">मौजूदा नियम शामिल करें</string>
 </resources>

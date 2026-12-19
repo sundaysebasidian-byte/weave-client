@@ -19,7 +19,7 @@ import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
 
 private enum class PlanMode(val title: Int) {
-    PACKAGES(R.string.power_packages),
+    PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category),
 }
 
 internal fun packageList(raw: String) = raw.lineSequence().map { it.substringBefore('#').trim() }
@@ -111,7 +111,15 @@ internal fun AppPlanEditor(
     var mode by remember { mutableStateOf(PlanMode.PACKAGES) }
     var raw by remember(mode) { mutableStateOf("") }
     var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
-    val packages = remember(raw) { packageList(raw) }
+    var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
+    var overwrite by remember(mode) { mutableStateOf(false) }
+    val packages = remember(raw, mode, categories, overwrite, installed) {
+        when (mode) {
+            PlanMode.CATEGORY -> apps.filter { it.category in categories && (overwrite || it.packageName !in old) }
+                .mapTo(linkedSetOf()) { it.packageName }
+            PlanMode.PACKAGES -> packageList(raw)
+        }
+    }
     val unknown = remember(packages, installed) { packages - installed.keys }
     val candidates = remember(packages, installed, old, target) {
         buildMap<String, AppRoute?> {
@@ -136,7 +144,18 @@ internal fun AppPlanEditor(
     PowerSheet(R.string.power_plans, close, saving, failed,
         apply = if (count in 1..limit) ({ save(candidates - excluded) }) else null,
         bar = { PowerTabs(PlanMode.entries, mode, { it.title }) { mode = it } }) {
-        item { DocumentInput(raw, "org.example.browser\norg.example.reader") { raw = it } }
+        if (mode == PlanMode.CATEGORY) {
+            apps.groupingBy { it.category }.eachCount().toSortedMap().forEach { (category, total) ->
+                item {
+                    val name = android.content.pm.ApplicationInfo.getCategoryTitle(LocalContext.current, category)
+                    PickRow(name?.toString() ?: stringResource(R.string.library_unknown), total.toString(), category in categories) {
+                        categories = if (it) categories + category else categories - category
+                    }
+                }
+            }
+            item { PickRow(stringResource(R.string.power_overwrite), old.size.toString(), overwrite) { overwrite = it } }
+        }
+        if (mode == PlanMode.PACKAGES) item { DocumentInput(raw, "org.example.browser\norg.example.reader") { raw = it } }
         item { PickValue(R.string.library_exit, exits, target, ::label) { target = it } }
         if (unknown.isNotEmpty()) item {
             Text(stringResource(R.string.power_missing) + " · " + unknown.size + "\n" + unknown.take(4).joinToString(), translate = false)

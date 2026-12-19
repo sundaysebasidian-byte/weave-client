@@ -17,4 +17,6 @@
     <string name="power_plans">Plans par appli</string>
     <string name="power_packages">Paquets</string>
     <string name="power_missing">Introuvables</string>
+    <string name="power_category">Catégories</string>
+    <string name="power_overwrite">Inclure les règles existantes</string>
 </resources>
