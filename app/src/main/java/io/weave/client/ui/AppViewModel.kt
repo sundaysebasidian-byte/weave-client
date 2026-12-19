@@ -921,16 +921,8 @@ class AppViewModel internal constructor(
                 if (revision == routingWrite) {
                     val reloadMessage = routingReloadMessage
                     routingReloadMessage = null
-                    if (reloadMessage != null &&
-                        VpnRuntimeState.snapshot.value.state in setOf(ConnectionState.CONNECTED, ConnectionState.CONNECTING)
-                    ) {
-                        runCatching { WeaveVpnService.reload(getApplication()) }
-                            .onSuccess {
-                                if (error == null) mutableDashboard.update { it.copy(statusMessage = reloadMessage) }
-                            }
-                            .onFailure {
-                                mutableDashboard.update { it.copy(statusMessage = "已保存，请重新连接以应用分流设置") }
-                            }
+                    if (reloadMessage != null) {
+                        reloadAfterSave(reloadMessage, "已保存，请重新连接以应用分流设置", reportProgress = error == null)
                     }
                 }
                 error
@@ -1226,8 +1218,7 @@ class AppViewModel internal constructor(
                     }
                 },
                 requestReload = {
-                    if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-                        WeaveVpnService.reload(getApplication())
+                    if (WeaveVpnService.reloadAfterSave(getApplication())) {
                         mutableDashboard.update { it.copy(statusMessage = "订阅已导入，正在安全更新运行配置") }
                     }
                 },
@@ -1612,7 +1603,7 @@ class AppViewModel internal constructor(
             }.onSuccess { imported ->
                 val refreshed = probeSafely { refreshSubscriptionsAndReferences(imported.mapTo(linkedSetOf()) { it.id }) }
                 val warning = if (refreshed.isFailure) "订阅读取失败，请重新打开应用"
-                    else reloadIfConnected("局域网订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
+                    else reloadAfterSave("局域网订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 mutableLanTransferState.value = LanTransferState(
                     imported = true,
                     message = "已安全同步 ${imported.size} 个订阅；同源订阅已原位更新",
@@ -1769,7 +1760,7 @@ class AppViewModel internal constructor(
                     if (committed.isNotEmpty()) {
                         val refreshed = probeSafely { refreshSubscriptionsAndReferences(committed.keys, epoch) }
                         if (epoch != profileEpoch) return@withContext
-                        val reloadWarning = reloadIfConnected("订阅刷新完成，正在安全更新运行配置", ReloadRequestWarning)
+                        val reloadWarning = reloadAfterSave("订阅刷新完成，正在安全更新运行配置", ReloadRequestWarning)
                         message = reloadWarning ?: if (refreshed.isFailure) SavedDetailsRefreshWarning else message
                     }
                     mutableSubscriptionRefreshState.update { state ->
@@ -2029,7 +2020,7 @@ class AppViewModel internal constructor(
                 refresh = { subscription ->
                     refreshSubscriptionsAndReferences(subscription.id)
                     mutableDashboard.update { it.copy(statusMessage = "已安全导入「${subscription.name}」") }
-                    reloadIfConnected("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
+                    reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { subscription, refreshed ->
                     if (!refreshed) {
@@ -2087,7 +2078,7 @@ class AppViewModel internal constructor(
                     refreshedEditor = subscriptionRepository.loadEditor(subscriptionId)
                     if (epoch != profileEpoch) return@finishSubscriptionWrite
                     mutableDashboard.update { it.copy(statusMessage = message) }
-                    reloadWarning = reloadIfConnected("$message，正在安全更新运行配置", ReloadRequestWarning)
+                    reloadWarning = reloadAfterSave("$message，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { result, refreshed ->
                     if (epoch != profileEpoch) return@finishSubscriptionWrite
@@ -2144,18 +2135,21 @@ class AppViewModel internal constructor(
     }
 
     /** The write is durable. Return any dispatch warning for the owning screen as well as the snackbar. */
-    private fun reloadIfConnected(message: String, warning: String = SavedReloadWarning): String? {
-        if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return null
-        val failure = try {
-            WeaveVpnService.reload(getApplication())
-            null
+    private fun reloadAfterSave(
+        message: String,
+        warning: String = SavedReloadWarning,
+        reportProgress: Boolean = true,
+    ): String? {
+        try {
+            if (!WeaveVpnService.reloadAfterSave(getApplication())) return null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            warning
+            mutableDashboard.update { it.copy(statusMessage = warning) }
+            return warning
         }
-        mutableDashboard.update { it.copy(statusMessage = failure ?: message) }
-        return failure
+        if (reportProgress) mutableDashboard.update { it.copy(statusMessage = message) }
+        return null
     }
 
 
@@ -2181,7 +2175,7 @@ class AppViewModel internal constructor(
                 publishGroupProfile(it)
                 // The disk commit is already complete. A service-launch rejection must not
                 // report the draft as unsaved (or invite the user to submit it a second time).
-                reloadIfConnected("正在应用自定义策略组")
+                reloadAfterSave("正在应用自定义策略组")
             }.onFailure {
                 if (it is StaleProfileEditor) {
                     withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }.onSuccess(::publishGroupProfile)
@@ -2238,7 +2232,7 @@ class AppViewModel internal constructor(
                 saved.onSuccess { profile ->
                     if (profile != null) {
                         publishGroupProfile(profile)
-                        reloadIfConnected(message)
+                        reloadAfterSave(message)
                     }
                 }.onFailure { error ->
                     if (error is StaleProfileEditor) {
@@ -2392,7 +2386,7 @@ class AppViewModel internal constructor(
                         stillCurrent = { generation == backupGeneration },
                     ) { completed ->
                         LocalDataEvents.restored()
-                        val warning = completed.error ?: reloadIfConnected("正在应用恢复的配置")
+                        val warning = completed.error ?: reloadAfterSave("正在应用恢复的配置")
                         mutableBackupState.value = completed.copy(error = warning)
                     }
                 }.onFailure {

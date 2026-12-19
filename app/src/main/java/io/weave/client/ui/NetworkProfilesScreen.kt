@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
-import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.NetworkProfileStore
@@ -94,7 +93,7 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
                     store.save(expected, config)
                 }
                 saved = true
-                if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) WeaveVpnService.reload(app)
+                WeaveVpnService.reloadAfterSave(app)
                 close()
             } catch (e: CancellationException) {
                 throw e

@@ -1,8 +1,11 @@
 package io.weave.client.core.vpn
 
+import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -21,6 +24,7 @@ import io.weave.client.core.ipc.CoreClient
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
+import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.ui.AppViewModel
@@ -28,6 +32,7 @@ import io.weave.client.ui.StartupProfile
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -164,11 +169,6 @@ class BootVpnReconnectDeviceTest {
                     it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             } == true
         }
-        suspend fun wifi(enable: Boolean) = withContext(Dispatchers.IO) {
-            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-            val command = if (enable) "svc wifi enable" else "svc wifi disable"
-            ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
-        }
         val seen = mutableSetOf<String>()
         suspend fun exchange(transport: Int) {
             withTimeout(30_000) {
@@ -237,6 +237,112 @@ class BootVpnReconnectDeviceTest {
         if (exerciseSleep) exchange(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
+    private suspend fun foregroundModel(context: Context): AppViewModel {
+        val profile = StartupProfile.read(context.applicationContext as android.app.Application)
+        onMainBounded {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        withTimeout(15_000) { while (!onMainBounded { resumedWeaveActivity() }) delay(100) }
+        return onMainBounded {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val factory = viewModelFactory { initializer { AppViewModel(activity.application, profile) } }
+            ViewModelProvider(activity, factory)[AppViewModel::class.java]
+        }
+    }
+
+    private suspend fun wifi(enable: Boolean) = withContext(Dispatchers.IO) {
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val command = if (enable) "svc wifi enable" else "svc wifi disable"
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
+    }
+
+    @Test(timeout = 100_000)
+    fun savesWhileWaitingForNetworkUseOneFreshTunnel() = runBlocking<Unit> {
+        val settings = disposableSettings("weaveStartupSaves")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(BuildConfig.DEBUG && context.packageName == "io.weave.client.next.acceptance")
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        check(cm.activeNetwork == null && !settings.hasResumableConnection())
+        val oldMode = settings.routingMode()
+        val oldIp = settings.networkPreferences().ipv6Mode
+        val tunnels = ConcurrentHashMap.newKeySet<Network>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { tunnels.add(network) }
+        }
+        val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build()
+        var attached = false
+        var started = false
+        cm.registerNetworkCallback(request, callback)
+        try {
+            settings.setRoutingMode(RoutingMode.DIRECT)
+            settings.setIpv6Mode(Ipv6Mode.DUAL_STACK)
+            val model = foregroundModel(context)
+            onMainBounded {
+                CoreClient.attach(context)
+                attached = true
+            }
+            check(CoreClient.awaitConnected(5_000))
+            withTimeout(10_000) { model.awaitReady() }
+            check(VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED)
+            onMainBounded {
+                WeaveVpnService.start(context)
+                started = true
+            }
+            val waiting = withTimeout(8_000) {
+                VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTING &&
+                    it.pathStatus == NetworkPathStatus.WAITING_NETWORK }
+            }
+            for (mode in listOf(Ipv6Mode.IPV4_ONLY, Ipv6Mode.DUAL_STACK, Ipv6Mode.IPV4_ONLY)) {
+                onMainBounded { model.setIpv6Mode(mode) }
+                withTimeout(3_000) { model.networkPreferences.first { it.ipv6Mode == mode } }
+                assertEquals(mode, settings.networkPreferences().ipv6Mode)
+            }
+            assertTrue(tunnels.isEmpty())
+            wifi(true)
+            withTimeout(22_000) {
+                VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED && it.installedTunIpMode == Ipv6Mode.IPV4_ONLY }
+            }
+            // Allow a redundant queued reload or a network-change debounce to finish.
+            delay(NetworkRecoveryPolicy.debounceMs + 1_000L)
+            val stable = VpnRuntimeState.snapshot.value
+            Log.i("WeaveStartupSaves", "VPN networks=${tunnels.size} revision delta=${stable.revision - waiting.revision}")
+            assertEquals(ConnectionState.CONNECTED, stable.state)
+            assertEquals(Ipv6Mode.IPV4_ONLY, stable.installedTunIpMode)
+            assertEquals(setOf(cm.activeNetwork), tunnels.toSet())
+            // A later change must still replace the established tunnel.
+            onMainBounded { model.setIpv6Mode(Ipv6Mode.DUAL_STACK) }
+            withTimeout(12_000) {
+                VpnRuntimeState.snapshot.first { it.revision > stable.revision && it.state == ConnectionState.CONNECTED &&
+                    it.installedTunIpMode == Ipv6Mode.DUAL_STACK }
+            }
+            withTimeout(5_000) { while (tunnels.size < 2) delay(100) }
+            assertEquals(2, tunnels.size)
+            onMainBounded {
+                WeaveVpnService.stop(context)
+                WeaveVpnService.reload(context)
+            }
+            withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+            delay(500)
+            assertEquals(ConnectionState.DISCONNECTED, VpnRuntimeState.snapshot.value.state)
+            assertFalse(settings.hasResumableConnection())
+        } finally {
+            try {
+                if (started && VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) {
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                }
+            } finally {
+                cm.unregisterNetworkCallback(callback)
+                if (attached) onMainBounded { CoreClient.detach() }
+                settings.setRoutingMode(oldMode)
+                settings.setIpv6Mode(oldIp)
+                wifi(false)
+            }
+        }
+    }
+
     /** Opt-in only. Exercises the activity's model, encrypted store, :vpn service and Android route. */
     @Test(timeout = 100_000)
     fun removingLastProxyWaitsForServiceAndReleasesAndroidRoute() = exerciseLastProxyRemoval(reload = false)
@@ -259,18 +365,10 @@ class BootVpnReconnectDeviceTest {
         var attached = false
         try {
             settings.setRoutingMode(RoutingMode.GLOBAL)
-            val profile = StartupProfile.read(context.applicationContext as android.app.Application)
+            val model = foregroundModel(context)
             onMainBounded {
-                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            withTimeout(15_000) { while (!onMainBounded { resumedWeaveActivity() }) delay(100) }
-            val model = onMainBounded {
                 CoreClient.attach(context)
                 attached = true
-                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<MainActivity>().single()
-                val factory = viewModelFactory { initializer { AppViewModel(activity.application, profile) } }
-                ViewModelProvider(activity, factory)[AppViewModel::class.java]
             }
             check(CoreClient.awaitConnected(5_000))
             withTimeout(10_000) { model.awaitReady() }

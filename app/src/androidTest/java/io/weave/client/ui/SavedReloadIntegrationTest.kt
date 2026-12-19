@@ -19,6 +19,9 @@ import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.routing.LocalRouteRuleStore
+import io.weave.client.routing.LocalRuleAction
+import io.weave.client.routing.LocalRuleType
 import io.weave.client.subscription.SafeSubscriptionFetcher
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.transfer.WeaveBackup
@@ -194,6 +197,68 @@ class SavedReloadIntegrationTest {
         assertEquals(RouteKind.DIRECT, model.dashboard.value.defaultRouteTarget?.kind)
         assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
         assertEquals("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun routeCommittedDuringStartupRequestsTheLatestConfiguration() = isolated { app, model ->
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        val saved = CompletableDeferred<Result<Unit>>()
+        model.setDefaultRouteTarget(requireNotNull(model.groupProfileEpoch.value), RouteTarget(RouteKind.DIRECT, "直连")) {
+            check(saved.complete(it))
+        }
+        saved.await().getOrThrow()
+        assertEquals(RouteKind.DIRECT, RuntimeSettingsStore(app).defaultRouteTarget()?.kind)
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
+    }
+
+    @Test fun localRuleCommittedDuringReloadQueuesAnotherPass() = isolated { app, _ ->
+        VpnRuntimeState.update(ConnectionState.CONNECTED)
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        val saved = CompletableDeferred<Boolean>()
+        RoutingRulesViewModel(app).addLocalRouteRule(LocalRuleType.DOMAIN, "example.test", LocalRuleAction.REJECT) {
+            check(saved.complete(it))
+        }
+        assertTrue(saved.await())
+        assertEquals("example.test", LocalRouteRuleStore(app).list().single().value)
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
+    }
+
+    @Test fun rejectedReviewedImportReloadKeepsItsReceiptDuringStartup() = isolated { app, model ->
+        model.previewClientImportText("Saved", "socks5://127.0.0.1:1080#Fixture")
+        val preview = requireNotNull(model.clientImportState.first { !it.running }.preview)
+        assertTrue(app.requests.isEmpty())
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        app.launch = { null }
+        model.applyClientImport(preview.token)
+        val result = model.clientImportState.first { !it.running }
+        assertEquals(SubscriptionRepository(app).loadMetadata().single().id, requireNotNull(result.completed).id)
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
+        assertEquals(ReloadRequestWarning, result.error)
+    }
+
+    @Test fun queuedImportUsesTheSessionAtCommitAndDoesNotWakeAnIdleService() = isolated { app, model ->
+        suspend fun importWhileChangingState(name: String, before: ConnectionState, after: ConnectionState) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            app.beforeResponse = {
+                entered.complete(Unit)
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            VpnRuntimeState.update(before)
+            model.importSubscription(name, "https://fixture.example.com/$name")
+            try {
+                entered.await()
+                VpnRuntimeState.update(after)
+            } finally {
+                release.countDown()
+            }
+            requireNotNull(model.importState.first { !it.running }.completedId)
+        }
+        importWhileChangingState("Stopped", ConnectionState.CONNECTING, ConnectionState.DISCONNECTED)
+        importWhileChangingState("Failed", ConnectionState.CONNECTED, ConnectionState.ERROR)
+        assertTrue(app.requests.isEmpty())
+        importWhileChangingState("Started", ConnectionState.DISCONNECTED, ConnectionState.CONNECTING)
+        assertEquals(3, app.downloads)
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
     }
 
     private suspend fun deleteProxy(

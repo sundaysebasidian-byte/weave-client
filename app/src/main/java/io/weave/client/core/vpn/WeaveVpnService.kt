@@ -216,7 +216,6 @@ class WeaveVpnService : VpnService() {
     private var latestStartId = -1
     @Volatile
     private var cachedLanguage: WeaveLanguage = WeaveLanguage.fromSystem()
-    @Volatile
     private var probeSubscriptionId: String? = null
     @Volatile private var pathCheckJob: Job? = null
     @Volatile private var networkRecoveryJob: Job? = null
@@ -322,6 +321,7 @@ class WeaveVpnService : VpnService() {
                 shutdownRequested = true
                 VpnRuntimeState.reportInstalledTunIpMode(null)
                 reloadPending = false
+                probeSubscriptionId = null
                 ++commandGeneration
             }
             automaticStart.changed()
@@ -344,9 +344,10 @@ class WeaveVpnService : VpnService() {
             else -> null
         }
         val automatic = resume != null || explicitSystemStart || systemManaged
-        val connected = lastSuccessfulRuntime != null &&
-            VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
+        val requestedProbe = if (reloading) intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID) else null
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
+            val connected = lastSuccessfulRuntime != null &&
+                VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
             latestStartId = startId // even an ignored reload advances Android's start-id
             if (shutdownRequested && !reloading) {
                 // Only a fresh explicit start can undo a stop. Neither an old boot broadcast
@@ -366,13 +367,20 @@ class WeaveVpnService : VpnService() {
                 }
                 return@synchronized -1
             }
-            if (!reloading && !shutdownRequested && (connected || startInProgress)) {
-                return@synchronized 0
-            }
-            if (!reloading) {
+            if (reloading) {
+                if (!requestedProbe.isNullOrBlank()) probeSubscriptionId = requestedProbe
+                // The active worker already owns the foreground notification. Queue before it
+                // can finish, without rebroadcasting a start for each save.
+                if (startInProgress) {
+                    reloadPending = true
+                    return@synchronized 0
+                }
+            } else {
+                if (connected || startInProgress) return@synchronized 0
                 shutdownRequested = false
                 ++commandGeneration
             }
+            startInProgress = true
             1
         }
         if (alreadyRunningOrDone == -1) {
@@ -388,11 +396,6 @@ class WeaveVpnService : VpnService() {
         sendBroadcast(Intent(ACTION_SERVICE_STARTED).setPackage(packageName))
 
         createNotificationChannel()
-        if (reloading) {
-            intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID)
-                ?.takeIf(String::isNotBlank)
-                ?.let { probeSubscriptionId = it }
-        }
         val notification = buildNotification(
             if (reloading) "正在应用新规则" else "正在验证配置",
         )
@@ -406,32 +409,21 @@ class WeaveVpnService : VpnService() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        val shouldLaunch = synchronized(lifecycleLock) {
-            if (startInProgress) {
-                if (reloading) reloadPending = true
-                false
-            } else {
-                startInProgress = true
-                true
-            }
-        }
-        if (shouldLaunch) {
-            launchRuntimeWork {
-                var finished = false
-                try {
-                    awaitPreviousTeardown()
-                    if (reloading) {
+        launchRuntimeWork {
+            var finished = false
+            try {
+                awaitPreviousTeardown()
+                if (reloading) {
+                    finished = true
+                    reloadRuntime()
+                } else {
+                    if (!shutdownRequested) {
                         finished = true
-                        reloadRuntime()
-                    } else {
-                        if (!shutdownRequested) {
-                            finished = true
-                            startRuntime(automatic = automatic, resume = resume)
-                        }
+                        startRuntime(automatic = automatic, resume = resume)
                     }
-                } finally {
-                    if (!finished) finishOperation()
                 }
+            } finally {
+                if (!finished) finishOperation()
             }
         }
         return START_STICKY
@@ -453,6 +445,7 @@ class WeaveVpnService : VpnService() {
             shutdownRequested = true
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
+            probeSubscriptionId = null
             ++commandGeneration
         }
         automaticStart.changed()
@@ -1078,7 +1071,17 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    private fun prepareCurrentRuntime(): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
+    private fun prepareCurrentRuntime(): PreparedRuntime {
+        // The fresh snapshot includes earlier saves (e.g. while waiting for Wi-Fi). Later
+        // requests, including a new probe, belong to the next pass in finishOperation().
+        val probeId = synchronized(lifecycleLock) {
+            reloadPending = false
+            probeSubscriptionId.also { probeSubscriptionId = null }
+        }
+        return readRuntime(probeId)
+    }
+
+    private fun readRuntime(probeId: String?): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
         cachedLanguage = settingsStore.language()
         val (mode, defaultTarget, base) = settingsStore.runtimeRoutingSnapshot()
         val profiles = networkProfiles.read().profiles
@@ -1118,7 +1121,6 @@ class WeaveVpnService : VpnService() {
         for ((uid, name) in installedApps) if (name in exceptions) {
             check(packageManager.getPackagesForUid(uid)?.singleOrNull() == name)
         }
-        val probeId = probeSubscriptionId.also { probeSubscriptionId = null }
         val installedPackages = installedApps.mapTo(mutableSetOf()) { it.second }
         return@access PreparedRuntime(
             profiles = profiles, activeProfile = active,
@@ -1651,6 +1653,15 @@ class WeaveVpnService : VpnService() {
             val intent = Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP)
             if (afterProxyDeletion) intent.putExtra(EXTRA_PROXY_DELETED, true)
             checkNotNull(context.startService(intent)) { "VPN stop service unavailable" }
+        }
+
+        /** Check the UI mirror after committing, then let the service reject stale requests. */
+        internal fun reloadAfterSave(context: Context): Boolean {
+            when (VpnRuntimeState.snapshot.value.state) {
+                ConnectionState.DISCONNECTED, ConnectionState.ERROR -> return false
+                ConnectionState.CONNECTING, ConnectionState.CONNECTED -> reload(context)
+            }
+            return true
         }
 
         fun reload(context: android.content.Context, probeSubscriptionId: String? = null) {

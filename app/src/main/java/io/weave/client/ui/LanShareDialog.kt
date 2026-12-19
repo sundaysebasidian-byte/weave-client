@@ -295,7 +295,7 @@ internal fun LanProxySharingDialog(
                                             try {
                                                 withContext(Dispatchers.IO) { trustStore.clear() }
                                                 trust = TrustedLanPolicy(false)
-                                                if (connected && enabled) WeaveVpnService.reload(app)
+                                                if (enabled) WeaveVpnService.reloadAfterSave(app)
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
@@ -314,7 +314,7 @@ internal fun LanProxySharingDialog(
                                                 try {
                                                     withContext(Dispatchers.IO) { trustStore.pin(id) }
                                                     trust = TrustedLanPolicy(true, id)
-                                                    if (connected && enabled) WeaveVpnService.reload(app)
+                                                    if (enabled) WeaveVpnService.reloadAfterSave(app)
                                                 } catch (cancelled: CancellationException) {
                                                     throw cancelled
                                                 } catch (_: Exception) {

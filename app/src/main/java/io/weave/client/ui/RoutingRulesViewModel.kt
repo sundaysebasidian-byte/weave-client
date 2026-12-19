@@ -4,9 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
-import io.weave.client.domain.ConnectionState
 import io.weave.client.policy.PolicyModuleReview
 import io.weave.client.policy.PolicyPackCodec
 import io.weave.client.policy.PolicyPackStore
@@ -148,7 +146,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
             val result = withContext(Dispatchers.IO) { probeSafely { mutation(); policyPackStore.list() } }
             result.onSuccess { packs ->
                 mutablePolicyPackState.value = PolicyPackState(packs = packs, message = message)
-                reloadIfConnected(reloadMessage)
+                reloadAfterSave(reloadMessage)
             }.onFailure {
                 mutablePolicyPackState.update { it.copy(running = false, error = failure) }
             }
@@ -178,7 +176,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     .onSuccess { next ->
                         added = true
                         publishSavedLocalRules(next)
-                        reloadIfConnected("本地路由规则已添加，正在安全更新运行配置")
+                        reloadAfterSave("本地路由规则已添加，正在安全更新运行配置")
                     }
                     .onFailure { error ->
                         mutableLocalRouteRuleState.update { it.copy(error = error.message ?: "规则无效") }
@@ -199,7 +197,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     }
                 }.onSuccess { next ->
                     publishSavedLocalRules(next)
-                    reloadIfConnected("本地路由规则已更新，正在安全应用")
+                    reloadAfterSave("本地路由规则已更新，正在安全应用")
                 }.onFailure { error ->
                     mutableLocalRouteRuleState.update { it.copy(error = error.message ?: "规则更新失败") }
                 }
@@ -216,7 +214,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     }
                 }.onSuccess { next ->
                     publishSavedLocalRules(next)
-                    reloadIfConnected("本地路由规则已删除，正在安全应用")
+                    reloadAfterSave("本地路由规则已删除，正在安全应用")
                 }.onFailure { error ->
                     mutableLocalRouteRuleState.update { it.copy(error = error.message ?: "规则删除失败") }
                 }
@@ -269,7 +267,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     .onSuccess { sets ->
                         ruleSetSnapshotOrder.localWritePublished()
                         mutableRuleSetState.value = RuleSetState(sets = sets)
-                        reloadIfConnected("正在应用远程规则集")
+                        reloadAfterSave("正在应用远程规则集")
                     }
                     .onFailure { error ->
                         mutableRuleSetState.update { it.copy(running = false, error = error.message ?: "规则集更新失败") }
@@ -296,7 +294,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                         sets = sets,
                         error = if (failures > 0) "有 $failures 个规则集更新失败，已保留旧版本" else null,
                     )
-                    reloadIfConnected("正在应用远程规则集")
+                    reloadAfterSave("正在应用远程规则集")
                 }.onFailure {
                     mutableRuleSetState.update { it.copy(running = false, error = "规则集读取失败，原数据已保留") }
                 }
@@ -331,7 +329,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     .onSuccess { sets ->
                         ruleSetSnapshotOrder.localWritePublished()
                         mutableRuleSetState.update { it.copy(sets = sets, error = null) }
-                        if (reload) reloadIfConnected("正在应用远程规则集")
+                        if (reload) reloadAfterSave("正在应用远程规则集")
                     }.onFailure { error ->
                         mutableRuleSetState.update { it.copy(error = error.message ?: "规则集更新失败") }
                     }
@@ -339,11 +337,14 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    private fun reloadIfConnected(message: String) {
-        if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return
-        runCatching { WeaveVpnService.reload(getApplication()) }
-            .onSuccess { StatusBus.post(message) }
-            .onFailure { StatusBus.post("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。") }
+    private fun reloadAfterSave(message: String) {
+        try {
+            if (WeaveVpnService.reloadAfterSave(getApplication())) StatusBus.post(message)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            StatusBus.post("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。")
+        }
     }
 
     private suspend fun <T> probeSafely(block: suspend () -> T): Result<T> = try {
