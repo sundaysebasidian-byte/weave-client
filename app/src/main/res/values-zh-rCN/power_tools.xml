@@ -14,4 +14,7 @@
     <string name="power_clean">停用同出口冗余规则</string>
     <string name="power_promote">优先匹配这条例外</string>
     <string name="power_simulate">本地模拟 · 已保存 → 草稿</string>
+    <string name="power_plans">分流方案</string>
+    <string name="power_packages">包名清单</string>
+    <string name="power_missing">未找到</string>
 </resources>

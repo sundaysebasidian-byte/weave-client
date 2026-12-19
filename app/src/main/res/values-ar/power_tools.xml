@@ -14,4 +14,7 @@
     <string name="power_clean">تعطيل المكررة</string>
     <string name="power_promote">تقديم الاستثناء</string>
     <string name="power_simulate">محلي · محفوظ ← مسودة</string>
+    <string name="power_plans">خطط التطبيقات</string>
+    <string name="power_packages">الحزم</string>
+    <string name="power_missing">غير موجود</string>
 </resources>

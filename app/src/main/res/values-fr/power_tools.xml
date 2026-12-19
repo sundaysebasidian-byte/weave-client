@@ -14,4 +14,7 @@
     <string name="power_clean">Désactiver les redondances</string>
     <string name="power_promote">Prioriser cette exception</string>
     <string name="power_simulate">Règles locales · enregistré → brouillon</string>
+    <string name="power_plans">Plans par appli</string>
+    <string name="power_packages">Paquets</string>
+    <string name="power_missing">Introuvables</string>
 </resources>

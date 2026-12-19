@@ -14,4 +14,7 @@
     <string name="power_clean">Desactivar redundantes</string>
     <string name="power_promote">Priorizar excepción</string>
     <string name="power_simulate">Local · guardado → borrador</string>
+    <string name="power_plans">Planes de apps</string>
+    <string name="power_packages">Paquetes</string>
+    <string name="power_missing">No encontrados</string>
 </resources>

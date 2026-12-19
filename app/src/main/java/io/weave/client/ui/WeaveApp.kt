@@ -959,7 +959,10 @@ fun WeaveApp(
                 val routesDashboard = viewModel.dashboard.collectAsStateWithLifecycle()
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
+                var plans by remember { mutableStateOf(false) }
+                if (plans) AppPlans(viewModel) { plans = false }
                 RoutesScreen(
+                    onOpenPlans = { plans = true },
                     reselectRevision = routesReselectRevision,
                     onPreset = viewModel::applyRoutingPreset,
                     routes = routes,

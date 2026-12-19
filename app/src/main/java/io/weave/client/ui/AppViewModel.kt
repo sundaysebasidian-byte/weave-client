@@ -1039,6 +1039,17 @@ class AppViewModel internal constructor(
     fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
         addAppRoutes(epoch, listOf(app), target, onComplete)
 
+    internal fun applyAppPlan(
+        epoch: String, base: List<AppRoute>, changes: Map<String, AppRoute?>, done: (Result<Unit>) -> Unit,
+    ) {
+        changeAppRoutes(epoch, "正在安全应用新的应用分流", done) { profile ->
+            if (base != profile.routes || changes.values.filterNotNull().map { it.target }.distinct().any {
+                !it.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
+            }) throw StaleProfileEditor()
+            plannedRoutes(base, changes)
+        }
+    }
+
     internal fun addAppRoutes(epoch: String, apps: List<InstalledApp>, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
             val packages = apps.mapTo(hashSetOf()) { it.packageName }

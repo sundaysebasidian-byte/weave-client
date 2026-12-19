@@ -14,4 +14,7 @@
     <string name="power_clean">Disable redundant rules</string>
     <string name="power_promote">Prioritize exception</string>
     <string name="power_simulate">Local rules · saved → draft</string>
+    <string name="power_plans">App plans</string>
+    <string name="power_packages">Packages</string>
+    <string name="power_missing">Not found</string>
 </resources>

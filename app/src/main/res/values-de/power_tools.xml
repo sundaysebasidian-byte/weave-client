@@ -14,4 +14,7 @@
     <string name="power_clean">Redundante Regeln deaktivieren</string>
     <string name="power_promote">Ausnahme vorziehen</string>
     <string name="power_simulate">Lokal · Gespeichert → Entwurf</string>
+    <string name="power_plans">App-Pläne</string>
+    <string name="power_packages">Pakete</string>
+    <string name="power_missing">Nicht gefunden</string>
 </resources>

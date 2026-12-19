@@ -14,4 +14,7 @@
     <string name="power_clean">Отключить лишние</string>
     <string name="power_promote">Приоритет исключению</string>
     <string name="power_simulate">Локально · сохранено → черновик</string>
+    <string name="power_plans">Планы приложений</string>
+    <string name="power_packages">Пакеты</string>
+    <string name="power_missing">Не найдены</string>
 </resources>

@@ -14,4 +14,7 @@
     <string name="power_clean">冗長なルールを無効化</string>
     <string name="power_promote">例外を優先</string>
     <string name="power_simulate">ローカル · 保存済み → 下書き</string>
+    <string name="power_plans">アプリ設定</string>
+    <string name="power_packages">パッケージ</string>
+    <string name="power_missing">未検出</string>
 </resources>
