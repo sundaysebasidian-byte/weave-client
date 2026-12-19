@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.10](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.10) | 2026-12-19 | 可按余量筛选订阅、对比节点、按应用查看连接，搜索日志并对比不同日期的流量。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-10-notes) |
 | [v0.5.9](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.9) | 2026-12-19 | 可从连接记录模拟分流，跨搜索批量选择应用。修复了重载失败后已删除的代理可能重新出现的问题。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-9-notes) |
 | [v0.5.8](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.8) | 2026-12-19 | 刷新分流列表时保留滚动位置，切换筛选条件时回到首条结果。修复连接卡在「恢复中」的问题。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-8-notes) |
 | [v0.5.7](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.7) | 2026-12-18 | 流量环随实际收发变化，分流图标更清晰，共享设备列表不完整时隐藏总数。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-7-notes) |

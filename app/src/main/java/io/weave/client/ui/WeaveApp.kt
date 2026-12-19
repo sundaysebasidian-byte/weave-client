@@ -1005,6 +1005,7 @@ fun WeaveApp(
                     onCancelRefresh = viewModel::cancelSubscriptionBatch,
                     onRefreshSubscription = viewModel::refreshRemoteSubscription,
                     onRetryFailed = viewModel::retryFailedRemoteSubscriptions,
+                    onRefreshMatching = viewModel::refreshMatchingSubscriptions,
                     onSubscriptionClick = { subscriptionId ->
                         if (viewModel.openSubscriptionEditor(subscriptionId)) {
                             managedSubscriptionId = subscriptionId
