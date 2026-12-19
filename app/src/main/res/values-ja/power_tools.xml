@@ -9,4 +9,8 @@
     <string name="power_hosts">Hosts ブロック</string>
     <string name="power_order">優先順位の編集</string>
     <string name="power_undo">元に戻す</string>
+    <string name="power_audit">競合</string>
+    <string name="power_covered">隠れたルール · %1$d</string>
+    <string name="power_clean">冗長なルールを無効化</string>
+    <string name="power_promote">例外を優先</string>
 </resources>

@@ -9,4 +9,8 @@
     <string name="power_hosts">Blocage Hosts</string>
     <string name="power_order">Modifier la priorité</string>
     <string name="power_undo">Annuler</string>
+    <string name="power_audit">Conflits</string>
+    <string name="power_covered">Règles masquées · %1$d</string>
+    <string name="power_clean">Désactiver les redondances</string>
+    <string name="power_promote">Prioriser cette exception</string>
 </resources>

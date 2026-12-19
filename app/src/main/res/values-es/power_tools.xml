@@ -9,4 +9,8 @@
     <string name="power_hosts">Bloqueo Hosts</string>
     <string name="power_order">Editar prioridad</string>
     <string name="power_undo">Deshacer</string>
+    <string name="power_audit">Conflictos</string>
+    <string name="power_covered">Reglas ocultas · %1$d</string>
+    <string name="power_clean">Desactivar redundantes</string>
+    <string name="power_promote">Priorizar excepción</string>
 </resources>

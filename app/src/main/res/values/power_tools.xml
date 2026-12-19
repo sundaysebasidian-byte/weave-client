@@ -9,4 +9,8 @@
     <string name="power_hosts">Hosts blocklist</string>
     <string name="power_order">Edit priority</string>
     <string name="power_undo">Undo</string>
+    <string name="power_audit">Conflicts</string>
+    <string name="power_covered">Shadowed rules · %1$d</string>
+    <string name="power_clean">Disable redundant rules</string>
+    <string name="power_promote">Prioritize exception</string>
 </resources>

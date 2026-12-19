@@ -11,7 +11,7 @@ import io.weave.client.R
 import io.weave.client.routing.*
 
 internal enum class RulePage(val label: Int) {
-    ORDER(R.string.power_order), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
+    ORDER(R.string.power_order), AUDIT(R.string.power_audit), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
 }
 
 internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int)
@@ -88,6 +88,7 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
     var busy by remember { mutableStateOf(false) }
     val project = remember(input, page, draft) { { _: () -> Unit -> parseRuleBatch(input, draft, page) } }
     val batch = rememberNodeProjection(input.length, project, project, debounceMillis = 140, asyncAbove = 256)
+    val conflicts = if (page == RulePage.AUDIT) remember(draft) { ruleConflicts(draft) } else emptyList()
     val next = batch?.let { draft + it.rows }
     val canApply = next != null && next != base && next.size <= LocalRouteRuleValidator.MAX_RULES && batch.invalid.isEmpty()
     PowerSheet(
@@ -104,6 +105,33 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
         } else null,
         bar = { PowerTabs(RulePage.entries, page, { it.label }) { if (!busy) page = it } },
     ) {
+        if (page == RulePage.AUDIT) {
+            item {
+                Text(stringResource(R.string.power_covered, conflicts.size), translate = false)
+                val redundant = conflicts.filter { it.redundant }.mapTo(hashSetOf()) { it.index }
+                if (redundant.isNotEmpty()) {
+                    PowerButton(R.string.power_clean, "disable-covered") {
+                        stage(draft.mapIndexed { index, rule -> if (index in redundant) rule.copy(enabled = false) else rule })
+                    }
+                }
+                PowerButton(R.string.power_undo, "undo-audit", edits.size > 1) { edits = edits.dropLast(1) }
+            }
+            itemsIndexed(conflicts) { _, issue ->
+                val earlier = draft[issue.before]
+                val current = draft[issue.index]
+                LiquidGlassPanel {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("#${issue.before + 1} · ${earlier.value}", translate = false)
+                        Text(earlier.groupId ?: earlier.action.label, translate = earlier.groupId == null)
+                        RuleSummary(current)
+                        if (!issue.redundant) PowerButton(R.string.power_promote, "promote-${issue.index}") {
+                            stage(draft.toMutableList().apply { add(issue.before, removeAt(issue.index)) })
+                        }
+                    }
+                }
+            }
+            return@PowerSheet
+        }
         if (page == RulePage.ORDER) {
             item {
                 Row {
@@ -185,4 +213,15 @@ private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (L
             }
         },
     )
+}
+
+internal data class RuleConflict(val index: Int, val before: Int, val redundant: Boolean)
+
+internal fun ruleConflicts(rules: List<LocalRouteRule>): List<RuleConflict> {
+    val matches = LocalRuleOrder.explain(rules)
+    return rules.mapIndexedNotNull { index, row ->
+        val match = matches[row.id]?.takeIf { it.fullyCovered } ?: return@mapIndexedNotNull null
+        val prior = rules[match.earlierIndex]
+        RuleConflict(index, match.earlierIndex, prior.action == row.action && prior.groupId == row.groupId)
+    }
 }

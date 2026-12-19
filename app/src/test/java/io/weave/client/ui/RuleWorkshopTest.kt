@@ -14,6 +14,15 @@ class RuleWorkshopTest {
         assertEquals("test.org", result.rows.first().value)
     }
 
+    @Test fun onlyEquallyRoutedShadowedRulesAreSafeToDisable() {
+        val base = LocalRouteRule(type = LocalRuleType.DOMAIN_SUFFIX, value = "example.org", action = LocalRuleAction.DIRECT)
+        val child = LocalRouteRule(type = LocalRuleType.DOMAIN, value = "a.example.org", action = LocalRuleAction.REJECT)
+        assertEquals(listOf(RuleConflict(1, 0, false)), ruleConflicts(listOf(base, child)))
+        assertTrue(ruleConflicts(listOf(child, base)).isEmpty())
+        assertTrue(ruleConflicts(listOf(base, child.copy(action = base.action))).single().redundant)
+        assertTrue(ruleConflicts(listOf(base.copy(enabled = false), child)).isEmpty())
+    }
+
     @Test fun hostsNeverTranslateRealAddressMappings() {
         val result = parseRuleBatch("# hosts\n0.0.0.0 a.test b.test\n192.0.2.1 x.test\n::1 a.test", emptyList(), RulePage.HOSTS)
         assertEquals(listOf(3), result.invalid)

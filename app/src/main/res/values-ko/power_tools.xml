@@ -9,4 +9,8 @@
     <string name="power_hosts">Hosts 차단</string>
     <string name="power_order">우선순위 편집</string>
     <string name="power_undo">실행 취소</string>
+    <string name="power_audit">충돌 검사</string>
+    <string name="power_covered">가려진 규칙 · %1$d</string>
+    <string name="power_clean">중복 규칙 비활성화</string>
+    <string name="power_promote">예외 우선</string>
 </resources>

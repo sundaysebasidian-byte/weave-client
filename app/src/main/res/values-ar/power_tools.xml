@@ -9,4 +9,8 @@
     <string name="power_hosts">حظر Hosts</string>
     <string name="power_order">تعديل الأولوية</string>
     <string name="power_undo">تراجع</string>
+    <string name="power_audit">تعارضات</string>
+    <string name="power_covered">قواعد محجوبة · %1$d</string>
+    <string name="power_clean">تعطيل المكررة</string>
+    <string name="power_promote">تقديم الاستثناء</string>
 </resources>
