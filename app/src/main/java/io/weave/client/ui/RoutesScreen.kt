@@ -437,32 +437,33 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
         Row(
             modifier = Modifier
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
-                .clip(RoundedCornerShape(17.dp))
                 .clickable(role = Role.Button) { open = true }
+                .drawWithCache {
+                    onDrawBehind {
+                        drawLine(
+                            scheme.primary.copy(alpha = 0.72f),
+                            Offset(8.dp.toPx(), size.height - 3.dp.toPx()),
+                            Offset(size.width - 8.dp.toPx(), size.height - 3.dp.toPx()),
+                            2.dp.toPx(),
+                        )
+                    }
+                }
+                .padding(horizontal = 8.dp)
                 .testTag("routes-preset"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 34.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .background(scheme.primaryContainer)
-                    .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.animation.AnimatedContent(
-                    targetState = label,
-                    modifier = Modifier.weight(1f, fill = false),
-                    transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
-                    label = "routes-preset-label",
-                ) { shown ->
-                    Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                        color = scheme.onPrimaryContainer, modifier = Modifier.testTag("routes-preset-label"))
-                }
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = scheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp).testTag("routes-preset-indicator"))
+            androidx.compose.animation.AnimatedContent(
+                targetState = label,
+                modifier = Modifier.weight(1f, fill = false),
+                transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
+                label = "routes-preset-label",
+            ) { shown ->
+                Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                    color = scheme.primary, modifier = Modifier.testTag("routes-preset-label"))
             }
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp).testTag("routes-preset-indicator"))
         }
         androidx.compose.material3.DropdownMenu(
             expanded = open,
@@ -563,16 +564,16 @@ private fun RouteCounts(
         val enabled = count != null && (!searching || count > 0 || active)
         val canAdd = !searching && count == 0
         val tint = if (dot == RouteDot.DIRECT) scheme.secondary else routeDotColor(dot)
-        val shape = RoundedCornerShape(19.dp)
         val interaction = remember { MutableInteractionSource() }
-        val wash by androidx.compose.animation.animateColorAsState(
-            tint.copy(alpha = if (active) 0.19f else 0.055f), WeaveMotion.quick(), label = "group-wash",
-        )
         val tag = if (groups?.isEmpty == true && !searching) "group" else "count"
         val endpoint = modifier.heightIn(min = WeaveUiTokens.minTouchTarget)
             .pressScale(interaction, 0.96f)
-            .clip(shape).background(wash)
-            .border(if (active) 1.dp else 0.5.dp, tint.copy(alpha = if (active) 0.68f else 0.13f), shape)
+            .drawWithCache {
+                val line = tint.copy(alpha = if (active) 0.72f else 0.18f)
+                onDrawBehind {
+                    drawLine(line, Offset(0f, size.height - 0.5.dp.toPx()), Offset(size.width, size.height - 0.5.dp.toPx()), if (active) 2.dp.toPx() else 0.5.dp.toPx())
+                }
+            }
             .testTag("routes-$tag-${dot.name.lowercase()}")
             .combinedClickable(
                 interactionSource = interaction,
@@ -660,11 +661,10 @@ private fun ModeNotice(routingMode: RoutingMode, onBackToRules: () -> Unit) {
 
 @Composable
 private fun RouteGroupPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    LiquidGlassPanel(
+    WeaveEditorialRail(
         modifier = modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
     ) {
         Column(modifier = Modifier.padding(vertical = 2.dp)) { content() }
     }

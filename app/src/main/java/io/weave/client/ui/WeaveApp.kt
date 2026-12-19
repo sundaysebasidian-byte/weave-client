@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -230,38 +231,34 @@ internal fun WeaveNavigationDock(
     val labels = destinations.map { localizedContentDescription(it.label) }
     val labelStyle = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
-    val margin = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else DockHorizontalMargin
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
-    // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
-    // pearl-tinted pill and glow would read as a light leak on the near-black dock.
-    val graphite = isGraphite()
-    val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
-    val indicatorTop = if (graphite) {
-        androidx.compose.ui.graphics.lerp(indicatorFill, Color.White, 0.05f)
-    } else {
-        androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
-    }
-    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.16f else if (dark) 0.12f else 0.8f)
-    val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
-    val indicatorShadow = if (graphite) Color.Black.copy(alpha = 0.55f) else scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var scrub by remember { mutableStateOf<Float?>(null) }
-    LiquidGlassPanel(
+    Box(
         modifier = Modifier
-            .padding(horizontal = margin)
             .padding(
                 bottom = WindowInsets.navigationBars.asPaddingValues()
-                    .calculateBottomPadding() + 8.dp,
+                    .calculateBottomPadding(),
             )
             .fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.navigationRadius),
-        elevation = WeaveUiTokens.navigationElevation,
+        contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = WeaveUiTokens.navigationHeight)
+                .drawWithCache {
+                    val edge = scheme.outlineVariant.copy(alpha = 0.62f)
+                    val wash = Brush.verticalGradient(
+                        0f to scheme.surface.copy(alpha = 0.95f),
+                        1f to scheme.surface.copy(alpha = 0.78f),
+                    )
+                    onDrawBehind {
+                        drawRect(wash)
+                        drawLine(edge, Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 0.5.dp.toPx())
+                    }
+                }
                 .testTag("navigation-dock")
                 .selectableGroup()
                 .scrubTabs(
@@ -269,38 +266,31 @@ internal fun WeaveNavigationDock(
                     onScrub = { scrub = it; onScrub(it) },
                     onScrubEnd = { scrub = null; onScrubEnd(it) },
                 )
-                // One pill slides under the tabs and follows the page while it is being dragged,
-                // stretching slightly between stops. It is read in the draw phase only.
+                // One quiet rule follows the tabs while the page is being dragged. The whole dock
+                // remains a gesture surface and the active state does not become another card.
                 .drawWithCache {
                     val count = destinations.size
                     val pad = DockPadding.toPx()
                     val gap = DockGap.toPx()
                     val itemWidth = if (count == 0) 0f else (size.width - pad * 2 - gap * (count - 1)) / count
-                    val radius = androidx.compose.ui.geometry.CornerRadius(21.dp.toPx())
-                    val pillHeight = size.height - pad * 2
-                    // The pill's light is the same at every position, so its brushes are built per size only.
-                    val fill = Brush.verticalGradient(0f to indicatorTop, 1f to indicatorFill, startY = pad, endY = pad + pillHeight)
-                    val rim = Brush.verticalGradient(0f to indicatorRimTop, 0.5f to indicatorRimBottom.copy(alpha = 0f), 1f to indicatorRimBottom, startY = pad, endY = pad + pillHeight)
-                    val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
-                    val shadowDrop = 1.5.dp.toPx()
+                    val ruleWidth = itemWidth * 0.54f
+                    val ruleY = size.height - 5.dp.toPx()
                     onDrawBehind {
                         if (count == 0) return@onDrawBehind
                         val position = (scrub ?: indicatorPosition()).coerceIn(0f, (count - 1).toFloat())
-                        val between = position - kotlin.math.floor(position)
-                        val stretch = kotlin.math.sin(between * kotlin.math.PI.toFloat()) * gap * 4f
-                        val width = itemWidth + stretch
-                        var left = pad + position * (itemWidth + gap) - stretch / 2f
+                        var left = pad + position * (itemWidth + gap) + (itemWidth - ruleWidth) / 2f
                         if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
-                            left = size.width - left - width
+                            left = size.width - left - ruleWidth
                         }
-                        val topLeft = androidx.compose.ui.geometry.Offset(left, pad)
-                        val pill = androidx.compose.ui.geometry.Size(width, pillHeight)
-                        drawRoundRect(indicatorShadow, topLeft.copy(y = pad + shadowDrop), pill, radius)
-                        drawRoundRect(fill, topLeft, pill, radius)
-                        drawRoundRect(rim, topLeft, pill, radius, style = rimStroke)
+                        drawRoundRect(
+                            color = scheme.primary,
+                            topLeft = androidx.compose.ui.geometry.Offset(left, ruleY),
+                            size = androidx.compose.ui.geometry.Size(ruleWidth, 2.dp.toPx()),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                        )
                     }
                 }
-                .padding(DockPadding),
+                .padding(horizontal = DockPadding, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(DockGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -393,7 +383,6 @@ internal fun WeaveNavigationDock(
 
 private val DockPadding = 5.dp
 private val DockGap = 3.dp
-private val DockHorizontalMargin = 18.dp
 
 /**
  * Localized text shim for the existing Compose surface. Stable UI labels are translated here;
@@ -908,14 +897,12 @@ fun WeaveApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Pages recede a little as they slide away, like the reference clients.
+                        // Pages share one plane. A small fade keeps the gesture direct and avoids
+                        // the stacked-card effect that makes a pager feel heavy.
                         val distance = kotlin.math.abs(
                             (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction,
                         ).coerceIn(0f, 1f)
-                        alpha = 1f - 0.45f * distance
-                        val scale = 1f - 0.06f * distance
-                        scaleX = scale
-                        scaleY = scale
+                        alpha = 1f - 0.22f * distance
                     },
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -926,7 +913,7 @@ fun WeaveApp(
                     .fillMaxWidth(),
             ) {
             if (shown != Destination.HOME) {
-                HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
+                HeaderLight(Modifier.fillMaxWidth().height(176.dp), intensity = 0.46f)
             }
             // Phone Home enters as one surface, never as a second sequence of five staggered cards.
             val cascade = entranceEnabled && (shown != Destination.HOME || televisionContent != null)

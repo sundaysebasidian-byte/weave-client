@@ -104,12 +104,13 @@ internal fun HeaderActionButton(
             .size(WeaveUiTokens.headerActionSize)
             .pressScale(interactionSource, pressedScale = 0.9f),
         interactionSource = interactionSource,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = CircleShape,
-        // Light catches the top of the rim and fades into the outline below, like the dock.
-        border = androidx.compose.foundation.BorderStroke(1.dp, weaveRimBrush()),
-        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(14.dp),
+        // The icon is the control. Removing the container keeps command rows light and leaves the
+        // active state to the page rail instead of another floating shape.
+        border = null,
+        shadowElevation = 0.dp,
     ) {
         Icon(
             icon,
@@ -192,11 +193,13 @@ internal fun WeaveIconTile(
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val shape = RoundedCornerShape(WeaveUiTokens.iconTileRadius)
+    val quietContainer = container.copy(alpha = (container.alpha * 0.58f).coerceAtMost(0.42f))
     Box(
         modifier = modifier
             .size(WeaveUiTokens.iconTile)
-            // Graphite tiles are small raised keys: lit from above with a glinting top edge.
-            .then(if (isGraphite()) Modifier.graphiteRaised(shape, base = container.compositeOver(MaterialTheme.colorScheme.surface)) else Modifier.clip(shape).background(container)),
+            // The mark carries the accent. Its surface is deliberately quiet so a page reads as a
+            // composition of signals instead of a grid of coloured tiles.
+            .then(if (isGraphite()) Modifier.graphiteRaised(shape, base = quietContainer.compositeOver(MaterialTheme.colorScheme.surface)) else Modifier.clip(shape).background(quietContainer)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(WeaveUiTokens.iconSize))

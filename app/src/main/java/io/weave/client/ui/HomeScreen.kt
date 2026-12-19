@@ -641,7 +641,7 @@ internal fun ConnectionCapsule(
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
         // Reserve the two discs, mode icon, separator and padding; scale only the text budget.
         val stacked = maxWidth < 184.dp + 134.dp * fontScale
-        val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50)
+        val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(18.dp)
         val shadow = if (scheme.background.luminance() < 0.35f) Color.Black else scheme.primary
         Surface(
             modifier = Modifier
