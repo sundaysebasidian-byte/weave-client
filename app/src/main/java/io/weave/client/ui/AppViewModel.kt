@@ -1484,37 +1484,28 @@ class AppViewModel internal constructor(
                 val removal = withContext(Dispatchers.IO) {
                     probeSafely { groupProfile.deleteSubscription(checkNotNull(epoch) { "订阅仍在读取" }, subscriptionId) }
                 }
-                removal.onSuccess { (deletedName, persisted, favorites) ->
+                removal.onSuccess { (deletedName, persisted, favorites, missingRequiredProxy) ->
                     deletedOk = true
                     healthCache.remove(subscriptionId)
                     publishGroupProfile(persisted)
                     mutableFavoriteNodes.value = favorites
                     mutableDashboard.update { it.copy(statusMessage = "已删除订阅「$deletedName」") }
                     mutableEditorState.compareAndSet(active, SubscriptionEditorState())
-                    val mustDisconnect = persisted.subscriptions.isEmpty() &&
-                        mutableDashboard.value.routingMode != RoutingMode.DIRECT &&
-                        persisted.defaultTarget?.kind != RouteKind.DIRECT
-                    if (
-                        mustDisconnect &&
-                        VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
-                    ) {
-                        // A transactional reload would deliberately retain the old runtime when
-                        // the candidate has no proxy. Deleting the final proxy is different: its
-                        // credentials must stop being used immediately and may not remain as an
-                        // invisible in-memory fallback.
-                        runCatching { WeaveVpnService.stop(getApplication()) }
-                            .onSuccess {
-                                mutableDashboard.update {
-                                    it.copy(statusMessage = "最后一个代理已删除，连接已安全关闭")
-                                }
-                            }
-                            .onFailure {
-                                mutableDashboard.update {
-                                    it.copy(statusMessage = "已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。")
-                                }
-                            }
-                    } else {
-                        reloadIfConnected("订阅已删除，正在安全更新运行配置")
+                    val runtime = VpnRuntimeState.snapshot.value
+                    if (runtime.state == ConnectionState.DISCONNECTED) return@onSuccess
+                    try {
+                        if (missingRequiredProxy && !runtime.systemManagedSession) {
+                            // Only the service can confirm shutdown. Until then report just the saved deletion.
+                            WeaveVpnService.stop(getApplication(), afterProxyDeletion = true)
+                        } else {
+                            // Includes a pending start and Android-managed sessions, which reject ordinary stops.
+                            WeaveVpnService.reload(getApplication())
+                            mutableDashboard.update { it.copy(statusMessage = "订阅已删除，正在安全更新运行配置") }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        mutableDashboard.update { it.copy(statusMessage = "无法确认现有 VPN 状态；可在系统设置中查看或断开。") }
                     }
                 }
                 .onFailure { error ->

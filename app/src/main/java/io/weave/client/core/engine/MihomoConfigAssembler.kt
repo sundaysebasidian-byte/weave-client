@@ -35,12 +35,14 @@ internal fun mihomoNodePrefix(subscriptionId: String) = "weave:${subscriptionId.
 
 data class AssembledMihomoConfig(
     val yaml: String,
-    val usableSubscriptions: Int,
+    internal val subscriptionIds: Set<String>,
     val requiredNodeGroups: Set<String>,
     /** Identities in this exact private runtime config, never passwords. */
     val installedShareGrantUsers: Set<String> = emptySet(),
     val configuredGrantReceipts: Set<String> = emptySet(),
-)
+) {
+    val usableSubscriptions: Int get() = subscriptionIds.size
+}
 
 /**
  * Builds a minimal Mihomo control plane around encrypted Clash providers.
@@ -63,6 +65,16 @@ class MihomoConfigAssembler(
     private val ruleSetStore = RemoteRuleSetStore(context)
 
     private fun lanCredentials(): Pair<String, String> = settingsStore.lanProxyCredentials()
+
+    /** Recheck membership only. Never decrypt payloads or accept a replacement with the same name. */
+    internal fun sourcesStillPresent(config: AssembledMihomoConfig): Boolean {
+        if (config.subscriptionIds.isEmpty()) return true
+        return try {
+            secretStore.withRuntimeSnapshot { it.containsAll(config.subscriptionIds) }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun assemble(
         routes: List<AppRoute>,
@@ -610,7 +622,10 @@ class MihomoConfigAssembler(
             rules.forEach { appendLine("  - ${yamlString(it)}") }
         }
 
-        AssembledMihomoConfig(yaml, activeSubscriptions.size, requiredNodeGroups, shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts)
+        AssembledMihomoConfig(
+            yaml, activeSubscriptions.mapTo(mutableSetOf()) { it.id }, requiredNodeGroups,
+            shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts,
+        )
     }
 
     private fun validateTarget(

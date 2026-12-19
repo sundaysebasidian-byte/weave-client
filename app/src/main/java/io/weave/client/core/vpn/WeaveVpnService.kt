@@ -313,7 +313,7 @@ class WeaveVpnService : VpnService() {
             // A launcher may still hold a click action drawn before Android changed ownership.
             SystemVpnProtection.changed()
         }
-        val action = intent?.action?.takeUnless { it == ACTION_STOP && systemManaged }
+        val action = commandForSession(intent, systemManaged)
         if (action == ACTION_STOP) {
             val stopGeneration = synchronized(lifecycleLock) {
                 queuedStartAfterStop = null
@@ -389,7 +389,7 @@ class WeaveVpnService : VpnService() {
 
         createNotificationChannel()
         if (reloading) {
-            intent.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID)
+            intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID)
                 ?.takeIf(String::isNotBlank)
                 ?.let { probeSubscriptionId = it }
         }
@@ -801,6 +801,11 @@ class WeaveVpnService : VpnService() {
                 val cause = requireNotNull(result.exceptionOrNull())
                 failure = safeError(cause)
                 Log.w(LOG_TAG, "Outbound recovery attempt ${index + 1} failed: ${safeFailureCode(cause)}")
+                if (!configAssembler.sourcesStillPresent(runtime.assembled)) {
+                    stopUnsafeRollback(cause, staleProfile = true)
+                    finishOperation()
+                    return@launch
+                }
                 // Before establishment the previous tunnel is still owned by the core. Never
                 // stop it because validation, a route observation or a Builder call failed.
                 if (installed) runCatching { engine.stop() }
@@ -932,7 +937,7 @@ class WeaveVpnService : VpnService() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                if (staleRules(previous)) {
+                if (unsafeToRetain(previous)) {
                     stopUnsafeRollback(error, staleProfile = true)
                     return
                 }
@@ -985,7 +990,7 @@ class WeaveVpnService : VpnService() {
                 }
                 return
             }
-            if (staleRules(previous) || previous.activeProfile.rules != candidate.activeProfile.rules) {
+            if (unsafeToRetain(previous) || previous.activeProfile.rules != candidate.activeProfile.rules) {
                 stopUnsafeRollback(candidateFailure, staleProfile = true)
                 return
             }
@@ -1034,13 +1039,18 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    // Never re-activate a network-specific or expired exception after a failed profile transition.
-    private fun staleRules(runtime: PreparedRuntime): Boolean =
-        runtime.activeProfile.rules != resolveProfile(runtime.profiles, preferredUnderlyingNetwork).rules
+    // Validation failure must not revive a removed provider or an expired network exception.
+    private fun unsafeToRetain(runtime: PreparedRuntime): Boolean =
+        runtime.activeProfile.rules != resolveProfile(runtime.profiles, preferredUnderlyingNetwork).rules ||
+            !configAssembler.sourcesStillPresent(runtime.assembled)
 
     private suspend fun stopUnsafeRollback(error: Throwable, staleProfile: Boolean = false) {
         engine.stop()
         lastSuccessfulRuntime = null
+        if (error is RuntimeFailureException && error.failure == RuntimeFailure.NO_SUBSCRIPTION) {
+            runCatching { settingsStore.setResumableConnection(false) }
+            guard.disconnected(revoked = false)
+        }
         val reason = if (staleProfile) "stale_profile" else "disabled_sharing_reload_failed"
         recoveryVault.recordFailure("$reason:${safeFailureCode(error)}")
         VpnRuntimeState.update(ConnectionState.ERROR, safeError(error))
@@ -1170,6 +1180,9 @@ class WeaveVpnService : VpnService() {
         onStage("S03")
         if (!alreadyValidated) engine.validate(prepared.assembled.yaml).getOrThrow()
         onStage("S04")
+        if (!configAssembler.sourcesStillPresent(prepared.assembled)) {
+            throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, "订阅已删除")
+        }
         check(shareGrantsStillAuthorized(prepared)) { "Sharing authorization changed before activation" }
         val descriptor = establishTun(prepared, replacement?.mayEstablish) ?: return false
         val tunFd = if (replacement == null) descriptor.detachFd() else {
@@ -1200,6 +1213,10 @@ class WeaveVpnService : VpnService() {
             }
             onStage("S06")
             awaitSystemVpnRoute()
+            if (!configAssembler.sourcesStillPresent(prepared.assembled)) {
+                engine.stop()
+                throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, "订阅已删除")
+            }
             if (!shareGrantsStillAuthorized(prepared)) {
                 // May have changed during native startup; never advertise or retain stale listeners.
                 engine.stop()
@@ -1520,10 +1537,11 @@ class WeaveVpnService : VpnService() {
         const val ACTION_STOP = "io.weave.client.action.STOP"
         const val ACTION_RELOAD = "io.weave.client.action.RELOAD"
         internal const val ACTION_SERVICE_STARTED = "io.weave.client.action.VPN_SERVICE_STARTED"
-        private const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
+        internal const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
         private const val ACTION_RECOVER_PROCESS = "io.weave.client.action.RECOVER_PROCESS"
         private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
+        private const val EXTRA_PROXY_DELETED = "proxy_deleted"
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
@@ -1622,10 +1640,17 @@ class WeaveVpnService : VpnService() {
             )
         }
 
-        fun stop(context: android.content.Context) {
-            context.startService(
-                Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP),
-            )
+        // Ownership may change between the UI snapshot and delivery. A deletion still
+        // requires revalidation, but never reinterpret an ordinary stop as a reload.
+        internal fun commandForSession(intent: Intent?, systemManaged: Boolean): String? {
+            if (!systemManaged || intent?.action != ACTION_STOP) return intent?.action
+            return if (intent.getBooleanExtra(EXTRA_PROXY_DELETED, false)) ACTION_RELOAD_IF_RUNNING else null
+        }
+
+        fun stop(context: android.content.Context, afterProxyDeletion: Boolean = false) {
+            val intent = Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP)
+            if (afterProxyDeletion) intent.putExtra(EXTRA_PROXY_DELETED, true)
+            checkNotNull(context.startService(intent)) { "VPN stop service unavailable" }
         }
 
         fun reload(context: android.content.Context, probeSubscriptionId: String? = null) {

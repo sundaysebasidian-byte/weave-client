@@ -11,11 +11,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
+import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
+import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SafeSubscriptionFetcher
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.transfer.WeaveBackup
@@ -191,6 +194,120 @@ class SavedReloadIntegrationTest {
         assertEquals(RouteKind.DIRECT, model.dashboard.value.defaultRouteTarget?.kind)
         assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
         assertEquals("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。", model.dashboard.value.statusMessage)
+    }
+
+    private suspend fun deleteProxy(
+        model: AppViewModel,
+        state: ConnectionState,
+        managed: Boolean = false,
+    ) {
+        model.importSubscription("Removed", "socks5://127.0.0.1:1080#Fixture")
+        val id = requireNotNull(model.importState.first { !it.running }.completedId)
+        assertTrue(model.openSubscriptionEditor(id))
+        requireNotNull(model.editorState.first { !it.loading }.editor)
+        VpnRuntimeState.update(state)
+        if (managed) VpnRuntimeState.mirror(VpnRuntimeState.snapshot.value.copy(systemManagedSession = true))
+        val removed = CompletableDeferred<Boolean>()
+        model.deleteSubscription(id) { check(removed.complete(it)) }
+        assertTrue(removed.await())
+        assertFalse(model.subscriptions.value.any { it.id == id })
+        assertEquals(state, model.dashboard.value.connectionState)
+    }
+
+    @Test fun deletingLastProxyWaitsForTheRuntimeBeforeAnnouncingDisconnect() = isolated { app, model ->
+        deleteProxy(model, ConnectionState.CONNECTED)
+        assertEquals(listOf(WeaveVpnService.ACTION_STOP), app.requests)
+        assertEquals("已删除订阅「Removed」", model.dashboard.value.statusMessage)
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED, "已断开")
+        assertEquals("已断开", model.dashboard.first { it.connectionState == ConnectionState.DISCONNECTED }.statusMessage)
+    }
+
+    @Test fun managedDeletionRevalidatesTheRuntimeWithoutAskingAndroidToDisconnect() = isolated { app, model ->
+        deleteProxy(model, ConnectionState.CONNECTED, managed = true)
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
+        assertEquals("订阅已删除，正在安全更新运行配置", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun deletingDuringStartupRetiresThePendingProxy() = isolated { app, model ->
+        deleteProxy(model, ConnectionState.CONNECTING)
+        assertEquals(listOf(WeaveVpnService.ACTION_STOP), app.requests)
+        assertEquals("已删除订阅「Removed」", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun unresolvedStopLeavesTheCommittedDeletionAndReportsUnknownVpnState() = isolated { app, model ->
+        app.launch = { null }
+        deleteProxy(model, ConnectionState.CONNECTED)
+        assertEquals(listOf(WeaveVpnService.ACTION_STOP), app.requests)
+        assertEquals("无法确认现有 VPN 状态；可在系统设置中查看或断开。", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun rejectedStopDoesNotReportAReloadFailure() = isolated { app, model ->
+        val settings = RuntimeSettingsStore(app)
+        settings.setReconnectAfterBoot(true)
+        settings.setResumableConnection(true)
+        assertTrue(settings.canResumeAfterBoot())
+        app.launch = { throw SecurityException("private fixture") }
+        deleteProxy(model, ConnectionState.CONNECTED)
+        assertFalse(settings.hasResumableConnection())
+        settings.setResumableConnection(true)
+        assertTrue(settings.canResumeAfterBoot())
+        assertEquals(listOf(WeaveVpnService.ACTION_STOP), app.requests)
+        assertEquals("无法确认现有 VPN 状态；可在系统设置中查看或断开。", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun offlineDeletionDoesNotStartTheService() = isolated { app, model ->
+        deleteProxy(model, ConnectionState.DISCONNECTED)
+        assertTrue(app.requests.isEmpty())
+        assertEquals("已删除订阅「Removed」", model.dashboard.value.statusMessage)
+    }
+
+    @Test fun aNewSystemOwnerRevalidatesDeletionButIgnoresManualStop() = isolated { app, model ->
+        val sent = mutableListOf<Intent>()
+        app.launch = { intent -> sent += intent; intent.component }
+        deleteProxy(model, ConnectionState.CONNECTED)
+        val deletion = sent.single()
+        assertEquals(WeaveVpnService.ACTION_STOP, WeaveVpnService.commandForSession(deletion, false))
+        assertEquals(WeaveVpnService.ACTION_RELOAD_IF_RUNNING, WeaveVpnService.commandForSession(deletion, true))
+        WeaveVpnService.stop(app)
+        assertEquals(2, sent.size)
+        assertNull(WeaveVpnService.commandForSession(sent.last(), true))
+        assertEquals(WeaveVpnService.ACTION_STOP, WeaveVpnService.commandForSession(sent.last(), false))
+    }
+
+    @Test fun removingAnActiveSourceInvalidatesCachedRuntimeButRemovingAnUnusedOneDoesNot() = isolated { app, _ ->
+        withContext(Dispatchers.IO) {
+            val repo = SubscriptionRepository(app)
+            val first = repo.importText("First", "socks5://127.0.0.1:1080#Fixture")
+            val second = repo.importText("Other", "socks5://127.0.0.1:1081#Other")
+            val assembler = MihomoConfigAssembler(app)
+            val target = RouteTarget(RouteKind.AUTO, "First", subscriptionId = first.id)
+            val cached = assembler.assemble(emptyList(), RoutingMode.GLOBAL, target)
+            assertEquals(setOf(first.id), cached.subscriptionIds)
+            assertTrue(assembler.sourcesStillPresent(cached))
+            repo.deleteLocal(second.id)
+            assertTrue(assembler.sourcesStillPresent(cached))
+            repo.deleteLocal(first.id)
+            assertFalse(assembler.sourcesStillPresent(cached))
+            val direct = assembler.assemble(emptyList(), RoutingMode.DIRECT)
+            assertTrue(assembler.sourcesStillPresent(direct))
+            val replacement = repo.importText("First", "socks5://127.0.0.1:1080#Fixture")
+            assertNotEquals(first.id, replacement.id)
+            assertFalse(assembler.sourcesStillPresent(cached))
+        }
+    }
+
+    @Test fun removingAProxyPreservesAnExplicitDirectRoute() = isolated { app, model ->
+        val saved = CompletableDeferred<Result<Unit>>()
+        model.setDefaultRouteTarget(requireNotNull(model.groupProfileEpoch.value), RouteTarget(RouteKind.DIRECT, "直连")) {
+            saved.complete(it)
+        }
+        saved.await().getOrThrow()
+        val settings = RuntimeSettingsStore(app)
+        settings.setResumableConnection(true)
+        deleteProxy(model, ConnectionState.CONNECTED)
+        assertTrue(settings.hasResumableConnection())
+        assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
+        assertEquals(RouteKind.DIRECT, model.dashboard.value.defaultRouteTarget?.kind)
     }
 
     private suspend fun prepareRestore(app: Fixture, model: AppViewModel) {

@@ -547,7 +547,7 @@ class MainActivity : ComponentActivity() {
         vpnPermissionAttempt = vpnPermissionAttempt.retire()
         permissionRequestJob?.cancel()
         grantedConnectionJob?.cancel()
-        WeaveVpnService.stop(this)
+        runCatching { WeaveVpnService.stop(this) }.onFailure { openSystemVpnSettings() }
     }
 
     private fun openSystemVpnSettings() {

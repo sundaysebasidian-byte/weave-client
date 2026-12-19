@@ -146,6 +146,7 @@ routing_classes+=,io.weave.client.ui.VpnShortcutConfirmationIntegrationTest
 routing_classes+=,io.weave.client.core.engine.MihomoProviderIntegrationTest#chainedProfileTransfersBytesThroughThreeIndependentRelays
 routing_classes+=,io.weave.client.core.engine.WeaveNetworkingIntegrationTest,io.weave.client.core.engine.ShareGrantNativeIntegrationTest
 routing_classes+=,io.weave.client.core.engine.DnsPathNativeIntegrationTest
+routing_classes+=,io.weave.client.core.engine.MihomoStartupConfigurationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials

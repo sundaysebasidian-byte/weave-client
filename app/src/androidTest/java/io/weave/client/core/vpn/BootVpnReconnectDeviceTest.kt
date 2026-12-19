@@ -7,10 +7,14 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import io.weave.client.BuildConfig
 import io.weave.client.MainActivity
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.ipc.CoreClient
@@ -18,9 +22,13 @@ import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.RoutingMode
+import io.weave.client.subscription.SubscriptionRepository
+import io.weave.client.ui.AppViewModel
+import io.weave.client.ui.StartupProfile
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -227,6 +235,85 @@ class BootVpnReconnectDeviceTest {
             if (exerciseSleep) display(true)
         }
         if (exerciseSleep) exchange(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /** Opt-in only. Exercises the activity's model, encrypted store, :vpn service and Android route. */
+    @Test(timeout = 100_000)
+    fun removingLastProxyWaitsForServiceAndReleasesAndroidRoute() = exerciseLastProxyRemoval(reload = false)
+
+    @Test(timeout = 100_000)
+    fun failedReloadDoesNotRestoreTheDeletedProvider() = exerciseLastProxyRemoval(reload = true)
+
+    private fun exerciseLastProxyRemoval(reload: Boolean) = runBlocking<Unit> {
+        val settings = disposableSettings("weaveLastProxyDeletion")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(BuildConfig.DEBUG && context.packageName == "io.weave.client.next.acceptance")
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        fun hasVpn() = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val repo = SubscriptionRepository(context)
+        check(!hasVpn() && repo.loadMetadata().isEmpty() && !settings.hasResumableConnection())
+        check(settings.defaultRouteTarget() == null)
+        val oldMode = settings.routingMode()
+        val saved = repo.importText("Disposable", "socks5://127.0.0.1:1080#Fixture")
+        var started = false
+        var attached = false
+        try {
+            settings.setRoutingMode(RoutingMode.GLOBAL)
+            val profile = StartupProfile.read(context.applicationContext as android.app.Application)
+            onMainBounded {
+                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            withTimeout(15_000) { while (!onMainBounded { resumedWeaveActivity() }) delay(100) }
+            val model = onMainBounded {
+                CoreClient.attach(context)
+                attached = true
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val factory = viewModelFactory { initializer { AppViewModel(activity.application, profile) } }
+                ViewModelProvider(activity, factory)[AppViewModel::class.java]
+            }
+            check(CoreClient.awaitConnected(5_000))
+            withTimeout(10_000) { model.awaitReady() }
+            val initial = VpnRuntimeState.snapshot.value
+            check(initial.state == ConnectionState.DISCONNECTED)
+            onMainBounded {
+                check(model.openSubscriptionEditor(saved.id))
+                WeaveVpnService.start(context)
+                started = true
+            }
+            val connected = awaitNewConnection(initial.revision, 30_000)
+            assertEquals(connected.message, ConnectionState.CONNECTED, connected.state)
+            check(!connected.systemManagedSession && connected.systemAlwaysOn == false && hasVpn())
+            if (reload) {
+                // Exercise the revalidation path independently of Android's Always-on setting.
+                repo.deleteLocal(saved.id)
+                onMainBounded { WeaveVpnService.reload(context) }
+                val updated = awaitNewConnection(connected.revision, 12_000)
+                assertEquals(updated.message, ConnectionState.ERROR, updated.state)
+            } else {
+                val removed = CompletableDeferred<Boolean>()
+                withTimeout(10_000) { model.editorState.first { it.editor?.id == saved.id } }
+                onMainBounded { model.deleteSubscription(saved.id) { removed.complete(it) } }
+                assertTrue(withTimeout(10_000) { removed.await() })
+                withTimeout(12_000) {
+                    VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED && it.revision > connected.revision }
+                }
+            }
+            withTimeout(12_000) { while (hasVpn()) delay(100) }
+            assertTrue(repo.loadMetadata().isEmpty())
+            assertFalse("A removed proxy must not remain eligible for automatic resume", settings.hasResumableConnection())
+        } finally {
+            try {
+                if (started && (hasVpn() || VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED)) {
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                }
+            } finally {
+                if (attached) onMainBounded { CoreClient.detach() }
+                settings.setRoutingMode(oldMode)
+                if (repo.loadMetadata().any { it.id == saved.id }) repo.deleteLocal(saved.id)
+            }
+        }
     }
 
     @Test(timeout = 115_000)

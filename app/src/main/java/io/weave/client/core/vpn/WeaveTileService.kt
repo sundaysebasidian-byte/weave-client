@@ -61,7 +61,8 @@ class WeaveTileService : TileService() {
         )
         when (action) {
             VpnShortcutAction.SYSTEM_SETTINGS -> open(systemVpnSettingsIntent())
-            VpnShortcutAction.DISCONNECT -> WeaveVpnService.stop(this)
+            VpnShortcutAction.DISCONNECT -> runCatching { WeaveVpnService.stop(this) }
+                .onFailure { open(systemVpnSettingsIntent()) }
             VpnShortcutAction.CONNECT -> if (VpnService.prepare(this) == null) {
                 runCatching { WeaveVpnService.start(this) }.onFailure { openApp() }
             } else {

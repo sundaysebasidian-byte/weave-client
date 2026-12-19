@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.*
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
@@ -12,6 +13,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -48,11 +50,24 @@ class MihomoStartupConfigurationTest {
             val fixed = RouteTarget(RouteKind.FIXED, "fixture", record.id, record.nodes.single().id)
             val automatic = RouteTarget(RouteKind.AUTO, "auto", record.id)
             val baseline = NetworkPreferences()
+            // A preset transport is saved separately from the scheme of a custom endpoint.
+            val settingsStore = RuntimeSettingsStore(context)
+            assertEquals(listOf(DnsTransport.DOH, DnsTransport.DOT), DnsTransport.presets)
+            assertThrows(IllegalArgumentException::class.java) { settingsStore.setDnsTransport(DnsTransport.DOQ) }
+            val presetProfiles = DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }
             val preferences = buildList {
-                DnsProfile.entries.forEach { profile ->
-                    DnsTransport.entries.forEach { transport ->
+                presetProfiles.forEach { profile ->
+                    DnsTransport.presets.forEach { transport ->
                         add(baseline.copy(dnsProfile = profile, dnsTransport = transport,
                             customDnsEndpoint = "https://dns.example.com/dns-query"))
+                    }
+                }
+                // A custom endpoint controls the transport even with a stale preset value.
+                val endpoints = listOf("https://dns.example.com/dns-query", "tls://dns.example.com", "quic://dns.example.com")
+                for (transport in DnsTransport.entries) {
+                    for (endpoint in endpoints) {
+                        add(baseline.copy(dnsProfile = DnsProfile.CUSTOM, dnsTransport = transport,
+                            customDnsEndpoint = endpoint))
                     }
                 }
                 AutomaticStrategy.entries.forEach { add(baseline.copy(automaticStrategy = it)) }
@@ -61,6 +76,18 @@ class MihomoStartupConfigurationTest {
                 add(baseline.copy(strategyScope = StrategyScope.CROSS_SUBSCRIPTION))
                 add(baseline.copy(domesticDirect = false, blockUdpStun = true))
             }.distinct()
+            // Keep every unsupported preset combination as an explicit rejection check.
+            for (profile in presetProfiles) {
+                for (mode in RoutingMode.entries) {
+                    for (target in listOf(fixed, automatic)) {
+                        val error = assertThrows(IllegalStateException::class.java) {
+                            MihomoConfigAssembler(context, store).assemble(emptyList(), mode, target,
+                                networkPreferences = baseline.copy(dnsProfile = profile, dnsTransport = DnsTransport.DOQ))
+                        }
+                        assertEquals("Preset DNS configuration requires DoH or DoT", error.message)
+                    }
+                }
+            }
             val failures = mutableListOf<String>()
             for ((index, settings) in preferences.withIndex()) {
                 for (mode in RoutingMode.entries) {
@@ -74,6 +101,9 @@ class MihomoStartupConfigurationTest {
                                 networkPreferences = settings,
                             )
                             engine.validate(assembled.yaml).getOrThrow()
+                            if (settings.dnsProfile == DnsProfile.CUSTOM) {
+                                assertTrue(assembled.yaml.contains(settings.customDnsEndpoint))
+                            }
                             if (mode == RoutingMode.DIRECT) {
                                 assertEquals("Direct mode must not load subscriptions", 0, assembled.usableSubscriptions)
                                 assertTrue(assembled.requiredNodeGroups.isEmpty())

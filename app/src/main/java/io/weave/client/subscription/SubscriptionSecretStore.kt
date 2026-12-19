@@ -587,6 +587,7 @@ class SubscriptionSecretStore(
     }
 
     internal inner class RuntimeSnapshot(private val values: SharedPreferences) {
+        fun containsAll(ids: Set<String>): Boolean = values.getStringSet(KEY_IDS, null).orEmpty().containsAll(ids)
         fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false)
         fun nodesById(id: String): Map<String, StoredNode> = indexRuntimeSubscriptionNodes(readNodeMetadata(id, values))
         fun payload(id: String): String = readPayload(id, values)
