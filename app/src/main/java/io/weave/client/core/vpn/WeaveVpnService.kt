@@ -1634,8 +1634,8 @@ class WeaveVpnService : VpnService() {
             probeSubscriptionId
                 ?.takeIf(String::isNotBlank)
                 ?.let { intent.putExtra(EXTRA_PROBE_SUBSCRIPTION_ID, it) }
-            // Reload an existing service without asking Android to start a new foreground session.
-            context.startService(intent)
+            // A null component also means Android did not dispatch the request.
+            checkNotNull(context.startService(intent)) { "VPN reload service unavailable" }
         }
 
         /**

@@ -259,10 +259,14 @@ internal data class StartupProfile(
     }
 }
 
-class AppViewModel internal constructor(application: Application, initialProfile: StartupProfile) : AndroidViewModel(application) {
+class AppViewModel internal constructor(
+    application: Application,
+    initialProfile: StartupProfile,
+    createRepository: () -> SubscriptionRepository = { SubscriptionRepository(application) },
+) : AndroidViewModel(application) {
     private val appUpdateOwner = lazy { io.weave.client.ui.update.NextUpdateController(application, viewModelScope) }
     internal val appUpdates by appUpdateOwner
-    private val subscriptionRepository by lazy { SubscriptionRepository(application) }
+    private val subscriptionRepository by lazy(createRepository)
     private val installedAppRepository = InstalledAppRepository(application)
     private val routeStore = AppRouteStore(application)
     private val settingsStore = RuntimeSettingsStore(application)
@@ -1614,12 +1618,13 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 subscriptionRepository.importFromLanTransfer(items)
             }.onSuccess { imported ->
                 val refreshed = probeSafely { refreshSubscriptionsAndReferences(imported.mapTo(linkedSetOf()) { it.id }) }
+                val warning = if (refreshed.isFailure) "订阅读取失败，请重新打开应用"
+                    else reloadIfConnected("局域网订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 mutableLanTransferState.value = LanTransferState(
                     imported = true,
                     message = "已安全同步 ${imported.size} 个订阅；同源订阅已原位更新",
-                    error = if (refreshed.isFailure) "订阅读取失败，请重新打开应用" else null,
+                    error = warning,
                 )
-                if (refreshed.isSuccess) reloadIfConnected("局域网订阅已导入，正在安全更新运行配置")
             }.onFailure { error ->
                 mutableLanTransferState.value = scan.copy(
                     error = if (error is java.io.IOException) "局域网导入失败" else error.message ?: "局域网导入失败",
@@ -1763,12 +1768,8 @@ class AppViewModel internal constructor(application: Application, initialProfile
                     mutableSubscriptionRefreshState.update { it.copy(canCancel = false) }
                     if (committed.isNotEmpty()) {
                         val refreshed = probeSafely { refreshSubscriptionsAndReferences(committed.keys) }
-                        val reload = runCatching { reloadIfConnected("订阅刷新完成，正在安全更新运行配置") }
-                        message = when {
-                            refreshed.isFailure -> SavedDetailsRefreshWarning
-                            reload.isFailure -> ReloadRequestWarning
-                            else -> message
-                        }
+                        val reloadWarning = reloadIfConnected("订阅刷新完成，正在安全更新运行配置", ReloadRequestWarning)
+                        message = reloadWarning ?: if (refreshed.isFailure) SavedDetailsRefreshWarning else message
                     }
                     mutableSubscriptionRefreshState.update { state ->
                         val reported = state.results.mapTo(hashSetOf()) { it.subscriptionId }
@@ -2022,14 +2023,12 @@ class AppViewModel internal constructor(application: Application, initialProfile
         mutableImportState.value = active
 
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var warning = NodeRefreshWarning
             finishSubscriptionWrite(
                 save = { startupJob.join(); importer() },
                 refresh = { subscription ->
                     refreshSubscriptionsAndReferences(subscription.id)
-                    warning = ReloadRequestWarning
                     mutableDashboard.update { it.copy(statusMessage = "已安全导入「${subscription.name}」") }
-                    reloadIfConnected("订阅已导入，正在安全更新运行配置")
+                    reloadIfConnected("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { subscription, refreshed ->
                     if (!refreshed) {
@@ -2041,7 +2040,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         }
                     }
                     mutableImportState.compareAndSet(active, active.copy(running = false, completedId = subscription.id))
-                    if (!refreshed) mutableDashboard.update { it.copy(statusMessage = warning) }
+                    if (!refreshed) mutableDashboard.update { it.copy(statusMessage = NodeRefreshWarning) }
                 },
                 onNotSaved = { error ->
                     mutableImportState.compareAndSet(active, active.copy(running = false,
@@ -2076,20 +2075,20 @@ class AppViewModel internal constructor(application: Application, initialProfile
 
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var refreshedEditor: EditableSubscription? = null
-            var warning = SavedDetailsRefreshWarning
+            var reloadWarning: String? = null
             finishSubscriptionWrite(
                 save = mutation,
                 refresh = { result ->
                     val message = successMessage(result)
                     refreshSubscriptionsAndReferences(subscriptionId)
                     refreshedEditor = subscriptionRepository.loadEditor(subscriptionId)
-                    warning = ReloadRequestWarning
                     mutableDashboard.update { it.copy(statusMessage = message) }
-                    reloadIfConnected("$message，正在安全更新运行配置")
+                    reloadWarning = reloadIfConnected("$message，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { result, refreshed ->
+                    val warning = if (refreshed) reloadWarning else SavedDetailsRefreshWarning
                     if (result is SubscriptionUpdate) {
-                        val message = successMessage(result)
+                        val message = warning ?: successMessage(result)
                         mutableSubscriptionRefreshState.update { state ->
                             if (state === refreshAtWriteStart) state.withCommittedUpdate(subscriptionId, message) else state
                         }
@@ -2103,7 +2102,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                             running = false,
                             editor = refreshedEditor ?: renamed?.let { active.editor?.copy(name = it.name) } ?: active.editor,
                             revision = active.revision + 1,
-                            error = warning.takeUnless { refreshed },
+                            error = warning,
                             audit = (result as? SubscriptionUpdate)?.audit,
                         )
                         if (!refreshed) mutableDashboard.update { it.copy(statusMessage = warning) }
@@ -2138,15 +2137,19 @@ class AppViewModel internal constructor(application: Application, initialProfile
         }
     }
 
-    private fun reloadIfConnected(message: String) {
-        if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return
-        runCatching { WeaveVpnService.reload(getApplication()) }
-            .onSuccess {
-                mutableDashboard.update { it.copy(statusMessage = message) }
-            }
-            .onFailure {
-                mutableDashboard.update { it.copy(statusMessage = "已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。") }
-            }
+    /** The write is durable. Return any dispatch warning for the owning screen as well as the snackbar. */
+    private fun reloadIfConnected(message: String, warning: String = SavedReloadWarning): String? {
+        if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return null
+        val failure = try {
+            WeaveVpnService.reload(getApplication())
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            warning
+        }
+        mutableDashboard.update { it.copy(statusMessage = failure ?: message) }
+        return failure
     }
 
 
@@ -2172,9 +2175,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 publishGroupProfile(it)
                 // The disk commit is already complete. A service-launch rejection must not
                 // report the draft as unsaved (or invite the user to submit it a second time).
-                runCatching { reloadIfConnected("正在应用自定义策略组") }.onFailure {
-                    mutableDashboard.update { it.copy(statusMessage = "已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。") }
-                }
+                reloadIfConnected("正在应用自定义策略组")
             }.onFailure {
                 if (it is StaleProfileEditor) {
                     withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }.onSuccess(::publishGroupProfile)
@@ -2212,9 +2213,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 saved.onSuccess { profile ->
                     if (profile != null) {
                         publishGroupProfile(profile)
-                        runCatching { reloadIfConnected(message) }.onFailure {
-                            StatusBus.post("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。")
-                        }
+                        reloadIfConnected(message)
                     }
                 }.onFailure { error ->
                     if (error is StaleProfileEditor) {
@@ -2366,8 +2365,8 @@ class AppViewModel internal constructor(application: Application, initialProfile
                         stillCurrent = { generation == backupGeneration },
                     ) { completed ->
                         LocalDataEvents.restored()
-                        mutableBackupState.value = completed
-                        if (completed.error == null) reloadIfConnected("正在应用恢复的配置")
+                        val warning = completed.error ?: reloadIfConnected("正在应用恢复的配置")
+                        mutableBackupState.value = completed.copy(error = warning)
                     }
                 }.onFailure {
                     if (generation == backupGeneration) mutableBackupState.value = BackupState(error = it.message ?: "恢复失败，请重新预览后重试")
@@ -2409,6 +2408,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     }
 
     private companion object {
+        const val SavedReloadWarning = "已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。"
         const val INSTALLED_APP_CACHE_IDLE_MS = 120_000L
         const val TRAFFIC_HISTORY_SAMPLES = 40
     }
