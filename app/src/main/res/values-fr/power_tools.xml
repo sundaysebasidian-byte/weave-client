@@ -19,4 +19,6 @@
     <string name="power_missing">Introuvables</string>
     <string name="power_category">Catégories</string>
     <string name="power_overwrite">Inclure les règles existantes</string>
+    <string name="power_move">Déplacer</string>
+    <string name="power_from">Départ</string>
 </resources>

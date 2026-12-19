@@ -19,4 +19,6 @@
     <string name="power_missing">未検出</string>
     <string name="power_category">カテゴリ</string>
     <string name="power_overwrite">既存のルールも対象</string>
+    <string name="power_move">移行</string>
+    <string name="power_from">移行元</string>
 </resources>

@@ -19,4 +19,6 @@
     <string name="power_missing">찾을 수 없음</string>
     <string name="power_category">카테고리</string>
     <string name="power_overwrite">기존 규칙 포함</string>
+    <string name="power_move">이전</string>
+    <string name="power_from">기존 경로</string>
 </resources>

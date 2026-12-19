@@ -19,4 +19,6 @@
     <string name="power_missing">غير موجود</string>
     <string name="power_category">الفئات</string>
     <string name="power_overwrite">تضمين القواعد الحالية</string>
+    <string name="power_move">نقل القواعد</string>
+    <string name="power_from">من</string>
 </resources>

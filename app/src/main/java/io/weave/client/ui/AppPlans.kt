@@ -19,7 +19,7 @@ import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
 
 private enum class PlanMode(val title: Int) {
-    PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category),
+    PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category), MOVE(R.string.power_move),
 }
 
 internal fun packageList(raw: String) = raw.lineSequence().map { it.substringBefore('#').trim() }
@@ -76,6 +76,9 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
             add(RouteTarget(RouteKind.DIRECT, "直连"))
             add(RouteTarget(RouteKind.BLOCK, "阻止联网"))
             subscriptions.forEach { add(RouteTarget(RouteKind.AUTO, it.name, subscriptionId = it.id)) }
+            viewModel.nodes.value.filter { n -> subscriptions.any { it.id == n.subscriptionId } }.forEach {
+                add(RouteTarget(RouteKind.FIXED, it.name, subscriptionId = it.subscriptionId, nodeId = it.id))
+            }
             liveGroupNames(viewModel.customGroups.value, subscriptions, viewModel.nodes.value).forEach { (id, name) ->
                 add(RouteTarget(RouteKind.GROUP, name, groupId = id))
             }
@@ -111,22 +114,31 @@ internal fun AppPlanEditor(
     var mode by remember { mutableStateOf(PlanMode.PACKAGES) }
     var raw by remember(mode) { mutableStateOf("") }
     var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
+    var source by remember(mode) { mutableStateOf<RouteTarget?>(null) }
+    val sources = remember(base) { base.map { it.target }.distinctBy { it.copy(label = "") } }
     var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
     var overwrite by remember(mode) { mutableStateOf(false) }
-    val packages = remember(raw, mode, categories, overwrite, installed) {
+    val packages = remember(raw, mode, categories, overwrite, installed, source) {
         when (mode) {
+            PlanMode.MOVE -> base.filter { it.target.copy(label = "") == source?.copy(label = "") }
+                .mapTo(linkedSetOf()) { it.packageName }
             PlanMode.CATEGORY -> apps.filter { it.category in categories && (overwrite || it.packageName !in old) }
                 .mapTo(linkedSetOf()) { it.packageName }
             PlanMode.PACKAGES -> packageList(raw)
         }
     }
-    val unknown = remember(packages, installed) { packages - installed.keys }
+    val unknown = remember(packages, installed) { if (mode == PlanMode.MOVE) emptySet() else packages - installed.keys }
     val candidates = remember(packages, installed, old, target) {
         buildMap<String, AppRoute?> {
             for (pkg in packages) {
-                val app = installed[pkg] ?: continue
                 val next = target ?: continue
-                if (old[pkg]?.target != next) put(pkg, AppRoute(pkg, app.label, app.monogram, next, app.tint))
+                val prior = old[pkg]
+                if (prior != null) {
+                    if (prior.target.copy(label = "") != next.copy(label = "")) put(pkg, prior.copy(target = next))
+                } else {
+                    val app = installed[pkg] ?: continue
+                    put(pkg, AppRoute(pkg, app.label, app.monogram, next, app.tint))
+                }
             }
         }
     }
@@ -139,11 +151,12 @@ internal fun AppPlanEditor(
     fun label(t: RouteTarget) = when (t.kind) {
         RouteKind.DIRECT -> direct
         RouteKind.BLOCK -> block
-        else -> "${t.kind} · ${t.label}"
+        else -> "${t.kind} · ${t.label} · ${(t.groupId ?: t.subscriptionId).orEmpty().takeLast(6)}"
     }
     PowerSheet(R.string.power_plans, close, saving, failed,
         apply = if (count in 1..limit) ({ save(candidates - excluded) }) else null,
         bar = { PowerTabs(PlanMode.entries, mode, { it.title }) { mode = it } }) {
+        if (mode == PlanMode.MOVE) item { PickValue(R.string.power_from, sources, source, ::label) { source = it } }
         if (mode == PlanMode.CATEGORY) {
             apps.groupingBy { it.category }.eachCount().toSortedMap().forEach { (category, total) ->
                 item {

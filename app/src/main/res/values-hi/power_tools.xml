@@ -19,4 +19,6 @@
     <string name="power_missing">नहीं मिला</string>
     <string name="power_category">श्रेणियाँ</string>
     <string name="power_overwrite">मौजूदा नियम शामिल करें</string>
+    <string name="power_move">नियम बदलें</string>
+    <string name="power_from">मूल मार्ग</string>
 </resources>

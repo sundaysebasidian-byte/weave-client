@@ -19,4 +19,6 @@
     <string name="power_missing">Not found</string>
     <string name="power_category">Categories</string>
     <string name="power_overwrite">Include existing rules</string>
+    <string name="power_move">Move rules</string>
+    <string name="power_from">From</string>
 </resources>

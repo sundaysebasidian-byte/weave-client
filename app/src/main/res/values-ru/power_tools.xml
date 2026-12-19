@@ -19,4 +19,6 @@
     <string name="power_missing">Не найдены</string>
     <string name="power_category">Категории</string>
     <string name="power_overwrite">Включить текущие правила</string>
+    <string name="power_move">Перенос</string>
+    <string name="power_from">Откуда</string>
 </resources>
