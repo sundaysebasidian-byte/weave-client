@@ -22,25 +22,33 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
     @Volatile private var folded: Array<String?>? = null
     @Volatile private var hasSearched = false
 
-    // Publish a completed selective prefix only. Never retain another near-full catalog.
-    @Volatile private var prefix: Pair<String, List<InstalledApp>>? = null
+    // Keep the previous selective prefix when refining a search, so backspace can widen it again.
+    private class Hit(val term: String, val rows: List<InstalledApp>)
+    @Volatile private var recent = emptyList<Hit>()
 
     fun query(term: String): Query = Query(term)
 
     inner class Query(private val term: String) {
         private val large = apps.size > 512 && term.isNotEmpty()
         // Capture the completed subset once, so the UI's timing and the worker agree about cost.
-        private val narrowed = if (large) prefix?.takeIf { term.startsWith(it.first, ignoreCase = true) } else null
-        val debounceMillis: Long = if ((narrowed?.second?.size ?: apps.size) <= 512) 0 else 90
+        private val prefix = if (!large) null else recent.firstOrNull {
+            term.startsWith(it.term, ignoreCase = true)
+        }
+        val cached = prefix?.takeIf { it.term.length == term.length }?.rows
+        val debounceMillis = if (cached != null || (prefix?.rows ?: apps).size <= 512) 0L else 90L
 
         fun run(checkActive: () -> Unit): List<InstalledApp> {
             if (!large) return matchingInstalledApps(apps, term, checkActive)
-            val result = if (narrowed != null) {
-                if (narrowed.first.length == term.length) narrowed.second
-                else matchingInstalledApps(narrowed.second, term, checkActive)
-            } else fullSearch(term, checkActive)
+            val result = when {
+                cached != null -> cached
+                prefix != null -> matchingInstalledApps(prefix.rows, term, checkActive)
+                else -> fullSearch(term, checkActive)
+            }
             checkActive()
-            if (result.size <= apps.size / 4 && !term.last().isHighSurrogate()) prefix = term to result
+            if (cached == null && result.size <= minOf(apps.size / 4, 2048) && !term.last().isHighSurrogate()) {
+                // Longest first. Unrelated queries drop both old entries.
+                recent = listOfNotNull(Hit(term, result), prefix)
+            }
             return result
         }
     }

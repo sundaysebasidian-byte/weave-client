@@ -25,3 +25,17 @@ fixture digests and toolchains, alternate baseline/candidate within the same VM 
 application class loaders, warm both, and report the median total of each five-call round.
 These measurements exclude network, encrypted persistence, the Android UI and device startup.
 Do not extrapolate them to a percentage for the entire app or a device.
+
+## Installed-app picker
+
+Compile `InstalledAppSearchBench.kt`, `ui/InstalledAppSearch.kt`, `ui/CaseFoldSearch.kt` and the
+`InstalledApp` data class from `apps/InstalledAppRepository.kt` in one Kotlin module. For a
+standalone host run, extract the package line and data class declaration through its closing
+parenthesis, omitting Android and Compose imports and annotations. Include the compile SDK
+`android.jar` for the category constant. Use the same benchmark with each revision.
+
+Run `io.weave.client.ui.InstalledAppSearchBenchKt` under JDK 17 in A/B/B/A order. Each process
+warms up 12 batches, then reports the median of 31 batches of 32 four-edit sequences over
+4,096 synthetic apps. Compare the returned row counts and the unrelated-query control.
+The planned debounce is summed separately per sequence. Timings exclude that delay, Android
+scheduling, Compose and drawing.

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
+import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.WeavePalette
 import io.weave.client.routing.NetworkProfiles
@@ -88,6 +89,68 @@ class NetworkProfilesUiTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("app-batch").assertDoesNotExist()
         compose.onNodeWithText("Alpha Photo").assertDoesNotExist()
+    }
+
+    @Test fun appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears() {
+        val games = listOf(InstalledApp("fixture.game", "Match Game", "G", 0, category = 0))
+        val others = listOf(
+            InstalledApp("fixture.photo", "Match Photo", "P", 0, category = 3),
+            InstalledApp("fixture.camera", "Match Camera", "C", 0, category = 3),
+            InstalledApp("fixture.extra", "Other", "O", 0, category = 3),
+        )
+        var catalog by mutableStateOf(games + others)
+        var batch = emptyList<InstalledApp>()
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                AppPickerDialog(catalog, {}, {}, onBatch = { batch = it })
+            }
+        }
+        compose.onNodeWithTag("app-category-0").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Match")
+        compose.onNodeWithText("Match Game").assertIsDisplayed()
+
+        compose.runOnIdle { catalog = others }
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithText("Match Photo").assertDoesNotExist()
+        compose.onNodeWithTag("app-category-0").assertIsSelected()
+
+        compose.runOnIdle { catalog = games + others }
+        compose.onNodeWithText("Match Game").assertIsDisplayed()
+        compose.onNodeWithText("Match Camera").assertDoesNotExist()
+
+        compose.runOnIdle { catalog = others }
+        compose.onNodeWithTag("app-category-null").performClick()
+        compose.onNodeWithTag("app-batch").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(others.take(2), batch) }
+    }
+
+    @Test fun appPickerBackspaceUsesCurrentCatalogForBatch() {
+        val apps = List(4096) { InstalledApp("fixture.$it", "Editor $it", "E", 0) }
+        var catalog by mutableStateOf(apps)
+        var batch = emptyList<InstalledApp>()
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                AppPickerDialog(catalog, {}, {}, onBatch = { batch = it })
+            }
+        }
+        fun search(term: String, first: String) {
+            compose.onNode(hasSetTextAction()).performTextReplacement(term)
+            compose.waitUntil(5000) { compose.onAllNodesWithText(first).fetchSemanticsNodes().isNotEmpty() }
+        }
+        search("editor 31", "Editor 31")
+        search("editor 317", "Editor 317")
+        search("editor 31", "Editor 31")
+        compose.onNodeWithTag("app-batch").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(apps.filter { it.label.startsWith("Editor 31") }, batch)
+            catalog = apps.filterNot { it.label.startsWith("Editor 31") } +
+                InstalledApp("fixture.new", "Editor 31 New", "E", 0)
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Editor 31 New").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithText("Editor 31").assertDoesNotExist()
     }
 
     @Test fun appPickerResetsToFirstResultWhenQueryOrCategoryChanges() {

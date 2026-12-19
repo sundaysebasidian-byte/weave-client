@@ -113,7 +113,12 @@ internal fun AppPickerDialog(
     val categories = remember(apps, onBatch != null) {
         if (onBatch == null) emptyList() else apps.map { it.category }.distinct().sorted()
     }
-    val selected = category?.takeIf { it in categories }
+    // A refresh can remove the last app in the chosen category. Keep that empty scope
+    // until the user switches it, especially when a text query enables batch actions.
+    val selected = if (onBatch != null) category else null
+    val visibleCategories = remember(categories, selected) {
+        if (selected != null && selected !in categories) (categories + selected).sorted() else categories
+    }
     // A new search or category starts at its first result, even when the old top row's key
     // survives in the new list. A catalog refresh in the same scope still preserves that key.
     val listState = key(term, selected) { rememberLazyListState() }
@@ -128,9 +133,10 @@ internal fun AppPickerDialog(
             // Search a large installed-app catalog away from the keyboard's UI thread.
             val scope = remember(candidates, term) { Any() }
             val queryPlan = remember(scope) { catalogSearch.query(term) }
-            val search = remember(queryPlan) { queryPlan::run }
-            // The selected category may be small even when the full app catalog is large.
-            rememberNodeProjection(candidates.size, scope, search, debounceMillis = queryPlan.debounceMillis)
+            queryPlan.cached ?: run {
+                val search = remember(queryPlan) { queryPlan::run }
+                rememberNodeProjection(candidates.size, scope, search, debounceMillis = queryPlan.debounceMillis)
+            }
         }
     }
 
@@ -153,10 +159,10 @@ internal fun AppPickerDialog(
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (categories.size > 1 && status == InstalledAppsStatus.READY) {
+                if (status == InstalledAppsStatus.READY && (visibleCategories.size > 1 || selected != null)) {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (value in listOf(null) + categories) {
+                        for (value in listOf(null) + visibleCategories) {
                             val title = if (value == null) stringResource(R.string.batch_all)
                                 else android.content.pm.ApplicationInfo.getCategoryTitle(context, value)?.toString()
                                     ?: stringResource(R.string.batch_other)

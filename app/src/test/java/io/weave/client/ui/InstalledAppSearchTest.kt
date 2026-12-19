@@ -3,6 +3,7 @@ package io.weave.client.ui
 import io.weave.client.apps.InstalledApp
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -99,6 +100,53 @@ class InstalledAppSearchTest {
         assertEquals(listOf(apps[1801]), search.matching("EdITor 1801") {})
         assertEquals(0, reads)
         assertEquals(matchingInstalledApps(apps, "EDITOR 18") {}, search.matching("EDITOR 18") {})
+    }
+
+    @Test fun backspaceRestoresPreviousMatchesAndCorrectionUsesOnlyThatSubset() {
+        val apps = List(4096) { InstalledApp("pkg.$it", "Editor $it", "E", 0) }
+        var reads = 0
+        val counted = object : AbstractList<InstalledApp>() {
+            override val size = apps.size
+            override fun get(index: Int) = apps[index].also { reads++ }
+        }
+        val search = InstalledAppSearch(counted)
+        val matches = search.matching("Editor 31") {}
+        search.matching("Editor 317") {}
+        reads = 0
+        val backspace = search.query("EDITOR 31")
+        assertEquals(0L, backspace.debounceMillis)
+        assertSame(matches, backspace.run {})
+        val correction = search.query("editor 318")
+        assertEquals(0L, correction.debounceMillis)
+        assertEquals(matchingInstalledApps(apps, "editor 318") {}, correction.run {})
+        assertEquals(0, reads)
+    }
+
+    @Test fun cancelledRefinementDoesNotReplaceTheLastCompletedPrefix() {
+        val apps = List(2048) { InstalledApp("app.$it", "Editor $it", "E", 0) }
+        val search = InstalledAppSearch(apps)
+        val completed = search.matching("editor 18") {}
+        val refinement = search.query("editor 180")
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            refinement.run { if (++checks == 2) throw CancellationException() }
+        }
+        assertSame(completed, search.query("EDITOR 18").cached)
+        assertEquals(null, search.query("editor 180").cached)
+        assertEquals(null, InstalledAppSearch(apps.reversed()).query("editor 18").cached)
+    }
+
+    @Test fun cachedLargeResultSkipsDelayButDoesNotBypassCancellation() {
+        val apps = List(4096) { InstalledApp("pkg.$it", if (it < 900) "Music" else "Reader", "M", 0) }
+        val search = InstalledAppSearch(apps)
+        val music = search.matching("music") {}
+        assertEquals(900, music.size)
+        val again = search.query("MUSIC")
+        assertEquals(0L, again.debounceMillis)
+        assertThrows(CancellationException::class.java) { again.run { throw CancellationException() } }
+        assertSame(music, again.run {})
+        search.matching("Reader") {}
+        assertEquals(90L, search.query("Reader").debounceMillis)
     }
 
     @Test fun caseEditsAndBackspaceRetainPlatformSemanticsAcrossDifferentScripts() {
