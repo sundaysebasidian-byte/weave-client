@@ -6,7 +6,10 @@ import io.weave.client.core.diagnostics.CoreConnection
 
 internal enum class Transport { ALL, TCP, UDP, OTHER }
 
+internal enum class SocketOrder { DEFAULT, TOTAL, DOWN, UP, OLDEST, NEWEST }
+
 internal data class SocketOptions(
+    val order: SocketOrder = SocketOrder.DEFAULT,
     val transport: Transport = Transport.ALL,
     val route: ConnectionRouteKind? = null,
 ) {
@@ -15,7 +18,7 @@ internal data class SocketOptions(
     ): List<CoreConnection> {
         val matches = filterConnectionRows(rows, term, labels, check)
         if (this == SocketOptions()) return matches
-        return matches.filterIndexed { index, row ->
+        val result = matches.filterIndexedTo(ArrayList()) { index, row ->
             if (index % 128 == 0) check()
             val protocol = when {
                 row.network.equals("tcp", true) -> Transport.TCP
@@ -24,12 +27,34 @@ internal data class SocketOptions(
             }
             (transport == Transport.ALL || transport == protocol) && (route == null || connectionRouteKind(row) == route)
         }
+        check()
+        when (order) {
+            SocketOrder.DEFAULT -> Unit
+            SocketOrder.OLDEST -> result.sortWith(compareBy(nullsLast<java.time.Instant>()) { it.startedAtInstant })
+            SocketOrder.NEWEST -> result.sortByDescending { it.startedAtInstant }
+            SocketOrder.UP -> result.sortByDescending { if (it.hasMeasuredCounters) it.uploadBytes else null }
+            SocketOrder.DOWN -> result.sortByDescending { if (it.hasMeasuredCounters) it.downloadBytes else null }
+            SocketOrder.TOTAL -> result.sortByDescending {
+                if (it.hasMeasuredCounters) saturatedSum(it.uploadBytes, it.downloadBytes) else null
+            }
+        }
+        return result
     }
 }
 
 @Composable
 internal fun SocketTools(current: SocketOptions, apply: (SocketOptions) -> Unit) {
     LibraryTools("socket-tools", current, SocketOptions(), apply) { draft, update ->
+        ToolChoices(R.string.library_sort, SocketOrder.entries, draft.order, {
+            when (it) {
+                SocketOrder.DEFAULT -> R.string.library_default
+                SocketOrder.TOTAL -> R.string.library_total
+                SocketOrder.UP -> R.string.library_up
+                SocketOrder.DOWN -> R.string.library_down
+                SocketOrder.OLDEST -> R.string.library_oldest
+                SocketOrder.NEWEST -> R.string.library_newest
+            }
+        }) { update(draft.copy(order = it)) }
         ToolChoices(R.string.library_protocol, Transport.entries, draft.transport, {
             when (it) {
                 Transport.ALL -> R.string.library_all

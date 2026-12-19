@@ -35,4 +35,9 @@
     <string name="library_other">その他</string>
     <string name="library_exit">出口</string>
     <string name="library_block">ブロック</string>
+    <string name="library_total">総通信量</string>
+    <string name="library_up">アップロード</string>
+    <string name="library_down">ダウンロード</string>
+    <string name="library_oldest">接続時間が長い順</string>
+    <string name="library_newest">新しい順</string>
 </resources>

@@ -35,4 +35,9 @@
     <string name="library_other">Другое</string>
     <string name="library_exit">Выход</string>
     <string name="library_block">Заблокировано</string>
+    <string name="library_total">Общий трафик</string>
+    <string name="library_up">Отправлено</string>
+    <string name="library_down">Получено</string>
+    <string name="library_oldest">Самые долгие</string>
+    <string name="library_newest">Новые</string>
 </resources>

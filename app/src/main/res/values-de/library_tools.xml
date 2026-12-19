@@ -35,4 +35,9 @@
     <string name="library_other">Andere</string>
     <string name="library_exit">Ausgang</string>
     <string name="library_block">Blockiert</string>
+    <string name="library_total">Gesamtverkehr</string>
+    <string name="library_up">Upload</string>
+    <string name="library_down">Download</string>
+    <string name="library_oldest">Längste Laufzeit</string>
+    <string name="library_newest">Neueste</string>
 </resources>

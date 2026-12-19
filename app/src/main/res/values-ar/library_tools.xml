@@ -35,4 +35,9 @@
     <string name="library_other">أخرى</string>
     <string name="library_exit">المخرج</string>
     <string name="library_block">محظور</string>
+    <string name="library_total">إجمالي البيانات</string>
+    <string name="library_up">رفع</string>
+    <string name="library_down">تنزيل</string>
+    <string name="library_oldest">الأطول مدة</string>
+    <string name="library_newest">الأحدث</string>
 </resources>

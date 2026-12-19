@@ -35,4 +35,9 @@
     <string name="library_other">기타</string>
     <string name="library_exit">출구</string>
     <string name="library_block">차단됨</string>
+    <string name="library_total">전체 트래픽</string>
+    <string name="library_up">업로드</string>
+    <string name="library_down">다운로드</string>
+    <string name="library_oldest">오래된 순</string>
+    <string name="library_newest">최신순</string>
 </resources>

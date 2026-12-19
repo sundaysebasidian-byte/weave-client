@@ -165,4 +165,4 @@ internal fun ruleSetActionEntries(sets: List<RemoteRuleSet>): List<Pair<LocalRul
     return LocalRuleAction.entries.mapNotNull { action -> totals[action.ordinal].takeIf { it > 0L }?.let { action to it } }
 }
 
-private fun saturatedSum(a: Long, b: Long): Long = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
+internal fun saturatedSum(a: Long, b: Long): Long = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b

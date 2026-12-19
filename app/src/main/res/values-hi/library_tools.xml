@@ -35,4 +35,9 @@
     <string name="library_other">अन्य</string>
     <string name="library_exit">निकास</string>
     <string name="library_block">अवरुद्ध</string>
+    <string name="library_total">कुल ट्रैफ़िक</string>
+    <string name="library_up">अपलोड</string>
+    <string name="library_down">डाउनलोड</string>
+    <string name="library_oldest">सबसे लंबी अवधि</string>
+    <string name="library_newest">नवीनतम</string>
 </resources>

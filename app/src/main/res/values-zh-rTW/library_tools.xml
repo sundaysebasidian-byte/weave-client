@@ -35,4 +35,9 @@
     <string name="library_other">其他</string>
     <string name="library_exit">出口</string>
     <string name="library_block">已封鎖</string>
+    <string name="library_total">總流量</string>
+    <string name="library_up">上傳</string>
+    <string name="library_down">下載</string>
+    <string name="library_oldest">持續最久</string>
+    <string name="library_newest">最新連線</string>
 </resources>
