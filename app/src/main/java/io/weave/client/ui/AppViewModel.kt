@@ -1039,6 +1039,20 @@ class AppViewModel internal constructor(
     fun addAppRoute(epoch: String, app: InstalledApp, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) =
         addAppRoutes(epoch, listOf(app), target, onComplete)
 
+    internal fun applyAppPlan(
+        epoch: String, base: List<AppRoute>, changes: Map<String, AppRoute?>, done: (Result<Unit>) -> Unit,
+    ) {
+        changeAppRoutes(epoch, "正在安全应用新的应用分流", done) { profile ->
+            if (base != profile.routes || changes.values.filterNotNull().map { it.target }.distinct().any {
+                !it.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
+            }) throw StaleProfileEditor()
+            if (changes.any { (pkg, next) -> next == null && !notVisible(getApplication(), pkg) }) {
+                throw StaleProfileEditor()
+            }
+            plannedRoutes(base, changes)
+        }
+    }
+
     internal fun addAppRoutes(epoch: String, apps: List<InstalledApp>, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
             val packages = apps.mapTo(hashSetOf()) { it.packageName }
@@ -1080,6 +1094,28 @@ class AppViewModel internal constructor(
             mutableDashboard.update { it.copy(statusMessage = "手动节点已保存") }
         }
     }
+
+    internal suspend fun importLinks(
+        epoch: String, links: List<ImportLine>, progress: (Int, Boolean) -> Unit,
+    ) = viewModelScope.async {
+        startupJob.join()
+        require(links.size in 1..8)
+        val saved = linkedSetOf<String>()
+        for (link in links) {
+            val created = probeSafely {
+                check(profileEpoch == epoch)
+                subscriptionRepository.importRemoteOnce(epoch, link.title, link.url)
+            }.getOrNull()
+            if (created != null) saved += created.id
+            progress(link.number, created != null)
+        }
+        if (saved.isNotEmpty() && profileEpoch == epoch) {
+            probeSafely {
+                refreshSubscriptionsAndReferences(saved, epoch)
+                if (profileEpoch == epoch) reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
+            }.onFailure { mutableDashboard.update { it.copy(statusMessage = NodeRefreshWarning) } }
+        }
+    }.await()
 
     fun importSubscription(name: String, url: String) {
         runSubscriptionImport {
@@ -1643,10 +1679,14 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun refreshQuota(id: String) {
-        val before = mutableSubscriptions.value.firstOrNull { it.id == id } ?: return
-        val epoch = profileEpoch ?: return
+        refreshQuotaForBatch(id, profileEpoch ?: return, requireEnabled = false)
+    }
+
+    internal suspend fun refreshQuotaForBatch(id: String, epoch: String, requireEnabled: Boolean = true) {
+        check(profileEpoch == epoch)
+        val before = mutableSubscriptions.value.single { it.id == id && it.remote && (!requireEnabled || it.enabled) }
         val fresh = subscriptionRepository.refreshQuota(id, epoch)
-        if (epoch != profileEpoch) return
+        check(epoch == profileEpoch && mutableSubscriptions.value.any { it == before || it == fresh })
         mutableSubscriptions.update { items ->
             items.map { if (it.id == id && it == before) it.copy(quota = fresh.quota) else it }
         }

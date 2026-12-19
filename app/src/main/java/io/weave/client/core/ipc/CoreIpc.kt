@@ -30,6 +30,7 @@ internal object CoreIpc {
     const val MSG_QUERY_RUNTIME = 10
     const val MSG_QUERY_HEALTH = 11
     const val MSG_RUN_HEALTH_CHECK = 12
+    const val MSG_TIMER = 13
     const val MSG_TRACE_START = 20
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22

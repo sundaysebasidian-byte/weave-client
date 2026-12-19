@@ -137,6 +137,16 @@ class SubscriptionSecretStore(
         val historicalIds: List<StoredNode>? = null)
     private class StagedSave(val record: StoredSubscription, val payload: File, val obsoleteFiles: List<File>)
 
+    internal fun saveNewRemote(
+        epoch: String, name: String, url: String, payload: String, parsed: ParsedSubscription,
+        counts: SubscriptionImportCounts?, metadata: SubscriptionRemoteMetadata?, coroutine: CoroutineContext,
+    ): StoredSubscription = locked {
+        check(ProfileStorage.restoreEpoch(appContext) == epoch)
+        val snapshot = preferences
+        check(snapshot.getStringSet(KEY_IDS, null).orEmpty().none { readUrl(it, snapshot) == url })
+        save(name, url, payload, parsed, counts = counts, remoteMetadata = metadata, coroutine = coroutine)
+    }
+
     fun save(
         name: String,
         url: String,
@@ -685,6 +695,18 @@ class SubscriptionSecretStore(
         val snapshot = preferences
         check(id in snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty())
         SourceAlerts(ProfileStorage.restoreEpoch(appContext), snapshot.getBoolean(key(id, "local_alerts"), false))
+    }
+
+    internal fun saveAlerts(before: Map<String, SourceAlerts>, enabled: Set<String>) = locked {
+        require(before.keys.containsAll(enabled))
+        val edit = preferences.edit()
+        for ((id, expected) in before) {
+            check(readAlerts(id) == expected)
+            if (expected.enabled == (id in enabled)) continue
+            edit.putBoolean(key(id, "local_alerts"), id in enabled)
+            if (id !in enabled) edit.remove(key(id, "last_alert"))
+        }
+        check(edit.commit())
     }
 
     internal fun saveSourcePolicy(id: String, epoch: String, cadence: SourceCadence, nextCadence: SourceCadence,

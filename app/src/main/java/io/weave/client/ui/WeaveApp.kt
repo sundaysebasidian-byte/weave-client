@@ -959,7 +959,10 @@ fun WeaveApp(
                 val routesDashboard = viewModel.dashboard.collectAsStateWithLifecycle()
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
+                var plans by remember { mutableStateOf(false) }
+                if (plans) AppPlans(viewModel) { plans = false }
                 RoutesScreen(
+                    onOpenPlans = { plans = true },
                     reselectRevision = routesReselectRevision,
                     onPreset = viewModel::applyRoutingPreset,
                     routes = routes,
@@ -989,7 +992,10 @@ fun WeaveApp(
                 val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
+                var tools by remember { mutableStateOf(false) }
+                if (tools) SubscriptionTools(viewModel) { tools = false }
                 SubscriptionsScreen(
+                    onTools = { tools = true },
                     reselectRevision = subscriptionsReselectRevision,
                     nodes = viewModel.nodes.collectAsStateWithLifecycle().value,
                     subscriptions = subscriptions,
@@ -1423,6 +1429,7 @@ fun WeaveApp(
         LocalRouteRulesDialog(
             state = localRouteRuleState,
             onAdd = rulesViewModel::addLocalRouteRule,
+            onBatch = rulesViewModel::commitRuleBatch,
             groups = localGroupNames,
             onGroupAdd = { type, value, group, done ->
                 rulesViewModel.addLocalRuleTarget(type, value, io.weave.client.routing.LocalRuleAction.REJECT, group, done)
@@ -1725,7 +1732,9 @@ fun WeaveApp(
     }
 
     if (showConnections) {
-        ConnectionsScreen(onDismiss = { showConnections = false })
+        ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
+            ConnectionsScreen(onDismiss = { showConnections = false })
+        }
     }
 
     if (showLogs) {

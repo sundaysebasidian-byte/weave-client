@@ -132,6 +132,15 @@ class CoreControlService : Service() {
                 val removed = clients.removeAll { it.binder == client.binder }
                 if (removed && clients.isEmpty()) stopTrace()
             }
+            CoreIpc.MSG_TIMER -> reply(replyTo, requestId) {
+                withContext(Dispatchers.Main.immediate) {
+                    check(isRegistered(replyTo))
+                    val (token, at) = io.weave.client.core.vpn.WeaveVpnService.disconnectTimer(
+                        data.getString("token"), data.getInt("minutes", -1),
+                    )
+                    Bundle().apply { putString("token", token); putLong("deadline", at) }
+                }
+            }
             CoreIpc.MSG_CONFIRM_REACHABLE -> VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
             // A queued command from a detached window must not affect the next binding.
             CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) {

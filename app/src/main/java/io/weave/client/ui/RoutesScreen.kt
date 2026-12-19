@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.rounded.Tune
 import io.weave.client.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
@@ -117,6 +118,7 @@ internal fun RoutesScreen(
     onDefaultTarget: (() -> Unit)? = null,
     onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
     reselectRevision: Int = 0,
+    onOpenPlans: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     fun openRoute(packageName: String) {
@@ -190,6 +192,7 @@ internal fun RoutesScreen(
                 routingMode = routingMode,
                 domesticDirect = domesticDirect,
                 onPreset = onPreset,
+                onOpenPlans = onOpenPlans,
                 onRouteLens = onRouteLens,
                 onAdd = onAdd,
             )
@@ -389,6 +392,7 @@ private fun RoutesHeader(
     routingMode: RoutingMode,
     domesticDirect: Boolean,
     onPreset: (Boolean) -> Unit,
+    onOpenPlans: (() -> Unit)?,
     onRouteLens: () -> Unit,
     onAdd: () -> Unit,
 ) {
@@ -397,6 +401,9 @@ private fun RoutesHeader(
         modifier = Modifier.padding(bottom = 12.dp),
         pill = { PresetPill(routingMode, domesticDirect, onPreset) },
     ) {
+        if (onOpenPlans != null) HeaderActionButton(
+            icon = Icons.Rounded.Tune, contentDescription = stringResource(R.string.power_plans), onClick = onOpenPlans,
+        )
         HeaderActionButton(
             icon = Icons.Rounded.Visibility,
             contentDescription = localizedContentDescription("路由解释"),
