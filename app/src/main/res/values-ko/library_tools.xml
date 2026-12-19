@@ -8,4 +8,10 @@
     <string name="library_soon">7일 내 만료</string>
     <string name="library_expired">만료</string>
     <string name="library_low">잔여 10% 이하</string>
+    <string name="library_sort">정렬 기준</string>
+    <string name="library_default">기본</string>
+    <string name="library_expiry">만료 임박순</string>
+    <string name="library_remaining">잔여량 적은 순</string>
+    <string name="library_updated">최근 업데이트</string>
+    <string name="library_nodes">노드 많은 순</string>
 </resources>

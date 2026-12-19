@@ -8,4 +8,10 @@
     <string name="library_soon">Истекает в течение 7 дней</string>
     <string name="library_expired">Истекло</string>
     <string name="library_low">Осталось не более 10%</string>
+    <string name="library_sort">Сортировка</string>
+    <string name="library_default">По умолчанию</string>
+    <string name="library_expiry">Ближайший срок</string>
+    <string name="library_remaining">Меньше остаток</string>
+    <string name="library_updated">Недавно обновлено</string>
+    <string name="library_nodes">Больше узлов</string>
 </resources>

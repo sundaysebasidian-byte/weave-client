@@ -8,4 +8,10 @@
     <string name="library_soon">Läuft in 7 Tagen ab</string>
     <string name="library_expired">Abgelaufen</string>
     <string name="library_low">Höchstens 10% übrig</string>
+    <string name="library_sort">Sortieren nach</string>
+    <string name="library_default">Standard</string>
+    <string name="library_expiry">Frühester Ablauf</string>
+    <string name="library_remaining">Wenigstes Restvolumen</string>
+    <string name="library_updated">Zuletzt aktualisiert</string>
+    <string name="library_nodes">Meiste Knoten</string>
 </resources>

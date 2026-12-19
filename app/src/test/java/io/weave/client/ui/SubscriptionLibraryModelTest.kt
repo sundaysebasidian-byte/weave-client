@@ -29,6 +29,16 @@ class SubscriptionLibraryModelTest {
         assertEquals(false, PlanState.LOW.matches(work.copy(quota = SubscriptionQuota(90, 0, null)), now))
     }
 
+    @Test
+    fun quotaOrderingKeepsMissingLastAndDoesNotMutateSource() {
+        val rows = listOf(home, work.copy(quota = SubscriptionQuota(110, 100, now + 1)),
+            backup.copy(quota = SubscriptionQuota(0, 100, now)))
+        fun order(by: PlanOrder) = ids(projectSubscriptions(rows, "", SubscriptionSourceFilter.ALL, PlanOptions(order = by)) {}.rows)
+        assertEquals(listOf("a", "c", "b"), order(PlanOrder.REMAINING))
+        assertEquals(listOf("c", "a", "b"), order(PlanOrder.EXPIRY))
+        assertEquals(listOf("b", "a", "c"), ids(rows))
+    }
+
     private fun ids(list: List<Subscription>) = list.map { it.id }
 
     @Test

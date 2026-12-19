@@ -8,4 +8,10 @@
     <string name="library_soon">Vence en 7 días</string>
     <string name="library_expired">Caducado</string>
     <string name="library_low">Queda un 10% o menos</string>
+    <string name="library_sort">Ordenar por</string>
+    <string name="library_default">Predeterminado</string>
+    <string name="library_expiry">Próximo vencimiento</string>
+    <string name="library_remaining">Menor saldo</string>
+    <string name="library_updated">Actualización reciente</string>
+    <string name="library_nodes">Más nodos</string>
 </resources>

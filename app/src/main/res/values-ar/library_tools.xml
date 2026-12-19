@@ -8,4 +8,10 @@
     <string name="library_soon">ينتهي خلال ٧ أيام</string>
     <string name="library_expired">منتهي</string>
     <string name="library_low">المتبقي 10% أو أقل</string>
+    <string name="library_sort">ترتيب حسب</string>
+    <string name="library_default">الافتراضي</string>
+    <string name="library_expiry">الأقرب انتهاءً</string>
+    <string name="library_remaining">الأقل متبقيًا</string>
+    <string name="library_updated">آخر تحديث</string>
+    <string name="library_nodes">الأكثر عقدًا</string>
 </resources>

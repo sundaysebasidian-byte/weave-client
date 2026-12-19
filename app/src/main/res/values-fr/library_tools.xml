@@ -8,4 +8,10 @@
     <string name="library_soon">Expire sous 7 jours</string>
     <string name="library_expired">Expiré</string>
     <string name="library_low">10% restants ou moins</string>
+    <string name="library_sort">Trier par</string>
+    <string name="library_default">Par défaut</string>
+    <string name="library_expiry">Échéance proche</string>
+    <string name="library_remaining">Solde le plus faible</string>
+    <string name="library_updated">Mise à jour récente</string>
+    <string name="library_nodes">Plus de nœuds</string>
 </resources>

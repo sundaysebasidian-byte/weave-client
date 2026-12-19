@@ -1100,6 +1100,15 @@ private fun SubscriptionFindControls(
                         PlanState.LOW -> R.string.library_low
                     }
                 }) { change(draft.copy(state = it)) }
+                ToolChoices(R.string.library_sort, PlanOrder.entries, draft.order, {
+                    when (it) {
+                        PlanOrder.ORIGINAL -> R.string.library_default
+                        PlanOrder.EXPIRY -> R.string.library_expiry
+                        PlanOrder.REMAINING -> R.string.library_remaining
+                        PlanOrder.UPDATED -> R.string.library_updated
+                        PlanOrder.NODES -> R.string.library_nodes
+                    }
+                }) { change(draft.copy(order = it)) }
             }
             SUBSCRIPTION_FILTERS.forEach { (filter, label) ->
                 val active = source == filter

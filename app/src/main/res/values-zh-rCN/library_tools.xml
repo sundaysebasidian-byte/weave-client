@@ -8,4 +8,10 @@
     <string name="library_soon">7 天内到期</string>
     <string name="library_expired">已到期</string>
     <string name="library_low">剩余不超过 10%</string>
+    <string name="library_sort">排序</string>
+    <string name="library_default">默认</string>
+    <string name="library_expiry">最早到期</string>
+    <string name="library_remaining">余量最少</string>
+    <string name="library_updated">最近更新</string>
+    <string name="library_nodes">节点最多</string>
 </resources>

@@ -8,4 +8,10 @@
     <string name="library_soon">7日以内に期限切れ</string>
     <string name="library_expired">期限切れ</string>
     <string name="library_low">残り10%以下</string>
+    <string name="library_sort">並べ替え</string>
+    <string name="library_default">デフォルト</string>
+    <string name="library_expiry">期限が近い順</string>
+    <string name="library_remaining">残量が少ない順</string>
+    <string name="library_updated">更新が新しい順</string>
+    <string name="library_nodes">ノード数順</string>
 </resources>

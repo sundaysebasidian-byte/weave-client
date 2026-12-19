@@ -45,7 +45,16 @@ internal enum class PlanState {
     }
 }
 
-internal data class PlanOptions(val state: PlanState = PlanState.ANY)
+internal enum class PlanOrder { ORIGINAL, EXPIRY, REMAINING, UPDATED, NODES }
+
+internal data class PlanOptions(
+    val state: PlanState = PlanState.ANY,
+    val order: PlanOrder = PlanOrder.ORIGINAL,
+)
+
+internal val Subscription.remainingBytes: Long?
+    get() = quota?.takeIf { it.totalBytes > 0 && it.usedBytes >= 0 }
+        ?.run { totalBytes - usedBytes.coerceAtMost(totalBytes) }
 
 internal fun projectSubscriptions(
     subscriptions: List<Subscription>, term: String, source: SubscriptionSourceFilter,
@@ -64,6 +73,14 @@ internal fun projectSubscriptions(
             nodes += row.nodeCount.toLong()
             timed = timed || row.hasTimeLabel()
         }
+    }
+    checkActive()
+    when (options.order) {
+        PlanOrder.ORIGINAL -> Unit
+        PlanOrder.EXPIRY -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.quota?.expireAtMillis?.takeIf { t -> t > 0 } })
+        PlanOrder.REMAINING -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.remainingBytes })
+        PlanOrder.UPDATED -> matches?.sortByDescending { it.updatedAtMillis }
+        PlanOrder.NODES -> matches?.sortByDescending { it.nodeCount }
     }
     return SubscriptionProjection(matches ?: subscriptions, nodes, timed)
 }

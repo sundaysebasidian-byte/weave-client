@@ -8,4 +8,10 @@
     <string name="library_soon">7 दिनों में समाप्त</string>
     <string name="library_expired">समाप्त</string>
     <string name="library_low">10% या कम शेष</string>
+    <string name="library_sort">क्रम</string>
+    <string name="library_default">डिफ़ॉल्ट</string>
+    <string name="library_expiry">पहले समाप्त</string>
+    <string name="library_remaining">सबसे कम शेष</string>
+    <string name="library_updated">हाल का अपडेट</string>
+    <string name="library_nodes">सबसे अधिक नोड</string>
 </resources>
