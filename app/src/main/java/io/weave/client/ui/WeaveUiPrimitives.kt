@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,6 +36,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.collectAsState
 import io.weave.client.domain.WeaveAppearanceGroup
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
@@ -51,16 +55,22 @@ internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.primary
     val accent = MaterialTheme.colorScheme.secondary
     val strength = if (background.luminance() < 0.35f) 0.55f else 0.7f
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val motion = rememberInfiniteTransition(label = "page-atmosphere")
-    val drift = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(18_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "page-atmosphere-drift",
-    )
+    val drift = if (resumed) {
+        motion.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(18_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "page-atmosphere-drift",
+        ).value
+    } else {
+        0.5f
+    }
     Spacer(
         modifier = modifier
             .background(background)
@@ -78,7 +88,7 @@ internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
                     // Two almost-hidden arcs give every page one living signature. They drift
                     // slowly behind the content and stay far below contrast thresholds, so the
                     // weave on Home remains the only connection-specific motion.
-                    val phase = drift.value
+                    val phase = drift
                     val arcSize = Size(size.width * 1.24f, size.height * 0.72f)
                     val arcTop = size.height * (0.08f + phase * 0.06f)
                     drawArc(
