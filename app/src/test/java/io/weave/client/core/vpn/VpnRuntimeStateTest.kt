@@ -77,6 +77,24 @@ class VpnRuntimeStateTest {
         assertFalse(VpnRuntimeState.acceptsEvidence(VpnRuntimeState.snapshot.value.revision))
     }
 
+    @Test fun `one revision marks the offline wait and retires the previous tunnel evidence`() {
+        VpnRuntimeState.mirror(VpnRuntimeSnapshot(
+            state = ConnectionState.CONNECTED, pathStatus = NetworkPathStatus.VERIFIED,
+            systemManagedSession = true, configuredGrantReceipts = setOf("previous"),
+        ))
+        val before = VpnRuntimeState.snapshot.value.revision
+        VpnRuntimeState.waitingForNetwork("offline")
+        val waiting = VpnRuntimeState.snapshot.value
+        assertEquals(before + 1, waiting.revision)
+        assertEquals(ConnectionState.CONNECTING, waiting.state)
+        assertEquals(NetworkPathStatus.WAITING_NETWORK, waiting.pathStatus)
+        assertTrue(waiting.systemManagedSession)
+        assertTrue(waiting.configuredGrantReceipts.isEmpty())
+        assertFalse(VpnRuntimeState.acceptsEvidence(waiting.revision))
+        VpnRuntimeState.update(ConnectionState.ERROR, "exhausted")
+        assertEquals(NetworkPathStatus.INACTIVE, VpnRuntimeState.snapshot.value.pathStatus)
+    }
+
     @Test fun `system ownership survives transient status changes but clears when disconnected`() {
         VpnRuntimeState.mirror(VpnRuntimeSnapshot(state = ConnectionState.CONNECTED, systemManagedSession = true))
         assertNull(VpnRuntimeState.snapshot.value.systemAlwaysOn)

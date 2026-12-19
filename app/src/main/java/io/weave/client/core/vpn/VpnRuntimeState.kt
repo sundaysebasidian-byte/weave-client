@@ -64,14 +64,24 @@ object VpnRuntimeState {
         mutableSnapshot.value = value
     }
 
-    @Synchronized fun update(state: ConnectionState, message: String? = null) {
+    fun update(state: ConnectionState, message: String? = null) = publish(state, message, waiting = false)
+
+    internal fun waitingForNetwork(message: String) = publish(ConnectionState.CONNECTING, message, waiting = true)
+
+    // Publish the wait and its cancellable path together; neither process should see a
+    // transient failure, or mistake an offline wait for a new tunnel attempt.
+    @Synchronized private fun publish(state: ConnectionState, message: String?, waiting: Boolean) {
         val previous = mutableSnapshot.value
         val changed = state != previous.state || state == ConnectionState.CONNECTING
         mutableSnapshot.value = VpnRuntimeSnapshot(state, message,
             previous.revision + if (changed) 1 else 0,
             when (state) {
                 ConnectionState.CONNECTED -> if (changed) NetworkPathStatus.TUN_READY else previous.pathStatus
-                ConnectionState.CONNECTING -> if (previous.state == ConnectionState.DISCONNECTED) NetworkPathStatus.STARTING else NetworkPathStatus.RECOVERING
+                ConnectionState.CONNECTING -> when {
+                    waiting -> NetworkPathStatus.WAITING_NETWORK
+                    previous.state == ConnectionState.DISCONNECTED -> NetworkPathStatus.STARTING
+                    else -> NetworkPathStatus.RECOVERING
+                }
                 else -> NetworkPathStatus.INACTIVE
             },
             configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),

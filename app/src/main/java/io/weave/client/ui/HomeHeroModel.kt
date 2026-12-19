@@ -147,16 +147,20 @@ internal fun heroModel(state: DashboardState): HeroModel {
             actionEnabled = true,
             actionEmphasized = false,
         )
-        ConnectionState.CONNECTING -> HeroModel(
-            headline = HeroHeadline.CONNECTING,
-            detail = HeroDetail.ESTABLISHING,
-            tone = WeaveStatusTone.PROGRESS,
-            glyph = HeroGlyph.PROGRESS,
-            action = HeroAction.IN_PROGRESS,
-            actionLabel = "正在连接",
-            actionEnabled = false,
-            actionEmphasized = true,
-        )
+        ConnectionState.CONNECTING -> {
+            val status = state.networkPathStatus
+            val recovering = status == NetworkPathStatus.WAITING_NETWORK || status == NetworkPathStatus.RECOVERING
+            HeroModel(
+                headline = HeroHeadline.CONNECTING,
+                detail = if (recovering) connectedDetail(status) else HeroDetail.ESTABLISHING,
+                tone = if (recovering) pathTone(status) else WeaveStatusTone.PROGRESS,
+                glyph = HeroGlyph.PROGRESS,
+                action = if (recovering) HeroAction.DISCONNECT else HeroAction.IN_PROGRESS,
+                actionLabel = if (recovering) "断开" else "正在连接",
+                actionEnabled = recovering,
+                actionEmphasized = !recovering,
+            )
+        }
         ConnectionState.ERROR -> HeroModel(
             headline = HeroHeadline.FAILED,
             detail = if (coreMissing) HeroDetail.CORE_UNAVAILABLE else HeroDetail.CHECK_EXIT,

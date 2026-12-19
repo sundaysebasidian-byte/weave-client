@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.WeaveLanguage
 import org.junit.Assert.assertEquals
@@ -228,6 +229,12 @@ class HomeHeroGeometryTest {
         show("disconnected-core-missing")
         heroAction("连接").assertIsNotEnabled()
         assertEquals(3, connects)
+        compose.runOnIdle {
+            val connecting = HomeFixtures.byName("connecting").state
+            case.value = HomeFixtures.Case("waiting", connecting.copy(networkPathStatus = NetworkPathStatus.WAITING_NETWORK))
+        }
+        heroAction("断开").assertIsEnabled().performClick()
+        assertEquals(4, connects)
     }
 
     @Test

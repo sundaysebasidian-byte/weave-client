@@ -343,6 +343,93 @@ class BootVpnReconnectDeviceTest {
         }
     }
 
+    @Test(timeout = 100_000)
+    fun radioLossDuringReloadAppliesSavesOnTheFirstRetry() = exerciseOfflineRecovery(cancel = false)
+
+    @Test(timeout = 100_000)
+    fun manualStopWhileWaitingCancelsAutomaticRecovery() = exerciseOfflineRecovery(cancel = true)
+
+    private fun exerciseOfflineRecovery(cancel: Boolean) = runBlocking<Unit> {
+        val settings = disposableSettings("weaveOfflineRecovery")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(BuildConfig.DEBUG && context.packageName == "io.weave.client.next.acceptance")
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        fun hasVpn() = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        check(!hasVpn() && !settings.hasResumableConnection())
+        val oldMode = settings.routingMode()
+        val oldIp = settings.networkPreferences().ipv6Mode
+        var attached = false
+        var started = false
+        try {
+            settings.setRoutingMode(RoutingMode.DIRECT)
+            settings.setIpv6Mode(Ipv6Mode.DUAL_STACK)
+            val model = foregroundModel(context)
+            onMainBounded {
+                CoreClient.attach(context)
+                attached = true
+            }
+            check(CoreClient.awaitConnected(5_000))
+            withTimeout(10_000) { model.awaitReady() }
+            val initial = VpnRuntimeState.snapshot.value
+            check(initial.state == ConnectionState.DISCONNECTED)
+            onMainBounded {
+                WeaveVpnService.start(context)
+                started = true
+            }
+            val connected = awaitNewConnection(initial.revision, 20_000)
+            check(connected.state == ConnectionState.CONNECTED && !connected.systemManagedSession && hasVpn())
+            wifi(false)
+            withTimeout(12_000) {
+                VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED &&
+                    it.pathStatus == NetworkPathStatus.WAITING_NETWORK }
+            }
+            // A delayed reload can arrive after Android has withdrawn the underlying network.
+            onMainBounded { WeaveVpnService.reload(context) }
+            val waiting = withTimeout(12_000) {
+                VpnRuntimeState.snapshot.first { it.state == ConnectionState.ERROR ||
+                    (it.state == ConnectionState.CONNECTING && it.pathStatus == NetworkPathStatus.WAITING_NETWORK) }
+            }
+            onMainBounded { model.setIpv6Mode(Ipv6Mode.IPV4_ONLY) }
+            withTimeout(4_000) { model.networkPreferences.first { it.ipv6Mode == Ipv6Mode.IPV4_ONLY } }
+            assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)
+            if (cancel) {
+                assertEquals(VpnShortcutAction.DISCONNECT, VpnShortcutAction.forSession(waiting.state, false))
+                onMainBounded { WeaveVpnService.stop(context) }
+                withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                wifi(true)
+                withTimeout(15_000) {
+                    while (cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) delay(100)
+                }
+                delay(NetworkRecoveryPolicy.debounceMs)
+                assertFalse(hasVpn())
+                assertFalse(settings.hasResumableConnection())
+                assertEquals(ConnectionState.DISCONNECTED, VpnRuntimeState.snapshot.value.state)
+            } else {
+                wifi(true)
+                val restored = withTimeout(25_000) {
+                    VpnRuntimeState.snapshot.first { it.revision > waiting.revision &&
+                        it.state == ConnectionState.CONNECTED && it.installedTunIpMode != null }
+                }
+                assertEquals(Ipv6Mode.IPV4_ONLY, restored.installedTunIpMode)
+                assertTrue(hasVpn())
+                assertEquals(ConnectionState.CONNECTING, waiting.state)
+                assertEquals(NetworkPathStatus.WAITING_NETWORK, waiting.pathStatus)
+            }
+        } finally {
+            try {
+                if (started && (hasVpn() || VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED)) {
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                }
+            } finally {
+                if (attached) onMainBounded { CoreClient.detach() }
+                settings.setRoutingMode(oldMode)
+                settings.setIpv6Mode(oldIp)
+                wifi(true)
+            }
+        }
+    }
+
     /** Opt-in only. Exercises the activity's model, encrypted store, :vpn service and Android route. */
     @Test(timeout = 100_000)
     fun removingLastProxyWaitsForServiceAndReleasesAndroidRoute() = exerciseLastProxyRemoval(reload = false)

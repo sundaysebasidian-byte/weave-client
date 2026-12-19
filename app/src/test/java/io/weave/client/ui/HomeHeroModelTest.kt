@@ -88,6 +88,23 @@ class HomeHeroModelTest {
         }
     }
 
+    @Test fun `active recovery offers cancellation without presenting a failure or retry`() {
+        for ((path, detail) in listOf(
+            NetworkPathStatus.WAITING_NETWORK to HeroDetail.WAITING_NETWORK,
+            NetworkPathStatus.RECOVERING to HeroDetail.RECOVERING,
+        )) {
+            val waiting = state(ConnectionState.CONNECTING, path = path)
+            val hero = heroModel(waiting)
+            assertEquals(HeroHeadline.CONNECTING, hero.headline)
+            assertEquals(detail, hero.detail)
+            assertEquals(HeroAction.DISCONNECT, hero.action)
+            assertTrue(hero.actionEnabled)
+            assertNull(heroIssue(waiting))
+        }
+        assertFalse(heroModel(state(ConnectionState.CONNECTING, path = NetworkPathStatus.STARTING)).actionEnabled)
+        assertEquals(HeroAction.RETRY, heroModel(state(ConnectionState.ERROR)).action)
+    }
+
     @Test
     fun `connecting cannot be submitted twice`() {
         val hero = heroModel(state(ConnectionState.CONNECTING))

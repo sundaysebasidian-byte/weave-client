@@ -346,8 +346,8 @@ class WeaveVpnService : VpnService() {
         val automatic = resume != null || explicitSystemStart || systemManaged
         val requestedProbe = if (reloading) intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID) else null
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
-            val connected = lastSuccessfulRuntime != null &&
-                VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
+            val state = VpnRuntimeState.snapshot.value.state
+            val connected = lastSuccessfulRuntime != null && state == ConnectionState.CONNECTED
             latestStartId = startId // even an ignored reload advances Android's start-id
             if (shutdownRequested && !reloading) {
                 // Only a fresh explicit start can undo a stop. Neither an old boot broadcast
@@ -376,7 +376,10 @@ class WeaveVpnService : VpnService() {
                     return@synchronized 0
                 }
             } else {
-                if (connected || startInProgress) return@synchronized 0
+                // Backoff releases the native worker but still owns the user's connection request.
+                if (connected || startInProgress || (state == ConnectionState.CONNECTING && lastSuccessfulRuntime != null)) {
+                    return@synchronized 0
+                }
                 shutdownRequested = false
                 ++commandGeneration
             }
@@ -713,16 +716,27 @@ class WeaveVpnService : VpnService() {
                 }
                 return decision == NetworkRecoveryPolicy.PathCheck.RECONNECT
             }
-            if (!stillCurrent() || recoveryVault.snapshot().safeMode) return@launch
+            fun recoveryAllowed(): Boolean {
+                if (!stillCurrent()) return false
+                if (!recoveryVault.snapshot().safeMode) return stillCurrent()
+                if (pendingRoute == null && stillCurrent()) {
+                    VpnRuntimeState.update(ConnectionState.ERROR, RuntimeFailure.SAFE_MODE.message)
+                    notifyStatus(RuntimeFailure.SAFE_MODE.message)
+                }
+                return false
+            }
+            if (!recoveryAllowed()) return@launch
             if (pendingRoute == null) {
-                when (VpnRuntimeState.snapshot.value.state) {
-                    ConnectionState.CONNECTED -> {
-                        if (engine.state.value != ConnectionState.ERROR) return@launch
-                        VpnRuntimeState.update(ConnectionState.ERROR, "正在恢复代理连接")
-                        notifyStatus("正在恢复代理连接")
-                    }
+                val snapshot = VpnRuntimeState.snapshot.value
+                when (snapshot.state) {
+                    ConnectionState.CONNECTED -> if (engine.state.value != ConnectionState.ERROR) return@launch
+                    ConnectionState.CONNECTING -> if (snapshot.pathStatus != NetworkPathStatus.WAITING_NETWORK) return@launch
+                    ConnectionState.DISCONNECTED -> return@launch
                     ConnectionState.ERROR -> Unit
-                    else -> return@launch
+                }
+                if (snapshot.pathStatus != NetworkPathStatus.WAITING_NETWORK || snapshot.state != ConnectionState.CONNECTING) {
+                    VpnRuntimeState.update(ConnectionState.CONNECTING, "正在恢复代理连接")
+                    notifyStatus("正在恢复代理连接")
                 }
             }
             var failure = RuntimeFailure.UNKNOWN.message
@@ -733,13 +747,15 @@ class WeaveVpnService : VpnService() {
                     current = ::stillCurrent,
                     hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
                     onWaiting = {
-                        if (pendingRoute == null) {
+                        if (pendingRoute == null && stillCurrent() &&
+                            VpnRuntimeState.snapshot.value.pathStatus != NetworkPathStatus.WAITING_NETWORK
+                        ) {
                             notifyStatus("等待底层网络恢复")
-                            VpnRuntimeState.update(ConnectionState.ERROR, "底层网络暂时不可用，网络恢复后将自动重连")
+                            VpnRuntimeState.waitingForNetwork("底层网络暂时不可用，网络恢复后将自动重连")
                         }
                     },
                 ) { Unit } ?: return@launch
-                if (recoveryVault.snapshot().safeMode || !mayReplace()) return@launch
+                if (!recoveryAllowed() || !mayReplace()) return@launch
                 synchronized(lifecycleLock) {
                     if (!stillCurrent()) return@launch
                     if (startInProgress) {
@@ -808,7 +824,7 @@ class WeaveVpnService : VpnService() {
                 }
                 if (pendingRoute == null) {
                     notifyStatus("正在等待下一次网络重试")
-                    VpnRuntimeState.update(ConnectionState.ERROR, "正在等待下一次网络重试")
+                    VpnRuntimeState.update(ConnectionState.CONNECTING, "正在等待下一次网络重试")
                 }
                 synchronized(lifecycleLock) { startInProgress = false }
             }
@@ -862,8 +878,7 @@ class WeaveVpnService : VpnService() {
                 hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
                 onWaiting = {
                     startupStage = "S04"
-                    VpnRuntimeState.update(ConnectionState.CONNECTING, "等待底层网络恢复")
-                    VpnRuntimeState.pathChanged(NetworkPathStatus.WAITING_NETWORK)
+                    VpnRuntimeState.waitingForNetwork("等待底层网络恢复")
                     notifyStatus("等待底层网络恢复")
                 },
                 attempt = ::attempt,
@@ -978,7 +993,7 @@ class WeaveVpnService : VpnService() {
                 // previous profile on the same missing link would incorrectly trip safe mode.
                 engine.stop()
                 if (!shutdownRequested && commandGeneration == tunGeneration) {
-                    VpnRuntimeState.update(ConnectionState.ERROR, "底层网络暂时不可用，网络恢复后将自动重连")
+                    VpnRuntimeState.waitingForNetwork("底层网络暂时不可用，网络恢复后将自动重连")
                     recoverOnNewNetwork = true
                 }
                 return

@@ -92,6 +92,7 @@ fi
 # emulation. Do the same verification first, without disabling checks or clearing data.
 python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$results" "$product_id" "$test_id"
 classes=io.weave.client.ui.SavedReloadIntegrationTest,io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
+classes+=,io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest
 instrument_args=(-e weaveIsolatedEmulator 1 -e class "$classes")
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
   instrument_args+=(-e weaveHostedSlowTiming 1)
@@ -126,6 +127,7 @@ routing_classes=io.weave.client.ui.PrimaryFlowRegressionTest
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#addingAnApplicationWaitsForAnExplicitRoutingPolicy
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#notificationEntryAndDialPersistTheUserChoicesAcrossActivityRecreation
 routing_classes+=,io.weave.client.ui.WeaveAdaptiveControlsTest
+routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#heroActionsKeepTheirCallbacksAndEnabledState
 routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions
@@ -152,8 +154,8 @@ routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointS
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-# Includes the narrowing/no-flash case and both Share inventory regression cases.
-expected_routing_tests=43
+# Includes the native startup matrix and the cancellable recovery control.
+expected_routing_tests=45
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true

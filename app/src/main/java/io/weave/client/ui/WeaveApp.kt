@@ -602,8 +602,9 @@ fun WeaveApp(
     fun requestConnect(allowDisconnect: Boolean = true) {
         val dashboard = viewModel.dashboard.value
         when (dashboard.connectionState) {
-            ConnectionState.CONNECTED -> if (allowDisconnect) onRequestDisconnection()
-            ConnectionState.CONNECTING -> Unit
+            ConnectionState.CONNECTED, ConnectionState.CONNECTING -> {
+                if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) onRequestDisconnection()
+            }
             ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
                 val action = heroModel(dashboard).action
                 if (action == HeroAction.IMPORT) {
