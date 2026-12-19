@@ -13,4 +13,5 @@
     <string name="power_covered">가려진 규칙 · %1$d</string>
     <string name="power_clean">중복 규칙 비활성화</string>
     <string name="power_promote">예외 우선</string>
+    <string name="power_simulate">로컬 · 저장 → 초안</string>
 </resources>

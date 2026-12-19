@@ -13,4 +13,5 @@
     <string name="power_covered">被前序规则覆盖 · %1$d</string>
     <string name="power_clean">停用同出口冗余规则</string>
     <string name="power_promote">优先匹配这条例外</string>
+    <string name="power_simulate">本地模拟 · 已保存 → 草稿</string>
 </resources>

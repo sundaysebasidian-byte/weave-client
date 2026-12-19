@@ -13,4 +13,5 @@
     <string name="power_covered">Règles masquées · %1$d</string>
     <string name="power_clean">Désactiver les redondances</string>
     <string name="power_promote">Prioriser cette exception</string>
+    <string name="power_simulate">Règles locales · enregistré → brouillon</string>
 </resources>

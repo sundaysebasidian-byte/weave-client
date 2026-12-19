@@ -11,7 +11,7 @@ import io.weave.client.R
 import io.weave.client.routing.*
 
 internal enum class RulePage(val label: Int) {
-    ORDER(R.string.power_order), AUDIT(R.string.power_audit), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
+    TEST(R.string.power_simulate), ORDER(R.string.power_order), AUDIT(R.string.power_audit), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
 }
 
 internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int)
@@ -86,8 +86,14 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
     var input by remember(page) { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val project = remember(input, page, draft) { { _: () -> Unit -> parseRuleBatch(input, draft, page) } }
-    val batch = rememberNodeProjection(input.length, project, project, debounceMillis = 140, asyncAbove = 256)
+    val simulation = page == RulePage.TEST
+    val rulesInput = if (simulation) "" else input
+    val project = remember(rulesInput, page, draft) { { _: () -> Unit -> parseRuleBatch(rulesInput, draft, page) } }
+    val batch = rememberNodeProjection(rulesInput.length, project, project, debounceMillis = 140, asyncAbove = 256)
+    val cases = if (simulation && input.isNotBlank()) {
+        val run = remember(input, draft) { { check: () -> Unit -> simulateRules(input, base, draft, check) } }
+        rememberNodeProjection(Int.MAX_VALUE, run, run, debounceMillis = 160)
+    } else emptyList()
     val conflicts = if (page == RulePage.AUDIT) remember(draft) { ruleConflicts(draft) } else emptyList()
     val next = batch?.let { draft + it.rows }
     val canApply = next != null && next != base && next.size <= LocalRouteRuleValidator.MAX_RULES && batch.invalid.isEmpty()
@@ -105,6 +111,26 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
         } else null,
         bar = { PowerTabs(RulePage.entries, page, { it.label }) { if (!busy) page = it } },
     ) {
+        if (simulation) {
+            item {
+                DocumentInput(input, "example.org tcp 443\n192.0.2.1 udp 53") { input = it }
+                Text(stringResource(R.string.power_simulate), translate = false)
+            }
+            if (cases == null) item { LinearProgressIndicator() }
+            else itemsIndexed(cases) { i, result ->
+                Column {
+                    Text(result.input, translate = false)
+                    if (!result.valid) Text(stringResource(R.string.power_lines, (i + 1).toString()), translate = false)
+                    else {
+                        val copy = rememberAppOwnedCopy()
+                        fun explain(rule: LocalRouteRule?) = rule?.let { (it.groupId ?: copy(it.action.label)) + " · " + it.value } ?: "—"
+                        Text(explain(result.saved) + " → " + explain(result.draft), translate = false,
+                            color = if (result.saved != result.draft) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            return@PowerSheet
+        }
         if (page == RulePage.AUDIT) {
             item {
                 Text(stringResource(R.string.power_covered, conflicts.size), translate = false)
@@ -223,5 +249,29 @@ internal fun ruleConflicts(rules: List<LocalRouteRule>): List<RuleConflict> {
         val match = matches[row.id]?.takeIf { it.fullyCovered } ?: return@mapIndexedNotNull null
         val prior = rules[match.earlierIndex]
         RuleConflict(index, match.earlierIndex, prior.action == row.action && prior.groupId == row.groupId)
+    }
+}
+
+internal data class RuleCase(val input: String, val valid: Boolean, val saved: LocalRouteRule?, val draft: LocalRouteRule?)
+
+internal fun simulateRules(
+    text: String, saved: List<LocalRouteRule>, draft: List<LocalRouteRule>, check: () -> Unit,
+): List<RuleCase> {
+    val lines = text.lineSequence().take(257).toList()
+    if (lines.size > 256) return listOf(RuleCase("> 256", false, null, null))
+    return lines.map { raw ->
+        check()
+        val parts = raw.trim().lowercase().split(Regex("\\s+"))
+        val host = parts.first()
+        val protocol = parts.getOrNull(1)
+        val port = parts.getOrNull(2)?.toIntOrNull()
+        val ip = LocalRouteRuleValidator.parseIpv4Address(host, host.length) != null ||
+            (':' in host && LocalRouteRuleValidator.parseIpv6Address(host) != null)
+        if ((!ip && !LocalRouteRuleValidator.isDomain(host)) ||
+            !(parts.size == 1 || parts.size == 3 && protocol in listOf("tcp", "udp") && port != null && port in 1..65535)
+        ) return@map RuleCase(raw, false, null, null)
+        fun match(rules: List<LocalRouteRule>) =
+            LocalRuleMatcher.firstMatch(if (ip) "" else host, host.takeIf { ip }, rules, protocol, port)
+        RuleCase(raw, true, match(saved), match(draft))
     }
 }

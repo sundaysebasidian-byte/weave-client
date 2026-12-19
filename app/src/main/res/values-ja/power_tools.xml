@@ -13,4 +13,5 @@
     <string name="power_covered">隠れたルール · %1$d</string>
     <string name="power_clean">冗長なルールを無効化</string>
     <string name="power_promote">例外を優先</string>
+    <string name="power_simulate">ローカル · 保存済み → 下書き</string>
 </resources>

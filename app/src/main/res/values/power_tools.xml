@@ -13,4 +13,5 @@
     <string name="power_covered">Shadowed rules · %1$d</string>
     <string name="power_clean">Disable redundant rules</string>
     <string name="power_promote">Prioritize exception</string>
+    <string name="power_simulate">Local rules · saved → draft</string>
 </resources>

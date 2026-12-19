@@ -13,4 +13,5 @@
     <string name="power_covered">Перекрытые правила · %1$d</string>
     <string name="power_clean">Отключить лишние</string>
     <string name="power_promote">Приоритет исключению</string>
+    <string name="power_simulate">Локально · сохранено → черновик</string>
 </resources>

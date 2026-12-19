@@ -13,4 +13,5 @@
     <string name="power_covered">قواعد محجوبة · %1$d</string>
     <string name="power_clean">تعطيل المكررة</string>
     <string name="power_promote">تقديم الاستثناء</string>
+    <string name="power_simulate">محلي · محفوظ ← مسودة</string>
 </resources>

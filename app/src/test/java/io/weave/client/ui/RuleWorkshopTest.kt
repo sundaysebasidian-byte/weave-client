@@ -23,6 +23,14 @@ class RuleWorkshopTest {
         assertTrue(ruleConflicts(listOf(base.copy(enabled = false), child)).isEmpty())
     }
 
+    @Test fun dryRunReportsSavedAndChangedDecisionsWithoutDns() {
+        val rule = LocalRouteRule(type = LocalRuleType.IP_CIDR, value = "192.0.2.0/24", action = LocalRuleAction.REJECT)
+        val rows = simulateRules("192.0.2.4 tcp 443\ninvalid udp 0", emptyList(), listOf(rule)) {}
+        assertNull(rows[0].saved)
+        assertEquals(rule, rows[0].draft)
+        assertFalse(rows[1].valid)
+    }
+
     @Test fun hostsNeverTranslateRealAddressMappings() {
         val result = parseRuleBatch("# hosts\n0.0.0.0 a.test b.test\n192.0.2.1 x.test\n::1 a.test", emptyList(), RulePage.HOSTS)
         assertEquals(listOf(3), result.invalid)

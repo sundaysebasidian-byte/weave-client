@@ -13,4 +13,5 @@
     <string name="power_covered">ढके नियम · %1$d</string>
     <string name="power_clean">अनावश्यक नियम बंद करें</string>
     <string name="power_promote">अपवाद को प्राथमिकता दें</string>
+    <string name="power_simulate">स्थानीय · सहेजे → ड्राफ़्ट</string>
 </resources>
