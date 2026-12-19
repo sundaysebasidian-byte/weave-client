@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -69,6 +70,44 @@ internal fun DayComparison(selected: Long, totals: Map<Long, TrafficCount>) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(label), translate = false)
                 Text(diff, translate = false)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TrafficRanking(
+    ranks: List<Pair<String, TrafficCount>>, selected: String?, change: (String?) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val maximum = ranks.first().second.volume.toDouble().coerceAtLeast(1.0)
+    LiquidGlassPanel(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            for ((key, count) in ranks) {
+                val label = when (key) {
+                    "PROXY" -> stringResource(R.string.net_proxy)
+                    "DIRECT" -> stringResource(R.string.net_direct)
+                    "REJECT" -> stringResource(R.string.library_block)
+                    "UNKNOWN" -> stringResource(R.string.library_unknown)
+                    "PROCESS" -> stringResource(R.string.net_apps)
+                    else -> key
+                }
+                val active = key == selected
+                Column(
+                    Modifier.fillMaxWidth().testTag("rank-$key").selectable(active) { change(if (active) null else key) }
+                        .heightIn(min = 52.dp).padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row {
+                        Text(if (active) "$label ×" else label, modifier = Modifier.weight(1f), translate = false)
+                        Text(TrafficFormat.bytes(count.volume), translate = false)
+                    }
+                    WeaveMeterBar(
+                        fraction = (count.volume / maximum).toFloat(),
+                        color = if (active) colors.tertiary else colors.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

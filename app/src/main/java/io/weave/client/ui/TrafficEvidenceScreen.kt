@@ -66,6 +66,16 @@ import kotlinx.coroutines.withContext
         state?.let { prepareTrafficEvidence(it, today, viewDays) }
     }
 
+    var category by remember(prepared, axis) { mutableStateOf<String?>(null) }
+    val breakdown = when (axis) {
+        EvidenceAxis.ROUTE -> prepared?.routes
+        EvidenceAxis.RULE -> prepared?.rules
+        null -> null
+    }.orEmpty()
+    val ranking = remember(breakdown) { rankTraffic(breakdown) }
+    val daily = remember(breakdown, category) {
+        if (category == null) breakdown else breakdown.filter { it.key.name == category }
+    }
     WeaveToolScreen(title = stringResource(R.string.local_traffic_title), onDismiss = onDismiss, secure = true) {
         LazyColumn(Modifier.fillMaxSize().weaveScrollRefreshRate(listState).testTag("traffic-history-list"), state = listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,11 +105,6 @@ import kotlinx.coroutines.withContext
             }
             if (busy || enabled == 0 || prepared == null) return@LazyColumn
             val totals = prepared.totals
-            val breakdown = when (axis) {
-                EvidenceAxis.ROUTE -> prepared.routes
-                EvidenceAxis.RULE -> prepared.rules
-                null -> emptyList()
-            }
             item("filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -119,7 +124,8 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
-            if (totals.isNotEmpty()) item("period") { PeriodSummary(prepared, minOf(enabled, viewDays)) }
+            if (ranking.isNotEmpty()) item("ranking") { TrafficRanking(ranking, category) { category = it } }
+            if (axis == null && totals.isNotEmpty()) item("period") { PeriodSummary(prepared, minOf(enabled, viewDays)) }
             if (axis == null && totals.isNotEmpty() && viewDays > 1 && enabled > 1) {
                 item("calendar") { TrafficCalendar(totals, prepared.routes) }
             }
@@ -134,7 +140,7 @@ import kotlinx.coroutines.withContext
                 Text(stringResource(R.string.local_evidence_empty), translate = false)
             }
             if (axis == null) items(prepared.totalRows, key = { it.key }) { (day, count) -> TrafficEvidenceRow(day, null, count) }
-            else items(breakdown, key = { "${it.epochDay}:${it.key.axis}:${it.key.name}" }) {
+            else items(daily, key = { "${it.epochDay}:${it.key.axis}:${it.key.name}" }) {
                 TrafficEvidenceRow(it.epochDay, it.key.name, it.count)
             }
         }

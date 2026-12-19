@@ -15,6 +15,15 @@ class TrafficInsightsTest {
         TrafficDay(3, route, TrafficCount(90, 10)),
     ))
 
+    @Test fun rankingPreservesAxisAndCombinesOnlySameCategory() {
+        val report = prepareTrafficEvidence(history, 10, 7)
+        val proxy = TrafficDay(10, TrafficKey(EvidenceAxis.ROUTE, "PROXY"), TrafficCount(10, 20))
+        val ranks = rankTraffic(report.routes + proxy)
+        assertEquals(listOf("PROXY", "DIRECT"), ranks.map { it.first })
+        assertEquals(14L, ranks.last().second.volume)
+        assertEquals(listOf("MATCH" to TrafficCount(2, 3)), rankTraffic(report.rules))
+    }
+
     @Test fun differencesIncludeDirectionWithoutDividingByZero() {
         assertTrue(trafficDifference(1, 0).startsWith("+"))
         assertTrue(trafficDifference(0, Long.MAX_VALUE).startsWith("−"))

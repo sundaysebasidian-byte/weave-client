@@ -31,3 +31,7 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
     }
     return TrafficEvidencePresentation(totals, routes, rules)
 }
+
+internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> =
+    rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
+        .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
