@@ -48,4 +48,5 @@
     <string name="library_coverage">Дней с данными · %1$d/%2$d</string>
     <string name="library_pin">Сравнить с этим днём</string>
     <string name="library_another">Выберите другой день с данными</string>
+    <string name="library_peak">Пик · %1$s · %2$s</string>
 </resources>

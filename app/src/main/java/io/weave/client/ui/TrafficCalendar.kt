@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,19 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
     val colors = MaterialTheme.colorScheme
     val maximum = totals.values.maxOf { it.down.toDouble() + it.up }.coerceAtLeast(1.0)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val peak = remember(totals) { peakDay(totals) }
+        if (peak != null && totals.size > 1) {
+            androidx.compose.material3.TextButton(
+                onClick = { selected = peak },
+                modifier = Modifier.testTag("traffic-peak"),
+            ) {
+                Text(
+                    androidx.compose.ui.res.stringResource(io.weave.client.R.string.library_peak,
+                        LocalDate.ofEpochDay(peak).toString(), TrafficFormat.bytes(totals.getValue(peak).volume)),
+                    translate = false,
+                )
+            }
+        }
         if (months.size > 1) {
             ChoiceChips(months, month, { it.toString() }) { next ->
                 selected = totals.keys.filter { YearMonth.from(LocalDate.ofEpochDay(it)) == next }.max()

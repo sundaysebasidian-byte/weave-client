@@ -54,6 +54,43 @@ class LibraryToolsUiTest {
         assertEquals(1, calls.get())
     }
 
+    @Test fun peakDayCrossesMonthAndKeepsPinnedDate() {
+        val early = java.time.LocalDate.parse("2026-01-31").toEpochDay()
+        val totals = mapOf(
+            early to io.weave.client.core.diagnostics.TrafficCount(100, 20),
+            early + 1 to io.weave.client.core.diagnostics.TrafficCount(5, 4),
+        )
+        compose.setContent { WeaveTheme { TrafficCalendar(totals, emptyList()) } }
+        compose.onNodeWithTag("traffic-pin").performClick()
+        compose.onNodeWithTag("traffic-peak").performClick()
+        compose.onNodeWithTag("traffic-delta").assertExists()
+        compose.onNodeWithText("2026-02-01 → 2026-01-31").assertExists()
+        compose.onNodeWithTag("traffic-pin").performClick()
+        compose.onNodeWithTag("traffic-delta").assertDoesNotExist()
+    }
+
+    @Test fun compareCapsSelectionAndAllowsReplacement() {
+        val nodes = List(4) { ProxyNode("id-$it", "Tokyo-$it", "", "fixture", "HTTP", null) }
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", 4), nodes,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        compose.onNodeWithTag("node-compare").performClick()
+        val list = compose.onNodeWithTag("subscription-detail-list")
+        fun box(index: Int): SemanticsNodeInteraction {
+            val tag = "compare-id-$index"
+            list.performScrollToNode(hasTestTag(tag))
+            return compose.onNodeWithTag(tag)
+        }
+        repeat(3) { box(it).performClick() }
+        box(3).assertIsNotEnabled()
+        box(1).performClick()
+        box(3).assertIsEnabled().performClick()
+        compose.onNodeWithTag("node-compare").performClick()
+        compose.onAllNodesWithText("—").assertCountEquals(9)
+    }
+
     @Test fun confirmMatchingOnly() {
         var selected = emptySet<String>()
         val plan = Subscription("a", "Alpha", 1, quota = SubscriptionQuota(98, 100, null), remote = true)

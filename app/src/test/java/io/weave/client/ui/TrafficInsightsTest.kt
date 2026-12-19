@@ -24,6 +24,13 @@ class TrafficInsightsTest {
         assertEquals(listOf("MATCH" to TrafficCount(2, 3)), rankTraffic(report.rules))
     }
 
+    @Test fun peakUsesLatestDayForTiesAndDoesNotInventTraffic() {
+        val totals = prepareTrafficEvidence(history, 10, 7).totals
+        assertEquals(8L, peakDay(totals))
+        assertEquals(11L, peakDay(totals + (11L to TrafficCount(1, 8))))
+        assertNull(peakDay(mapOf(10L to TrafficCount())))
+    }
+
     @Test fun differencesIncludeDirectionWithoutDividingByZero() {
         assertTrue(trafficDifference(1, 0).startsWith("+"))
         assertTrue(trafficDifference(0, Long.MAX_VALUE).startsWith("−"))
