@@ -186,6 +186,25 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    internal fun commitRuleBatch(base: List<LocalRouteRule>, changed: List<LocalRouteRule>, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = localRuleMutations.withLock {
+                withContext(Dispatchers.IO) {
+                    probeSafely {
+                        localRouteRuleStore.edit { current ->
+                            require(current == base)
+                            changed.map(LocalRouteRuleValidator::normalize)
+                        }
+                    }
+                }.onSuccess {
+                    publishSavedLocalRules(it)
+                    reloadAfterSave("本地路由规则已添加，正在安全更新运行配置")
+                }
+            }
+            done(result.isSuccess)
+        }
+    }
+
     fun setLocalRouteRuleEnabled(id: String, enabled: Boolean) {
         viewModelScope.launch {
             localRuleMutations.withLock {

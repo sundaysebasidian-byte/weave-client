@@ -1423,6 +1423,7 @@ fun WeaveApp(
         LocalRouteRulesDialog(
             state = localRouteRuleState,
             onAdd = rulesViewModel::addLocalRouteRule,
+            onBatch = rulesViewModel::commitRuleBatch,
             groups = localGroupNames,
             onGroupAdd = { type, value, group, done ->
                 rulesViewModel.addLocalRuleTarget(type, value, io.weave.client.routing.LocalRuleAction.REJECT, group, done)

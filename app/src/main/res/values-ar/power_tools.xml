@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">تطبيق</string>
+    <string name="power_failed">تحقق من البيانات وأعد الفتح</string>
+    <string name="power_file">فتح ملف</string>
+    <string name="power_rules">أدوات القواعد</string>
+    <string name="power_import">استيراد القواعد</string>
+    <string name="power_batch">جديد %1$d · مكرر %2$d</string>
+    <string name="power_lines">أسطر غير صالحة · %1$s</string>
+</resources>

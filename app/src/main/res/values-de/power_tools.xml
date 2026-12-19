@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">Anwenden</string>
+    <string name="power_failed">Daten prüfen und erneut öffnen.</string>
+    <string name="power_file">Datei öffnen</string>
+    <string name="power_rules">Regelwerkzeuge</string>
+    <string name="power_import">Regeln importieren</string>
+    <string name="power_batch">Neu %1$d · Doppelt %2$d</string>
+    <string name="power_lines">Ungültige Zeilen · %1$s</string>
+</resources>

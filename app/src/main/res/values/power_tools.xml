@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">Apply</string>
+    <string name="power_failed">Could not complete. Check the data and reopen.</string>
+    <string name="power_file">Open file</string>
+    <string name="power_rules">Rule tools</string>
+    <string name="power_import">Import rules</string>
+    <string name="power_batch">New %1$d · Duplicates %2$d</string>
+    <string name="power_lines">Invalid lines · %1$s</string>
+</resources>

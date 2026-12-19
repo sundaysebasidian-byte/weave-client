@@ -93,9 +93,12 @@ internal fun LocalRouteRulesDialog(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
     groups: Map<String, String> = emptyMap(),
+    onBatch: LocalRuleCommit? = null,
     onGroupAdd: (LocalRuleType, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(false) },
 ) {
     val copy = rememberAppOwnedCopy()
+    var workshop by remember { mutableStateOf(false) }
+    if (workshop && onBatch != null) RuleWorkshop(state.rules, onBatch) { workshop = false }
     val precedence = remember(state.rules) { io.weave.client.routing.LocalRuleOrder.explain(state.rules) }
     var group by remember { mutableStateOf<String?>(null) }
     var type by remember { mutableStateOf(LocalRuleType.DOMAIN_SUFFIX) }
@@ -107,6 +110,7 @@ internal fun LocalRouteRulesDialog(
         title = {
             Column {
                 Text("本地域名 / IP 规则", fontWeight = FontWeight.Bold)
+                if (onBatch != null) PowerButton(io.weave.client.R.string.power_rules, "rule-workshop") { workshop = true }
                 Text(
                     "只在本机生效；应用规则优先于这里的规则",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

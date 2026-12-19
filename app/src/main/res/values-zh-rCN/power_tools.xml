@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">应用</string>
+    <string name="power_failed">未完成，请核对数据后重新打开</string>
+    <string name="power_file">打开文件</string>
+    <string name="power_rules">规则工具</string>
+    <string name="power_import">导入规则</string>
+    <string name="power_batch">新增 %1$d · 重复 %2$d</string>
+    <string name="power_lines">无效行 · %1$s</string>
+</resources>

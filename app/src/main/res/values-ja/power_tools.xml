@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">適用</string>
+    <string name="power_failed">データを確認して開き直してください</string>
+    <string name="power_file">ファイルを開く</string>
+    <string name="power_rules">ルールツール</string>
+    <string name="power_import">ルール読込</string>
+    <string name="power_batch">新規 %1$d · 重複 %2$d</string>
+    <string name="power_lines">無効な行 · %1$s</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">적용</string>
+    <string name="power_failed">데이터 확인 후 다시 여세요</string>
+    <string name="power_file">파일 열기</string>
+    <string name="power_rules">규칙 도구</string>
+    <string name="power_import">규칙 가져오기</string>
+    <string name="power_batch">새 항목 %1$d · 중복 %2$d</string>
+    <string name="power_lines">잘못된 줄 · %1$s</string>
+</resources>

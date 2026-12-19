@@ -1,0 +1,9 @@
+<resources>
+    <string name="power_apply">लागू करें</string>
+    <string name="power_failed">डेटा जाँचकर फिर खोलें</string>
+    <string name="power_file">फ़ाइल खोलें</string>
+    <string name="power_rules">नियम उपकरण</string>
+    <string name="power_import">नियम आयात</string>
+    <string name="power_batch">नए %1$d · दोहराव %2$d</string>
+    <string name="power_lines">अमान्य पंक्तियाँ · %1$s</string>
+</resources>
