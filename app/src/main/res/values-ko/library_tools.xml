@@ -43,4 +43,5 @@
     <string name="library_measured">측정된 연결 · %1$d/%2$d</string>
     <string name="library_logs">로그 검색</string>
     <string name="library_results">%1$d/%2$d · 필터 해제</string>
+    <string name="library_level">보관된 로그 수준</string>
 </resources>

@@ -43,4 +43,5 @@
     <string name="library_measured">اتصالات مقاسة · %1$d/%2$d</string>
     <string name="library_logs">بحث في السجل</string>
     <string name="library_results">%1$d/%2$d · مسح التصفية</string>
+    <string name="library_level">مستوى السجلات المحفوظة</string>
 </resources>

@@ -1,0 +1,23 @@
+package io.weave.client.ui
+
+import io.weave.client.core.diagnostics.CoreLogLine
+import org.junit.Assert.*
+import org.junit.Test
+
+class LogExplorerTest {
+    private fun line(id: Long, message: String, level: String = "info") = VisibleLogLine(id, CoreLogLine(level, message))
+    private val first = line(1, "DNS 192.0.2.70")
+    private val other = line(2, "dns error", "error")
+    private val rows = listOf(first, other)
+
+    @Test fun hiddenTermsCannotMatchRawData() {
+        val view = LogView("192.0.2.70")
+        assertTrue(view.project(rows, true).isEmpty())
+        assertEquals(listOf(first), view.project(rows, false))
+    }
+
+    @Test fun levelSelectionKeepsBufferAndOrder() {
+        assertEquals(listOf(other), LogView(" DNS ", "error").project(rows, true))
+        assertSame(rows, LogView().project(rows, true))
+    }
+}

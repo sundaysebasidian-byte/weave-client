@@ -2,6 +2,7 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
+import io.weave.client.core.diagnostics.CoreApi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -15,11 +16,16 @@ internal class VisibleLogLine(val id: Long, val line: CoreLogLine) {
     fun message(redacted: Boolean) = if (redacted) safeText else line.message
 }
 
-internal data class LogView(val query: String = "") {
+internal data class LogView(
+    val query: String = "",
+    val level: String? = null,
+) {
     fun project(rows: List<VisibleLogLine>, redacted: Boolean): List<VisibleLogLine> {
         val term = query.trim()
-        if (term.isEmpty()) return rows
-        return rows.filter { it.message(redacted).contains(term, ignoreCase = true) }
+        if (level == null && term.isEmpty()) return rows
+        return rows.filter {
+            (level == null || level == it.line.level) && (term.isEmpty() || it.message(redacted).contains(term, ignoreCase = true))
+        }
     }
 }
 
@@ -31,5 +37,9 @@ internal fun LogTools(current: LogView, apply: (LogView) -> Unit) {
             label = { Text(stringResource(R.string.library_logs), translate = false) },
             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("log-query"),
         )
+        Text(stringResource(R.string.library_level), translate = false)
+        ChoiceChips(listOf(null) + CoreApi.LEVELS, draft.level, { it ?: stringResource(R.string.library_all) }) {
+            update(draft.copy(level = it))
+        }
     }
 }

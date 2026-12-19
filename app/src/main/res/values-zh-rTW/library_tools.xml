@@ -43,4 +43,5 @@
     <string name="library_measured">有流量資料的連線 · %1$d/%2$d</string>
     <string name="library_logs">搜尋日誌</string>
     <string name="library_results">%1$d/%2$d · 清除篩選</string>
+    <string name="library_level">僅顯示現有日誌中的等級</string>
 </resources>
