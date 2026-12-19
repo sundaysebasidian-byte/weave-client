@@ -109,7 +109,6 @@ import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
 import io.weave.client.core.diagnostics.CoreLogLine
-import io.weave.client.core.diagnostics.LogRedactor
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.TrafficFormat
@@ -348,6 +347,12 @@ private fun ConnectedSessionScreen(
     // Persist intent only. Rows, labels and query text belong to this screen instance.
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var criteria by remember { mutableStateOf(SocketOptions()) }
+    var selectedUid by remember { mutableStateOf<Int?>(null) }
+    var byApp by remember { mutableStateOf(false) }
+    val grouped = byApp && selectedUid == null
+    // Keep the poller alive across edits, but prepare the next snapshot for the current filters.
+    val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(uid = selectedUid))
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
@@ -370,6 +375,7 @@ private fun ConnectedSessionScreen(
             override fun onReceive(context: Context, intent: Intent) {
                 // Invalidate even during a lookup, including cached unknown or shared owners.
                 displayReads.packagesChanged()
+                if (selectedUid != null) selectedUid = null
                 val uid = intent.getIntExtra(Intent.EXTRA_UID, -1)
                 if (uid >= 0 && uid !in labels) return
                 labels = if (uid < 0) emptyMap() else labels - uid
@@ -381,7 +387,13 @@ private fun ConnectedSessionScreen(
     }
     val rateHistory = remember { ConnectionRateHistory() }
     var rate by remember { mutableStateOf<ConnectionRateDisplay?>(null) }
-    val listState = rememberLazyListState()
+    val flatState = rememberLazyListState()
+    val groupState = rememberLazyListState()
+    val listState = when {
+        grouped -> groupState
+        selectedUid != null -> androidx.compose.runtime.key(selectedUid) { rememberLazyListState() }
+        else -> flatState
+    }
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     fun refresh() {
         paused = false
@@ -422,16 +434,16 @@ private fun ConnectedSessionScreen(
                         val snapshot = read()
                         val term = query.trim()
                         pending = when {
-                            term.isEmpty() -> null
+                            term.isEmpty() && options == SocketOptions() -> null
                             connections == snapshot.connections -> prepared
-                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels)
+                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels, options)
                         }
                         snapshot
                     },
                     publishSnapshot = { result ->
                         result.onSuccess { snapshot ->
                             connections = snapshot.connections
-                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels) != null }
+                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels, options) != null }
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
@@ -478,15 +490,23 @@ private fun ConnectedSessionScreen(
         }
     }
     val term = query.trim()
-    val filtered = rememberFilteredConnections(connections, term, labels, prepared)
+    val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
+    val groups = if (grouped && filtered != null) {
+        val order = options.order
+        val project = remember(visible, labels, order) {
+            { check: () -> Unit -> groupSockets(visible, labels, order, check) }
+        }
+        val scope = remember(options, term, labels) { Any() }
+        rememberNodeProjection(visible.size, scope, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+    } else null
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
     }
     WeaveToolScreen(
         title = "实时连接",
         subtitle = subtitle,
-        onDismiss = onDismiss,
+        onDismiss = { if (selectedUid != null) selectedUid = null else onDismiss() },
         secure = true,
         actions = {
             evidenceAction()
@@ -503,6 +523,7 @@ private fun ConnectedSessionScreen(
                 value = query,
                 onValueChange = { query = boundedSearchInput(it, 100) },
                 label = { Text("按应用、域名或规则筛选") },
+                leadingIcon = { SocketTools(criteria) { criteria = it } },
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
                         Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
@@ -512,6 +533,15 @@ private fun ConnectedSessionScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            )
+            androidx.compose.material3.FilterChip(
+                selected = byApp,
+                onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },
+                modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps"),
+                label = {
+                    val apps = stringResource(R.string.net_apps)
+                    Text(selectedUid?.let { "$apps  /  UID $it  ×" } ?: apps, translate = false)
+                },
             )
             if (closeFailed) {
                 WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
@@ -534,7 +564,7 @@ private fun ConnectedSessionScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (loaded && term.isEmpty() && connections.isNotEmpty()) {
+            if (!grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
                     ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
@@ -562,13 +592,16 @@ private fun ConnectedSessionScreen(
                             title = "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
                             actionLabel = "清除",
-                            onAction = { query = "" },
+                            onAction = { query = ""; criteria = SocketOptions(); selectedUid = null },
                         )
                         else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
                     }
                 }
             }
-            items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
+            if (grouped && visible.isNotEmpty()) {
+                if (groups == null) item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                else items(groups, key = { "app:${it.uid}" }) { group -> SocketGroupRow(group) { selectedUid = it } }
+            } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(
                     connection = connection,
                     appName = connectionAppLabel(connection, labels[connection.uid]),
@@ -595,12 +628,13 @@ private fun ConnectedSessionScreen(
 @Composable
 internal fun rememberFilteredConnections(
     rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, prepared: ConnectionMatches?,
+    options: SocketOptions = SocketOptions(),
 ): List<CoreConnection>? {
-    if (term.isEmpty()) return rows
+    if (term.isEmpty() && options == SocketOptions()) return rows
     // Counter updates and new sockets arrive together with their matches, without a loading frame.
-    prepared?.forDisplay(rows, term, labels)?.let { return it }
-    val owner = remember(rows, labels, term) { Any() }
-    val project = remember(owner) { { check: () -> Unit -> filterConnectionRows(rows, term, labels, check) } }
+    prepared?.forDisplay(rows, term, labels, options)?.let { return it }
+    val owner = remember(rows, labels, term, options) { Any() }
+    val project = remember(owner) { { check: () -> Unit -> options.project(rows, term, labels, check) } }
     return rememberNodeProjection(rows.size, owner, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
 }
 
@@ -797,6 +831,7 @@ internal fun LogsScreen(
     var followsTail by remember { mutableStateOf(true) }
     var userPaused by rememberSaveable { mutableStateOf(false) }
     var redacted by remember { mutableStateOf(true) }
+    var view by remember { mutableStateOf(LogView()) }
     var error by remember { mutableStateOf(false) }
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
@@ -843,9 +878,15 @@ internal fun LogsScreen(
     // Sequence keys keep repeated messages distinct when the bounded window rotates.
     // The index is read here, with the rows this composition shows: a batch that lands before the
     // list recomposes must not send the scroll past the items the list knows about.
-    if (followsTail && lines.isNotEmpty()) {
-        val lastIndex = lines.lastIndex
-        LaunchedEffect(lines[lastIndex].id) {
+    val retained = lines.toList()
+    val matches = remember(retained, view, redacted) { view.project(retained, redacted) }
+    val repeats = remember(matches, view.fold) { view.repetitions(matches) }
+    val shown = remember(matches, repeats) {
+        if (repeats.isEmpty()) matches else matches.filter { repeats[it.id] != 0 }
+    }
+    if (followsTail && shown.isNotEmpty()) {
+        val lastIndex = shown.lastIndex
+        LaunchedEffect(shown[lastIndex].id, lastIndex) {
             if (followsTail) listState.scrollToItem(lastIndex)
         }
     }
@@ -863,18 +904,12 @@ internal fun LogsScreen(
                 Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
             }
             IconButton(onClick = {
-                if (lines.isEmpty()) return@IconButton
-                val retained = lines.toList()
-                copy.start(redact = {
-                    retained.joinToString("\n") { row ->
-                        ensureActive()
-                        "[${row.line.level}] ${LogRedactor.redact(row.line.message)}"
-                    }
-                }) { text ->
+                if (shown.isEmpty()) return@IconButton
+                copy.start(redact = { redactedResults(shown, repeats) { ensureActive() } }) { text ->
                     val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
                     notice.show(localizeWeaveText(status, language))
                 }
-            }, enabled = lines.isNotEmpty() && !copying) {
+            }, enabled = shown.isNotEmpty() && !copying) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
             IconButton(onClick = ::clearRows, enabled = lines.isNotEmpty()) {
@@ -904,15 +939,21 @@ internal fun LogsScreen(
             }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
-                    .toggleable(redacted, role = Role.Switch, onValueChange = { redacted = it })
+                    .toggleable(redacted, role = Role.Switch, onValueChange = { copy.cancel(); redacted = it })
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                LogTools(view) { copy.cancel(); view = it; followsTail = true }
                 Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
                 WeaveSwitch(checked = redacted, onCheckedChange = null)
             }
             LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            if (!followsTail && lines.isNotEmpty()) {
+            if (view != LogView()) {
+                TextButton(onClick = { copy.cancel(); view = LogView(); followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(stringResource(R.string.library_results, shown.size, retained.size), translate = false)
+                }
+            }
+            if (!followsTail && shown.isNotEmpty()) {
                 TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text("跳到最新日志")
                 }
@@ -944,10 +985,12 @@ internal fun LogsScreen(
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
-            items(lines, key = { it.id }, contentType = { "log-line" }) { row ->
+            items(shown, key = { it.id }, contentType = { "log-line" }) { row ->
                 val line = row.line
-                val label = remember(line, redacted) {
-                    "${line.level.uppercase().take(4)}  ${if (redacted) LogRedactor.redact(line.message) else line.message}"
+                val count = repeats[row.id]
+                val label = remember(row, redacted, count) {
+                    val prefix = if (count == null) "" else "×$count  "
+                    "$prefix${line.level.uppercase().take(4)}  ${row.message(redacted)}"
                 }
                 val marker = logLevelColor(line.level)
                 Text(
@@ -979,7 +1022,6 @@ internal fun LogsScreen(
     }
 }
 
-private data class VisibleLogLine(val id: Long, val line: CoreLogLine)
 
 @Composable
 private fun logLevelColor(level: String): Color = when (level) {

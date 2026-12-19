@@ -70,18 +70,21 @@ internal class ConnectionMatches private constructor(
     private val term: String,
     private val labels: Map<Int, ConnectionLabel>,
     private val matches: List<CoreConnection>,
+    private val options: SocketOptions,
 ) {
     fun forDisplay(
         current: List<CoreConnection>, query: String, names: Map<Int, ConnectionLabel>,
-    ): List<CoreConnection>? = matches.takeIf { current === rows && query == term && names === labels }
+        currentOptions: SocketOptions = SocketOptions(),
+    ): List<CoreConnection>? = matches.takeIf { current === rows && query == term && names === labels && currentOptions == options }
 
     companion object {
         suspend fun prepare(
             rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>,
+            options: SocketOptions = SocketOptions(),
         ): ConnectionMatches? {
-            if (term.isEmpty() || rows.size <= LIVE_SEARCH_ASYNC_THRESHOLD) return null
+            if ((term.isEmpty() && options == SocketOptions()) || rows.size <= LIVE_SEARCH_ASYNC_THRESHOLD) return null
             return withContext(Dispatchers.Default) {
-                ConnectionMatches(rows, term, labels, filterConnectionRows(rows, term, labels) { ensureActive() })
+                ConnectionMatches(rows, term, labels, options.project(rows, term, labels) { ensureActive() }, options)
             }
         }
     }

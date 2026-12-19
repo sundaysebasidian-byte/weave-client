@@ -1676,6 +1676,10 @@ class AppViewModel internal constructor(
         }) { subscriptionRepository.previewRemoteRefresh(subscriptionId) }
     }
 
+    fun refreshMatchingSubscriptions(ids: Set<String>) {
+        if (ids.isNotEmpty()) refreshRemoteSubscriptions(ids, enabledOnly = true)
+    }
+
     fun retryFailedRemoteSubscriptions(requestedIds: Set<String>) {
         val remaining = mutableSubscriptionRefreshState.value.remainingFailures(requestedIds)
         if (remaining.isNotEmpty()) refreshRemoteSubscriptions(requestedIds = remaining)
@@ -1689,7 +1693,7 @@ class AppViewModel internal constructor(
         subscriptionBatchJob?.cancel()
     }
 
-    private fun refreshRemoteSubscriptions(requestedIds: Set<String>?) {
+    private fun refreshRemoteSubscriptions(requestedIds: Set<String>?, enabledOnly: Boolean = false) {
         if (mutableSubscriptionRefreshState.value.running || mutableEditorState.value.running ||
             mutableUpdatePreview.value != null) return
         val epoch = profileEpoch ?: return
@@ -1705,7 +1709,9 @@ class AppViewModel internal constructor(
             var keepUnprocessed = requestedIds != null
             try {
                 val remoteIds = withContext(Dispatchers.IO) { subscriptionRepository.loadRemoteIds() }
-                val targets = SubscriptionRefreshBatch.selectTargets(mutableSubscriptions.value, remoteIds, requestedIds)
+                val current = mutableSubscriptions.value
+                val eligible = if (enabledOnly) current.filter { it.enabled } else current
+                val targets = SubscriptionRefreshBatch.selectTargets(eligible, remoteIds, requestedIds)
                 if (targets.isEmpty()) return@launch
                 val names = targets.associate { it.id to it.name }
                 mutableSubscriptionRefreshState.update { it.copy(total = targets.size, message = null) }

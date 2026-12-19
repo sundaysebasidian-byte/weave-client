@@ -185,6 +185,11 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.LibraryToolsUiTest#confirmMatchingOnly
+  io.weave.client.ui.LibraryToolsUiTest#compareCapsSelectionAndAllowsReplacement
+  io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn
+  io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting
+  io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
   io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel

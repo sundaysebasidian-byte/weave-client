@@ -18,6 +18,33 @@ class SubscriptionLibraryModelTest {
     private val backup = sub("c", "WORK backup", remote = false)
     private val all = listOf(work, home, backup)
 
+    @Test
+    fun renewalAndLowQuotaIgnoreUnknownsAndRespectBoundaries() {
+        val row = work.copy(quota = SubscriptionQuota(90, 100, now + week))
+        assertEquals(true, PlanState.SOON.matches(row, now))
+        assertEquals(true, PlanState.EXPIRED.matches(row, now + week))
+        assertEquals(true, PlanState.LOW.matches(row, now))
+        assertEquals(false, PlanState.LOW.matches(work.copy(quota = SubscriptionQuota(90, 101, null)), now))
+        assertEquals(false, PlanState.EXPIRED.matches(home, now))
+        assertEquals(false, PlanState.LOW.matches(work.copy(quota = SubscriptionQuota(90, 0, null)), now))
+    }
+
+    @Test
+    fun quotaOrderingKeepsMissingLastAndDoesNotMutateSource() {
+        val rows = listOf(home, work.copy(quota = SubscriptionQuota(110, 100, now + 1)),
+            backup.copy(quota = SubscriptionQuota(0, 100, now)))
+        fun order(by: PlanOrder) = ids(projectSubscriptions(rows, "", SubscriptionSourceFilter.ALL, PlanOptions(order = by)) {}.rows)
+        assertEquals(listOf("a", "c", "b"), order(PlanOrder.REMAINING))
+        assertEquals(listOf("c", "a", "b"), order(PlanOrder.EXPIRY))
+        assertEquals(listOf("b", "a", "c"), ids(rows))
+    }
+
+    @Test
+    fun scopedRefreshExcludesDisabledAndLocalAndDeduplicatesIds() {
+        assertEquals(setOf("a"), listOf(work, home, work, backup.copy(remote = true, enabled = false)).refreshableIds())
+        assertEquals(emptySet<String>(), emptyList<Subscription>().refreshableIds())
+    }
+
     private fun ids(list: List<Subscription>) = list.map { it.id }
 
     @Test

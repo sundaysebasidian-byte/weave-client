@@ -32,22 +32,55 @@ internal data class SubscriptionProjection(
 internal fun Subscription.hasTimeLabel(): Boolean =
     updatedAtMillis != null || (quota?.expireAtMillis ?: 0) > 0
 
+internal enum class PlanState {
+    ANY, ENABLED, DISABLED, SOON, EXPIRED, LOW;
+
+    fun matches(row: Subscription, now: Long): Boolean = when (this) {
+        ANY -> true
+        ENABLED -> row.enabled
+        DISABLED -> !row.enabled
+        SOON -> subscriptionExpiryStatus(row.quota?.expireAtMillis, now) == SubscriptionExpiryStatus.EXPIRING_SOON
+        EXPIRED -> subscriptionExpiryStatus(row.quota?.expireAtMillis, now) == SubscriptionExpiryStatus.EXPIRED
+        LOW -> row.quota?.run { totalBytes > 0 && usedBytes >= totalBytes - totalBytes / 10 } == true
+    }
+}
+
+internal enum class PlanOrder { ORIGINAL, EXPIRY, REMAINING, UPDATED, NODES }
+
+internal data class PlanOptions(
+    val state: PlanState = PlanState.ANY,
+    val order: PlanOrder = PlanOrder.ORIGINAL,
+)
+
+internal val Subscription.remainingBytes: Long?
+    get() = quota?.takeIf { it.totalBytes > 0 && it.usedBytes >= 0 }
+        ?.run { totalBytes - usedBytes.coerceAtMost(totalBytes) }
+
 internal fun projectSubscriptions(
     subscriptions: List<Subscription>, term: String, source: SubscriptionSourceFilter,
+    options: PlanOptions = PlanOptions(), now: Long = System.currentTimeMillis(),
     checkActive: () -> Unit,
 ): SubscriptionProjection {
     val terms = if (term.isEmpty()) null else WeaveSearchTerms(term).takeUnless { it.empty }
-    val matches = if (terms == null && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
+    val matches = if (options == PlanOptions() && terms == null && source == SubscriptionSourceFilter.ALL) null else ArrayList<Subscription>()
     var nodes = 0L
     var timed = false
     subscriptions.forEachIndexed { index, row ->
         if (index % 128 == 0) checkActive()
         if ((source == SubscriptionSourceFilter.ALL || row.remote == (source == SubscriptionSourceFilter.REMOTE)) &&
-            (terms == null || terms.matchesOne(row.name))) {
+            options.state.matches(row, now) && (terms == null || terms.matchesOne(row.name))) {
             matches?.add(row)
             nodes += row.nodeCount.toLong()
             timed = timed || row.hasTimeLabel()
         }
+    }
+    checkActive()
+    when (options.order) {
+        PlanOrder.ORIGINAL -> Unit
+        PlanOrder.EXPIRY -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.quota?.expireAtMillis?.takeIf { t -> t > 0 } })
+        PlanOrder.REMAINING -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.remainingBytes })
+        PlanOrder.UPDATED -> matches?.sortByDescending { it.updatedAtMillis }
+        PlanOrder.NODES -> matches?.sortByDescending { it.nodeCount }
     }
     return SubscriptionProjection(matches ?: subscriptions, nodes, timed)
 }
@@ -75,3 +108,7 @@ internal fun subscriptionRefreshLookup(
     results: List<SubscriptionRefreshResult>,
 ): (String) -> SubscriptionRefreshResult? = if (results is ResultPrefix) results::lookup
     else indexSubscriptionRefreshResults(results)::get
+
+internal fun List<Subscription>.refreshableIds(): Set<String> = buildSet {
+    for (row in this@refreshableIds) if (row.enabled && row.remote) add(row.id)
+}

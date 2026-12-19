@@ -10,6 +10,7 @@ internal class TrafficEvidencePresentation(
     val routes: List<TrafficDay>,
     val rules: List<TrafficDay>,
 ) {
+    val period = totals.values.fold(TrafficCount(), TrafficCount::plus)
     val totalRows = totals.entries.toList()
 }
 
@@ -30,3 +31,11 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
     }
     return TrafficEvidencePresentation(totals, routes, rules)
 }
+
+internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> =
+    rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
+        .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+
+internal fun peakDay(totals: Map<Long, TrafficCount>): Long? =
+    totals.entries.maxWithOrNull(compareBy<Map.Entry<Long, TrafficCount>> { it.value.volume }.thenBy { it.key })
+        ?.takeIf { it.value.volume > 0 }?.key
