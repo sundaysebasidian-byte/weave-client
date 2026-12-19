@@ -3,6 +3,8 @@ package io.weave.client.core.ipc
 import android.app.Service
 import android.content.Intent
 import android.os.Binder
+import android.os.Build
+import android.os.PowerManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -10,20 +12,27 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.SystemClock
 import io.weave.client.core.diagnostics.AppConnectionTrace
+import io.weave.client.core.diagnostics.PrivateCoreConnections
 import io.weave.client.core.engine.MihomoEngineAdapter
 import io.weave.client.core.ipc.CoreIpc.putLockdown
 import io.weave.client.core.vpn.SystemVpnProtection
 import io.weave.client.core.vpn.TrafficNotificationPolicy
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 // Independent of the Service and its Handler. Holding this token cannot retain a dead Service.
@@ -36,6 +45,10 @@ private val processLifetime = Binder()
  */
 class CoreControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val traceHandler = Handler(Looper.getMainLooper())
+    private val expireTrace = Runnable { stopTrace() }
+    private var sampler: Job? = null
+    private var sampleFailed = false
     private val engine by lazy { MihomoEngineAdapter(this) }
     private val clients = CopyOnWriteArrayList<Messenger>()
     private lateinit var messenger: Messenger
@@ -45,22 +58,63 @@ class CoreControlService : Service() {
         messenger = Messenger(Handler(Looper.getMainLooper()) { message -> handle(message); true })
         scope.launch(Dispatchers.Main.immediate) {
             combine(VpnRuntimeState.snapshot, SystemVpnProtection.policyChanges) { _, _ -> Unit }
-                .collect { broadcastState() }
+                .collect {
+                    if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) stopTrace()
+                    broadcastState()
+                }
         }
     }
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    private fun restartSampler() {
+        sampler?.cancel()
+        sampleFailed = false
+        if (Build.VERSION.SDK_INT < 29 || !AppConnectionTrace.enabled) return
+        val power = getSystemService(PowerManager::class.java)
+        var from = Instant.now()
+        sampler = scope.launch(Dispatchers.Main.immediate) {
+            while (isActive) {
+                delay(1_000)
+                if (!AppConnectionTrace.active()) break
+                val until = Instant.now()
+                if (power.isInteractive && until > from) {
+                    // Cancellation on clear, stop or expiry discards any in-flight result.
+                    val rows = withContext(Dispatchers.IO) {
+                        try {
+                            PrivateCoreConnections.sampleTrace(this@CoreControlService, from, until)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    sampleFailed = rows == null
+                    rows?.forEach { AppConnectionTrace.record(it.uid, it.protocol, it.port, it.atMillis) }
+                }
+                from = until
+            }
+        }
+    }
+
+    private fun stopTrace() {
+        sampler?.cancel()
+        sampler = null
+        sampleFailed = false
+        traceHandler.removeCallbacks(expireTrace)
+        AppConnectionTrace.stop()
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         clients.clear()
-        AppConnectionTrace.stop()
+        stopTrace()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         scope.cancel()
         clients.clear()
-        AppConnectionTrace.stop()
+        stopTrace()
         super.onDestroy()
     }
 
@@ -76,16 +130,34 @@ class CoreControlService : Service() {
             }
             CoreIpc.MSG_UNREGISTER -> replyTo?.let { client ->
                 val removed = clients.removeAll { it.binder == client.binder }
-                if (removed && clients.isEmpty()) AppConnectionTrace.stop()
+                if (removed && clients.isEmpty()) stopTrace()
             }
             CoreIpc.MSG_CONFIRM_REACHABLE -> VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
             // A queued command from a detached window must not affect the next binding.
-            CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) AppConnectionTrace.start() else Unit
-            CoreIpc.MSG_TRACE_STOP -> if (isRegistered(replyTo)) AppConnectionTrace.stop() else Unit
-            CoreIpc.MSG_TRACE_CLEAR -> if (isRegistered(replyTo)) AppConnectionTrace.clear() else Unit
+            CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) {
+                val until = data.getLong(CoreIpc.KEY_TRACE_DEADLINE)
+                val remaining = until - SystemClock.elapsedRealtime()
+                if (Build.VERSION.SDK_INT >= 29 && remaining in 1..AppConnectionTrace.DURATION_MS &&
+                    VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
+                ) {
+                    stopTrace()
+                    AppConnectionTrace.start(until, SystemClock::elapsedRealtime)
+                    restartSampler()
+                    traceHandler.postDelayed(expireTrace, remaining)
+                }
+            }
+            CoreIpc.MSG_TRACE_STOP -> if (isRegistered(replyTo)) stopTrace() else Unit
+            CoreIpc.MSG_TRACE_CLEAR -> if (isRegistered(replyTo)) {
+                AppConnectionTrace.clear()
+                restartSampler()
+            }
             CoreIpc.MSG_TRACE_SNAPSHOT -> if (isRegistered(replyTo)) {
                 val entries = AppConnectionTrace.snapshot()
-                reply(replyTo, requestId) { CoreIpc.encodeTrace(entries) }
+                val failed = sampleFailed && entries.isEmpty()
+                reply(replyTo, requestId) {
+                    check(!failed) { "无法读取内核连接；请确认 VPN 已连接。" }
+                    CoreIpc.encodeTrace(entries)
+                }
             } else Unit
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
                 // A still-bound dashboard can outlive screen-off. Do not sample the native

@@ -10,7 +10,7 @@
     <string name="privacy_dns_external">DNS 洩漏無法僅靠本機程式碼準確判定；必須由獨立權威 DNS 服務觀察查詢來源。下方外部測試才是實際 DNS 洩漏驗證。</string>
     <string name="import_connect_check">解析成功不代表出口可達；連線後再進行檢測。</string>
     <string name="trace_retry">無法讀取核心連線；請連線後重試，不以設定推測代替結果。</string>
-    <string name="trace_scope">僅記錄應用歸屬、協定及連接埠，不儲存位址；不代表核心最終命中規則。</string>
+    <string name="trace_scope">Android 10 以上。切換 App 時仍取樣 App、通訊協定和連接埠，不儲存位址。可能漏掉短連線，設定出口僅供參考。兩分鐘後或離開此頁即停止並清空。</string>
     <string name="profile_recovery_hint">設定讀取或還原未完成。原資料和還原記錄已保留，應用程式不會重設設定。請檢查可用儲存空間後重試；若持續失敗，請保留應用程式資料以便修復。</string>
     <string name="subscription_probe_loss">HTTP 探測結果，不等同於 ICMP/UDP 丟包率；少量樣本僅供參考。</string>
     <string name="subscription_probe_blank">只顯示目前核心實際測得的欄位；未測項目保持「—」，不估算 DNS、TLS 或頻寬。</string>

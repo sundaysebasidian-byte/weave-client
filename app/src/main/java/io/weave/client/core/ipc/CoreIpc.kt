@@ -36,6 +36,7 @@ internal object CoreIpc {
     const val MSG_TRACE_SNAPSHOT = 23
     const val MSG_REPLY = 100
 
+    const val KEY_TRACE_DEADLINE = "trace_deadline"
     const val KEY_PROCESS = "vpn_process"
     const val KEY_PID = "vpn_pid"
     const val KEY_ERROR = "error"

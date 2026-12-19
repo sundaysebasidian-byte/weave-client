@@ -10,7 +10,7 @@
     <string name="privacy_dns_external">用外部 DNS 测试查看对方收到的查询来自哪个解析器。</string>
     <string name="import_connect_check">导入后连接，检查出口是否可用。</string>
     <string name="trace_retry">无法读取活动连接。请先连接 VPN，再重试。</string>
-    <string name="trace_scope">只记录应用、协议和端口，不保存访问地址。最终匹配的规则未检测。</string>
+    <string name="trace_scope">Android 10 及以上。切换应用时仍采样应用、协议和端口，不保存地址。短连接可能漏记，配置出口仅供参考。两分钟后或退出此页即停止并清空。</string>
     <string name="profile_recovery_hint">配置和恢复记录已保留。检查剩余空间后重试；若仍失败，请勿清除应用数据。</string>
     <string name="subscription_probe_loss">仅统计本轮 HTTP 请求；未测网络丢包率。</string>
     <string name="subscription_probe_blank">「—」表示未测量。</string>

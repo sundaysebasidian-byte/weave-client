@@ -396,7 +396,13 @@ class BootVpnReconnectDeviceTest {
     @Test(timeout = 100_000)
     fun rejectedReloadRetainsOfflinePathAndInstalledMode() = exerciseOfflineRecovery(OfflineAction.REJECT)
 
-    private enum class OfflineAction { RESTORE, STOP, REVOKE, REJECT }
+    @Test(timeout = 90_000)
+    fun explicitTraceSurvivesVisitingAnotherApp() {
+        assumeTrue(InstrumentationRegistry.getArguments().containsKey("weaveTracePort"))
+        exerciseOfflineRecovery(OfflineAction.TRACE)
+    }
+
+    private enum class OfflineAction { RESTORE, STOP, REVOKE, REJECT, TRACE }
 
     private suspend fun checkRejectedReload(
         context: Context,
@@ -531,6 +537,67 @@ class BootVpnReconnectDeviceTest {
                 val link = cm.getLinkProperties(original) ?: return false
                 return cm.getNetworkCapabilities(original)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
                     link.interfaceName == first.interfaceName && link.routes.any { it.isDefaultRoute }
+            }
+            if (action == OfflineAction.TRACE) {
+                val port = InstrumentationRegistry.getArguments().getString("weaveTracePort")!!.toInt()
+                check(Build.HARDWARE == "ranchu" && port in 1024..65535)
+                onMainBounded {
+                    check(CoreClient.startTrace())
+                    CoreClient.detach()
+                    attached = false
+                }
+                try {
+                    emulatorCommand("input keyevent KEYCODE_HOME")
+                    withTimeout(6_000) {
+                        while (!onMainBounded {
+                            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.STOPPED)
+                                .any { it is MainActivity }
+                        }) delay(100)
+                    }
+                    assertTrue("Switching apps dropped the recording", CoreClient.connectionReady.value)
+                    withContext(Dispatchers.IO) {
+                        Socket(Proxy.NO_PROXY).use { socket ->
+                            socket.soTimeout = 4_000
+                            socket.connect(InetSocketAddress("10.0.2.2", port), 4_000)
+                            socket.getOutputStream().write(42)
+                            assertEquals(42, socket.getInputStream().read())
+                            // Keep the test socket active across a sample in direct mode.
+                            delay(2_500)
+                        }
+                    }
+                    foregroundModel(context)
+                    assertTrue(ownsOriginal())
+                    val rows = requireNotNull(CoreClient.traceSnapshot())
+                    assertTrue("Missing the test connection", rows.any {
+                        it.uid == android.os.Process.myUid() && it.port == port && it.protocol == 6
+                    })
+                    onMainBounded { check(CoreClient.clearTrace()) }
+                    assertTrue(requireNotNull(CoreClient.traceSnapshot()).isEmpty())
+                    onMainBounded {
+                        check(CoreClient.stopTrace())
+                        check(CoreClient.traceDeadline.value == 0L)
+                        check(CoreClient.startTrace())
+                        check(!CoreClient.startTrace())
+                    }
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) {
+                        VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED }
+                        CoreClient.traceDeadline.first { it == 0L }
+                        // ConnectivityService retires the Android route asynchronously after TUN close.
+                        while (hasVpn() || ownsOriginal()) delay(50)
+                    }
+                    assertFalse(hasVpn())
+                    assertFalse(ownsOriginal())
+                    check(!onMainBounded { CoreClient.startTrace() })
+                } finally {
+                    onMainBounded {
+                        CoreClient.attach(context)
+                        attached = true
+                        CoreClient.stopTrace()
+                    }
+                    check(CoreClient.awaitConnected(6_000))
+                }
+                return@runBlocking
             }
             wifi(false)
             withTimeout(12_000) {

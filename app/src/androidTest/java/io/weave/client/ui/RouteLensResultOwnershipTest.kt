@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -25,7 +27,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.weave.client.core.diagnostics.AppConnectionTrace
+import io.weave.client.domain.AppRoute
 import io.weave.client.domain.NetworkPreferences
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RouteKind
+import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
@@ -118,5 +125,37 @@ class RouteLensResultOwnershipTest {
             assertFalse("$label overflows at ${layout.size}, width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}",
                 layout.hasVisualOverflow)
         }
+    }
+
+    @Test fun liveObservationsNeverFlashTheDefaultOrARejectedSavedExit() {
+        val route = AppRoute("test.app", "Reader", "R", RouteTarget(RouteKind.FIXED, "Saved"), 0)
+        val routes = mutableStateOf<Map<Int, AppRoute>?>(null)
+        val retained = mutableStateOf<RetainedConfiguration?>(null)
+        var selected: AppRoute? = null
+        compose.setContent {
+            WeaveTheme {
+                Column {
+                    ConnectionTraceRows(
+                        listOf(AppConnectionTrace.Entry(42, 6, 443, 0)),
+                        routes.value, RoutingMode.RULE, RouteTarget(RouteKind.FIXED, "Default"), retained.value,
+                    ) { selected = it }
+                }
+            }
+        }
+        compose.onNodeWithText("UID 42 · TCP :443").assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("Default", substring = true).assertDoesNotExist()
+        compose.runOnIdle {
+            retained.value = RetainedConfiguration(RoutingMode.DIRECT, "Fixture")
+            routes.value = mapOf(42 to route)
+        }
+        compose.onNodeWithText("新配置未生效 · 原配置 · 直连").assertIsDisplayed()
+        compose.onNodeWithText("Saved", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Reader · TCP :443").performClick()
+        compose.runOnIdle {
+            assertTrue(selected === route)
+            retained.value = null
+        }
+        compose.onNodeWithText("配置出口 · Saved", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("新配置未生效", substring = true).assertDoesNotExist()
     }
 }
