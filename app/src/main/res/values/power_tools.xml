@@ -21,4 +21,5 @@
     <string name="power_overwrite">Include existing rules</string>
     <string name="power_move">Move rules</string>
     <string name="power_from">From</string>
+    <string name="power_hidden">Hidden or uninstalled. Select rules to remove.</string>
 </resources>

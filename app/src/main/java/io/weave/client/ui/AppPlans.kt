@@ -20,6 +20,15 @@ import io.weave.client.apps.InstalledAppRepository
 
 private enum class PlanMode(val title: Int) {
     PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category), MOVE(R.string.power_move),
+    CLEAN(R.string.power_missing),
+}
+
+@Suppress("DEPRECATION")
+internal fun notVisible(context: android.content.Context, pkg: String): Boolean = try {
+    context.packageManager.getApplicationInfo(pkg, 0)
+    false
+} catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+    true
 }
 
 internal fun packageList(raw: String) = raw.lineSequence().map { it.substringBefore('#').trim() }
@@ -84,18 +93,24 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
             }
         }
     }
+    var missing by remember { mutableStateOf(emptySet<String>()) }
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var failed by remember { mutableStateOf(epoch == null) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { runCatching { InstalledAppRepository(context).listLaunchableApps() } }
-            .onFailure { failed = true }.onSuccess { apps = it }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val installed = InstalledAppRepository(context).listLaunchableApps()
+                val known = installed.mapTo(hashSetOf()) { it.packageName }
+                installed to base.map { it.packageName }.filterTo(hashSetOf()) { it !in known && notVisible(context, it) }
+            }
+        }.onFailure { failed = true }.onSuccess { (rows, absent) -> apps = rows; missing = absent }
     }
     if (apps == null || epoch == null) {
         PowerSheet(R.string.power_plans, close, error = failed) { if (!failed) item { LinearProgressIndicator() } }
         return
     }
-    AppPlanEditor(base, apps.orEmpty(), exits, saving, failed, close) { changes ->
+    AppPlanEditor(base, apps.orEmpty(), exits, saving, failed, close, missing) { changes ->
         saving = true
         viewModel.applyAppPlan(epoch, base, changes) { result ->
             saving = false
@@ -107,7 +122,7 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
 @Composable
 internal fun AppPlanEditor(
     base: List<AppRoute>, apps: List<InstalledApp>, exits: List<RouteTarget>,
-    saving: Boolean, failed: Boolean, close: () -> Unit, save: (Map<String, AppRoute?>) -> Unit,
+    saving: Boolean, failed: Boolean, close: () -> Unit, missing: Set<String>, save: (Map<String, AppRoute?>) -> Unit,
 ) {
     val old = remember(base) { base.associateBy { it.packageName } }
     val installed = remember(apps) { apps.associateBy { it.packageName } }
@@ -120,6 +135,7 @@ internal fun AppPlanEditor(
     var overwrite by remember(mode) { mutableStateOf(false) }
     val packages = remember(raw, mode, categories, overwrite, installed, source) {
         when (mode) {
+            PlanMode.CLEAN -> missing
             PlanMode.MOVE -> base.filter { it.target.copy(label = "") == source?.copy(label = "") }
                 .mapTo(linkedSetOf()) { it.packageName }
             PlanMode.CATEGORY -> apps.filter { it.category in categories && (overwrite || it.packageName !in old) }
@@ -127,10 +143,14 @@ internal fun AppPlanEditor(
             PlanMode.PACKAGES -> packageList(raw)
         }
     }
-    val unknown = remember(packages, installed) { if (mode == PlanMode.MOVE) emptySet() else packages - installed.keys }
-    val candidates = remember(packages, installed, old, target) {
+    val unknown = remember(mode, packages, installed) { if (mode != PlanMode.PACKAGES) emptySet() else packages - installed.keys }
+    val candidates = remember(mode, packages, installed, old, target) {
         buildMap<String, AppRoute?> {
             for (pkg in packages) {
+                if (mode == PlanMode.CLEAN) {
+                    put(pkg, null)
+                    continue
+                }
                 val next = target ?: continue
                 val prior = old[pkg]
                 if (prior != null) {
@@ -142,7 +162,7 @@ internal fun AppPlanEditor(
             }
         }
     }
-    var excluded by remember(candidates) { mutableStateOf(emptySet<String>()) }
+    var excluded by remember(mode, candidates) { mutableStateOf(if (mode == PlanMode.CLEAN) candidates.keys.toSet() else emptySet()) }
     val keys = remember(candidates) { candidates.keys.toList() }
     val count = keys.size - excluded.size
     val limit = AppPickerFilter.MAX_BATCH_SIZE
@@ -169,7 +189,8 @@ internal fun AppPlanEditor(
             item { PickRow(stringResource(R.string.power_overwrite), old.size.toString(), overwrite) { overwrite = it } }
         }
         if (mode == PlanMode.PACKAGES) item { DocumentInput(raw, "org.example.browser\norg.example.reader") { raw = it } }
-        item { PickValue(R.string.library_exit, exits, target, ::label) { target = it } }
+        if (mode == PlanMode.CLEAN) item { Text(stringResource(R.string.power_hidden), translate = false) }
+        else item { PickValue(R.string.library_exit, exits, target, ::label) { target = it } }
         if (unknown.isNotEmpty()) item {
             Text(stringResource(R.string.power_missing) + " · " + unknown.size + "\n" + unknown.take(4).joinToString(), translate = false)
         }

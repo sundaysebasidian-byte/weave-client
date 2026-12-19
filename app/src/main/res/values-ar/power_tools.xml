@@ -21,4 +21,5 @@
     <string name="power_overwrite">تضمين القواعد الحالية</string>
     <string name="power_move">نقل القواعد</string>
     <string name="power_from">من</string>
+    <string name="power_hidden">مخفية أو محذوفة. حدد القواعد لحذفها.</string>
 </resources>

@@ -1046,6 +1046,9 @@ class AppViewModel internal constructor(
             if (base != profile.routes || changes.values.filterNotNull().map { it.target }.distinct().any {
                 !it.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             }) throw StaleProfileEditor()
+            if (changes.any { (pkg, next) -> next == null && !notVisible(getApplication(), pkg) }) {
+                throw StaleProfileEditor()
+            }
             plannedRoutes(base, changes)
         }
     }
