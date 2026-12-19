@@ -37,4 +37,8 @@
     <string name="power_replace">교체</string>
     <string name="power_tools">구독 도구</string>
     <string name="power_links">링크 일괄 추가</string>
+    <string name="power_timer">연결 종료 예약</string>
+    <string name="power_unavailable">Weave 관리 연결만 가능</string>
+    <string name="power_unschedule">예약 취소</string>
+    <string name="power_timer_note">현재 연결만. 절전 시 지연될 수 있습니다.</string>
 </resources>

@@ -37,4 +37,8 @@
     <string name="power_replace">替換為</string>
     <string name="power_tools">訂閱工具</string>
     <string name="power_links">批次匯入訂閱</string>
+    <string name="power_timer">定時中斷</string>
+    <string name="power_unavailable">僅適用於 Weave 管理的連線</string>
+    <string name="power_unschedule">取消定時</string>
+    <string name="power_timer_note">僅限本次連線，休眠時可能延後。</string>
 </resources>

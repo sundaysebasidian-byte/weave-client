@@ -10,7 +10,12 @@ import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.rounded.Timer
+import io.weave.client.R
+import io.weave.client.core.ipc.CoreClient
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -21,6 +26,11 @@ internal fun ConnectionActionsDialog(
     state: ConnectionState, onDismiss: () -> Unit, onChooseExit: () -> Unit,
     onDiagnostics: () -> Unit, onConnections: () -> Unit, onLogs: () -> Unit, onRecovery: () -> Unit,
 ) {
+    var timer by remember { mutableStateOf(false) }
+    if (timer && state == ConnectionState.CONNECTED) {
+        TimerSheet { timer = false }
+        return
+    }
     WeaveDialog(onDismissRequest = onDismiss,
         title = { Text("连接操作") },
         text = {
@@ -39,9 +49,54 @@ internal fun ConnectionActionsDialog(
                     supporting = if (state != ConnectionState.CONNECTED) "连接后可查看实时连接。" else null,
                     modifier = Modifier.testTag("connection-actions-records"))
                 WeaveActionRow(Icons.Rounded.Tune, "内核日志", onLogs)
+                if (state == ConnectionState.CONNECTED) {
+                    WeaveActionRow(Icons.Rounded.Timer, stringResource(R.string.power_timer), { timer = true })
+                }
                 WeaveActionRow(Icons.Rounded.RestartAlt, "恢复中心", onRecovery)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+@Composable
+private fun TimerSheet(close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var timer by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var input by remember { mutableStateOf("30") }
+    val minutes = input.toIntOrNull()
+    LaunchedEffect(Unit) {
+        timer = CoreClient.timer()
+        loading = false
+    }
+    fun send(duration: Int) {
+        val token = timer?.first ?: return
+        if (loading) return
+        loading = true
+        scope.launch {
+            timer = CoreClient.timer(token, duration)
+            loading = false
+            if (timer != null) close()
+        }
+    }
+    PowerSheet(R.string.power_timer, close, loading,
+        apply = if (timer != null && minutes != null && minutes in 1..1440) ({ send(minutes) }) else null) {
+        if (timer == null && !loading) item { Text(stringResource(R.string.power_unavailable), translate = false) }
+        if (timer != null) item {
+            val at = timer?.second ?: 0
+            if (at > 0) {
+                val wall = System.currentTimeMillis() + (at - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    .format(java.util.Date(wall)), translate = false)
+                PowerButton(R.string.power_unschedule, "unschedule", !loading) { send(0) }
+            }
+            OutlinedTextField(input, { if (it.length <= 4 && it.all(Char::isDigit)) input = it },
+                singleLine = true, isError = minutes == null || minutes !in 1..1440,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                label = { Text("1 – 1440 min") })
+            Row { for (n in listOf(15, 30, 60, 120)) TextButton(onClick = { input = n.toString() }) { Text("$n") } }
+            Text(stringResource(R.string.power_timer_note), translate = false)
+        }
+    }
 }

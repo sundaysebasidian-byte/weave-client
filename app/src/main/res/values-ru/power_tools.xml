@@ -37,4 +37,8 @@
     <string name="power_replace">Заменить на</string>
     <string name="power_tools">Инструменты подписок</string>
     <string name="power_links">Импорт ссылок</string>
+    <string name="power_timer">Таймер отключения</string>
+    <string name="power_unavailable">Нужно активное подключение Weave</string>
+    <string name="power_unschedule">Отменить таймер</string>
+    <string name="power_timer_note">Только для сеанса. Возможна задержка в спящем режиме.</string>
 </resources>

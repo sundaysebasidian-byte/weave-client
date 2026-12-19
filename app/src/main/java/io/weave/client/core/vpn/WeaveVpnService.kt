@@ -247,6 +247,7 @@ class WeaveVpnService : VpnService() {
                     stopTrafficNotification()
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    expireDisconnect()
                     WeaveStatusWidget.interactive(true)
                     startTrafficNotification()
                 }
@@ -264,6 +265,7 @@ class WeaveVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        timerOwner = java.lang.ref.WeakReference(this)
         cachedLanguage = WeaveLanguage.fromSystem(resources.configuration.locales[0])
         WeaveStatusWidget.interactive(getSystemService(PowerManager::class.java)?.isInteractive != false)
         WeaveStatusWidget.observe(this)
@@ -307,6 +309,69 @@ class WeaveVpnService : VpnService() {
         }
     }
 
+    private var timerId = java.util.UUID.randomUUID().toString()
+    private var deadline = 0L
+    private var disconnectJob: Job? = null
+
+    private fun cancelDisconnect() {
+        disconnectJob?.cancel()
+        disconnectJob = null
+        deadline = 0L
+        timerId = java.util.UUID.randomUUID().toString()
+    }
+
+    // Main-thread only. Never start a new service to deliver a stale stop command.
+    private fun expireDisconnect() {
+        if (deadline == 0L || SystemClock.elapsedRealtime() < deadline) return
+        if (!shutdownRequested && !hasSystemManagedSession()) requestStop(latestStartId)
+        else cancelDisconnect()
+    }
+
+    private fun timer(token: String?, minutes: Int): Pair<String, Long> {
+        check(!shutdownRequested && !hasSystemManagedSession() &&
+            VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED)
+        if (minutes != -1) {
+            require(token == timerId && minutes in 0..1440)
+            cancelDisconnect()
+            if (minutes > 0) {
+                deadline = SystemClock.elapsedRealtime() + minutes * 60_000L
+                disconnectJob = serviceScope.launch(Dispatchers.Main.immediate) {
+                    while (deadline > 0) {
+                        val left = deadline - SystemClock.elapsedRealtime()
+                        if (left <= 0) break
+                        delay(left)
+                    }
+                    expireDisconnect()
+                }
+            }
+        }
+        return timerId to deadline
+    }
+
+    private fun requestStop(startId: Int): Int {
+        cancelDisconnect()
+        val stopGeneration = synchronized(lifecycleLock) {
+            queuedStartAfterStop = null
+            latestStartId = startId
+            if (shutdownRequested) return START_NOT_STICKY
+            shutdownRequested = true
+            VpnRuntimeState.reportInstalledTunIpMode(null)
+            reloadPending = false
+            probeSubscriptionId = null
+            ++commandGeneration
+        }
+        automaticStart.changed()
+        pathCheckJob?.cancel()
+        networkRecoveryJob?.cancel()
+        outboundRecoveryJob?.cancel()
+        serviceScope.launch {
+            runCatching { settingsStore.setResumableConnection(false) }
+            guard.disconnected(revoked = false)
+            shutdown("已断开", stopGeneration)
+        }
+        return START_NOT_STICKY
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // AOSP 8/9 uses SERVICE_INTERFACE for startAlwaysOnVpn; our own entry points use
         // explicit app actions. A null intent is also delivered on sticky app restarts.
@@ -322,28 +387,8 @@ class WeaveVpnService : VpnService() {
             SystemVpnProtection.changed()
         }
         val action = commandForSession(intent, systemManaged)
-        if (action == ACTION_STOP) {
-            val stopGeneration = synchronized(lifecycleLock) {
-                queuedStartAfterStop = null
-                latestStartId = startId
-                if (shutdownRequested) return START_NOT_STICKY
-                shutdownRequested = true
-                VpnRuntimeState.reportInstalledTunIpMode(null)
-                reloadPending = false
-                probeSubscriptionId = null
-                ++commandGeneration
-            }
-            automaticStart.changed()
-            pathCheckJob?.cancel()
-            networkRecoveryJob?.cancel()
-            outboundRecoveryJob?.cancel()
-            serviceScope.launch {
-                runCatching { settingsStore.setResumableConnection(false) }
-                guard.disconnected(revoked = false)
-                shutdown("已断开", stopGeneration)
-            }
-            return START_NOT_STICKY
-        }
+        if (explicitSystemStart || systemManaged || action == ACTION_START) cancelDisconnect()
+        if (action == ACTION_STOP) return requestStop(startId)
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
         val resume = when {
             systemManaged || explicitSystemStart -> null
@@ -487,6 +532,8 @@ class WeaveVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (timerOwner?.get() === this) timerOwner = null
+        cancelDisconnect()
         synchronized(lifecycleLock) {
             startOwnership.clear()
             shutdownRequested = true
@@ -1608,6 +1655,11 @@ class WeaveVpnService : VpnService() {
         )
 
     companion object {
+        private var timerOwner: java.lang.ref.WeakReference<WeaveVpnService>? = null
+
+        internal fun disconnectTimer(token: String?, minutes: Int): Pair<String, Long> =
+            checkNotNull(timerOwner?.get()).timer(token, minutes)
+
         const val ACTION_START = "io.weave.client.action.START"
         const val ACTION_STOP = "io.weave.client.action.STOP"
         const val ACTION_RELOAD = "io.weave.client.action.RELOAD"

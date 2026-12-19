@@ -37,4 +37,8 @@
     <string name="power_replace">Remplacer par</string>
     <string name="power_tools">Outils des abonnements</string>
     <string name="power_links">Importer des liens</string>
+    <string name="power_timer">Déconnexion programmée</string>
+    <string name="power_unavailable">Connexion gérée par Weave requise</string>
+    <string name="power_unschedule">Annuler le minuteur</string>
+    <string name="power_timer_note">Session actuelle. Retard possible en veille.</string>
 </resources>

@@ -37,4 +37,8 @@
     <string name="power_replace">Sustituir por</string>
     <string name="power_tools">Herramientas de suscripción</string>
     <string name="power_links">Importar enlaces</string>
+    <string name="power_timer">Programar desconexión</string>
+    <string name="power_unavailable">Requiere conexión gestionada por Weave</string>
+    <string name="power_unschedule">Cancelar temporizador</string>
+    <string name="power_timer_note">Solo esta sesión. Puede retrasarse en reposo.</string>
 </resources>

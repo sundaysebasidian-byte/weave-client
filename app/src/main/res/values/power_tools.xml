@@ -37,4 +37,8 @@
     <string name="power_replace">Replace with</string>
     <string name="power_tools">Subscription tools</string>
     <string name="power_links">Import links</string>
+    <string name="power_timer">Disconnect timer</string>
+    <string name="power_unavailable">Requires an active connection controlled by Weave.</string>
+    <string name="power_unschedule">Cancel timer</string>
+    <string name="power_timer_note">This session only. Sleep may delay disconnection.</string>
 </resources>

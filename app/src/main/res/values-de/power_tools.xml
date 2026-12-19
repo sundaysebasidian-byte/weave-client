@@ -37,4 +37,8 @@
     <string name="power_replace">Ersetzen durch</string>
     <string name="power_tools">Abo-Werkzeuge</string>
     <string name="power_links">Links importieren</string>
+    <string name="power_timer">Trenntimer</string>
+    <string name="power_unavailable">Nur bei aktiver Weave-Verbindung</string>
+    <string name="power_unschedule">Timer löschen</string>
+    <string name="power_timer_note">Nur diese Sitzung. Verzögerung im Ruhemodus möglich.</string>
 </resources>

@@ -170,6 +170,12 @@ object CoreClient {
         if (bindCount > 0) awaitConnected()
     }
 
+    internal suspend fun timer(token: String? = null, minutes: Int = -1): Pair<String, Long>? {
+        val data = Bundle().apply { putString("token", token); putInt("minutes", minutes) }
+        val result = request(CoreIpc.MSG_TIMER, data, QUERY_TIMEOUT_MS)?.getOrNull() ?: return null
+        return (result.getString("token") ?: return null) to result.getLong("deadline")
+    }
+
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->
             mutableLockdown.value = bundle.lockdown()

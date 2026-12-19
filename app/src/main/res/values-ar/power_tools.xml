@@ -37,4 +37,8 @@
     <string name="power_replace">استبدال بـ</string>
     <string name="power_tools">أدوات الاشتراك</string>
     <string name="power_links">استيراد روابط</string>
+    <string name="power_timer">مؤقت قطع الاتصال</string>
+    <string name="power_unavailable">يلزم اتصال يديره Weave</string>
+    <string name="power_unschedule">إلغاء المؤقت</string>
+    <string name="power_timer_note">لهذه الجلسة فقط. قد يتأخر في وضع السكون.</string>
 </resources>

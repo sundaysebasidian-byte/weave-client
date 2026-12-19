@@ -37,4 +37,8 @@
     <string name="power_replace">बदलें</string>
     <string name="power_tools">सदस्यता साधन</string>
     <string name="power_links">लिंक आयात करें</string>
+    <string name="power_timer">डिस्कनेक्ट टाइमर</string>
+    <string name="power_unavailable">Weave द्वारा प्रबंधित कनेक्शन चाहिए</string>
+    <string name="power_unschedule">टाइमर रद्द करें</string>
+    <string name="power_timer_note">इस सत्र के लिए। स्लीप में देरी संभव है।</string>
 </resources>
