@@ -108,3 +108,8 @@
 {"id":"石墨画布、珍珠白控件与柔和的层次光","en":"Graphite canvas, pearl controls and soft layered light"}
 {"id":"跟随系统外观","en":"Match system"}
 {"id":"随手机的深浅色设置，在浅色模式与深色模式之间自动切换","en":"Follows your phone's light or dark setting and switches between Light mode and Dark mode"}
+{"id":"原配置","en":"Previous settings"}
+{"id":"新配置未生效","en":"New settings not applied"}
+{"id":"新配置未通过校验，已保留原配置","en":"Validation failed. Previous settings are still active."}
+{"id":"新配置启动失败，已恢复原配置","en":"Start failed. Previous settings restored."}
+{"id":"请在恢复中心查看最近的失败记录","en":"Check the latest failure in Recovery."}

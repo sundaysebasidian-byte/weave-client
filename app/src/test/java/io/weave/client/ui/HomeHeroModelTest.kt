@@ -3,6 +3,7 @@ package io.weave.client.ui
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
@@ -317,6 +318,20 @@ class HomeHeroModelTest {
             claims.getValue(language).forEach { claim ->
                 assertFalse("$language '$shown' makes the claim '$claim'", shown.lowercase().contains(claim))
             }
+        }
+    }
+
+    @Test fun retainedTunnelNeverUsesTheNewModeOrExitAsItsSummary() {
+        for (mode in RoutingMode.entries) {
+            val failure = RetainedConfiguration(mode, "rejected")
+            val ui = state(ConnectionState.CONNECTED, mode = RoutingMode.GLOBAL, path = NetworkPathStatus.VERIFIED)
+                .copy(retainedConfiguration = failure)
+            assertEquals("${mode.label} · 原配置", exitSummary(ui, "new exit") { it })
+            assertEquals(HeroAction.DISCONNECT, heroModel(ui).action)
+            assertEquals(HeroIssueKind.CONFIGURATION_RETAINED, heroIssue(ui)?.kind)
+            assertEquals(failure.reason, heroIssue(ui)?.message)
+            assertNull(heroIssue(ui.copy(retainedConfiguration = null)))
+            assertEquals("new exit · 全局", exitSummary(ui.copy(retainedConfiguration = null), "new exit") { it })
         }
     }
 }

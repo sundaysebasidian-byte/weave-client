@@ -28,6 +28,7 @@ import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.ui.AppViewModel
@@ -398,6 +399,7 @@ class BootVpnReconnectDeviceTest {
         context: Context,
         settings: RuntimeSettingsStore,
         ownsOriginal: () -> Boolean,
+        model: AppViewModel,
     ) {
         val notifications = context.getSystemService(NotificationManager::class.java)
         suspend fun awaitStatus(text: String) {
@@ -413,10 +415,9 @@ class BootVpnReconnectDeviceTest {
             Log.i("WeaveOfflineRoute", "Notification confirmed: $text")
         }
         check(SubscriptionRepository(context).loadMetadata().isEmpty() && settings.defaultRouteTarget() == null)
-        settings.setRoutingMode(RoutingMode.GLOBAL)
         settings.setIpv6Mode(Ipv6Mode.IPV4_ONLY)
         val revision = VpnRuntimeState.snapshot.value.revision
-        onMainBounded { WeaveVpnService.reload(context) }
+        onMainBounded { model.selectMode(RoutingMode.GLOBAL) }
         val retained = withTimeout(12_000) {
             VpnRuntimeState.snapshot.first { it.revision > revision && it.state == ConnectionState.CONNECTED &&
                 it.message?.contains("未通过校验") == true }
@@ -427,6 +428,17 @@ class BootVpnReconnectDeviceTest {
         assertTrue(ownsOriginal())
         assertFalse(retained.isCurrentTun(retained.revision))
         assertEquals(VpnShortcutAction.DISCONNECT, VpnShortcutAction.forSession(retained.state, false))
+        val previous = RetainedConfiguration(RoutingMode.DIRECT, RuntimeFailure.NO_SUBSCRIPTION.message)
+        assertEquals(previous, retained.retainedConfiguration)
+        assertEquals(RoutingMode.GLOBAL, settings.routingMode())
+        suspend fun awaitDashboard(path: NetworkPathStatus) {
+            withTimeout(5_000) {
+                model.dashboard.first { it.routingMode == RoutingMode.GLOBAL && it.networkPathStatus == path &&
+                    it.retainedConfiguration == previous }
+            }
+        }
+        onMainBounded { model.dismissMessage() }
+        awaitDashboard(NetworkPathStatus.WAITING_NETWORK)
         awaitStatus("等待底层网络恢复")
         wifi(true)
         val recovered = withTimeout(15_000) {
@@ -434,8 +446,23 @@ class BootVpnReconnectDeviceTest {
         }
         assertTrue(ownsOriginal())
         assertEquals(Ipv6Mode.DUAL_STACK, recovered.appliedTunIpMode())
+        assertEquals(previous, recovered.retainedConfiguration)
+        awaitDashboard(recovered.pathStatus)
         awaitStatus("已连接 · 直连规则")
         assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)
+
+        // A real successful apply, not merely the return of Wi-Fi, clears the warning.
+        onMainBounded { model.selectMode(RoutingMode.DIRECT) }
+        withTimeout(15_000) {
+            val applied = VpnRuntimeState.snapshot.first {
+                it.revision > recovered.revision && it.appliedTunIpMode() == Ipv6Mode.IPV4_ONLY
+            }
+            assertEquals(null, applied.retainedConfiguration)
+            model.dashboard.first {
+                it.routingMode == RoutingMode.DIRECT && it.connectionState == ConnectionState.CONNECTED &&
+                    it.retainedConfiguration == null
+            }
+        }
     }
 
     private fun exerciseOfflineRecovery(action: OfflineAction) = runBlocking<Unit> {
@@ -483,15 +510,19 @@ class BootVpnReconnectDeviceTest {
             }
             assertTrue("Radio loss alone must not release the established VPN", ownsOriginal())
             if (action == OfflineAction.REJECT) {
-                checkRejectedReload(context, settings, ::ownsOriginal)
+                checkRejectedReload(context, settings, ::ownsOriginal, model)
                 return@runBlocking
             }
             // A delayed reload can arrive after Android has withdrawn the underlying network.
             onMainBounded { WeaveVpnService.reload(context) }
+            // Offline validation also preserves WAITING_NETWORK. Wait for the actual
+            // retry stage before saving again, stopping the service or revoking consent.
             val waiting = withTimeout(12_000) {
                 VpnRuntimeState.snapshot.first { it.state == ConnectionState.ERROR ||
-                    (it.state == ConnectionState.CONNECTING && it.pathStatus == NetworkPathStatus.WAITING_NETWORK) }
+                    (it.state == ConnectionState.CONNECTING && it.pathStatus == NetworkPathStatus.WAITING_NETWORK &&
+                        it.message == "底层网络暂时不可用，网络恢复后将自动重连") }
             }
+            assertEquals(ConnectionState.CONNECTING, waiting.state)
             onMainBounded { model.setIpv6Mode(Ipv6Mode.IPV4_ONLY) }
             withTimeout(4_000) { model.networkPreferences.first { it.ipv6Mode == Ipv6Mode.IPV4_ONLY } }
             assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)

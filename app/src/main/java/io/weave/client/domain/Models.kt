@@ -356,6 +356,10 @@ data class SessionTraffic(val uploadedBytes: Long, val downloadedBytes: Long) {
 /** The bridge is not checked until local subscriptions have been read successfully. */
 enum class StartupCheck { PENDING, SUBSCRIPTIONS_FAILED, COMPLETE }
 
+/** The saved settings failed to apply, but the previous tunnel configuration is still installed. */
+@Immutable
+data class RetainedConfiguration(val mode: RoutingMode, val reason: String)
+
 @Immutable
 data class DashboardState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
@@ -370,6 +374,7 @@ data class DashboardState(
     val networkPathStatus: NetworkPathStatus = NetworkPathStatus.INACTIVE,
     val hasUsableSubscription: Boolean? = null,
     val connectionFailure: String? = null,
+    val retainedConfiguration: RetainedConfiguration? = null,
     val sessionTraffic: SessionTraffic? = null,
     val startupCheck: StartupCheck = StartupCheck.COMPLETE,
 )

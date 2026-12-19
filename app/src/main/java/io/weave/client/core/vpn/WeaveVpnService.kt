@@ -37,6 +37,8 @@ import io.weave.client.routing.LinkClass
 import java.time.ZonedDateTime
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.WeaveLanguage
@@ -944,7 +946,11 @@ class WeaveVpnService : VpnService() {
         val tunGeneration = commandGeneration
         val readyOn = synchronized(this) {
             val before = VpnRuntimeState.snapshot.value
-            VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
+            if (before.pathStatus == NetworkPathStatus.WAITING_NETWORK && preferredUnderlyingNetwork == null) {
+                VpnRuntimeState.waitingForNetwork("正在安全应用新规则")
+            } else {
+                VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
+            }
             preferredUnderlyingNetwork.takeIf { before.isCurrentTun(before.revision) }
         }
         val previous = lastSuccessfulRuntime
@@ -981,8 +987,9 @@ class WeaveVpnService : VpnService() {
                 recoveryVault.recordFailure("candidate_validation_failed:${safeFailureCode(error)}")
                 // Validation did not replace the TUN. Its installed mode remains known
                 // even when the path is offline and cannot accept reachability evidence.
+                val retained = previous.afterRejectedReload(error)
                 publishConnected(
-                    previous, "新配置未通过校验，已继续使用原连接：${safeError(error)}",
+                    retained, "新配置未通过校验，已保留原配置",
                     tunGeneration, restored = true, readyOn = readyOn,
                 )
                 return
@@ -1035,11 +1042,11 @@ class WeaveVpnService : VpnService() {
                 false
             }
             if (rollbackSucceeded) {
-                lastSuccessfulRuntime = previous
+                val retained = previous.afterRejectedReload(candidateFailure)
                 recoveryVault.recordFailure("candidate_start_failed;previous_runtime_restored")
                 publishConnected(
-                    previous,
-                    "新配置启动失败，已自动恢复原连接：${safeError(candidateFailure)}",
+                    retained,
+                    "新配置启动失败，已恢复原配置",
                     tunGeneration,
                     restored = true,
                 )
@@ -1063,6 +1070,13 @@ class WeaveVpnService : VpnService() {
                 scheduleOutboundRecovery(tunGeneration)
             }
         }
+    }
+
+    // Keep the warning on retries of this exact configuration. A fresh read clears it.
+    private fun PreparedRuntime.afterRejectedReload(error: Throwable): PreparedRuntime {
+        val failure = RuntimeFailure.of(error)
+        val reason = if (failure == RuntimeFailure.UNKNOWN) "请在恢复中心查看最近的失败记录" else failure.message
+        return copy(reloadFailure = reason)
     }
 
     // Validation failure must not revive a removed provider or an expired network exception.
@@ -1147,8 +1161,8 @@ class WeaveVpnService : VpnService() {
         }
         val trustedLink = currentShareLink()
         val sharing = networkPreferences.lanSharing && (!trust.restricted || trustedLink != null)
-        val routes = if (mode == io.weave.client.domain.RoutingMode.RULE) routeStore.load() else emptyList()
-        val exceptions = if (mode == io.weave.client.domain.RoutingMode.RULE) active.rules.map { it.app }.toSet() else emptySet()
+        val routes = if (mode == RoutingMode.RULE) routeStore.load() else emptyList()
+        val exceptions = if (mode == RoutingMode.RULE) active.rules.map { it.app }.toSet() else emptySet()
         val installedApps = installedAppMappings((routes.map { it.packageName } + exceptions).distinct())
         // A UID shared by multiple packages cannot identify an individual application.
         for ((uid, name) in installedApps) if (name in exceptions) {
@@ -1156,6 +1170,7 @@ class WeaveVpnService : VpnService() {
         }
         val installedPackages = installedApps.mapTo(mutableSetOf()) { it.second }
         return@access PreparedRuntime(
+            mode = mode,
             profiles = profiles, activeProfile = active,
             assembled = configAssembler.assemble(
                 routes = routes,
@@ -1176,7 +1191,7 @@ class WeaveVpnService : VpnService() {
             // through the core so the mode switch keeps meaning what it says.
             bypassPackages = if (
                 networkPreferences.bypassDirectApps && networkPreferences.ipv6Mode.ipv4Enabled &&
-                mode == io.weave.client.domain.RoutingMode.RULE
+                mode == RoutingMode.RULE
             ) {
                 routes.filter { it.target.kind == io.weave.client.domain.RouteKind.DIRECT }
                     .map { it.packageName }
@@ -1306,8 +1321,10 @@ class WeaveVpnService : VpnService() {
             }
             synchronized(lifecycleLock) {
                 if (shutdownRequested || commandGeneration != tunGeneration) return
+                if (restored) lastSuccessfulRuntime = prepared
                 VpnRuntimeState.tunnelConnected(
                     message, path, prepared.ipMode, prepared.assembled.configuredGrantReceipts,
+                    retainedConfiguration = prepared.reloadFailure?.let { RetainedConfiguration(prepared.mode, it) },
                 )
             }
             if (network != null && path == NetworkPathStatus.RECOVERING) {
@@ -1753,6 +1770,7 @@ class WeaveVpnService : VpnService() {
     }
 
     private data class PreparedRuntime(
+        val mode: RoutingMode,
         val profiles: NetworkProfiles,
         val activeProfile: ActiveNetworkProfile,
         val assembled: AssembledMihomoConfig,
@@ -1763,5 +1781,6 @@ class WeaveVpnService : VpnService() {
         val lanSharing: Boolean = false,
         val trustedLink: ShareBinding? = null,
         val sharePolicy: io.weave.client.data.TrustedLanPolicy,
+        val reloadFailure: String? = null,
     )
 }

@@ -15,6 +15,8 @@ import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
@@ -29,6 +31,18 @@ class LocalNetworkEvidenceUiTest {
         pathStatus = NetworkPathStatus.TUN_READY,
         installedTunIpMode = Ipv6Mode.IPV4_ONLY,
     )
+
+    @Test fun retainedModeRequiresACompleteLiveSnapshot() {
+        val previous = RetainedConfiguration(RoutingMode.DIRECT, "fixture")
+        val encoded = CoreIpc.encodeState(live.copy(retainedConfiguration = previous), null)
+        assertEquals(previous, CoreIpc.decodeState(encoded).retainedConfiguration)
+        for (payload in listOf(
+            Bundle(encoded).apply { putString("state", "DISCONNECTED") },
+            Bundle(encoded).apply { putString("retained_mode", "FUTURE") },
+            Bundle(encoded).apply { remove("reload_failure") },
+            CoreIpc.encodeState(live, null),
+        )) assertNull(CoreIpc.decodeState(payload).retainedConfiguration)
+    }
 
     @Test fun showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -8,6 +8,8 @@ import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.SessionTraffic
 
 /**
@@ -43,6 +45,8 @@ internal object CoreIpc {
     private const val KEY_STATE = "state"
     private const val KEY_MESSAGE = "message"
     private const val KEY_PATH = "path"
+    private const val KEY_RETAINED_MODE = "retained_mode"
+    private const val KEY_RELOAD_FAILURE = "reload_failure"
     private const val KEY_TUN_IP_MODE = "tun_ip_mode"
     private const val KEY_GRANT_RECEIPTS = "configured_grants"
     private const val KEY_ITEMS = "items"
@@ -57,6 +61,10 @@ internal object CoreIpc {
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
         putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
+        snapshot.retainedConfiguration?.let {
+            putString(KEY_RETAINED_MODE, it.mode.name)
+            putString(KEY_RELOAD_FAILURE, it.reason)
+        }
         if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
         if (alwaysOn != null) putBoolean(KEY_ALWAYS_ON, alwaysOn)
         if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
@@ -67,7 +75,12 @@ internal object CoreIpc {
 
     fun decodeState(bundle: Bundle): VpnRuntimeSnapshot {
         val state = enumValue(bundle.getString(KEY_STATE), ConnectionState.DISCONNECTED)
+        val mode = bundle.getString(KEY_RETAINED_MODE)?.let { name -> RoutingMode.entries.firstOrNull { it.name == name } }
+        val reason = bundle.getString(KEY_RELOAD_FAILURE)
         return VpnRuntimeSnapshot(
+            retainedConfiguration = if (state == ConnectionState.CONNECTED && mode != null && !reason.isNullOrBlank()) {
+                RetainedConfiguration(mode, reason)
+            } else null,
             state = state,
             message = bundle.getString(KEY_MESSAGE),
             revision = bundle.getLong(KEY_REVISION),

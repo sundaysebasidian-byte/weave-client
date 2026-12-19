@@ -3,6 +3,7 @@ package io.weave.client.core.vpn
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -23,6 +24,7 @@ data class VpnRuntimeSnapshot(
     val systemAlwaysOn: Boolean? = null,
     /** Positive ownership for app controls only; false also covers unknown or inactive sessions. */
     val systemManagedSession: Boolean = false,
+    val retainedConfiguration: RetainedConfiguration? = null,
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
@@ -85,6 +87,7 @@ object VpnRuntimeState {
                 else -> NetworkPathStatus.INACTIVE
             },
             configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),
+            retainedConfiguration = previous.retainedConfiguration.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
             systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
         )
@@ -98,6 +101,7 @@ object VpnRuntimeState {
         path: NetworkPathStatus,
         ipMode: Ipv6Mode,
         receipts: Set<String>,
+        retainedConfiguration: RetainedConfiguration? = null,
     ) {
         val previous = mutableSnapshot.value
         mutableSnapshot.value = VpnRuntimeSnapshot(
@@ -107,6 +111,7 @@ object VpnRuntimeState {
             pathStatus = path,
             installedTunIpMode = ipMode,
             configuredGrantReceipts = receipts,
+            retainedConfiguration = retainedConfiguration,
             systemManagedSession = previous.systemManagedSession,
         )
     }

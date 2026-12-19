@@ -192,7 +192,7 @@ private fun connectedDetail(status: NetworkPathStatus): HeroDetail = when (statu
     NetworkPathStatus.STARTING, NetworkPathStatus.INACTIVE -> HeroDetail.ESTABLISHING
 }
 
-internal enum class HeroIssueKind { SUBSCRIPTIONS_FAILED, CORE_UNAVAILABLE, CONNECTION_FAILED }
+internal enum class HeroIssueKind { SUBSCRIPTIONS_FAILED, CORE_UNAVAILABLE, CONNECTION_FAILED, CONFIGURATION_RETAINED }
 
 /**
  * Essential guidance that is too long, or too actionable, for the fixed hero frame. It is shown
@@ -206,6 +206,11 @@ internal data class HeroIssue(
 )
 
 internal fun heroIssue(state: DashboardState): HeroIssue? = when {
+    state.connectionState == ConnectionState.CONNECTED && state.retainedConfiguration != null -> HeroIssue(
+        kind = HeroIssueKind.CONFIGURATION_RETAINED,
+        message = state.retainedConfiguration.reason,
+        offersExitChange = false,
+    )
     state.connectionState == ConnectionState.CONNECTED ||
         state.connectionState == ConnectionState.CONNECTING -> null
     state.startupCheck == StartupCheck.PENDING -> null

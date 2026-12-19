@@ -4,6 +4,8 @@ import io.weave.client.core.ipc.taskerStatus
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import org.junit.Assert.*
 import org.junit.After
 import org.junit.Test
@@ -138,5 +140,26 @@ class VpnRuntimeStateTest {
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         assertFalse(VpnRuntimeState.snapshot.value.systemManagedSession)
+    }
+
+    @Test fun rejectedSettingsSurvivePathUpdatesButDoNotOutliveTheTunnel() {
+        val failure = RetainedConfiguration(RoutingMode.DIRECT, RuntimeFailure.NO_SUBSCRIPTION.message)
+        fun retained() = VpnRuntimeState.tunnelConnected(
+            "rejected", NetworkPathStatus.WAITING_NETWORK, Ipv6Mode.DUAL_STACK, emptySet(), failure,
+        )
+        retained()
+        VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        assertTrue(VpnRuntimeState.pathRestored(VpnRuntimeState.snapshot.value.revision))
+        VpnRuntimeState.confirmReachable(VpnRuntimeState.snapshot.value.revision)
+        val verified = VpnRuntimeState.snapshot.value
+        assertNull(verified.message)
+        assertEquals(failure, verified.retainedConfiguration)
+        VpnRuntimeState.pathChanged(NetworkPathStatus.WAITING_NETWORK)
+        assertEquals(failure, VpnRuntimeState.snapshot.value.retainedConfiguration)
+        VpnRuntimeState.tunnelConnected(null, NetworkPathStatus.TUN_READY, Ipv6Mode.IPV4_ONLY, emptySet())
+        assertNull(VpnRuntimeState.snapshot.value.retainedConfiguration)
+        retained()
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        assertNull(VpnRuntimeState.snapshot.value.retainedConfiguration)
     }
 }
