@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import io.weave.client.routing.*
 
 private enum class GroupSource(val title: Int) {
-    MANUAL(R.string.power_select),
+    MANUAL(R.string.power_select), REGIONS(R.string.library_region),
 }
 
 internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
@@ -60,12 +60,18 @@ internal fun GroupBuilder(
     val copy = rememberAppOwnedCopy()
     val limit = CustomProxyGroupValidator.MAX_MEMBERS
     var name by remember { mutableStateOf("") }
-    var strategy by remember(mode) { mutableStateOf(CustomGroupStrategy.LOWEST_LATENCY) }
+    var strategy by remember(mode) { mutableStateOf(if (mode == GroupSource.REGIONS) CustomGroupStrategy.FAILOVER else CustomGroupStrategy.LOWEST_LATENCY) }
     var query by remember(mode) { mutableStateOf("") }
     var provider by remember(mode) { mutableStateOf<String?>(null) }
     var selected by remember(mode) { mutableStateOf(emptySet<NodeRef>()) }
     var review by remember(mode) { mutableStateOf(false) }
     val index = remember(nodes) { nodes.associateBy { it.groupRef() } }
+    val regions by produceState<Map<String, List<NodeRef>>?>(null, mode) {
+        if (mode == GroupSource.REGIONS) value = withContext(Dispatchers.Default) {
+            nodes.mapNotNull { node -> ExitMonogram.of(node.name)?.let { it to node.groupRef() } }
+                .groupBy({ it.first }, { it.second }).toSortedMap()
+        }
+    }
     val rows by produceState<List<ProxyNode>?>(null, mode, query, provider) {
         value = null
         value = withContext(Dispatchers.Default) {
@@ -73,7 +79,11 @@ internal fun GroupBuilder(
         }
     }
     val visible = rows.orEmpty()
-    val show = if (review) selected.mapNotNull(index::get) else visible
+    val show = when {
+        review -> selected.mapNotNull(index::get)
+        mode == GroupSource.REGIONS -> emptyList()
+        else -> visible
+    }
     fun providerName(id: String) = "${names[id]} · ${id.takeLast(5)}"
     PowerSheet(R.string.power_groups, close, saving, failed,
         apply = if (name.isNotBlank() && selected.size in 1..limit && review) ({
@@ -94,7 +104,21 @@ internal fun GroupBuilder(
                 label = { Text(stringResource(R.string.library_name), translate = false) })
         }
         item { PickValue(R.string.power_strategy, CustomGroupStrategy.entries, strategy, { copy(it.label) }) { strategy = it } }
-        if (!review) {
+        if (!review && mode == GroupSource.REGIONS) {
+            if (regions == null) item { LinearProgressIndicator() }
+            if (regions?.isEmpty() == true) item { Text(stringResource(R.string.power_missing), translate = false) }
+            regions.orEmpty().forEach { (code, members) ->
+                item {
+                    val included = members.count { it in selected }
+                    val remaining = limit - selected.size
+                    val label = java.util.Locale("", code).displayCountry
+                    PickRow("$code · $label", "$included / ${members.size}", included > 0) {
+                        selected = if (it) selected + members.take(remaining) else selected - members.toSet()
+                    }
+                }
+            }
+        }
+        if (!review && mode != GroupSource.REGIONS) {
             item { ToolMenu(R.string.power_provider, names.keys.map(::providerName), provider?.let(::providerName)) { key ->
                 provider = names.keys.singleOrNull { providerName(it) == key }
             } }
@@ -108,10 +132,13 @@ internal fun GroupBuilder(
                     (selected + visible.map { it.groupRef() }).size <= limit) { selected = selected + visible.map { it.groupRef() } }
             }
         }
-        if (show.isEmpty() && rows != null) item { Text(stringResource(R.string.power_missing), translate = false) }
+        if (mode != GroupSource.REGIONS && show.isEmpty() && rows != null) item { Text(stringResource(R.string.power_missing), translate = false) }
         items(show.size) { i ->
             val node = show[i]
             val ref = node.groupRef()
+            if (review && i > 0) {
+                PowerButton(R.string.power_promote, "top-$i") { selected = linkedSetOf(ref) + selected }
+            }
             val title = (if (review) "${i + 1}. " else "") + node.name
             PickRow(title, "${providerName(node.subscriptionId)} · ${node.protocol}", ref in selected) {
                 if (!it) selected = selected - ref else if (selected.size < limit) selected = selected + ref
