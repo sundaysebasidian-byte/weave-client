@@ -46,4 +46,6 @@
     <string name="library_level">보관된 로그 수준</string>
     <string name="library_fold">연속 중복 합치기</string>
     <string name="library_coverage">기록된 일수 · %1$d/%2$d</string>
+    <string name="library_pin">이 날짜 기준 비교</string>
+    <string name="library_another">기록이 있는 다른 날 선택</string>
 </resources>

@@ -46,4 +46,6 @@
     <string name="library_level">मौजूदा लॉग का स्तर</string>
     <string name="library_fold">लगातार दोहराव मिलाएँ</string>
     <string name="library_coverage">रिकॉर्ड वाले दिन · %1$d/%2$d</string>
+    <string name="library_pin">इस दिन से तुलना करें</string>
+    <string name="library_another">डेटा वाला दूसरा दिन चुनें</string>
 </resources>

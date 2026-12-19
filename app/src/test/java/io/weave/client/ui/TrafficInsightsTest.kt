@@ -15,6 +15,12 @@ class TrafficInsightsTest {
         TrafficDay(3, route, TrafficCount(90, 10)),
     ))
 
+    @Test fun differencesIncludeDirectionWithoutDividingByZero() {
+        assertTrue(trafficDifference(1, 0).startsWith("+"))
+        assertTrue(trafficDifference(0, Long.MAX_VALUE).startsWith("−"))
+        assertEquals(io.weave.client.domain.TrafficFormat.bytes(0), trafficDifference(42, 42))
+    }
+
     @Test fun consentBoundsEachDayAndOnlyOneAxisContributesToPeriod() {
         val report = prepareTrafficEvidence(history, 10, 30)
         assertEquals(TrafficCount(3, 11), report.period)

@@ -28,3 +28,48 @@ internal fun PeriodSummary(data: TrafficEvidencePresentation, days: Int) {
         }
     }
 }
+
+internal fun trafficDifference(current: Long, reference: Long): String {
+    val delta = current - reference
+    val sign = when {
+        delta > 0 -> "+"
+        delta < 0 -> "−"
+        else -> ""
+    }
+    return sign + TrafficFormat.bytes(kotlin.math.abs(delta))
+}
+
+@Composable
+internal fun DayComparison(selected: Long, totals: Map<Long, TrafficCount>) {
+    if (totals.size < 2) return
+    var baseline by remember(totals) { mutableStateOf<Long?>(null) }
+    val anchor = baseline
+    androidx.compose.material3.OutlinedButton(
+        onClick = { baseline = if (anchor == null) selected else null },
+        modifier = Modifier.testTag("traffic-pin"),
+    ) {
+        val label = if (anchor == null) stringResource(R.string.library_pin)
+            else "${java.time.LocalDate.ofEpochDay(anchor)} ×"
+        Text(label, translate = false)
+    }
+    if (anchor == null) return
+    if (anchor == selected) {
+        Text(stringResource(R.string.library_another), translate = false)
+        return
+    }
+    val from = totals.getValue(anchor)
+    val to = totals.getValue(selected)
+    Column(Modifier.fillMaxWidth().testTag("traffic-delta")) {
+        Text("${java.time.LocalDate.ofEpochDay(anchor)} → ${java.time.LocalDate.ofEpochDay(selected)}", translate = false)
+        for ((label, diff) in listOf(
+            R.string.library_total to trafficDifference(to.volume, from.volume),
+            R.string.library_down to trafficDifference(to.down, from.down),
+            R.string.library_up to trafficDifference(to.up, from.up),
+        )) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(label), translate = false)
+                Text(diff, translate = false)
+            }
+        }
+    }
+}

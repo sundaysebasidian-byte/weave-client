@@ -76,14 +76,15 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
             }
         }
         TrafficEvidenceRow(selected, null, totals.getValue(selected))
+        DayComparison(selected, totals)
         val breakdown = routes.filter { it.epochDay == selected }.associate { it.key.name to it.count }
         val labels = listOf(EvidenceRoute.DIRECT to "直连", EvidenceRoute.PROXY to "代理")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for ((route, label) in labels) {
-                val count = breakdown[route.name] ?: TrafficCount()
+                val count = breakdown[route.name]
                 Column(Modifier.weight(1f)) {
                     Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                    Text("↓ ${TrafficFormat.bytes(count.down)}  ↑ ${TrafficFormat.bytes(count.up)}",
+                    Text(if (count == null) "—" else "↓ ${TrafficFormat.bytes(count.down)}  ↑ ${TrafficFormat.bytes(count.up)}",
                         style = MaterialTheme.typography.bodySmall, translate = false)
                 }
             }

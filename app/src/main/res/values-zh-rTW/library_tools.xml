@@ -46,4 +46,6 @@
     <string name="library_level">僅顯示現有日誌中的等級</string>
     <string name="library_fold">合併連續重複事件</string>
     <string name="library_coverage">有紀錄的天數 · %1$d/%2$d</string>
+    <string name="library_pin">以這天為基準</string>
+    <string name="library_another">請選擇另一個有紀錄的日期</string>
 </resources>

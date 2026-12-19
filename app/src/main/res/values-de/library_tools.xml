@@ -46,4 +46,6 @@
     <string name="library_level">Gespeicherte Stufe anzeigen</string>
     <string name="library_fold">Wiederholungen bündeln</string>
     <string name="library_coverage">Erfasste Tage · %1$d/%2$d</string>
+    <string name="library_pin">Mit diesem Tag vergleichen</string>
+    <string name="library_another">Anderen erfassten Tag wählen</string>
 </resources>
