@@ -52,3 +52,33 @@ internal fun <T> ToolChoices(title: Int, choices: List<T>, current: T, label: (T
     Text(stringResource(title), style = MaterialTheme.typography.labelLarge, translate = false)
     ChoiceChips(choices, current, { stringResource(label(it)) }, select)
 }
+
+@Composable
+internal fun ToolMenu(title: Int, values: List<String>, selected: String?, select: (String?) -> Unit) {
+    if (values.isEmpty() && selected == null) return
+    var expanded by remember { mutableStateOf(false) }
+    val all = stringResource(R.string.library_all)
+    val name = stringResource(title)
+    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("$name · ${selected ?: all}", maxLines = 2, translate = false)
+    }
+    if (expanded) {
+        WeaveDialog(
+            onDismissRequest = { expanded = false },
+            title = { Text(name, translate = false) },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                    items(values.size + 1) { index ->
+                        val value = values.getOrNull(index - 1)
+                        TextButton(onClick = { select(value); expanded = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text(value ?: all, translate = false)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { expanded = false }) { Text(stringResource(android.R.string.cancel), translate = false) }
+            },
+        )
+    }
+}

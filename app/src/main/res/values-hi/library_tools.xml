@@ -17,4 +17,6 @@
     <string name="library_plans">प्लान उपयोग</string>
     <string name="library_balance">%2$s में %1$s शेष</string>
     <string name="library_refresh">चुनी गई सक्रिय रिमोट सदस्यताएँ (%1$d) अपडेट करें?</string>
+    <string name="library_region">क्षेत्र</string>
+    <string name="library_protocol">प्रोटोकॉल</string>
 </resources>

@@ -17,4 +17,6 @@
     <string name="library_plans">Tarifverbrauch</string>
     <string name="library_balance">%1$s von %2$s übrig</string>
     <string name="library_refresh">Gefilterte aktive Remote-Abos (%1$d) aktualisieren?</string>
+    <string name="library_region">Region</string>
+    <string name="library_protocol">Protokoll</string>
 </resources>

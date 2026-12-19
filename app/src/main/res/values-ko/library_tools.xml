@@ -17,4 +17,6 @@
     <string name="library_plans">요금제 사용량</string>
     <string name="library_balance">잔여 %1$s / %2$s</string>
     <string name="library_refresh">필터와 일치하는 활성 원격 구독 %1$d개를 갱신할까요?</string>
+    <string name="library_region">지역</string>
+    <string name="library_protocol">프로토콜</string>
 </resources>

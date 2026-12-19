@@ -17,4 +17,6 @@
     <string name="library_plans">Plan usage</string>
     <string name="library_balance">%1$s left of %2$s</string>
     <string name="library_refresh">Refresh matching enabled remote plans (%1$d)?</string>
+    <string name="library_region">Region</string>
+    <string name="library_protocol">Protocol</string>
 </resources>

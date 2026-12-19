@@ -888,9 +888,11 @@ internal fun SubscriptionManagerDialog(
         NodeHealthIndex(health.nodes)
     }
     val nameHints = rememberPickerNameHints(nodes, subscription.id)
-    val orderedNodes = rememberFilteredPickerNodes(
+    var nodeFilter by remember(subscription.id) { mutableStateOf(NodeFilter()) }
+    val searchedNodes = rememberFilteredPickerNodes(
         rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
     )
+    val orderedNodes = exploredNodes(searchedNodes, nodeFilter)
     val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
     // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
     val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
@@ -1284,8 +1286,9 @@ internal fun SubscriptionManagerDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            if (shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
+                            if (nodes.size > 1 || nodeFilter != NodeFilter() || shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
                                 OutlinedTextField(
+                                    leadingIcon = { NodeTools(nodes, nodeFilter) { nodeFilter = it } },
                                     value = nodeQuery,
                                     onValueChange = { nodeQuery = boundedSearchInput(it, 120) },
                                     label = { Text("搜索节点或协议") },

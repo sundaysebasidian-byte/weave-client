@@ -17,4 +17,6 @@
     <string name="library_plans">استهلاك الباقات</string>
     <string name="library_balance">متبقي %1$s من %2$s</string>
     <string name="library_refresh">تحديث الاشتراكات البعيدة النشطة المطابقة (%1$d)؟</string>
+    <string name="library_region">المنطقة</string>
+    <string name="library_protocol">البروتوكول</string>
 </resources>
