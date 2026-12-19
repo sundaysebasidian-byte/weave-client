@@ -1,11 +1,16 @@
 package io.weave.client.core.diagnostics
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.InetAddresses
 import android.net.LocalSocket
 import android.system.Os
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.URLEncoder
+import java.time.Instant
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Unix socket inside an explicitly 0700 app-private directory; never a TCP control port. */
@@ -30,6 +35,54 @@ object PrivateCoreConnections {
                 metadata?.text("network").orEmpty().take(16), value.text("rule").take(80),
                 value.optJSONArray("chains").summary())
         }
+    }
+
+    /** The native UID callback is conditional on rule evaluation. For unattributed TUN
+     * sockets ask Android directly, without enabling process discovery for all traffic. */
+    @androidx.annotation.RequiresApi(29)
+    internal fun sampleTrace(context: Context, from: Instant, until: Instant): List<AppConnectionTrace.Entry> {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val rows = request(context, "/connections", 1024 * 1024).optJSONArray("connections") ?: return emptyList()
+        return traceEntries(rows, from, until) { protocol, source, target ->
+            manager.getConnectionOwnerUid(protocol, source, target)
+        }
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    internal fun traceEntries(
+        rows: JSONArray,
+        from: Instant,
+        until: Instant,
+        owner: (Int, InetSocketAddress, InetSocketAddress) -> Int,
+    ): List<AppConnectionTrace.Entry> = buildList {
+        var lookups = 0
+        for (index in 0 until rows.length()) {
+            if (lookups == AppConnectionTrace.CAPACITY) break
+            val row = rows.optJSONObject(index) ?: continue
+            val data = row.optJSONObject("metadata") ?: continue
+            if (data.text("type") != "Tun" || data.optInt("uid", 0) > 0) continue
+            val start = ConnectionStartTime.parse(row.text("start")) ?: continue
+            if (start < from || start >= until) continue
+            val protocol = when (data.text("network")) {
+                "tcp" -> 6
+                "udp" -> 17
+                else -> continue
+            }
+            val source = data.socket("sourceIP", "sourcePort") ?: continue
+            val destination = data.socket("destinationIP", "destinationPort") ?: continue
+            lookups++
+            val uid = owner(protocol, source, destination)
+            if (uid > 0) add(AppConnectionTrace.Entry(uid, protocol, destination.port, start.toEpochMilli()))
+        }
+        sortBy { it.atMillis }
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private fun JSONObject.socket(addressKey: String, portKey: String): InetSocketAddress? {
+        val host = text(addressKey)
+        val port = optString(portKey).toIntOrNull() ?: return null
+        if (port !in 1..65535 || !InetAddresses.isNumericAddress(host)) return null
+        return InetSocketAddress(InetAddresses.parseNumericAddress(host), port)
     }
 
     private val IPV4_LITERAL = Regex("[0-9]+(\\.[0-9]+){3}")

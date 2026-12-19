@@ -29,6 +29,11 @@
     <string name="net_reconnect">已儲存，請重新連線使其生效。</string>
     <string name="net_scene_detail">僅連線期間生效，原設定保持不變。</string>
     <string name="net_rule_detail">僅規則模式生效。優先比對最長網域，保留應用阻止規則。</string>
+    <string name="net_reselect">重選</string>
+    <string name="net_replace">取代</string>
+    <string name="net_rules_full">已達 %1$d 條上限，可取代或移除規則。</string>
+    <string name="net_invalid_domain">請輸入有效的網域名稱，如 example.org</string>
+    <string name="net_invalid_url">請輸入含路徑的 HTTPS 網址，不含查詢參數，最多 256 個字元。</string>
     <string name="net_add">新增</string>
     <string name="net_save">儲存</string>
     <string name="net_delete">移除</string>
@@ -97,6 +102,11 @@
     <string name="net_ai_checked">%1$s · HTTPS 回應 %2$d ms，未驗證登入或地區權限。</string>
     <string name="net_ai_failed">%1$s · 此節點未收到成功回應</string>
     <string name="batch_route">一起分流 · %1$d</string>
+    <string name="batch_select">多選</string>
+    <string name="batch_cancel">退出多選</string>
+    <string name="batch_count">已選 %1$d/%2$d</string>
+    <string name="batch_limit">找到 %1$d 款，最多選 %2$d 款。可繼續篩選。</string>
+    <string name="batch_selected">一起分流 · %1$d</string>
     <string name="batch_all">全部</string>
     <string name="batch_other">其他</string>
     <string name="schedule_from">開始</string>

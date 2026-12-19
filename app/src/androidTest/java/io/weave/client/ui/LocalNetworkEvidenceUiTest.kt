@@ -10,11 +10,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.ipc.CoreIpc
+import io.weave.client.domain.DnsProfile
+import io.weave.client.domain.NetworkPreferences
 import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
@@ -29,6 +34,44 @@ class LocalNetworkEvidenceUiTest {
         pathStatus = NetworkPathStatus.TUN_READY,
         installedTunIpMode = Ipv6Mode.IPV4_ONLY,
     )
+
+    @Test fun installedEvidenceIsRedactedAndRejectsPartialPayloads() {
+        val config = PrivacyConfiguration.from(
+            RoutingMode.RULE, NetworkPreferences(
+                dnsProfile = DnsProfile.CUSTOM, customDnsEndpoint = "tls://fixture.invalid",
+                ipv6Mode = Ipv6Mode.IPV4_ONLY, blockUdpStun = true,
+            ), emptyList(), null,
+        )
+        val encoded = CoreIpc.encodeState(live.copy(installedPrivacy = config), null)
+        assertEquals(config, CoreIpc.decodeState(encoded).installedPrivacy)
+        val evidence = requireNotNull(encoded.getBundle("installed_privacy"))
+        assertEquals(setOf("dns", "transport", "bootstrap", "direct", "stun"), evidence.keySet())
+        assertEquals("DOT", evidence.getString("transport"))
+        assertFalse(evidence.toString().contains("fixture.invalid"))
+        for (key in evidence.keySet()) {
+            val partial = Bundle(encoded).apply {
+                putBundle("installed_privacy", Bundle(evidence).apply { remove(key) })
+            }
+            assertNull(CoreIpc.decodeState(partial).installedPrivacy)
+        }
+        for (key in listOf("state", "tun_ip_mode", "installed_privacy")) {
+            assertNull(CoreIpc.decodeState(Bundle(encoded).apply { remove(key) }).installedPrivacy)
+        }
+        evidence.putInt("stun", 42)
+        assertNull(CoreIpc.decodeState(encoded).installedPrivacy)
+    }
+
+    @Test fun retainedModeRequiresACompleteLiveSnapshot() {
+        val previous = RetainedConfiguration(RoutingMode.DIRECT, "fixture")
+        val encoded = CoreIpc.encodeState(live.copy(retainedConfiguration = previous), null)
+        assertEquals(previous, CoreIpc.decodeState(encoded).retainedConfiguration)
+        for (payload in listOf(
+            Bundle(encoded).apply { putString("state", "DISCONNECTED") },
+            Bundle(encoded).apply { putString("retained_mode", "FUTURE") },
+            Bundle(encoded).apply { remove("reload_failure") },
+            CoreIpc.encodeState(live, null),
+        )) assertNull(CoreIpc.decodeState(payload).retainedConfiguration)
+    }
 
     @Test fun showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

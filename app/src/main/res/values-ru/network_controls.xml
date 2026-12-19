@@ -29,6 +29,11 @@
     <string name="net_reconnect">Сохранено. Для применения подключитесь заново.</string>
     <string name="net_scene_detail">Действует при подключении. Базовые настройки сохраняются.</string>
     <string name="net_rule_detail">Только в режиме правил. Приоритет у самого длинного совпадения домена. Блокировки приложений сохраняются.</string>
+    <string name="net_reselect">Изменить</string>
+    <string name="net_replace">Заменить</string>
+    <string name="net_rules_full">Достигнут лимит (%1$d). Замените или удалите правило.</string>
+    <string name="net_invalid_domain">Введите домен, например example.org.</string>
+    <string name="net_invalid_url">Используйте HTTPS-адрес с путём без параметров, до 256 символов.</string>
     <string name="net_add">Добавить</string>
     <string name="net_save">Сохранить</string>
     <string name="net_delete">Удалить</string>
@@ -97,6 +102,11 @@
     <string name="net_ai_checked">%1$s · Ответ HTTPS за %2$d мс. Вход и региональный доступ не проверялись.</string>
     <string name="net_ai_failed">%1$s · Нет успешного ответа через этот узел</string>
     <string name="batch_route">Назначить всем · %1$d</string>
+    <string name="batch_select">Выбрать</string>
+    <string name="batch_cancel">Завершить выбор</string>
+    <string name="batch_count">Выбрано %1$d/%2$d</string>
+    <string name="batch_limit">Найдено приложений — %1$d. Выберите до %2$d или уточните запрос.</string>
+    <string name="batch_selected">Назначить выбранным · %1$d</string>
     <string name="batch_all">Все</string>
     <string name="batch_other">Другие</string>
     <string name="schedule_from">Начало</string>

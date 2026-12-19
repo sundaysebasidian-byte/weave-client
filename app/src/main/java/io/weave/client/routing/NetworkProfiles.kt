@@ -85,13 +85,26 @@ data class NetworkProfiles(
     init {
         require(quietStart in 0..23 && quietEnd in 0..23 && quietStart != quietEnd)
         require(scenes.keys.none { it == LinkClass.ANY || it == LinkClass.OTHER })
-        require(appRules.size <= 256 && appRules.distinctBy { Triple(it.app, it.domain, it.link) }.size == appRules.size)
-        require(dns.size <= 64 && dns.distinctBy { it.domain }.size == dns.size)
+        require(appRules.size <= MAX_APP_RULES && appRules.distinctBy { Triple(it.app, it.domain, it.link) }.size == appRules.size)
+        require(dns.size <= MAX_DNS_RULES && dns.distinctBy { it.domain }.size == dns.size)
         require(tolerance in 0..1000 && sampleMiB in listOf(0, 1, 2, 4))
-        if (healthUrl.isNotEmpty()) {
-            require(healthUrl.length <= 256 && healthUrl.matches(Regex("https://[a-zA-Z0-9.-]+/[a-zA-Z0-9/_~.-]*")))
-            val uri = SubscriptionUrlPolicy().validate(healthUrl)
-            require('.' in uri.host && uri.host.last().isLetter())
+        require(validHealthUrl(healthUrl))
+    }
+
+    companion object {
+        internal const val MAX_APP_RULES = 256
+        internal const val MAX_DNS_RULES = 64
+        private val healthAddress = Regex("https://[a-zA-Z0-9.-]*[a-zA-Z]/[a-zA-Z0-9/_~.-]*")
+
+        internal fun validHealthUrl(address: String): Boolean {
+            if (address.isEmpty()) return true
+            if (address.length > 256 || !healthAddress.matches(address)) return false
+            return try {
+                val host = SubscriptionUrlPolicy().validate(address).host
+                '.' in host
+            } catch (_: IllegalArgumentException) {
+                false
+            }
         }
     }
 

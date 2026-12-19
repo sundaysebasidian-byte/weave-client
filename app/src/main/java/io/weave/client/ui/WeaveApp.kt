@@ -602,8 +602,9 @@ fun WeaveApp(
     fun requestConnect(allowDisconnect: Boolean = true) {
         val dashboard = viewModel.dashboard.value
         when (dashboard.connectionState) {
-            ConnectionState.CONNECTED -> if (allowDisconnect) onRequestDisconnection()
-            ConnectionState.CONNECTING -> Unit
+            ConnectionState.CONNECTED, ConnectionState.CONNECTING -> {
+                if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) onRequestDisconnection()
+            }
             ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
                 val action = heroModel(dashboard).action
                 if (action == HeroAction.IMPORT) {
@@ -1271,11 +1272,18 @@ fun WeaveApp(
         val ipQualityState by viewModel.ipQualityState.collectAsStateWithLifecycle()
         val commonEndpointState by viewModel.commonEndpointState.collectAsStateWithLifecycle()
         val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
-        val diagnosticDashboard by viewModel.dashboard.collectAsStateWithLifecycle()
-        val diagnosticRoutes by viewModel.routes.collectAsStateWithLifecycle()
-        val privacyReport = remember(diagnosticDashboard.connectionState, diagnosticDashboard.networkPathStatus,
-            diagnosticDashboard.routingMode, diagnosticDashboard.defaultRouteTarget,
-            diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
+        val lockdown by io.weave.client.core.ipc.CoreClient.lockdown.collectAsStateWithLifecycle()
+        val privacyReport = if (probeRuntime.state == ConnectionState.CONNECTED ||
+            probeRuntime.state == ConnectionState.CONNECTING
+        ) {
+            // No saved route list or live traffic counters participate in installed configuration.
+            remember(probeRuntime, lockdown, resumeRevision) { viewModel.privacyReport(probeRuntime, lockdown) }
+        } else {
+            val saved by viewModel.dashboard.collectAsStateWithLifecycle()
+            val routes by viewModel.routes.collectAsStateWithLifecycle()
+            remember(probeRuntime, lockdown, saved.routingMode, saved.defaultRouteTarget, routes,
+                networkPreferences, resumeRevision) { viewModel.privacyReport(probeRuntime, lockdown) }
+        }
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,
@@ -1547,7 +1555,7 @@ fun WeaveApp(
                     if (!routePickerSaving) {
                         appPickerEpoch = null
                         editingRoute = AppRouteSelection(epoch, apps.take(3).joinToString(" · ") { it.label },
-                            pickerResources.getString(R.string.batch_route, apps.size), newApps = apps)
+                            pickerResources.getString(R.string.batch_selected, apps.size), newApps = apps)
                     }
                 },
                 onSelect = onSelectApp@{ packageName ->
@@ -1795,7 +1803,9 @@ fun WeaveApp(
         val selectNodes = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId)::get }
         val subscriptionNodes = rememberNodeProjection(nodes.size, selectNodes, selectNodes)
         val affectedRoutes = remember(routes, subscriptionId) { routes.count { it.target.subscriptionId == subscriptionId } }
-        if (subscription != null) {
+        if (editorState.subscriptionId != subscriptionId) {
+            LaunchedEffect(subscriptionId) { managedSubscriptionId = null }
+        } else if (subscription != null) {
             SubscriptionManagerDialog(
                 subscription = subscription,
                 nodes = subscriptionNodes.orEmpty(),

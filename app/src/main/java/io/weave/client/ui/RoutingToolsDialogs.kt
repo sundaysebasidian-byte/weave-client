@@ -77,6 +77,7 @@ import io.weave.client.core.diagnostics.RouteLens
 import io.weave.client.core.diagnostics.RouteLensQuery
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.NetworkPreferences
+import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.routing.LocalRouteRule
@@ -322,9 +323,12 @@ internal fun RouteLensDialog(
             title = { Text(stringResource(R.string.route_live_history), translate = false) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()).testTag("route-lens-live")) {
-                    ConnectionTracePanel(routes, mode, defaultTarget) { route ->
-                        packageName = route.packageName
-                        appName = route.appName
+                    ConnectionTracePanel(routes, mode, defaultTarget) { selection ->
+                        // No destination is recorded. Keep the user's offline domain and IP draft.
+                        packageName = selection.app.packageName
+                        appName = selection.app.label
+                        port = selection.entry.port.toString()
+                        protocol = if (selection.entry.protocol == 17) RouteLensTransport.UDP else RouteLensTransport.TCP
                         submission = null
                         showLive = false
                         reveal++
@@ -371,8 +375,14 @@ internal fun RouteLensDialog(
                                 fontWeight = FontWeight.Bold,
                                 translate = false,
                             )
+                            val copy = rememberAppOwnedCopy()
+                            val target = when (result.targetKind) {
+                                RouteKind.FIXED, RouteKind.GROUP -> result.target
+                                else -> copy(result.target)
+                            }
                             Text(
-                                "${result.matchedRule} → ${result.target}",
+                                "${copy(result.matchedRule)} → $target",
+                                translate = false,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
@@ -469,7 +479,7 @@ internal fun RouteLensDialog(
                         onValueChange = { appName = it.take(80) },
                         label = { Text("应用名称（可选）") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("route-lens-app"),
                     )
                 }
                 item(key = "lens-packageName") {
@@ -479,7 +489,7 @@ internal fun RouteLensDialog(
                         label = { Text("应用包名（用于匹配规则）") },
                         placeholder = { Text("com.example.app") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("route-lens-package"),
                     )
                 }
                 result?.let { explanation ->

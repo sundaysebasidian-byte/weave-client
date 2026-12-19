@@ -147,16 +147,20 @@ internal fun heroModel(state: DashboardState): HeroModel {
             actionEnabled = true,
             actionEmphasized = false,
         )
-        ConnectionState.CONNECTING -> HeroModel(
-            headline = HeroHeadline.CONNECTING,
-            detail = HeroDetail.ESTABLISHING,
-            tone = WeaveStatusTone.PROGRESS,
-            glyph = HeroGlyph.PROGRESS,
-            action = HeroAction.IN_PROGRESS,
-            actionLabel = "正在连接",
-            actionEnabled = false,
-            actionEmphasized = true,
-        )
+        ConnectionState.CONNECTING -> {
+            val status = state.networkPathStatus
+            val recovering = status == NetworkPathStatus.WAITING_NETWORK || status == NetworkPathStatus.RECOVERING
+            HeroModel(
+                headline = HeroHeadline.CONNECTING,
+                detail = if (recovering) connectedDetail(status) else HeroDetail.ESTABLISHING,
+                tone = if (recovering) pathTone(status) else WeaveStatusTone.PROGRESS,
+                glyph = HeroGlyph.PROGRESS,
+                action = if (recovering) HeroAction.DISCONNECT else HeroAction.IN_PROGRESS,
+                actionLabel = if (recovering) "断开" else "正在连接",
+                actionEnabled = recovering,
+                actionEmphasized = !recovering,
+            )
+        }
         ConnectionState.ERROR -> HeroModel(
             headline = HeroHeadline.FAILED,
             detail = if (coreMissing) HeroDetail.CORE_UNAVAILABLE else HeroDetail.CHECK_EXIT,
@@ -188,7 +192,7 @@ private fun connectedDetail(status: NetworkPathStatus): HeroDetail = when (statu
     NetworkPathStatus.STARTING, NetworkPathStatus.INACTIVE -> HeroDetail.ESTABLISHING
 }
 
-internal enum class HeroIssueKind { SUBSCRIPTIONS_FAILED, CORE_UNAVAILABLE, CONNECTION_FAILED }
+internal enum class HeroIssueKind { SUBSCRIPTIONS_FAILED, CORE_UNAVAILABLE, CONNECTION_FAILED, CONFIGURATION_RETAINED }
 
 /**
  * Essential guidance that is too long, or too actionable, for the fixed hero frame. It is shown
@@ -202,6 +206,11 @@ internal data class HeroIssue(
 )
 
 internal fun heroIssue(state: DashboardState): HeroIssue? = when {
+    state.connectionState == ConnectionState.CONNECTED && state.retainedConfiguration != null -> HeroIssue(
+        kind = HeroIssueKind.CONFIGURATION_RETAINED,
+        message = state.retainedConfiguration.reason,
+        offersExitChange = false,
+    )
     state.connectionState == ConnectionState.CONNECTED ||
         state.connectionState == ConnectionState.CONNECTING -> null
     state.startupCheck == StartupCheck.PENDING -> null

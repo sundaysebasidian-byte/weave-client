@@ -115,7 +115,7 @@ internal fun SubscriptionsScreen(
     onSubscriptionClick: (String) -> Unit,
     contentPadding: PaddingValues,
     onRefreshSubscription: ((String) -> Unit)? = null,
-    onRetryFailed: () -> Unit = onRefresh,
+    onRetryFailed: ((Set<String>) -> Unit)? = null,
     nowMillis: Long? = null,
     onAddFrom: (SubscriptionSourceKind) -> Unit = { onAdd() },
     onCancelRefresh: (() -> Unit)? = null,
@@ -149,10 +149,12 @@ internal fun SubscriptionsScreen(
     val hasManual = remember(subscriptions) { subscriptions.any { it.manualNode } }
     val now = rememberListClock(nowMillis, projection?.hasTimeLabels == true)
     val visibleNodes = projection?.nodeCount ?: 0L
-    val refreshResultsById = remember(refreshState.results) {
-        indexSubscriptionRefreshResults(refreshState.results)
+    // Search only hides cards. Reconcile notices against the entire live library.
+    val status = remember(refreshState, subscriptions) { refreshState.forLibrary(subscriptions) }
+    val outcomeFor = remember(status.results) { subscriptionRefreshLookup(status.results) }
+    val hasOutcomes = remember(status.running, status.results) {
+        !status.running && status.results.any { !it.succeeded }
     }
-    val hasOutcomes = remember(refreshResultsById) { refreshResultsById.values.any { !it.succeeded } }
     // The migration hint names a count only; detected package names stay on the device. Without
     // a detection the row title is self-explanatory, so there is no subtitle.
     val migrationSubtitle = if (migrationClients.isNotEmpty()) {
@@ -210,9 +212,9 @@ internal fun SubscriptionsScreen(
             )
         }
 
-        if (refreshState.running || refreshState.message != null || hasOutcomes) {
+        if (status.running || status.message != null || hasOutcomes) {
             entranceItem("subscriptions", "refresh-status", 1) {
-                RefreshStatus(refreshState, onRefresh, onRetryFailed, onCancelRefresh)
+                RefreshStatus(status, onRefresh, onRetryFailed, onCancelRefresh)
             }
         }
 
@@ -286,7 +288,7 @@ internal fun SubscriptionsScreen(
                     subscription = subscription,
                     // Only time-dependent, composed rows subscribe to the minute tick.
                     nowMillis = if (subscription.hasTimeLabel()) now.longValue else 0L,
-                    refreshResult = refreshResultsById[subscription.id],
+                    refreshResult = outcomeFor(subscription.id),
                     refreshing = refreshState.running && refreshState.currentId == subscription.id,
                     refreshEnabled = !refreshState.running,
                     onClick = { focusManager.clearFocus(); onSubscriptionClick(subscription.id) },
@@ -522,7 +524,7 @@ private object AddMethodIcons {
 private fun RefreshStatus(
     refreshState: SubscriptionRefreshState,
     onRetry: () -> Unit,
-    onRetryFailed: () -> Unit,
+    onRetryFailed: ((Set<String>) -> Unit)?,
     onCancelRefresh: (() -> Unit)?,
 ) {
     val copy = rememberAppOwnedCopy()
@@ -597,17 +599,19 @@ private fun RefreshStatus(
                     copy("以下订阅需确认更新") + ": " + failedNameList(it, copy)
                 },
             ).joinToString("\n"),
-            onRetryFailed = onRetryFailed,
+            onRetryFailed = onRetryFailed?.let { retry -> { retry(refreshState.failedIds) } },
             modifier = modifier,
         )
         reviewNames.isNotEmpty() -> WeaveNotice(
             icon = Icons.Rounded.Info,
+            title = refreshState.persistentNotice,
             message = copy("以下订阅需确认更新") + ": " + failedNameList(reviewNames, copy),
+            translateMessage = false,
             tone = WeaveStatusTone.NEUTRAL,
             modifier = modifier,
         )
         // Legacy state without per-source results keeps the original whole-list retry.
-        refreshState.failed > 0 -> WeaveNotice(
+        refreshState.failed > 0 && refreshState.results.isEmpty() -> WeaveNotice(
             icon = Icons.Rounded.Warning,
             message = refreshState.message.orEmpty(),
             tone = WeaveStatusTone.CRITICAL,
@@ -1144,7 +1148,7 @@ private fun NoMatchingSubscriptions(onClear: () -> Unit) {
 @Composable
 private fun FailedRefreshNotice(
     message: String,
-    onRetryFailed: () -> Unit,
+    onRetryFailed: (() -> Unit)?,
     modifier: Modifier,
 ) {
     val copy = rememberAppOwnedCopy()
@@ -1173,7 +1177,7 @@ private fun FailedRefreshNotice(
                     translate = false,
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (onRetryFailed != null) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
                     onClick = onRetryFailed,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-retry-failed"),

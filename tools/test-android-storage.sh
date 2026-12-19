@@ -91,7 +91,8 @@ fi
 # ART verification of cold APKs can exhaust the process-start deadline under software
 # emulation. Do the same verification first, without disabling checks or clearing data.
 python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$results" "$product_id" "$test_id"
-classes=io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
+classes=io.weave.client.ui.SavedReloadIntegrationTest,io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
+classes+=,io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest
 instrument_args=(-e weaveIsolatedEmulator 1 -e class "$classes")
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
   instrument_args+=(-e weaveHostedSlowTiming 1)
@@ -126,6 +127,7 @@ routing_classes=io.weave.client.ui.PrimaryFlowRegressionTest
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#addingAnApplicationWaitsForAnExplicitRoutingPolicy
 routing_classes+=,io.weave.client.ui.MainActivityRoutingJourneyTest#notificationEntryAndDialPersistTheUserChoicesAcrossActivityRecreation
 routing_classes+=,io.weave.client.ui.WeaveAdaptiveControlsTest
+routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#heroActionsKeepTheirCallbacksAndEnabledState
 routing_classes+=,io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags
 routing_classes+=,io.weave.client.ui.ProductFlowVisualTest#reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions
@@ -146,13 +148,14 @@ routing_classes+=,io.weave.client.ui.VpnShortcutConfirmationIntegrationTest
 routing_classes+=,io.weave.client.core.engine.MihomoProviderIntegrationTest#chainedProfileTransfersBytesThroughThreeIndependentRelays
 routing_classes+=,io.weave.client.core.engine.WeaveNetworkingIntegrationTest,io.weave.client.core.engine.ShareGrantNativeIntegrationTest
 routing_classes+=,io.weave.client.core.engine.DnsPathNativeIntegrationTest
+routing_classes+=,io.weave.client.core.engine.MihomoStartupConfigurationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
-# Includes the narrowing/no-flash case and both Share inventory regression cases.
-expected_routing_tests=43
+# Includes the native startup matrix and the cancellable recovery control.
+expected_routing_tests=45
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -229,11 +232,25 @@ quality_cases=(
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
   io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult
   io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult
+  io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction
+  io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch
+  io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
+  io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode
+  io.weave.client.ui.ConnectionAuditUiTest#deepExitSearchReturnsToTheFieldWithoutLosingTheQuery
+  io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
+  io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend
+  io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain
+  io.weave.client.ui.NetworkRuleEditorTest#longPasteCannotCreateARuleForADifferentDomain
+  io.weave.client.ui.NetworkRuleEditorTest#longProbeUrlCannotSaveItsValidPrefix
   io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerBackspaceUsesCurrentCatalogForBatch
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps
   io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges
   io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes
   io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible
@@ -268,6 +285,18 @@ quality_cases=(
   io.weave.client.ui.ManualBatchDialogTest#selectedRowsAndOnlyExplicitTagChangesReachSave
   io.weave.client.core.engine.ManualSocksNodeIntegrationTest#encryptedCreateAndEditRouteTheSameStableNodeToTwoLocalTcpRelays
   io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection
+  io.weave.client.ui.LiveConnectionUiTest#appInstalledAfterTheConnectionIsNotItsOwnerOrASearchMatch
+  io.weave.client.ui.LiveConnectionUiTest#largeLiveSearchDoesNotFlashLoadingWhenOnlyCountersChange
+  io.weave.client.ui.LiveConnectionUiTest#disconnectedSessionDiscardsRowsAndDoesNotPollAnIdleCore
+  io.weave.client.ui.LiveConnectionUiTest#pauseRetainsRowsAndBulkCloseRequiresConfirmation
+  io.weave.client.core.diagnostics.TraceTransportTest#emptyPartialAndFullPagesKeepTheirOrderAndFieldsAcrossParcel
+  io.weave.client.core.diagnostics.TraceTransportTest#malformedColumnsNeverJoinUnrelatedPortsAndApps
+  io.weave.client.core.diagnostics.TraceTransportTest#currentOwnerRequiresUniqueVisiblePackageAndCompatibleInstallationTime
+  io.weave.client.ui.RouteLensResultOwnershipTest#errorsAndRepeatedSubmissionsAreBroughtIntoViewAndLiveDataIsSeparate
+  io.weave.client.ui.RouteLensResultOwnershipTest#evenTheLastLiveActionFitsANarrowEnglishDialogWithLargeText
+  io.weave.client.ui.RouteLensResultOwnershipTest#liveObservationsNeverFlashTheDefaultOrARejectedSavedExit
+  io.weave.client.ui.RouteLensResultOwnershipTest#unconfiguredOwnerOpensSimulationButSharedOrReassignedIdsStayReadOnly
+  io.weave.client.ui.RouteLensResultOwnershipTest#englishExplanationTranslatesRuleAndPreservesCustomExitName
   io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun
   io.weave.client.ui.AppIconCacheDeviceTest#warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap
   io.weave.client.ui.CustomGroupLargeSearchUiTest#onlyLatestLargeCatalogQueryOwnsSelectableRows

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.data.LanShareGrantStore
+import io.weave.client.data.ProfileStorage
+import io.weave.client.data.StaleProfileEditor
 import io.weave.client.routing.NodeRef
 import java.io.File
 import java.net.InetAddress
@@ -26,7 +28,7 @@ import org.junit.Test
 
 /** Encrypted real repository, isolated synthetic data, fake HTTPS. No phone data or VPN. */
 class SubscriptionRefreshReviewIntegrationTest {
-    private class Fixture(context: Context) {
+    private class Fixture(val context: Context) {
         val grants = LanShareGrantStore(context, now = { 1000 }, boot = { 1 })
         val store = SubscriptionSecretStore(context)
         var body = payload()
@@ -58,6 +60,51 @@ class SubscriptionRefreshReviewIntegrationTest {
         }
         try { block(Fixture(context)) } finally { root.deleteRecursively() }
     }
+    @Test fun restoreInvalidatesReviewedCandidateEvenWhenSourceBytesMatch() = isolated { f -> runBlocking {
+        val original = f.store.readPayload(f.old.id)
+        f.body = payload(renameLast = true)
+        val old = f.repo.previewRemoteRefresh(f.old.id)
+        ProfileStorage.restore(f.context, ProfileStorage.fingerprint(f.context)) { }
+        val rejected = runCatching { f.repo.applyReview(old.token, false) }.exceptionOrNull()
+        assertTrue(rejected is IllegalStateException)
+        assertEquals(original, f.store.readPayload(f.old.id))
+        val fresh = f.repo.previewRemoteRefresh(f.old.id)
+        assertEquals(f.old.id, f.repo.applyReview(fresh.token, false).subscription.id)
+    } }
+
+    @Test fun automaticRefreshAndQuotaCannotUpdateARestoredProfile() = isolated { f -> runBlocking {
+        val quota = f.store.quotaSnapshot(f.old.id)
+        val epoch = ProfileStorage.restoreEpoch(f.context)
+        val before = f.store.get(f.old.id)
+        val result = f.pausedRefresh {
+            ProfileStorage.restore(f.context, ProfileStorage.fingerprint(f.context)) { }
+        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        val usage = SubscriptionUsage(1, 2, 3000, null)
+        assertThrows(IllegalStateException::class.java) { f.store.saveQuota(quota, usage, coroutineContext) }
+        assertTrue(runCatching { f.repo.rename(f.old.id, "Stale", epoch) }.exceptionOrNull() is StaleProfileEditor)
+        assertTrue(runCatching { f.repo.refreshRemote(f.old.id, epoch) }.exceptionOrNull() is StaleProfileEditor)
+        assertEquals(1, f.requests)
+        assertEquals(before, f.store.get(f.old.id))
+        f.store.saveQuota(f.store.quotaSnapshot(f.old.id), usage, coroutineContext)
+        assertEquals(usage, f.store.get(f.old.id)?.usage)
+    } }
+
+    @Test fun lateManualResponseCannotOverwriteARestoreWithTheSameSource() = isolated { f -> runBlocking {
+        val before = f.store.readPayload(f.old.id)
+        f.body = before.replace("1080", "1082")
+        assertNotEquals(before, f.body)
+        val result = f.pausedRequest({ f.repo.refreshRemote(f.old.id) }) {
+            ProfileStorage.restore(f.context, ProfileStorage.fingerprint(f.context)) { }
+        }
+        assertEquals("订阅已变化，请重新预览", result.exceptionOrNull()?.message)
+        assertEquals(before, f.store.readPayload(f.old.id))
+        f.repo.refreshRemote(f.old.id)
+        // A successful refresh normalizes YAML. Compare all parsed fields.
+        val candidate = requireNotNull(ClashSubscriptionDocument.readRoot(f.body))
+        assertEquals(candidate, ClashSubscriptionDocument.readRoot(f.store.readPayload(f.old.id)))
+    } }
+
     @Test fun equalCountRenameRequiresReviewAndPreservesAllOldNodes() = isolated { f -> runBlocking {
         val oldPayload = f.store.readPayload(f.old.id)
         val oldNodes = f.repo.loadNodes()

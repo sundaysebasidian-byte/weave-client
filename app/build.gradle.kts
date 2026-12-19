@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 159
-        versionName = "0.5.8"
+        versionCode = 160
+        versionName = "0.5.9"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())
@@ -168,6 +168,12 @@ android {
         jniLibs.useLegacyPackaging = true
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+}
+
+// The unshrunk debug DEX is large. Map it directly in both app processes so cold
+// launches and service bindings do not repeatedly decompress it. Keep release APKs compact.
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.packaging.dex.useLegacyPackaging.set(false)
 }
 
 dependencies {

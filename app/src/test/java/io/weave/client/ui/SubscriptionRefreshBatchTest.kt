@@ -181,6 +181,93 @@ class SubscriptionRefreshBatchTest {
         }
     }
 
+    @Test fun lookupAndCountersOnlyExposeOutcomesPublishedInThisPrefix() = runBlocking {
+        val snapshots = mutableListOf<SubscriptionRefreshState>()
+        val third = remoteA.copy(id = "c", name = "Provider C")
+        SubscriptionRefreshBatch.run(listOf(remoteA, remoteB, third), { id ->
+            if (id == "b") throw io.weave.client.subscription.SubscriptionReviewRequiredException()
+        }, {}) { current, progress ->
+            if (current == null) snapshots += SubscriptionRefreshState(running = true, results = progress.results)
+        }
+        for ((index, state) in snapshots.withIndex()) {
+            val lookup = subscriptionRefreshLookup(state.results)
+            val expected = indexSubscriptionRefreshResults(state.results)
+            for (id in listOf("a", "b", "c", "absent")) assertSame(expected[id], lookup(id))
+            assertEquals(if (index == 0) 0 else 1, state.reviewCount)
+            assertSame(state, state.forLibrary(emptyList()))
+        }
+    }
+
+    @Test fun duplicateOutcomeInADirectBatchNeverShadowsAnEarlierPrefix() = runBlocking {
+        var call = 0
+        val snapshots = mutableListOf<List<SubscriptionRefreshResult>>()
+        SubscriptionRefreshBatch.run(listOf(remoteA, remoteA), {
+            if (++call == 1) error("first attempt failed")
+        }, {}) { current, progress -> if (current == null) snapshots += progress.results }
+        assertFalse(subscriptionRefreshLookup(snapshots.first())("a")!!.succeeded)
+        assertTrue(subscriptionRefreshLookup(snapshots.last())("a")!!.succeeded)
+        assertTrue(SubscriptionRefreshState(results = snapshots.last()).failedIds.isEmpty())
+    }
+
+    @Test fun retryUsesTheIntersectionOfOfferedAndStillFailedIds() {
+        val offered = setOf("a", "b", "c")
+        val latest = SubscriptionRefreshState(results = listOf(
+            SubscriptionRefreshResult("a", "A", false),
+            SubscriptionRefreshResult("b", "B", false),
+            SubscriptionRefreshResult("c", "C", false, reviewRequired = true),
+            SubscriptionRefreshResult("a", "A", true),
+            SubscriptionRefreshResult("d", "D", false),
+        ))
+        assertEquals(setOf("b"), latest.remainingFailures(offered))
+        assertTrue(latest.remainingFailures(emptySet()).isEmpty())
+        assertTrue(latest.copy(running = true).remainingFailures(offered).isEmpty())
+        assertTrue(SubscriptionRefreshState(failed = 1).remainingFailures(offered).isEmpty())
+        val stale = latest.remainingFailures(setOf("a", "c"))
+        assertTrue(SubscriptionRefreshBatch.selectTargets(all, setOf("a", "b"), stale).isEmpty())
+    }
+
+    @Test fun scopedOrCancelledRefreshKeepsOtherOutcomesUntilAnActualReceiptArrives() {
+        val review = SubscriptionRefreshResult("a", remoteA.name, false, reviewRequired = true)
+        val failed = SubscriptionRefreshResult("b", remoteB.name, false)
+        val previous = listOf(review, failed)
+        val stopped = SubscriptionRefreshState(message = "stopped").forLibrary(all, previous)
+        assertEquals(previous, stopped.results)
+        assertEquals(1, stopped.reviewCount)
+        assertEquals(1, stopped.failed)
+        assertEquals("stopped", stopped.message)
+        val attempted = SubscriptionRefreshState(results = listOf(failed.copy(succeeded = true)))
+        val resumed = attempted.forLibrary(all, stopped.results)
+        assertEquals(listOf(review, failed.copy(succeeded = true)), resumed.results)
+        assertEquals(1, resumed.reviewCount)
+        assertEquals(1, resumed.completed)
+        assertEquals(0, resumed.failed)
+        assertTrue(resumed.failedIds.isEmpty())
+        val confirmed = resumed.withCommittedUpdate("a", "saved")
+        assertEquals(2, confirmed.completed)
+        assertEquals(0, confirmed.reviewCount)
+        assertEquals(1, stopped.failed)
+    }
+
+    @Test fun removedOrLocalProvidersNeverOfferWholeLibraryRetry() {
+        val results = listOf(SubscriptionRefreshResult("a", "Old name", false),
+            SubscriptionRefreshResult(local.id, "Former remote", false))
+        val failed = SubscriptionRefreshState(failed = 2, message = "two failed", results = results)
+        for (warning in listOf(SavedDetailsRefreshWarning, ReloadRequestWarning, "已停止订阅刷新")) {
+            val reconciled = failed.copy(message = warning).forLibrary(all)
+            assertEquals(warning, reconciled.message)
+            assertEquals(warning, reconciled.forLibrary(emptyList()).message)
+        }
+        assertTrue(SubscriptionRefreshBatch.selectTargets(all, setOf(local.id), setOf(local.id)).isEmpty())
+        val renamed = failed.forLibrary(all)
+        assertEquals(listOf(remoteA.name), renamed.results.map { it.name })
+        assertEquals(setOf("a"), renamed.failedIds)
+        assertEquals(1, renamed.failed)
+        assertNull(renamed.message)
+        assertEquals(SubscriptionRefreshState(), renamed.forLibrary(listOf(local, remoteB)))
+        val legacy = SubscriptionRefreshState(failed = 1, message = "source enumeration failed")
+        assertSame(legacy, legacy.forLibrary(all))
+    }
+
     @Test fun savedReviewAndRefreshIndexDoNotRewriteAnyPublishedReceipt() = runBlocking {
         val old = mutableListOf<List<SubscriptionRefreshResult>>()
         val result = SubscriptionRefreshBatch.run(

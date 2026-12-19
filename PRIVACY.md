@@ -58,6 +58,8 @@ requests, the local UID/package attribution of a connection, and the proxy rule
 that matched it. Weave does not upload that information to a Weave
 server.
 
+**App connection observations** start only when you tap Start recording on Android 10 or later. For up to two minutes, including while you switch apps, Weave uses local tunnel callbacks and samples active tunnel sockets while the screen is interactive. Android checks socket ownership using numeric addresses. Only the UID, protocol, destination port and time are kept in memory (up to 64 observations). No addresses or content are saved or uploaded. Clear records empties the list while recording continues. Stopping, leaving the recording page, disconnecting or reaching the time limit clears the session. Short connections may be missed. A configured exit is a preview of saved rules.
+
 ## Weave Next app updates
 
 Official Android ARM64 builds of Weave Next check the repository's public GitHub

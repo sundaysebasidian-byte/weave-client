@@ -16,6 +16,11 @@ internal suspend fun readConnectionSnapshotForDisplay(
 /** Main-owned snapshot publication. A successful explicit disconnect retires in-flight reads. */
 internal class ConnectionDisplayReads {
     private var revision = 0L
+    private var packageRevision = 0L
+
+    fun packagesChanged() {
+        packageRevision++
+    }
 
     fun disconnected(succeeded: Boolean, removeRows: () -> Unit) {
         if (!succeeded) return
@@ -26,8 +31,8 @@ internal class ConnectionDisplayReads {
     suspend fun read(
         load: suspend () -> CoreConnectionsSnapshot,
         publishSnapshot: (Result<CoreConnectionsSnapshot>) -> Unit,
-        resolveLabels: suspend (CoreConnectionsSnapshot) -> Map<Int, String>,
-        publishLabels: (Map<Int, String>) -> Unit,
+        resolveLabels: suspend (CoreConnectionsSnapshot) -> Map<Int, ConnectionLabel>,
+        publishLabels: (Map<Int, ConnectionLabel>) -> Unit,
         markLoaded: () -> Unit,
     ) {
         val requestedRevision = revision
@@ -36,10 +41,11 @@ internal class ConnectionDisplayReads {
         publishSnapshot(result)
         val snapshot = result.getOrNull()
         if (snapshot != null) {
+            val packages = packageRevision
             val labels = resolveLabels(snapshot)
             currentCoroutineContext().ensureActive()
             if (requestedRevision != revision) return
-            publishLabels(labels)
+            if (packages == packageRevision) publishLabels(labels)
         }
         markLoaded()
     }

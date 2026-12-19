@@ -15,10 +15,19 @@ internal data class SubscriptionBatchProgress(
 )
 
 /** The batch fills each slot once, before publishing it. An earlier receipt can never see a later slot. */
-private class ResultPrefix(
+internal class ResultPrefix(
     private val rows: Array<SubscriptionRefreshResult?>,
+    private val positions: Map<String, Int>,
     override val size: Int,
+    val reviewCount: Int,
 ) : AbstractList<SubscriptionRefreshResult>(), RandomAccess {
+    fun lookup(id: String): SubscriptionRefreshResult? {
+        // selectTargets deduplicates IDs. Keep last-receipt semantics for direct callers too.
+        if (positions.size != rows.size) return lastOrNull { it.subscriptionId == id }
+        val index = positions[id] ?: return null
+        return if (index < size) get(index) else null
+    }
+
     override fun get(index: Int): SubscriptionRefreshResult {
         if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index, size=$size")
         return checkNotNull(rows[index])
@@ -38,7 +47,7 @@ internal object SubscriptionRefreshBatch {
         return buildList {
             for (subscription in subscriptions) {
                 val id = subscription.id
-                if (id in remoteIds && (requestedIds == null || id in requestedIds) && seen.add(id)) {
+                if (subscription.remote && id in remoteIds && (requestedIds == null || id in requestedIds) && seen.add(id)) {
                     add(subscription)
                     if (size == limit) break
                 }
@@ -54,6 +63,9 @@ internal object SubscriptionRefreshBatch {
     ): SubscriptionBatchProgress {
         var progress = SubscriptionBatchProgress()
         val receipts = arrayOfNulls<SubscriptionRefreshResult>(targets.size)
+        // Index once per batch. The size of each published prefix gates access to later slots.
+        val positions = HashMap<String, Int>(targets.size)
+        targets.forEachIndexed { index, target -> positions[target.id] = index }
         for (subscription in targets) {
             currentCoroutineContext().ensureActive()
             onProgress(subscription, progress)
@@ -74,12 +86,13 @@ internal object SubscriptionRefreshBatch {
             // Fixed bounds preserve every published snapshot without copying all earlier receipts.
             val index = progress.results.size
             receipts[index] = outcome
-            val results = ResultPrefix(receipts, index + 1)
+            val reviews = progress.reviewCount + if (outcome.reviewRequired) 1 else 0
+            val results = ResultPrefix(receipts, positions, index + 1, reviews)
             progress = SubscriptionBatchProgress(
                 results = results,
                 completed = progress.completed + if (outcome.succeeded) 1 else 0,
                 failed = progress.failed + if (!outcome.succeeded && !outcome.reviewRequired) 1 else 0,
-                reviewCount = progress.reviewCount + if (outcome.reviewRequired) 1 else 0,
+                reviewCount = reviews,
             )
             onProgress(null, progress)
         }

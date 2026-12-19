@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.EngineRuntimeSnapshot
@@ -50,8 +51,13 @@ object CoreClient {
     private val connected = MutableStateFlow(false)
     internal val connectionReady = connected.asStateFlow()
 
-    @Volatile var lockdownEnabled: Boolean? = null
-        private set
+    private val mutableLockdown = MutableStateFlow<Boolean?>(null)
+    internal val lockdown = mutableLockdown.asStateFlow()
+    val lockdownEnabled: Boolean? get() = lockdown.value
+    private val traceHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val expireTrace = Runnable { stopTrace() }
+    private val mutableTraceDeadline = MutableStateFlow(0L)
+    internal val traceDeadline = mutableTraceDeadline.asStateFlow()
     private var bindCount = 0
     private var connection: ControlConnection? = null
 
@@ -59,6 +65,8 @@ object CoreClient {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (connection !== this || binder == null) return
             if (binding.current != null) {
+                stopTrace()
+                if (connection !== this) return
                 send(CoreIpc.MSG_UNREGISTER)
                 resetMirror()
             }
@@ -98,6 +106,7 @@ object CoreClient {
             send(CoreIpc.MSG_CONFIRM_REACHABLE, Bundle().apply { putLong(CoreIpc.KEY_REVISION, revision) })
         }
         bindCount++
+        expireTraceIfNeeded()
         if (connection == null) bind(context.applicationContext)
     }
 
@@ -136,15 +145,16 @@ object CoreClient {
         binding.clear()
         stateMirror.reset()
         VpnRuntimeState.mirror(VpnRuntimeState.snapshot.value.copy(
-            systemAlwaysOn = null, systemManagedSession = false, installedTunIpMode = null,
+            systemAlwaysOn = null, systemManagedSession = false, installedTunIpMode = null, installedPrivacy = null,
         ))
         connected.value = false
-        lockdownEnabled = null
+        mutableLockdown.value = null
         failPending()
     }
 
     private fun lostConnection(processDied: Boolean) {
         resetMirror()
+        stopTrace()
         if (VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) {
             if (processDied) VpnRuntimeState.update(ConnectionState.DISCONNECTED, "VPN 进程已停止，请重新连接")
             else VpnRuntimeState.update(ConnectionState.ERROR)
@@ -162,7 +172,7 @@ object CoreClient {
 
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->
-            lockdownEnabled = bundle.lockdown()
+            mutableLockdown.value = bundle.lockdown()
             CoreIpc.decodeRuntime(bundle)
         }
 
@@ -182,8 +192,35 @@ object CoreClient {
         }
     }
 
-    fun startTrace() = send(CoreIpc.MSG_TRACE_START)
-    fun stopTrace() = send(CoreIpc.MSG_TRACE_STOP)
+    // Only the explicit recorder keeps a binding while the user visits another app.
+    // Start, stop and all binding lifecycle callbacks run on the main thread.
+    fun startTrace(): Boolean {
+        val client = connection ?: return false
+        if (android.os.Build.VERSION.SDK_INT < 29 || traceDeadline.value != 0L || !connected.value ||
+            VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED
+        ) return false
+        val until = SystemClock.elapsedRealtime() + AppConnectionTrace.DURATION_MS
+        if (!send(CoreIpc.MSG_TRACE_START, Bundle().apply { putLong(CoreIpc.KEY_TRACE_DEADLINE, until) })) return false
+        attach(client.context)
+        mutableTraceDeadline.value = until
+        traceHandler.postDelayed(expireTrace, AppConnectionTrace.DURATION_MS)
+        return true
+    }
+
+    private fun expireTraceIfNeeded() {
+        val until = traceDeadline.value
+        if (until > 0 && SystemClock.elapsedRealtime() >= until) stopTrace()
+    }
+
+    fun stopTrace(): Boolean {
+        if (traceDeadline.value == 0L) return true
+        traceHandler.removeCallbacks(expireTrace)
+        mutableTraceDeadline.value = 0L
+        val sent = send(CoreIpc.MSG_TRACE_STOP)
+        detach()
+        return sent
+    }
+
     fun clearTrace() = send(CoreIpc.MSG_TRACE_CLEAR)
 
     suspend fun traceSnapshot(): List<AppConnectionTrace.Entry>? =
@@ -234,13 +271,14 @@ object CoreClient {
                 val data = message.data
                 val decoded = CoreIpc.decodeState(data)
                 if (!stateMirror.accept(decoded.revision)) return
-                lockdownEnabled = data.lockdown()
+                mutableLockdown.value = data.lockdown()
                 connection?.let {
                     ProcessExitObserver.observe(it.context, data.getBinder(CoreIpc.KEY_PROCESS), data.getInt(CoreIpc.KEY_PID))
                 }
                 // The first state after (re)binding replays what :vpn already had.
                 VpnRuntimeState.mirror(decoded.copy(replayed = !connected.value))
                 connected.value = true
+                if (decoded.state != ConnectionState.CONNECTED) stopTrace() else expireTraceIfNeeded()
             }
             CoreIpc.MSG_REPLY -> pending.remove(message.arg1)?.complete(Bundle(message.data))
         }

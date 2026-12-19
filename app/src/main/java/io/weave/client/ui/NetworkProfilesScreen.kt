@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
-import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.NetworkProfileStore
@@ -38,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class NetworkChoices(
+internal data class NetworkChoices(
     val apps: List<InstalledApp>, val groups: List<CustomProxyGroup>,
     val blocked: Set<String>, val trusted: Boolean,
 )
@@ -74,9 +75,10 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
             throw e
         } catch (_: Exception) { failure = R.string.net_error }
     }
+    val validUrl = remember(url) { NetworkProfiles.validHealthUrl(url.trim()) }
     fun save() {
         val expected = snapshot ?: return
-        if (saving || saved) return
+        if (saving || saved || !validUrl) return
         saving = true
         failure = 0
         val next = draft
@@ -94,7 +96,7 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
                     store.save(expected, config)
                 }
                 saved = true
-                if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) WeaveVpnService.reload(app)
+                WeaveVpnService.reloadAfterSave(app)
                 close()
             } catch (e: CancellationException) {
                 throw e
@@ -107,7 +109,7 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
     }
     WeaveToolScreen(stringResource(R.string.network_profiles), onDismiss = { if (!saving) close() }, secure = true,
         actions = {
-            TextButton(onClick = ::save, enabled = snapshot != null && !saving && !saved &&
+            TextButton(onClick = ::save, enabled = snapshot != null && !saving && !saved && validUrl &&
                 (snapshot?.profiles != draft || url.trim() != draft.healthUrl), modifier = Modifier.testTag("profile-save")) {
                 Text(stringResource(R.string.net_save), translate = false)
             }
@@ -123,16 +125,24 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
                     modifier = Modifier.testTag("network-page-$index"), text = { Text(label, translate = false) })
             }
         }
+        if (!validUrl && pager.currentPage != 3) {
+            TextButton(onClick = { scope.launch { pager.animateScrollToPage(3) } }) {
+                Text(stringResource(R.string.net_invalid_url), color = MaterialTheme.colorScheme.error, translate = false)
+            }
+        }
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalPager(pager, Modifier.weight(1f).testTag("network-pages"), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { index ->
+            val change: (NetworkProfiles) -> Unit = { draft = it; failure = 0 }
+            if (index == 1) {
+                AppExceptions(options, draft, change)
+                return@HorizontalPager
+            }
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val change: (NetworkProfiles) -> Unit = { draft = it; failure = 0 }
                 when (index) {
                     0 -> SceneSettings(base, options.trusted, draft, change)
-                    1 -> AppExceptions(options, draft, change)
                     2 -> ResolverRules(draft, change)
-                    3 -> ProbeSettings(draft, change, url) { url = it }
+                    3 -> ProbeSettings(draft, change, url, validUrl) { url = it; failure = 0 }
                 }
             }
         }
@@ -151,14 +161,16 @@ private fun linkTitle(link: LinkClass) = stringResource(when (link) {
 })
 
 @Composable
-internal fun NetworkRow(label: String, value: String, onRemove: (() -> Unit)? = null) {
+internal fun NetworkRow(
+    label: String, value: String, actionLabel: Int = R.string.net_delete, onAction: (() -> Unit)? = null,
+) {
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, translate = false)
                 Text(value, translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            if (onRemove != null) TextButton(onClick = onRemove) { Text(stringResource(R.string.net_delete), translate = false) }
+            if (onAction != null) TextButton(onClick = onAction) { Text(stringResource(actionLabel), translate = false) }
         }
     }
 }
@@ -261,8 +273,40 @@ internal fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles:
     }
 }
 
+internal fun findExceptionApps(apps: List<InstalledApp>, query: String): List<InstalledApp> {
+    val term = query.trim()
+    if (term.isEmpty()) return emptyList()
+    val needle = CaseFoldNeedle(term)
+    return buildList {
+        for (app in apps) {
+            if (needle.foundIn(app.label) || needle.foundIn(app.packageName)) {
+                add(app)
+                if (size == 12) break
+            }
+        }
+    }
+}
+
 @Composable
-private fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+private fun RuleButton(
+    tag: String, valid: Boolean, replacing: Boolean, count: Int, limit: Int, apply: () -> Unit,
+) {
+    val full = !replacing && count >= limit
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Button(modifier = Modifier.testTag(tag), enabled = valid && !full, onClick = apply) {
+            Text(stringResource(if (replacing) R.string.net_replace else R.string.net_add), translate = false)
+        }
+        if (full) {
+            Text(stringResource(R.string.net_rules_full, limit), modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                translate = false)
+        }
+    }
+}
+
+@Composable
+internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
     var query by remember { mutableStateOf("") }
     var app by remember { mutableStateOf<InstalledApp?>(null) }
     var domain by remember { mutableStateOf("") }
@@ -271,7 +315,6 @@ private fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, up
     var target by remember { mutableStateOf(DestinationAction.DEFAULT) }
     var group by remember { mutableStateOf(options.groups.firstOrNull()?.id) }
     var mins by remember { mutableIntStateOf(0) }
-    Text(stringResource(R.string.net_rule_detail), translate = false, style = MaterialTheme.typography.bodySmall)
     val names = remember(options) { options.apps.associate { it.packageName to it.label } }
     val actions = mapOf(
         DestinationAction.DEFAULT to stringResource(R.string.net_auto),
@@ -280,79 +323,109 @@ private fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, up
         DestinationAction.GROUP to rememberAppOwnedCopy()("自定义策略组"),
     )
     val chosen = app
-    if (chosen == null) {
-        OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(stringResource(R.string.net_package), translate = false) })
-        if (query.isNotBlank()) {
-            val found = remember(options, query) {
-                options.apps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) }.take(12)
-            }
-            for (item in found) {
-                Column(Modifier.fillMaxWidth().clickable { app = item }.padding(8.dp)) {
-                    Text(item.label, translate = false)
-                    Text(item.packageName, style = MaterialTheme.typography.bodySmall, translate = false)
+    val host = if (all) "" else remember(domain) { domainSuffixOrNull(domain) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.net_rule_detail), translate = false, style = MaterialTheme.typography.bodySmall)
+                if (chosen == null) {
+                    OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.net_package), translate = false) })
+                    val found = remember(options, query) { findExceptionApps(options.apps, query) }
+                    for (item in found) {
+                        Column(Modifier.fillMaxWidth().clickable { app = item }.padding(8.dp)) {
+                            Text(item.label, translate = false)
+                            Text(item.packageName, style = MaterialTheme.typography.bodySmall, translate = false)
+                        }
+                    }
+                    return@Column
+                }
+                NetworkRow(chosen.label, chosen.packageName, R.string.net_reselect) { app = null }
+                if (chosen.packageName in options.blocked) {
+                    Text(stringResource(R.string.net_conflict), translate = false)
+                    return@Column
+                }
+                ControlSwitch(stringResource(R.string.net_all_hosts), all) { all = it }
+                if (!all) DomainField(domain, host) { domain = it }
+                ChoiceChips(listOf(LinkClass.ANY) + links(options.trusted), link, { linkTitle(it) }) { link = it }
+                ChoiceChips(actions.keys.filter { it != DestinationAction.GROUP || group != null }, target,
+                    { actions.getValue(it) }) { target = it }
+                if (target == DestinationAction.GROUP) {
+                    ChoiceChips(options.groups.map { it.id }, group, { key -> options.groups.first { it.id == key }.name }) { group = it }
+                }
+                ChoiceChips(listOf(0, 15, 60), mins, { if (it == 0) stringResource(R.string.net_hold) else "$it min" }) { mins = it }
+                val existing = profiles.appRules.indexOfFirst {
+                    it.app == chosen.packageName && it.domain == host && it.link == link
+                }
+                RuleButton("app-rule-apply", host != null, existing >= 0, profiles.appRules.size, NetworkProfiles.MAX_APP_RULES) {
+                    val rule = AppDomainRule(chosen.packageName, requireNotNull(host), target, link,
+                        group.takeIf { target == DestinationAction.GROUP }, if (mins == 0) 0 else System.currentTimeMillis() + mins * 60_000L)
+                    update(profiles.copy(appRules = profiles.appRules.withRule(existing, rule)))
+                    app = null
+                    query = ""
+                    domain = ""
+                    all = false
                 }
             }
         }
-    } else {
-        NetworkRow(chosen.label, chosen.packageName) { app = null }
-        if (chosen.packageName in options.blocked) {
-            Text(stringResource(R.string.net_conflict), translate = false)
-        } else {
-            ControlSwitch(stringResource(R.string.net_all_hosts), all) { all = it }
-            if (!all) DomainField(domain) { domain = it }
-            ChoiceChips(listOf(LinkClass.ANY) + links(options.trusted), link, { linkTitle(it) }) { link = it }
-            ChoiceChips(actions.keys.filter { it != DestinationAction.GROUP || group != null }, target,
-                { actions.getValue(it) }) { target = it }
-            if (target == DestinationAction.GROUP) {
-                ChoiceChips(options.groups.map { it.id }, group, { key -> options.groups.first { it.id == key }.name }) { group = it }
+        items(profiles.appRules, key = { "${it.app}/${it.domain}/${it.link}" }) { row ->
+            val name = options.groups.find { it.id == row.group }?.name ?: actions.getValue(row.action)
+            val end = if (row.until == 0L) "" else {
+                val format = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                " · " + format.format(java.util.Date(row.until))
             }
-            ChoiceChips(listOf(0, 15, 60), mins, { if (it == 0) stringResource(R.string.net_hold) else "$it min" }) { mins = it }
-            val host = if (all) "" else remember(domain) { runCatching { normalizedSuffix(domain) }.getOrNull() }
-            Button(enabled = host != null && profiles.appRules.size < 256, onClick = {
-                val rule = AppDomainRule(chosen.packageName, requireNotNull(host), target, link,
-                    group.takeIf { target == DestinationAction.GROUP }, if (mins == 0) 0 else System.currentTimeMillis() + mins * 60_000L)
-                val rest = profiles.appRules.filterNot { it.app == rule.app && it.domain == host && it.link == link }
-                update(profiles.copy(appRules = rest + rule))
-                app = null
-                query = ""
-                domain = ""
-                all = false
-            }) { Text(stringResource(R.string.net_add), translate = false) }
-        }
-    }
-    for (row in profiles.appRules) {
-        val name = options.groups.find { it.id == row.group }?.name ?: actions.getValue(row.action)
-        val end = if (row.until == 0L) "" else " · " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(row.until))
-        NetworkRow(names[row.app] ?: row.app, "${row.domain.ifBlank { "*" }} → $name · ${linkTitle(row.link)}$end") {
-            update(profiles.copy(appRules = profiles.appRules - row))
+            NetworkRow(names[row.app] ?: row.app, "${row.domain.ifBlank { "*" }} → $name · ${linkTitle(row.link)}$end") {
+                update(profiles.copy(appRules = profiles.appRules - row))
+            }
         }
     }
 }
 
+private fun <T> List<T>.withRule(index: Int, rule: T): List<T> =
+    if (index < 0) this + rule else toMutableList().apply { this[index] = rule }
+
+private fun domainSuffixOrNull(domain: String): String? {
+    if (domain.isBlank()) return null
+    return try {
+        normalizedSuffix(domain)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 @Composable
-private fun DomainField(domain: String, change: (String) -> Unit) {
-    OutlinedTextField(domain, { change(it.take(253)) }, Modifier.fillMaxWidth(), singleLine = true,
+private fun DomainField(domain: String, host: String?, change: (String) -> Unit) {
+    val invalid = domain.isNotBlank() && host == null
+    OutlinedTextField(domain, change, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
+        supportingText = if (invalid) {
+            { Text(stringResource(R.string.net_invalid_domain), translate = false) }
+        } else null,
         label = { Text(stringResource(R.string.net_domain), translate = false) }, placeholder = { Text("example.org", translate = false) })
 }
 
 @Composable
-private fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+internal fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
     var domain by remember { mutableStateOf("") }
     var real by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<DnsProfile?>(null) }
     val current = stringResource(R.string.net_current)
     val owned = rememberAppOwnedCopy()
-    DomainField(domain) { domain = it }
+    val host = remember(domain) { domainSuffixOrNull(domain) }
+    DomainField(domain, host) { domain = it }
     ControlSwitch(stringResource(R.string.net_real), real) { real = it }
     ScenePicker("DNS", listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, selected,
         { it?.let { value -> owned(value.label) } ?: current }) { selected = it }
-    val host = remember(domain) { runCatching { normalizedSuffix(domain) }.getOrNull() }
-    Button(enabled = host != null && (real || selected != null) && profiles.dns.size < 64, onClick = {
+    val existing = profiles.dns.indexOfFirst { it.domain == host }
+    RuleButton("dns-rule-apply", host != null && (real || selected != null), existing >= 0,
+        profiles.dns.size, NetworkProfiles.MAX_DNS_RULES) {
         val rule = DnsOverride(requireNotNull(host), selected, real)
-        update(profiles.copy(dns = profiles.dns.filterNot { it.domain == host } + rule))
+        update(profiles.copy(dns = profiles.dns.withRule(existing, rule)))
         domain = ""
-    }) { Text(stringResource(R.string.net_add), translate = false) }
+    }
     ActiveDnsPanel(host)
     for (row in profiles.dns) {
         val name = row.resolver?.let { owned(it.label) } ?: current
@@ -361,8 +434,13 @@ private fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -
 }
 
 @Composable
-private fun ProbeSettings(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit, url: String, setUrl: (String) -> Unit) {
-    OutlinedTextField(url, { setUrl(it.take(256)) }, Modifier.fillMaxWidth(), singleLine = true,
+private fun ProbeSettings(
+    profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit, url: String, validUrl: Boolean, setUrl: (String) -> Unit,
+) {
+    OutlinedTextField(url, setUrl, Modifier.fillMaxWidth(), singleLine = true, isError = !validUrl,
+        supportingText = if (!validUrl) {
+            { Text(stringResource(R.string.net_invalid_url), translate = false) }
+        } else null,
         label = { Text(stringResource(R.string.net_url), translate = false) })
     Text(stringResource(R.string.net_hysteresis), translate = false)
     ChoiceChips(listOf(30, 80, 150, 300), profiles.tolerance, { "$it ms" }) { update(profiles.copy(tolerance = it)) }

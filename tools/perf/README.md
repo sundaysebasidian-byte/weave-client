@@ -25,3 +25,55 @@ fixture digests and toolchains, alternate baseline/candidate within the same VM 
 application class loaders, warm both, and report the median total of each five-call round.
 These measurements exclude network, encrypted persistence, the Android UI and device startup.
 Do not extrapolate them to a percentage for the entire app or a device.
+
+## Installed-app picker
+
+Compile `InstalledAppSearchBench.kt`, `ui/InstalledAppSearch.kt`, `ui/CaseFoldSearch.kt` and the
+`InstalledApp` data class from `apps/InstalledAppRepository.kt` in one Kotlin module. For a
+standalone host run, extract the package line and data class declaration through its closing
+parenthesis, omitting Android and Compose imports and annotations. Include the compile SDK
+`android.jar` for the category constant. Use the same benchmark with each revision.
+
+Run `io.weave.client.ui.InstalledAppSearchBenchKt` under JDK 17 in A/B/B/A order. Each process
+warms up 12 batches, then reports the median of 31 batches of 32 four-edit sequences over
+4,096 synthetic apps. Compare the returned row counts and the unrelated-query control.
+The planned debounce is summed separately per sequence. Timings exclude that delay, Android
+scheduling, Compose and drawing.
+
+## Exit picker search
+
+From the repository root, run `bash tools/perf/stroke-search/run.sh --node-search bee82454`
+with JDK 17 and the Android Gradle dependency cache. This mode compiles
+`NodePickerSearchBench.kt` with the search functions from the specified revision and the
+working tree. It runs each in a fresh JVM with a 128–256 MiB heap in A/B/B/A order.
+The fixture has 8,192 unambiguous names, including 128 with the same flag.
+It checks each sequence against raw names and protocols, warms 10 batches, and reports
+the median of 21 batches of eight four-edit sequences. The three workloads cover a flag
+prefix, an ASCII prefix and unrelated searches. Timings exclude UI, debounce, ranking
+and generation of hints for duplicate names.
+
+## Subscription refresh progress
+
+With JDK 17 and the project's Android Gradle cache, run
+`./gradlew -PweaveDeviceTest=true -PweaveArm64Only=true :app:bundleDebugClassesToRuntimeJar`
+in separate checkouts of the baseline (8ad13129) and candidate. Save each
+`app/build/intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar`
+and run `bash tools/perf/bench-subscription-refresh.sh baseline.jar candidate.jar`.
+
+The benchmark runs the real batch, review counter and UI receipt lookup on the host,
+using the original map lookup for the baseline. Each fresh JVM processes 512 synthetic
+sources per batch and checks two cards after each receipt or every sixteenth receipt.
+Compare matching checksums and the median of 31 groups of four batches after 20 warmups
+in A/B/B/A order. Timings exclude storage, network, Compose and device rendering.
+
+## Android startup
+
+`startup.py` defaults to `--entry launcher` (MAIN and LAUNCHER). Use
+`--entry component` for older runs that started the activity without an action.
+Compare like entries, build types and DEX packaging. Android's TotalTime measures
+the initial display, which may still show a profile check.
+
+For a separate readiness check, run `HomeReadinessProbeTest` on the isolated
+offline acceptance emulator with `-e weaveIsolatedEmulator 1`. It checks the
+loaded profile, subscription and core checks, and the enabled Home action.
+Its in-process timing includes Compose polling and excludes process startup.

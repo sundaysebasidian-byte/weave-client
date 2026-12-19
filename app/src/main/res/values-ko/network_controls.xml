@@ -29,6 +29,11 @@
     <string name="net_reconnect">저장했습니다. 다시 연결하면 적용됩니다.</string>
     <string name="net_scene_detail">연결 중에만 적용되며 기본 설정은 유지됩니다.</string>
     <string name="net_rule_detail">규칙 모드에서만 적용됩니다. 가장 길게 일치하는 도메인이 우선하며 앱 차단 설정은 유지됩니다.</string>
+    <string name="net_reselect">변경</string>
+    <string name="net_replace">교체</string>
+    <string name="net_rules_full">최대 %1$d개입니다. 규칙을 교체하거나 삭제하세요.</string>
+    <string name="net_invalid_domain">올바른 도메인을 입력하세요(예: example.org).</string>
+    <string name="net_invalid_url">경로를 포함하고 쿼리가 없는 HTTPS 주소를 256자 이내로 입력하세요.</string>
     <string name="net_add">추가</string>
     <string name="net_save">저장</string>
     <string name="net_delete">삭제</string>
@@ -97,6 +102,11 @@
     <string name="net_ai_checked">%1$s · HTTPS 응답 %2$d ms. 로그인과 지역 권한은 확인하지 않았습니다.</string>
     <string name="net_ai_failed">%1$s · 이 노드에서 정상 응답을 받지 못했습니다</string>
     <string name="batch_route">일괄 설정 · %1$d</string>
+    <string name="batch_select">여러 개 선택</string>
+    <string name="batch_cancel">선택 종료</string>
+    <string name="batch_count">선택됨 %1$d/%2$d</string>
+    <string name="batch_limit">검색 결과 %1$d개. 최대 %2$d개를 선택하거나 검색 범위를 좁히세요.</string>
+    <string name="batch_selected">선택 항목 설정 · %1$d</string>
     <string name="batch_all">전체</string>
     <string name="batch_other">기타</string>
     <string name="schedule_from">시작</string>

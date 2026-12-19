@@ -118,7 +118,7 @@ class ConnectionSnapshotReadTest {
                 resolveLabels = {
                     entered.complete(Unit)
                     finish.await()
-                    mapOf(1 to "fixture")
+                    mapOf(1 to ConnectionLabel("fixture", java.time.Instant.EPOCH))
                 },
                 publishLabels = { events += "old labels" },
                 markLoaded = { events += "old loaded" },
@@ -129,6 +129,24 @@ class ConnectionSnapshotReadTest {
         finish.complete(Unit)
         old.join()
         assertEquals(listOf("snapshot", "remove all"), events)
+    }
+
+    @Test fun changedPackagesRetirePendingLabelsButNotTheReadOrNextPoll() = runBlocking {
+        val owner = ConnectionDisplayReads()
+        val events = mutableListOf<String>()
+        repeat(2) { poll ->
+            owner.read(
+                load = { snapshot },
+                publishSnapshot = { events += "snapshot" },
+                resolveLabels = {
+                    if (poll == 0) owner.packagesChanged()
+                    mapOf(1 to ConnectionLabel("app $poll", java.time.Instant.EPOCH))
+                },
+                publishLabels = { events += it.getValue(1).text },
+                markLoaded = { events += "loaded" },
+            )
+        }
+        assertEquals(listOf("snapshot", "loaded", "snapshot", "app 1", "loaded"), events)
     }
 
     @Test fun failedDisconnectKeepsRowsAndInFlightPollEligible() = runBlocking {

@@ -2,9 +2,9 @@ package io.weave.client.ui
 
 import io.weave.client.core.diagnostics.CoreConnection
 
-internal fun mergeConnectionLabels(
-    previous: Map<Int, String>, added: Map<Int, String>, connections: List<CoreConnection>,
-): Map<Int, String> {
+internal fun <T> mergeConnectionLabels(
+    previous: Map<Int, T>, added: Map<Int, T>, connections: List<CoreConnection>,
+): Map<Int, T> {
     if (added.isEmpty()) return previous
     if (previous.size + added.size <= 512) return previous + added
     val active = connections.mapTo(HashSet()) { it.uid }

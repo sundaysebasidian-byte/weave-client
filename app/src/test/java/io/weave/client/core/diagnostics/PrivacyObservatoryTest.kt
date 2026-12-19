@@ -1,5 +1,8 @@
 package io.weave.client.core.diagnostics
 
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
+import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.RouteKind
@@ -164,5 +167,42 @@ class PrivacyObservatoryTest {
         assertEquals(ObservatoryState.CONFIGURED, report.observations.first { it.id == "ipv6" }.state)
         assertEquals(ObservatoryState.CONFIGURED, report.observations.first { it.id == "webrtc" }.state)
         assertEquals(5, report.configuredCount)
+    }
+
+    @Test fun installedReportNeverReadsSavedRoutesOrClaimsRecoveryAsVerification() {
+        val config = PrivacyConfiguration.from(
+            RoutingMode.RULE, NetworkPreferences(blockUdpStun = true), listOf(directApp), null,
+        )
+        for (path in NetworkPathStatus.entries) {
+            val session = VpnRuntimeSnapshot(
+                state = ConnectionState.CONNECTED, pathStatus = path, installedPrivacy = config,
+                installedTunIpMode = config.ipv6Mode, retainedConfiguration = RetainedConfiguration(RoutingMode.RULE, "rejected"),
+            )
+            val rows = PrivacyObservatory.inspectSession(session, true) { error("Read saved routes") }
+                .observations.associateBy { it.id }
+            val ready = path == NetworkPathStatus.TUN_READY || path == NetworkPathStatus.VERIFIED
+            assertEquals(ready, rows.getValue("vpn").state == ObservatoryState.VERIFIED)
+            assertEquals(if (ready) ObservatoryState.CONFIGURED else ObservatoryState.NOT_TESTED,
+                rows.getValue("webrtc").state)
+            assertEquals(ObservatoryState.ATTENTION, rows.getValue("direct").state)
+            assertEquals("rejected", rows.getValue("retained").detail)
+            assertEquals(ObservatoryState.VERIFIED, rows.getValue("kill-switch").state)
+        }
+    }
+
+    @Test fun incompleteLiveStateNeverSubstitutesSavedSettings() {
+        val ready = VpnRuntimeSnapshot(state = ConnectionState.CONNECTED, pathStatus = NetworkPathStatus.TUN_READY)
+        val config = PrivacyConfiguration.from(RoutingMode.DIRECT, NetworkPreferences(), emptyList(), null)
+        for (runtime in listOf(
+            ready, ready.copy(state = ConnectionState.CONNECTING),
+            ready.copy(installedPrivacy = config, installedTunIpMode = Ipv6Mode.IPV4_ONLY),
+        )) {
+            val report = PrivacyObservatory.inspectSession(runtime, null) { error("No saved fallback") }
+            assertTrue(report.configurationUnknown)
+            assertEquals(0, report.configuredCount)
+        }
+        val stopped = PrivacyObservatory.inspectSession(ready.copy(state = ConnectionState.DISCONNECTED), null) { config }
+        assertEquals(ObservatoryState.NOT_TESTED, stopped.observations.first { it.id == "webrtc" }.state)
+        assertEquals(DirectExposure.ALL.detail, stopped.observations.first { it.id == "direct" }.detail)
     }
 }

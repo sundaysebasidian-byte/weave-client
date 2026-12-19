@@ -37,6 +37,8 @@ import io.weave.client.routing.LinkClass
 import java.time.ZonedDateTime
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.WeaveLanguage
@@ -53,6 +55,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,7 +66,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Owns the complete Android VPN lifecycle and transfers the detached TUN fd to Mihomo.
  */
 class WeaveVpnService : VpnService() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Keep Android's route independent of the native core. During an offline reload the
+    // old core and listeners must stop, but the VPN must not disappear between attempts.
+    private val tunRoute = NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope ->
+        scope.coroutineContext.job.invokeOnCompletion { tunRoute.close() }
+    }
     private val engine by lazy { MihomoEngineAdapter(this) }
     private val configAssembler by lazy { MihomoConfigAssembler(this) }
     private val routeStore by lazy { AppRouteStore(this) }
@@ -199,6 +207,7 @@ class WeaveVpnService : VpnService() {
     private val startOwnership = VpnStartOwnership()
     // Commands delivered during a manual stop must run after teardown, not race it.
     private var queuedStartAfterStop: Intent? = null
+    private var revocationInProgress = false
     private var runtimeWorker: Job? = null
 
     private fun launchRuntimeWork(block: suspend () -> Unit) = synchronized(lifecycleLock) {
@@ -216,7 +225,6 @@ class WeaveVpnService : VpnService() {
     private var latestStartId = -1
     @Volatile
     private var cachedLanguage: WeaveLanguage = WeaveLanguage.fromSystem()
-    @Volatile
     private var probeSubscriptionId: String? = null
     @Volatile private var pathCheckJob: Job? = null
     @Volatile private var networkRecoveryJob: Job? = null
@@ -313,7 +321,7 @@ class WeaveVpnService : VpnService() {
             // A launcher may still hold a click action drawn before Android changed ownership.
             SystemVpnProtection.changed()
         }
-        val action = intent?.action?.takeUnless { it == ACTION_STOP && systemManaged }
+        val action = commandForSession(intent, systemManaged)
         if (action == ACTION_STOP) {
             val stopGeneration = synchronized(lifecycleLock) {
                 queuedStartAfterStop = null
@@ -322,6 +330,7 @@ class WeaveVpnService : VpnService() {
                 shutdownRequested = true
                 VpnRuntimeState.reportInstalledTunIpMode(null)
                 reloadPending = false
+                probeSubscriptionId = null
                 ++commandGeneration
             }
             automaticStart.changed()
@@ -344,9 +353,10 @@ class WeaveVpnService : VpnService() {
             else -> null
         }
         val automatic = resume != null || explicitSystemStart || systemManaged
-        val connected = lastSuccessfulRuntime != null &&
-            VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
+        val requestedProbe = if (reloading) intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID) else null
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
+            val state = VpnRuntimeState.snapshot.value.state
+            val connected = lastSuccessfulRuntime != null && state == ConnectionState.CONNECTED
             latestStartId = startId // even an ignored reload advances Android's start-id
             if (shutdownRequested && !reloading) {
                 // Only a fresh explicit start can undo a stop. Neither an old boot broadcast
@@ -366,13 +376,23 @@ class WeaveVpnService : VpnService() {
                 }
                 return@synchronized -1
             }
-            if (!reloading && !shutdownRequested && (connected || startInProgress)) {
-                return@synchronized 0
-            }
-            if (!reloading) {
+            if (reloading) {
+                if (!requestedProbe.isNullOrBlank()) probeSubscriptionId = requestedProbe
+                // The active worker already owns the foreground notification. Queue before it
+                // can finish, without rebroadcasting a start for each save.
+                if (startInProgress) {
+                    reloadPending = true
+                    return@synchronized 0
+                }
+            } else {
+                // Backoff releases the native worker but still owns the user's connection request.
+                if (connected || startInProgress || (state == ConnectionState.CONNECTING && lastSuccessfulRuntime != null)) {
+                    return@synchronized 0
+                }
                 shutdownRequested = false
                 ++commandGeneration
             }
+            startInProgress = true
             1
         }
         if (alreadyRunningOrDone == -1) {
@@ -388,11 +408,6 @@ class WeaveVpnService : VpnService() {
         sendBroadcast(Intent(ACTION_SERVICE_STARTED).setPackage(packageName))
 
         createNotificationChannel()
-        if (reloading) {
-            intent.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID)
-                ?.takeIf(String::isNotBlank)
-                ?.let { probeSubscriptionId = it }
-        }
         val notification = buildNotification(
             if (reloading) "正在应用新规则" else "正在验证配置",
         )
@@ -406,32 +421,21 @@ class WeaveVpnService : VpnService() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        val shouldLaunch = synchronized(lifecycleLock) {
-            if (startInProgress) {
-                if (reloading) reloadPending = true
-                false
-            } else {
-                startInProgress = true
-                true
-            }
-        }
-        if (shouldLaunch) {
-            launchRuntimeWork {
-                var finished = false
-                try {
-                    awaitPreviousTeardown()
-                    if (reloading) {
+        launchRuntimeWork {
+            var finished = false
+            try {
+                awaitPreviousTeardown()
+                if (reloading) {
+                    finished = true
+                    reloadRuntime()
+                } else {
+                    if (!shutdownRequested) {
                         finished = true
-                        reloadRuntime()
-                    } else {
-                        if (!shutdownRequested) {
-                            finished = true
-                            startRuntime(automatic = automatic, resume = resume)
-                        }
+                        startRuntime(automatic = automatic, resume = resume)
                     }
-                } finally {
-                    if (!finished) finishOperation()
                 }
+            } finally {
+                if (!finished) finishOperation()
             }
         }
         return START_STICKY
@@ -446,15 +450,19 @@ class WeaveVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         val revokeGeneration = synchronized(lifecycleLock) {
+            // Android's callback can race the consent check immediately before a retry.
+            if (revocationInProgress) return
+            revocationInProgress = true
             startOwnership.clear()
             queuedStartAfterStop = null
             shutdownRequested = true
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
+            probeSubscriptionId = null
             ++commandGeneration
         }
+        Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         automaticStart.changed()
         SystemVpnProtection.changed()
         pathCheckJob?.cancel()
@@ -518,7 +526,12 @@ class WeaveVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun checkBackgroundPath(network: Network, changed: Boolean) {
+    private fun checkBackgroundPath(
+        network: Network,
+        changed: Boolean,
+        pathPublished: Boolean = false,
+        handover: Boolean = false,
+    ) {
         if (shutdownRequested || preferredUnderlyingNetwork != network || lastSuccessfulRuntime == null) return
         val state = VpnRuntimeState.snapshot.value.state
         if (state != ConnectionState.CONNECTED && state != ConnectionState.ERROR) return
@@ -528,7 +541,7 @@ class WeaveVpnService : VpnService() {
         }
         // A simultaneous task removal must not cancel the handover's DNS reset.
         if (!changed && pathCheckJob?.isActive == true) return
-        if (changed) VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        if (changed && !pathPublished) VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
         val revision = VpnRuntimeState.snapshot.value.revision
         val generation = commandGeneration
         fun current() = !shutdownRequested && generation == commandGeneration &&
@@ -538,13 +551,17 @@ class WeaveVpnService : VpnService() {
 
         pathCheckJob?.cancel()
         pathCheckJob = serviceScope.launch {
-            val result = NetworkRecoveryPolicy.checkPath(::current, ::systemVpnRoute)
+            val result = NetworkRecoveryPolicy.checkPath(::current, ::systemVpnRoute, awaitSecondRoute = {
+                handover && underlyingNetworkMonitor.awaitSecondRoute(network, ::current)
+            })
             if (!isActive || !current()) return@launch
             when (result) {
                 NetworkRecoveryPolicy.PathCheck.STALE, NetworkRecoveryPolicy.PathCheck.UNKNOWN -> Unit
                 NetworkRecoveryPolicy.PathCheck.READY -> {
                     if (changed) engine.resetDnsAfterHandover(::current)
-                    if (isActive && current()) VpnRuntimeState.pathRestored(revision)
+                    if (isActive && current() && VpnRuntimeState.pathRestored(revision)) {
+                        refreshConnectedNotification()
+                    }
                 }
                 NetworkRecoveryPolicy.PathCheck.RECONNECT -> scheduleOutboundRecovery(generation, revision)
             }
@@ -658,7 +675,7 @@ class WeaveVpnService : VpnService() {
         } else {
             // Protected sockets can follow the new default without rebuilding a healthy TUN.
             // Do not assume that Android retained the route just because the core has no error.
-            checkBackgroundPath(preferred, changed = true)
+            checkBackgroundPath(preferred, changed = true, handover = true)
         }
     }
 
@@ -674,12 +691,7 @@ class WeaveVpnService : VpnService() {
             updateVpnUnderlyingNetworks(emptyArray())
         }
         networkRecoveryJob?.cancel()
-        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            VpnRuntimeState.update(
-                ConnectionState.CONNECTED,
-                "底层网络已断开，Weave 将在网络恢复后自动重连",
-            )
-        }
+        refreshConnectedNotification()
     }
 
     /**
@@ -694,7 +706,6 @@ class WeaveVpnService : VpnService() {
         if (shutdownRequested || outboundRecoveryJob?.isActive == true) return
         fun current() = !shutdownRequested && commandGeneration == tunGeneration &&
             VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED && lastSuccessfulRuntime != null
-        val held = NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>()
         val worker = serviceScope.launch(start = CoroutineStart.LAZY) {
             var pendingRoute = missingRouteRevision
             fun stillCurrent(): Boolean {
@@ -720,16 +731,33 @@ class WeaveVpnService : VpnService() {
                 }
                 return decision == NetworkRecoveryPolicy.PathCheck.RECONNECT
             }
-            if (!stillCurrent() || recoveryVault.snapshot().safeMode) return@launch
+            fun failRecovery(message: String) {
+                synchronized(lifecycleLock) {
+                    // A queued observation must never close a successor's descriptor.
+                    if (!stillCurrent() || startInProgress) return
+                    tunRoute.close()
+                    VpnRuntimeState.update(ConnectionState.ERROR, message)
+                }
+                notifyStatus(message)
+            }
+            fun recoveryAllowed(): Boolean {
+                if (!stillCurrent()) return false
+                if (!recoveryVault.snapshot().safeMode) return stillCurrent()
+                if (pendingRoute == null) failRecovery(RuntimeFailure.SAFE_MODE.message)
+                return false
+            }
+            if (!recoveryAllowed()) return@launch
             if (pendingRoute == null) {
-                when (VpnRuntimeState.snapshot.value.state) {
-                    ConnectionState.CONNECTED -> {
-                        if (engine.state.value != ConnectionState.ERROR) return@launch
-                        VpnRuntimeState.update(ConnectionState.ERROR, "正在恢复代理连接")
-                        notifyStatus("正在恢复代理连接")
-                    }
+                val snapshot = VpnRuntimeState.snapshot.value
+                when (snapshot.state) {
+                    ConnectionState.CONNECTED -> if (engine.state.value != ConnectionState.ERROR) return@launch
+                    ConnectionState.CONNECTING -> if (snapshot.pathStatus != NetworkPathStatus.WAITING_NETWORK) return@launch
+                    ConnectionState.DISCONNECTED -> return@launch
                     ConnectionState.ERROR -> Unit
-                    else -> return@launch
+                }
+                if (snapshot.pathStatus != NetworkPathStatus.WAITING_NETWORK || snapshot.state != ConnectionState.CONNECTING) {
+                    VpnRuntimeState.update(ConnectionState.CONNECTING, "正在恢复代理连接")
+                    notifyStatus("正在恢复代理连接")
                 }
             }
             var failure = RuntimeFailure.UNKNOWN.message
@@ -740,13 +768,15 @@ class WeaveVpnService : VpnService() {
                     current = ::stillCurrent,
                     hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
                     onWaiting = {
-                        if (pendingRoute == null) {
+                        if (pendingRoute == null && stillCurrent() &&
+                            VpnRuntimeState.snapshot.value.pathStatus != NetworkPathStatus.WAITING_NETWORK
+                        ) {
                             notifyStatus("等待底层网络恢复")
-                            VpnRuntimeState.update(ConnectionState.ERROR, "底层网络暂时不可用，网络恢复后将自动重连")
+                            VpnRuntimeState.waitingForNetwork("底层网络暂时不可用，网络恢复后将自动重连")
                         }
                     },
                 ) { Unit } ?: return@launch
-                if (recoveryVault.snapshot().safeMode || !mayReplace()) return@launch
+                if (!recoveryAllowed() || !mayReplace()) return@launch
                 synchronized(lifecycleLock) {
                     if (!stillCurrent()) return@launch
                     if (startInProgress) {
@@ -770,7 +800,7 @@ class WeaveVpnService : VpnService() {
                         refresh || index > 0 || runtime.lanSharing || runtime.sharePolicy.restricted || runtime.profiles != NetworkProfiles(),
                         ::prepareCurrentRuntime,
                     )
-                    val replacing = Replacement(::mayReplace, held) {
+                    val replacing = Replacement(::mayReplace) {
                         installed = true
                         pendingRoute = null
                         notifyStatus("正在恢复代理连接")
@@ -801,6 +831,11 @@ class WeaveVpnService : VpnService() {
                 val cause = requireNotNull(result.exceptionOrNull())
                 failure = safeError(cause)
                 Log.w(LOG_TAG, "Outbound recovery attempt ${index + 1} failed: ${safeFailureCode(cause)}")
+                if (!configAssembler.sourcesStillPresent(runtime.assembled)) {
+                    stopUnsafeRollback(cause, staleProfile = true)
+                    finishOperation()
+                    return@launch
+                }
                 // Before establishment the previous tunnel is still owned by the core. Never
                 // stop it because validation, a route observation or a Builder call failed.
                 if (installed) runCatching { engine.stop() }
@@ -810,16 +845,12 @@ class WeaveVpnService : VpnService() {
                 }
                 if (pendingRoute == null) {
                     notifyStatus("正在等待下一次网络重试")
-                    VpnRuntimeState.update(ConnectionState.ERROR, "正在等待下一次网络重试")
+                    VpnRuntimeState.update(ConnectionState.CONNECTING, "正在等待下一次网络重试")
                 }
                 synchronized(lifecycleLock) { startInProgress = false }
             }
-            if (!stillCurrent()) return@launch
-            notifyStatus(failure)
-            VpnRuntimeState.update(ConnectionState.ERROR, failure)
+            failRecovery(failure)
         }
-        // Release the extra descriptor on success, cancellation, revocation or exhausted budget.
-        worker.invokeOnCompletion { held.close() }
         val reserved = synchronized(lifecycleLock) {
             if (!current() || outboundRecoveryJob?.isCompleted == false) false
             else { outboundRecoveryJob = worker; true }
@@ -864,8 +895,7 @@ class WeaveVpnService : VpnService() {
                 hasNetwork = { underlyingNetworkMonitor.currentNetworks().isNotEmpty() },
                 onWaiting = {
                     startupStage = "S04"
-                    VpnRuntimeState.update(ConnectionState.CONNECTING, "等待底层网络恢复")
-                    VpnRuntimeState.pathChanged(NetworkPathStatus.WAITING_NETWORK)
+                    VpnRuntimeState.waitingForNetwork("等待底层网络恢复")
                     notifyStatus("等待底层网络恢复")
                 },
                 attempt = ::attempt,
@@ -873,6 +903,7 @@ class WeaveVpnService : VpnService() {
             if (prepared == null) {
                 withContext(Dispatchers.Main.immediate) {
                     if (current()) {
+                        tunRoute.close()
                         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(latestStartId)
@@ -896,7 +927,7 @@ class WeaveVpnService : VpnService() {
                     error.javaClass.simpleName + "\n" +
                     error.stackTrace.take(12).joinToString("\n"),
             )
-            engine.stop()
+            stopSession()
             if (!current()) return
             if (error !is RuntimeFailureException || error.failure != RuntimeFailure.UNDERLYING_NETWORK) {
                 recoveryVault.recordFailure("$startupStage:${safeFailureCode(error)}")
@@ -912,10 +943,16 @@ class WeaveVpnService : VpnService() {
     }
 
     private suspend fun reloadRuntime() {
-        val (tunGeneration, retainedIpMode) = synchronized(lifecycleLock) {
-            commandGeneration to VpnRuntimeState.snapshot.value.appliedTunIpMode()
+        val tunGeneration = commandGeneration
+        val readyOn = synchronized(this) {
+            val before = VpnRuntimeState.snapshot.value
+            if (before.pathStatus == NetworkPathStatus.WAITING_NETWORK && preferredUnderlyingNetwork == null) {
+                VpnRuntimeState.waitingForNetwork("正在安全应用新规则")
+            } else {
+                VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
+            }
+            preferredUnderlyingNetwork.takeIf { before.isCurrentTun(before.revision) }
         }
-        VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
         val previous = lastSuccessfulRuntime
         if (previous == null || VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED) {
             startRuntime()
@@ -932,7 +969,7 @@ class WeaveVpnService : VpnService() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                if (staleRules(previous)) {
+                if (unsafeToRetain(previous)) {
                     stopUnsafeRollback(error, staleProfile = true)
                     return
                 }
@@ -948,12 +985,13 @@ class WeaveVpnService : VpnService() {
                     return
                 }
                 recoveryVault.recordFailure("candidate_validation_failed:${safeFailureCode(error)}")
-                VpnRuntimeState.update(
-                    ConnectionState.CONNECTED,
-                    "新配置未通过校验，已继续使用原连接：${safeError(error)}",
+                // Validation did not replace the TUN. Its installed mode remains known
+                // even when the path is offline and cannot accept reachability evidence.
+                val retained = previous.afterRejectedReload(error)
+                publishConnected(
+                    retained, "新配置未通过校验，已保留原配置",
+                    tunGeneration, restored = true, readyOn = readyOn,
                 )
-                reportAppliedGrants(tunGeneration, previous)
-                reportInstalledTunMode(tunGeneration, retainedIpMode.takeIf { preferredUnderlyingNetwork != null })
                 return
             }
 
@@ -980,12 +1018,12 @@ class WeaveVpnService : VpnService() {
                 // previous profile on the same missing link would incorrectly trip safe mode.
                 engine.stop()
                 if (!shutdownRequested && commandGeneration == tunGeneration) {
-                    VpnRuntimeState.update(ConnectionState.ERROR, "底层网络暂时不可用，网络恢复后将自动重连")
+                    VpnRuntimeState.waitingForNetwork("底层网络暂时不可用，网络恢复后将自动重连")
                     recoverOnNewNetwork = true
                 }
                 return
             }
-            if (staleRules(previous) || previous.activeProfile.rules != candidate.activeProfile.rules) {
+            if (unsafeToRetain(previous) || previous.activeProfile.rules != candidate.activeProfile.rules) {
                 stopUnsafeRollback(candidateFailure, staleProfile = true)
                 return
             }
@@ -1004,17 +1042,17 @@ class WeaveVpnService : VpnService() {
                 false
             }
             if (rollbackSucceeded) {
-                lastSuccessfulRuntime = previous
+                val retained = previous.afterRejectedReload(candidateFailure)
                 recoveryVault.recordFailure("candidate_start_failed;previous_runtime_restored")
                 publishConnected(
-                    previous,
-                    "新配置启动失败，已自动恢复原连接：${safeError(candidateFailure)}",
+                    retained,
+                    "新配置启动失败，已恢复原配置",
                     tunGeneration,
                     restored = true,
                 )
             } else {
                 // A partially launched rollback must not leave its listeners active.
-                engine.stop()
+                stopSession()
                 lastSuccessfulRuntime = null
                 recoveryVault.recordFailure("candidate_and_rollback_failed")
                 recoveryVault.enableSafeMode("候选配置与上一份配置均无法启动")
@@ -1034,13 +1072,25 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    // Never re-activate a network-specific or expired exception after a failed profile transition.
-    private fun staleRules(runtime: PreparedRuntime): Boolean =
-        runtime.activeProfile.rules != resolveProfile(runtime.profiles, preferredUnderlyingNetwork).rules
+    // Keep the warning on retries of this exact configuration. A fresh read clears it.
+    private fun PreparedRuntime.afterRejectedReload(error: Throwable): PreparedRuntime {
+        val failure = RuntimeFailure.of(error)
+        val reason = if (failure == RuntimeFailure.UNKNOWN) "请在恢复中心查看最近的失败记录" else failure.message
+        return copy(reloadFailure = reason)
+    }
+
+    // Validation failure must not revive a removed provider or an expired network exception.
+    private fun unsafeToRetain(runtime: PreparedRuntime): Boolean =
+        runtime.activeProfile.rules != resolveProfile(runtime.profiles, preferredUnderlyingNetwork).rules ||
+            !configAssembler.sourcesStillPresent(runtime.assembled)
 
     private suspend fun stopUnsafeRollback(error: Throwable, staleProfile: Boolean = false) {
-        engine.stop()
+        stopSession()
         lastSuccessfulRuntime = null
+        if (error is RuntimeFailureException && error.failure == RuntimeFailure.NO_SUBSCRIPTION) {
+            runCatching { settingsStore.setResumableConnection(false) }
+            guard.disconnected(revoked = false)
+        }
         val reason = if (staleProfile) "stale_profile" else "disabled_sharing_reload_failed"
         recoveryVault.recordFailure("$reason:${safeFailureCode(error)}")
         VpnRuntimeState.update(ConnectionState.ERROR, safeError(error))
@@ -1068,7 +1118,17 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    private fun prepareCurrentRuntime(): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
+    private fun prepareCurrentRuntime(): PreparedRuntime {
+        // The fresh snapshot includes earlier saves (e.g. while waiting for Wi-Fi). Later
+        // requests, including a new probe, belong to the next pass in finishOperation().
+        val probeId = synchronized(lifecycleLock) {
+            reloadPending = false
+            probeSubscriptionId.also { probeSubscriptionId = null }
+        }
+        return readRuntime(probeId)
+    }
+
+    private fun readRuntime(probeId: String?): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
         cachedLanguage = settingsStore.language()
         val (mode, defaultTarget, base) = settingsStore.runtimeRoutingSnapshot()
         val profiles = networkProfiles.read().profiles
@@ -1101,16 +1161,16 @@ class WeaveVpnService : VpnService() {
         }
         val trustedLink = currentShareLink()
         val sharing = networkPreferences.lanSharing && (!trust.restricted || trustedLink != null)
-        val routes = if (mode == io.weave.client.domain.RoutingMode.RULE) routeStore.load() else emptyList()
-        val exceptions = if (mode == io.weave.client.domain.RoutingMode.RULE) active.rules.map { it.app }.toSet() else emptySet()
+        val routes = if (mode == RoutingMode.RULE) routeStore.load() else emptyList()
+        val exceptions = if (mode == RoutingMode.RULE) active.rules.map { it.app }.toSet() else emptySet()
         val installedApps = installedAppMappings((routes.map { it.packageName } + exceptions).distinct())
         // A UID shared by multiple packages cannot identify an individual application.
         for ((uid, name) in installedApps) if (name in exceptions) {
             check(packageManager.getPackagesForUid(uid)?.singleOrNull() == name)
         }
-        val probeId = probeSubscriptionId.also { probeSubscriptionId = null }
         val installedPackages = installedApps.mapTo(mutableSetOf()) { it.second }
         return@access PreparedRuntime(
+            mode = mode,
             profiles = profiles, activeProfile = active,
             assembled = configAssembler.assemble(
                 routes = routes,
@@ -1126,12 +1186,11 @@ class WeaveVpnService : VpnService() {
                 profile = active,
             ),
             installedApps = installedApps,
-            ipMode = networkPreferences.ipv6Mode,
             // Only explicit per-app DIRECT rules in rule mode; global/direct modes route every app
             // through the core so the mode switch keeps meaning what it says.
             bypassPackages = if (
                 networkPreferences.bypassDirectApps && networkPreferences.ipv6Mode.ipv4Enabled &&
-                mode == io.weave.client.domain.RoutingMode.RULE
+                mode == RoutingMode.RULE
             ) {
                 routes.filter { it.target.kind == io.weave.client.domain.RouteKind.DIRECT }
                     .map { it.packageName }
@@ -1153,7 +1212,6 @@ class WeaveVpnService : VpnService() {
 
     private class Replacement(
         val mayEstablish: () -> Boolean,
-        val held: NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>,
         val installed: () -> Unit,
     )
 
@@ -1170,17 +1228,19 @@ class WeaveVpnService : VpnService() {
         onStage("S03")
         if (!alreadyValidated) engine.validate(prepared.assembled.yaml).getOrThrow()
         onStage("S04")
+        if (!configAssembler.sourcesStillPresent(prepared.assembled)) {
+            throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, "订阅已删除")
+        }
         check(shareGrantsStillAuthorized(prepared)) { "Sharing authorization changed before activation" }
         val descriptor = establishTun(prepared, replacement?.mayEstablish) ?: return false
-        val tunFd = if (replacement == null) descriptor.detachFd() else {
-            // Builder atomically takes over the old route. Only now retire the old engine.
-            // Keep our own descriptor until the new core is confirmed or recovery is aborted.
-            replacement.held.takeOver(descriptor, retireCore = {
+        // establish() has switched the route. Only the duplicate passes to the native core.
+        val tunFd = tunRoute.takeOver(descriptor, retireCore = {
+            if (replacement != null) {
                 replacement.installed()
                 engine.stopForReconfiguration()
                 uidAttributionCache.clear()
-            }) { ParcelFileDescriptor.dup(it.fileDescriptor).detachFd() }
-        }
+            }
+        }) { ParcelFileDescriptor.dup(it.fileDescriptor).detachFd() }
         var handedToCore = false
         try {
             onStage("S05")
@@ -1200,6 +1260,10 @@ class WeaveVpnService : VpnService() {
             }
             onStage("S06")
             awaitSystemVpnRoute()
+            if (!configAssembler.sourcesStillPresent(prepared.assembled)) {
+                engine.stop()
+                throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, "订阅已删除")
+            }
             if (!shareGrantsStillAuthorized(prepared)) {
                 // May have changed during native startup; never advertise or retain stale listeners.
                 engine.stop()
@@ -1208,9 +1272,7 @@ class WeaveVpnService : VpnService() {
             return true
         } finally {
             if (!handedToCore) {
-                // Builder.establish() transfers ownership through detachFd(). If validation or
-                // native startup fails, reclaim that descriptor so repeated retries cannot leak
-                // one TUN fd per attempt on OEM kernels.
+                // Native startup rejected the duplicate. The service still owns the route.
                 runCatching { ParcelFileDescriptor.adoptFd(tunFd).close() }
                     .onFailure { Log.w(LOG_TAG, "Failed to close rejected TUN fd", it) }
             }
@@ -1240,25 +1302,34 @@ class WeaveVpnService : VpnService() {
         fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
     }
 
-    // A late result from a superseded command is not evidence for the current descriptor.
-    private fun reportInstalledTunMode(generation: Long, mode: Ipv6Mode?) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
-    }
-
-    private fun reportAppliedGrants(generation: Long, prepared: PreparedRuntime) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) {
-            VpnRuntimeState.reportGrantReceipts(prepared.assembled.configuredGrantReceipts)
-        }
-    }
-
-    private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long, restored: Boolean = false) {
-        synchronized(lifecycleLock) {
-            if (shutdownRequested || commandGeneration != tunGeneration) return
-            VpnRuntimeState.update(ConnectionState.CONNECTED, message)
-            VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
-                NetworkPathStatus.WAITING_NETWORK else NetworkPathStatus.TUN_READY)
-            reportInstalledTunMode(tunGeneration, prepared.ipMode)
-            reportAppliedGrants(tunGeneration, prepared)
+    private fun publishConnected(
+        prepared: PreparedRuntime,
+        message: String?,
+        tunGeneration: Long,
+        restored: Boolean = false,
+        readyOn: Network? = preferredUnderlyingNetwork,
+    ) {
+        // Serialize with onUnderlyingNetworksChanged. A network can return while
+        // validation runs, when the callback cannot yet check a CONNECTING session.
+        synchronized(this) {
+            val network = preferredUnderlyingNetwork
+            val path = when {
+                network == null -> NetworkPathStatus.WAITING_NETWORK
+                network != readyOn -> NetworkPathStatus.RECOVERING
+                else -> NetworkPathStatus.TUN_READY
+            }
+            synchronized(lifecycleLock) {
+                if (shutdownRequested || commandGeneration != tunGeneration) return
+                if (restored) lastSuccessfulRuntime = prepared
+                VpnRuntimeState.tunnelConnected(
+                    message, path, prepared.ipMode, prepared.assembled.configuredGrantReceipts,
+                    installedPrivacy = prepared.assembled.privacy,
+                    retainedConfiguration = prepared.reloadFailure?.let { RetainedConfiguration(prepared.mode, it) },
+                )
+            }
+            if (network != null && path == NetworkPathStatus.RECOVERING) {
+                checkBackgroundPath(network, changed = true, pathPublished = true)
+            }
         }
         scheduleProfileChange(prepared)
         if (!restored) reconsiderProfile()
@@ -1268,18 +1339,28 @@ class WeaveVpnService : VpnService() {
             "已连接 · ${prepared.assembled.usableSubscriptions} 个订阅"
         }
         if (connectedAtMillis == 0L) connectedAtMillis = System.currentTimeMillis()
-        notifyStatus(connectedStatus)
-        startTrafficNotification()
+        refreshConnectedNotification()
     }
 
-    private fun notifyStatus(status: String, speed: String? = null) {
-        if (status != connectedStatus) {
-            connectedAtMillis = 0L
-            stopTrafficNotification()
+    @Synchronized
+    private fun refreshConnectedNotification() {
+        val current = VpnRuntimeState.snapshot.value
+        if (shutdownRequested || current.state != ConnectionState.CONNECTED) return
+        val status = when (current.pathStatus) {
+            NetworkPathStatus.WAITING_NETWORK -> "等待底层网络恢复"
+            NetworkPathStatus.RECOVERING -> "正在恢复代理连接"
+            else -> connectedStatus
         }
+        // Pausing the sampler for a retained route must not reset the session clock.
+        notifyStatus(status, keepSession = true)
+        if (status == connectedStatus) startTrafficNotification()
+    }
+
+    private fun notifyStatus(status: String, keepSession: Boolean = false) {
+        if (!keepSession) connectedAtMillis = 0L
+        if (status != connectedStatus) stopTrafficNotification()
         getSystemService(NotificationManager::class.java).notify(
-            NOTIFICATION_ID,
-            buildNotification(status, speed),
+            NOTIFICATION_ID, buildNotification(status),
         )
     }
 
@@ -1322,7 +1403,7 @@ class WeaveVpnService : VpnService() {
     private fun trafficSurface(): TrafficSurface {
         val manager = getSystemService(NotificationManager::class.java)
         return TrafficNotificationPolicy.surface(
-            connected = !shutdownRequested && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED,
+            connected = !shutdownRequested && VpnRuntimeState.snapshot.value.let { it.isCurrentTun(it.revision) },
             interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
             notificationVisible = manager.areNotificationsEnabled() &&
                 manager.getNotificationChannel(CONNECTION_NOTIFICATION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE,
@@ -1452,6 +1533,14 @@ class WeaveVpnService : VpnService() {
         InetSocketAddress(android.net.InetAddresses.parseNumericAddress(host), portText.toInt())
     }.getOrNull()
 
+    private suspend fun stopSession() {
+        try {
+            engine.stop()
+        } finally {
+            tunRoute.close()
+        }
+    }
+
     private suspend fun shutdown(message: String, generation: Long) {
         Log.i(LOG_TAG, "Shutting down runtime: $message")
         withContext(NonCancellable) {
@@ -1460,7 +1549,7 @@ class WeaveVpnService : VpnService() {
             oldWork?.join()
             outboundRecoveryJob?.join()
             if (commandGeneration != generation) return@withContext
-            engine.stop()
+            stopSession()
             withContext(Dispatchers.Main.immediate) finish@{
                 val candidate = synchronized(lifecycleLock) {
                     if (commandGeneration != generation) return@finish
@@ -1477,7 +1566,10 @@ class WeaveVpnService : VpnService() {
                     startInProgress = false
                     uidAttributionCache.clear()
                     VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
-                    if (pending != null) shutdownRequested = false
+                    if (pending != null) {
+                        shutdownRequested = false
+                        revocationInProgress = false
+                    }
                     pending
                 }
                 if (restart == null) {
@@ -1520,10 +1612,11 @@ class WeaveVpnService : VpnService() {
         const val ACTION_STOP = "io.weave.client.action.STOP"
         const val ACTION_RELOAD = "io.weave.client.action.RELOAD"
         internal const val ACTION_SERVICE_STARTED = "io.weave.client.action.VPN_SERVICE_STARTED"
-        private const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
+        internal const val ACTION_RELOAD_IF_RUNNING = "io.weave.client.action.RELOAD_IF_RUNNING"
         private const val ACTION_RECOVER_PROCESS = "io.weave.client.action.RECOVER_PROCESS"
         private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
+        private const val EXTRA_PROXY_DELETED = "proxy_deleted"
         private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
@@ -1622,10 +1715,26 @@ class WeaveVpnService : VpnService() {
             )
         }
 
-        fun stop(context: android.content.Context) {
-            context.startService(
-                Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP),
-            )
+        // Ownership may change between the UI snapshot and delivery. A deletion still
+        // requires revalidation, but never reinterpret an ordinary stop as a reload.
+        internal fun commandForSession(intent: Intent?, systemManaged: Boolean): String? {
+            if (!systemManaged || intent?.action != ACTION_STOP) return intent?.action
+            return if (intent.getBooleanExtra(EXTRA_PROXY_DELETED, false)) ACTION_RELOAD_IF_RUNNING else null
+        }
+
+        fun stop(context: android.content.Context, afterProxyDeletion: Boolean = false) {
+            val intent = Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP)
+            if (afterProxyDeletion) intent.putExtra(EXTRA_PROXY_DELETED, true)
+            checkNotNull(context.startService(intent)) { "VPN stop service unavailable" }
+        }
+
+        /** Check the UI mirror after committing, then let the service reject stale requests. */
+        internal fun reloadAfterSave(context: Context): Boolean {
+            when (VpnRuntimeState.snapshot.value.state) {
+                ConnectionState.DISCONNECTED, ConnectionState.ERROR -> return false
+                ConnectionState.CONNECTING, ConnectionState.CONNECTED -> reload(context)
+            }
+            return true
         }
 
         fun reload(context: android.content.Context, probeSubscriptionId: String? = null) {
@@ -1634,8 +1743,8 @@ class WeaveVpnService : VpnService() {
             probeSubscriptionId
                 ?.takeIf(String::isNotBlank)
                 ?.let { intent.putExtra(EXTRA_PROBE_SUBSCRIPTION_ID, it) }
-            // Reload an existing service without asking Android to start a new foreground session.
-            context.startService(intent)
+            // A null component also means Android did not dispatch the request.
+            checkNotNull(context.startService(intent)) { "VPN reload service unavailable" }
         }
 
         /**
@@ -1661,15 +1770,18 @@ class WeaveVpnService : VpnService() {
     }
 
     private data class PreparedRuntime(
+        val mode: RoutingMode,
         val profiles: NetworkProfiles,
         val activeProfile: ActiveNetworkProfile,
         val assembled: AssembledMihomoConfig,
         val installedApps: List<Pair<Int, String>>,
-        val ipMode: Ipv6Mode,
         val bypassPackages: List<String> = emptyList(),
         val httpProxyPort: Int? = null,
         val lanSharing: Boolean = false,
         val trustedLink: ShareBinding? = null,
         val sharePolicy: io.weave.client.data.TrustedLanPolicy,
-    )
+        val reloadFailure: String? = null,
+    ) {
+        val ipMode: Ipv6Mode get() = assembled.privacy.ipv6Mode
+    }
 }

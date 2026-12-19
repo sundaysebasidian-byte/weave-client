@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -887,7 +888,9 @@ internal fun SubscriptionManagerDialog(
         NodeHealthIndex(health.nodes)
     }
     val nameHints = rememberPickerNameHints(nodes, subscription.id)
-    val orderedNodes = rememberFilteredPickerNodes(rememberRankedPickerNodes(nodes, healthByName), nodeQuery)
+    val orderedNodes = rememberFilteredPickerNodes(
+        rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
+    )
     val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
     // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
     val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
@@ -967,6 +970,8 @@ internal fun SubscriptionManagerDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
         title = {
             Column {
                 Text("订阅详情", fontWeight = FontWeight.Bold)

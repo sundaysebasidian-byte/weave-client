@@ -115,6 +115,60 @@ class ConnectionAuditUiTest {
         }
     }
 
+    @Test fun visibleExitLabelSearchSelectsTheRightProviderNode() {
+        val provider = Subscription("fixture", "Transit", 2)
+        val nodes = listOf(
+            ProxyNode("jp", "🇯🇵 Tokyo-01", "", provider.id, "HTTP", null),
+            ProxyNode("us", "🇺🇸 Tokyo-01", "", provider.id, "HTTP", null),
+            ProxyNode("us", "US · Tokyo-01", "", "other", "HTTP", null),
+        )
+        val chosen = mutableListOf<RouteTarget>()
+        compose.setContent {
+            FixtureShell {
+                DefaultRouteTargetDialog(setOf("fixture/us"), {}, {}, null, listOf(provider), nodes,
+                    SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
+            }
+        }
+        compose.onNodeWithText(provider.name).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("us · tokyo-01")
+        compose.onNodeWithText("US · Tokyo-01").assertIsDisplayed()
+        compose.onNodeWithText("JP · Tokyo-01").assertDoesNotExist()
+        compose.onNodeWithText("自动选择").assertDoesNotExist()
+        compose.onNodeWithContentDescription("清除搜索").performClick()
+        field.assertTextContains("")
+        compose.onNodeWithText("只看收藏").performClick()
+        field.performTextReplacement("US")
+        compose.onNodeWithText("US · Tokyo-01").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(RouteTarget(RouteKind.FIXED, "Tokyo-01", provider.id, "us"), chosen.single())
+        }
+    }
+
+    @Test fun deepExitSearchReturnsToTheFieldWithoutLosingTheQuery() {
+        val provider = Subscription("fixture", "Transit", 180)
+        val nodes = List(180) { ProxyNode("n$it", "Station $it", "", provider.id, "HTTP", null) }
+        val chosen = mutableListOf<RouteTarget>()
+        compose.setContent {
+            FixtureShell {
+                DefaultRouteTargetDialog(emptySet(), {}, {}, null, listOf(provider), nodes,
+                    SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
+            }
+        }
+        compose.onNodeWithText(provider.name).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("Station")
+        field.performImeAction()
+        val action = compose.onNodeWithContentDescription("搜索节点或协议")
+        action.assertDoesNotExist()
+        compose.onNodeWithTag("exit-picker-list").performScrollToIndex(130)
+        action.assertIsDisplayed().performClick()
+        field.assertIsDisplayed().assertIsFocused().assertTextContains("Station")
+        field.performTextReplacement("station 179")
+        compose.onNodeWithText("Station 179").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("n179", chosen.single().nodeId) }
+    }
+
     @Test fun emptyProviderListOffersDirectOnlyWhenThePolicyAllowsIt() {
         val proxyOnly = mutableStateOf(true)
         val choices = mutableListOf<RouteTarget>()

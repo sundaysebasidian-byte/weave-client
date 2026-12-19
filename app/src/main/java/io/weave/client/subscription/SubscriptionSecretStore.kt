@@ -358,7 +358,7 @@ class SubscriptionSecretStore(
         val record = requireNotNull(readIndexedRecord(id, p)) { "订阅不存在" }
         val source = readUrl(id, p)
         val currentBody = readPayload(id, p)
-        check(subscriptionRevision(record, currentBody, source) == previous.revision) { "订阅已变化，请重新预览" }
+        check(updateRevision(record, currentBody, source) == previous.revision) { "订阅已变化，请重新预览" }
         coroutine.ensureActive()
         if (currentBody != payload) {
             save(record.name, source, payload, parsed, id, counts, metadata, coroutine)
@@ -479,7 +479,15 @@ class SubscriptionSecretStore(
         val current = requireNotNull(readIndexedRecord(id, snapshot)) { "订阅不存在" }
         val source = readUrl(id, snapshot)
         val body = readPayload(id, snapshot)
-        return consume(body, StoredSubscriptionSnapshot(current, source, subscriptionRevision(current, body, source)))
+        return consume(body, StoredSubscriptionSnapshot(current, source, updateRevision(current, body, source)))
+    }
+
+    // A restore can preserve every subscription byte, including its ID. Bind in-memory
+    // receipts to the owning profile while holding the same lock as the read or write.
+    private fun updateRevision(record: StoredSubscription, body: String, source: String): String {
+        val epoch = ProfileStorage.restoreEpoch(appContext)
+        val revision = subscriptionRevision(record, body, source)
+        return if (epoch.isEmpty()) revision else "$epoch:$revision"
     }
 
     private fun requireRevision(id: String, expected: String) {
@@ -579,6 +587,7 @@ class SubscriptionSecretStore(
     }
 
     internal inner class RuntimeSnapshot(private val values: SharedPreferences) {
+        fun containsAll(ids: Set<String>): Boolean = values.getStringSet(KEY_IDS, null).orEmpty().containsAll(ids)
         fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false)
         fun nodesById(id: String): Map<String, StoredNode> = indexRuntimeSubscriptionNodes(readNodeMetadata(id, values))
         fun payload(id: String): String = readPayload(id, values)
@@ -644,17 +653,19 @@ class SubscriptionSecretStore(
         }
     }
 
-    internal class QuotaSnapshot(val id: String, val source: String, val version: String, val usage: String?)
+    internal class QuotaSnapshot(val id: String, val source: String, val version: String, val usage: String?, val epoch: String)
 
     internal fun quotaSnapshot(id: String): QuotaSnapshot = locked {
         val data = preferences
         check(id in data.getStringSet(KEY_IDS, emptySet()).orEmpty())
-        QuotaSnapshot(id, readUrl(id, data), data.getString(key(id, "url"), null)!!, data.getString(key(id, "usage"), null))
+        QuotaSnapshot(id, readUrl(id, data), data.getString(key(id, "url"), null)!!,
+            data.getString(key(id, "usage"), null), ProfileStorage.restoreEpoch(appContext))
     }
 
     internal fun saveQuota(expected: QuotaSnapshot, usage: SubscriptionUsage, coroutine: CoroutineContext) = locked {
         val data = preferences
         val id = expected.id
+        check(expected.epoch == ProfileStorage.restoreEpoch(appContext)) { "订阅已变化，请重新预览" }
         check(data.getString(key(id, "url"), null) == expected.version && data.getString(key(id, "usage"), null) == expected.usage)
         coroutine.ensureActive()
         check(data.edit().putString(key(id, "usage"), usage.encode()).commit())

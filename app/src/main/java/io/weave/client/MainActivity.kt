@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,6 +50,7 @@ import io.weave.client.data.ProfileStorage
 import io.weave.client.data.QuickStartStore
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.StartupCheck
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.ExternalImport
 import io.weave.client.subscription.ExternalImportParser
@@ -73,8 +75,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @SuppressLint("InvalidFragmentVersionForActivityResult")
 class MainActivity : ComponentActivity() {
@@ -121,13 +125,47 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        animateFirstHome = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
+        val firstHome = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
+        animateFirstHome = firstHome
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        } else {
+            // Preserve pending shares during an in-process recreation without writing them to disk.
+            @Suppress("DEPRECATION")
+            pendingRequest = lastCustomNonConfigurationInstance as? ExternalRequest
+                ?: startupShortcutRequest(savedInstanceState.getString("startup_shortcut"))
+            forgetImportIntent(intent)
+        }
+        loadProfile()
         val launchStore = QuickStartStore(this)
         lifecycle.addObserver(io.weave.client.core.diagnostics.ForegroundLinkHistory.from(this))
         vpnPermissionAttempt = VpnPermissionAttempt.restore(savedInstanceState?.getString("vpn_permission_attempt"))
         vpnDisclosureStore = VpnDisclosureStore(this)
         vpnDisclosureAccepted = vpnDisclosureStore.isAccepted()
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            if (firstHome) awaitInitialHome()
+            installContent(launchStore)
+        }
+    }
+
+    // Keep the system splash for a short local read instead of composing two transient
+    // loading screens. A locked profile or slow store must still show the normal loading UI.
+    private suspend fun awaitInitialHome() {
+        val decor = window.decorView
+        val hold = ViewTreeObserver.OnPreDrawListener { false }
+        decor.viewTreeObserver.addOnPreDrawListener(hold)
+        try {
+            withTimeoutOrNull(INITIAL_HOME_BUDGET_MS) {
+                startupJob?.join()
+                readyModel?.dashboard?.first { it.startupCheck != StartupCheck.PENDING }
+            }
+        } finally {
+            decor.viewTreeObserver.removeOnPreDrawListener(hold)
+        }
+    }
+
+    private fun installContent(launchStore: QuickStartStore) {
         val launchPalette = launchStore.launchPalette()
         setContent {
             val ready = readyProfile
@@ -211,16 +249,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) {
-            handleIntent(intent)
-        } else {
-            // Preserve pending shares during an in-process recreation without writing them to disk.
-            @Suppress("DEPRECATION")
-            pendingRequest = lastCustomNonConfigurationInstance as? ExternalRequest
-                ?: startupShortcutRequest(savedInstanceState.getString("startup_shortcut"))
-            forgetImportIntent(intent)
-        }
-        loadProfile()
     }
 
     private fun loadProfile() {
@@ -547,7 +575,7 @@ class MainActivity : ComponentActivity() {
         vpnPermissionAttempt = vpnPermissionAttempt.retire()
         permissionRequestJob?.cancel()
         grantedConnectionJob?.cancel()
-        WeaveVpnService.stop(this)
+        runCatching { WeaveVpnService.stop(this) }.onFailure { openSystemVpnSettings() }
     }
 
     private fun openSystemVpnSettings() {
@@ -567,6 +595,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val INITIAL_HOME_BUDGET_MS = 150L
         const val ACTION_CONNECT = "io.weave.client.action.CONNECT"
         const val ACTION_DISCONNECT = "io.weave.client.action.DISCONNECT"
         const val ACTION_IMPORT = "io.weave.client.action.IMPORT"

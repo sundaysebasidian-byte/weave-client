@@ -37,9 +37,8 @@ internal object NetworkRecoveryPolicy {
         }
     }
 
-    // Owned by one recovery worker only. Android deactivates the old VPN once the replacement
-    // is established. Retain the replacement through native startup and its retries; a failed
-    // core must not release the only descriptor between attempts.
+    // The service serializes handovers. Keep one descriptor through native restarts and
+    // release it only once Android installs a successor or the session ends.
     class Handover<T : java.io.Closeable> : java.io.Closeable {
         private var held: T? = null
         suspend fun <R> takeOver(next: T, retireCore: suspend () -> Unit, duplicate: (T) -> R): R {
@@ -61,18 +60,19 @@ internal object NetworkRecoveryPolicy {
     suspend fun checkPath(
         current: () -> Boolean,
         routePresent: () -> Boolean?,
-    ): PathCheck = checkPath(current, routePresent) { delay(it) }
-
-    suspend fun checkPath(
-        current: () -> Boolean,
-        routePresent: () -> Boolean?,
-        settle: suspend (Long) -> Unit,
+        awaitSecondRoute: suspend () -> Boolean = { false },
+        settle: suspend (Long) -> Unit = { delay(it) },
     ): PathCheck {
         val window = RouteObservationWindow()
+        var firstSample = true
         while (true) {
             settle(window.delayMillis())
-            val decision = beforeReplacement(current, false, routePresent)
+            var decision = beforeReplacement(current, false, routePresent)
+            if (firstSample && decision == PathCheck.READY && awaitSecondRoute()) {
+                decision = beforeReplacement(current, false, routePresent)
+            }
             if (decision == PathCheck.STALE || decision == PathCheck.READY) return decision
+            firstSample = false
             when (window.record(decision == PathCheck.RECONNECT)) {
                 RouteObservationWindow.Outcome.CHECK_AGAIN -> Unit
                 RouteObservationWindow.Outcome.INCONCLUSIVE -> return PathCheck.UNKNOWN

@@ -8,6 +8,8 @@ import java.util.function.Function;
 
 /** Filters routed packages while retaining launcher order. */
 final class AppPickerFilter {
+    static final int MAX_BATCH_SIZE = 128;
+
     private AppPickerFilter() {}
 
     static <A, R> List<A> unrouted(List<A> apps, List<R> routes,

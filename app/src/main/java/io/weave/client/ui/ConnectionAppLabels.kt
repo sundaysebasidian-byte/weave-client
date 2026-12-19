@@ -1,19 +1,42 @@
 package io.weave.client.ui
 
 import io.weave.client.core.diagnostics.CoreConnection
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal fun connectionAppLabel(connection: CoreConnection, resolvedLabel: String?): String =
-    resolvedLabel ?: connection.process.ifBlank { uidLabel(connection.uid) }
+/** Cache by UID, but verify each socket against the current installation before naming it. */
+internal data class ConnectionLabel(val text: String, val installedAt: Instant?) {
+    fun appliesTo(row: CoreConnection): Boolean {
+        val start = row.startedAtInstant ?: return false
+        return installedAt != null && start >= installedAt
+    }
+
+    fun forRow(row: CoreConnection): String = if (appliesTo(row)) text else uidLabel(row.uid)
+}
+
+internal fun connectionAppLabel(connection: CoreConnection, resolvedLabel: ConnectionLabel?): String =
+    resolvedLabel?.forRow(connection) ?: connection.process.ifBlank { uidLabel(connection.uid) }
+
+// A traffic bar aggregates all measured rows for a UID. A recent socket cannot vouch for older ones.
+internal fun connectionLeaderLabel(
+    first: CoreConnection, rows: List<CoreConnection>, labels: Map<Int, ConnectionLabel>,
+): String {
+    val label = labels[first.uid] ?: return connectionAppLabel(first, null)
+    val mixed = rows.any { row ->
+        row.uid == first.uid && row.hasMeasuredCounters &&
+            (row.downloadBytes > 0 || row.uploadBytes > 0) && !label.appliesTo(row)
+    }
+    return if (mixed) uidLabel(first.uid) else label.text
+}
 
 private fun uidLabel(uid: Int): String = "UID $uid"
 
 internal fun filterConnectionRows(
     connections: List<CoreConnection>,
     query: String,
-    labels: Map<Int, String>,
+    labels: Map<Int, ConnectionLabel>,
     checkActive: () -> Unit = {},
 ): List<CoreConnection> {
     val needle = query.trim()
@@ -28,7 +51,7 @@ internal fun filterConnectionRows(
     return connections.filterIndexed { index, connection ->
         if (index % 128 == 0) checkActive()
         if (folded.foundIn(connection.destination) || folded.foundIn(connection.rule)) return@filterIndexed true
-        val resolvedLabel = labels[connection.uid]
+        val resolvedLabel = labels[connection.uid]?.forRow(connection)
         if (resolvedLabel != null) {
             folded.foundIn(resolvedLabel) || folded.foundIn(connection.process)
         } else if (connection.process.isNotBlank()) {
@@ -39,12 +62,37 @@ internal fun filterConnectionRows(
     }
 }
 
+internal const val LIVE_SEARCH_ASYNC_THRESHOLD = 128
+
+/** Prepared off the UI thread for the exact snapshot, app names and query being published. */
+internal class ConnectionMatches private constructor(
+    private val rows: List<CoreConnection>,
+    private val term: String,
+    private val labels: Map<Int, ConnectionLabel>,
+    private val matches: List<CoreConnection>,
+) {
+    fun forDisplay(
+        current: List<CoreConnection>, query: String, names: Map<Int, ConnectionLabel>,
+    ): List<CoreConnection>? = matches.takeIf { current === rows && query == term && names === labels }
+
+    companion object {
+        suspend fun prepare(
+            rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>,
+        ): ConnectionMatches? {
+            if (term.isEmpty() || rows.size <= LIVE_SEARCH_ASYNC_THRESHOLD) return null
+            return withContext(Dispatchers.Default) {
+                ConnectionMatches(rows, term, labels, filterConnectionRows(rows, term, labels) { ensureActive() })
+            }
+        }
+    }
+}
+
 /** Resolve only the current screen's missing labels, away from the UI thread. */
-internal suspend fun resolveConnectionAppLabels(
+internal suspend fun <T> resolveConnectionAppLabels(
     connections: List<CoreConnection>,
     knownUids: Set<Int>,
-    labelForUid: (Int) -> String,
-): Map<Int, String> {
+    labelForUid: (Int) -> T,
+): Map<Int, T> {
     // Materialize the delta before crossing dispatchers: knownUids can be Compose-backed.
     var missing: LinkedHashSet<Int>? = null
     for (connection in connections) {

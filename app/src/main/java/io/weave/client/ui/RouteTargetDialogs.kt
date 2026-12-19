@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,13 +52,18 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +71,9 @@ import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +86,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -110,10 +124,32 @@ internal fun AppPickerDialog(
     var query by rememberSaveable { mutableStateOf("") }
     val term = query.trim()
     var category by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Null keeps the one-tap picker. Only explicit choices survive a change of filter.
+    var picks by rememberSaveable { mutableStateOf<Set<String>?>(null) }
+    var showPicked by rememberSaveable { mutableStateOf(false) }
+    val manual = onBatch != null && picks != null
+    val ready = status == InstalledAppsStatus.READY
+    val chosen = if (manual && ready && !picks.isNullOrEmpty()) {
+        val byPackage = remember(apps) { apps.associateBy { it.packageName } }
+        remember(byPackage, picks) { picks.orEmpty().mapNotNull(byPackage::get) }
+    } else emptyList()
+    if (manual && ready && chosen.size != picks?.size) {
+        // Forget uninstalled or already routed apps, even if they reappear later.
+        SideEffect {
+            picks = chosen.mapTo(linkedSetOf()) { it.packageName }
+            if (chosen.isEmpty()) showPicked = false
+        }
+    }
+    val reviewing = manual && showPicked && chosen.isNotEmpty()
     val categories = remember(apps, onBatch != null) {
         if (onBatch == null) emptyList() else apps.map { it.category }.distinct().sorted()
     }
-    val selected = category?.takeIf { it in categories }
+    // A refresh can remove the last app in the chosen category. Keep that empty scope
+    // until the user switches it, especially when a text query enables batch actions.
+    val selected = if (onBatch != null) category else null
+    val visibleCategories = remember(categories, selected) {
+        if (selected != null && selected !in categories) (categories + selected).sorted() else categories
+    }
     // A new search or category starts at its first result, even when the old top row's key
     // survives in the new list. A catalog refresh in the same scope still preserves that key.
     val listState = key(term, selected) { rememberLazyListState() }
@@ -122,47 +158,80 @@ internal fun AppPickerDialog(
     }
     val catalogSearch = remember(candidates) { InstalledAppSearch(candidates) }
     val filtered = when {
-        status != InstalledAppsStatus.READY -> null
+        !ready -> null
+        reviewing -> chosen
         term.isEmpty() -> candidates
         else -> {
             // Search a large installed-app catalog away from the keyboard's UI thread.
             val scope = remember(candidates, term) { Any() }
             val queryPlan = remember(scope) { catalogSearch.query(term) }
-            val search = remember(queryPlan) { queryPlan::run }
-            // The selected category may be small even when the full app catalog is large.
-            rememberNodeProjection(candidates.size, scope, search, debounceMillis = queryPlan.debounceMillis)
+            queryPlan.cached ?: run {
+                val search = remember(queryPlan) { queryPlan::run }
+                rememberNodeProjection(candidates.size, scope, search, debounceMillis = queryPlan.debounceMillis)
+            }
         }
     }
 
+    val scoped = onBatch != null && !manual && (term.isNotEmpty() || selected != null)
+    val batch = when {
+        manual -> chosen
+        scoped && filtered != null && filtered.size in 2..AppPickerFilter.MAX_BATCH_SIZE -> filtered
+        else -> emptyList()
+    }
     WeaveDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (reviewing) showPicked = false else onDismiss() },
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
         title = {
             Column {
-                Text(stringResource(R.string.app_picker_title), fontWeight = FontWeight.Bold, translate = false)
+                AppPickerHeading(
+                    allowBatch = onBatch != null,
+                    ready = ready,
+                    count = if (manual) picks?.size else null,
+                    reviewing = reviewing,
+                    onReview = {
+                        keyboard?.hide()
+                        showPicked = !reviewing
+                    },
+                    onToggle = {
+                        picks = if (manual) null else emptySet()
+                        showPicked = false
+                    },
+                )
                 if (categoryLabel != null) Text(categoryLabel, style = MaterialTheme.typography.bodyMedium, translate = false)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = boundedSearchInput(it, 100) },
-                    label = { Text(stringResource(R.string.app_picker_search), translate = false) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (categories.size > 1 && status == InstalledAppsStatus.READY) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (value in listOf(null) + categories) {
-                            val title = if (value == null) stringResource(R.string.batch_all)
-                                else android.content.pm.ApplicationInfo.getCategoryTitle(context, value)?.toString()
-                                    ?: stringResource(R.string.batch_other)
-                            androidx.compose.material3.FilterChip(selected == value, { category = value },
-                                { Text(title, translate = false) }, modifier = Modifier.testTag("app-category-$value"))
+                if (!reviewing) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = boundedSearchInput(it, 100) },
+                        label = { Text(stringResource(R.string.app_picker_search), translate = false) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (status == InstalledAppsStatus.READY && (visibleCategories.size > 1 || selected != null)) {
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (value in listOf(null) + visibleCategories) {
+                                val title = if (value == null) stringResource(R.string.batch_all)
+                                    else android.content.pm.ApplicationInfo.getCategoryTitle(context, value)?.toString()
+                                        ?: stringResource(R.string.batch_other)
+                                FilterChip(selected == value, { category = value },
+                                    { Text(title, translate = false) }, modifier = Modifier.testTag("app-category-$value"))
+                            }
                         }
+                    }
+                    if (scoped && filtered != null && filtered.size > AppPickerFilter.MAX_BATCH_SIZE) {
+                        Text(
+                            stringResource(R.string.batch_limit, filtered.size, AppPickerFilter.MAX_BATCH_SIZE),
+                            modifier = Modifier.testTag("app-batch-limit").semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall,
+                            translate = false,
+                        )
                     }
                 }
                 if (status == InstalledAppsStatus.FAILED) {
@@ -178,7 +247,7 @@ internal fun AppPickerDialog(
                     )
                 } else {
                     LazyColumn(
-                        state = listState,
+                        state = if (reviewing) rememberLazyListState() else listState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 420.dp)
@@ -189,11 +258,18 @@ internal fun AppPickerDialog(
                             key = { it.packageName },
                             contentType = { "installed-app" },
                         ) { app ->
+                            val checked = app.packageName in picks.orEmpty()
+                            val enabled = checked || chosen.size < AppPickerFilter.MAX_BATCH_SIZE
+                            val action = if (manual) {
+                                Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) { add ->
+                                    val current = picks ?: return@toggleable
+                                    if (add && current.size >= AppPickerFilter.MAX_BATCH_SIZE) return@toggleable
+                                    picks = if (add) current + app.packageName else current - app.packageName
+                                    if (picks.isNullOrEmpty()) showPicked = false
+                                }
+                            } else Modifier.clickable { onSelect(app.packageName) }
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelect(app.packageName) }
-                                    .padding(vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().then(action).padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PickerAppIcon(app, icons)
@@ -213,10 +289,11 @@ internal fun AppPickerDialog(
                                         translate = false,
                                     )
                                 }
-                                Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = stringResource(R.string.app_picker_add, app.label),
-                                )
+                                if (manual) {
+                                    Checkbox(checked, onCheckedChange = null, enabled = enabled)
+                                } else {
+                                    Icon(Icons.Rounded.Add, stringResource(R.string.app_picker_add, app.label))
+                                }
                             }
                         }
                     }
@@ -224,9 +301,10 @@ internal fun AppPickerDialog(
             }
         },
         confirmButton = {
-            if (onBatch != null && filtered != null && filtered.size in 2..128 && (term.isNotEmpty() || selected != null)) {
-                TextButton(onClick = { onBatch(filtered) }, modifier = Modifier.testTag("app-batch")) {
-                    Text(stringResource(R.string.batch_route, filtered.size), translate = false)
+            if (onBatch != null && batch.isNotEmpty()) {
+                TextButton(onClick = { onBatch(batch) }, modifier = Modifier.testTag("app-batch")) {
+                    val label = if (manual) R.string.batch_selected else R.string.batch_route
+                    Text(stringResource(label, batch.size), translate = false)
                 }
             }
         },
@@ -234,6 +312,46 @@ internal fun AppPickerDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.app_picker_close), translate = false) }
         },
     )
+}
+
+@Composable
+private fun AppPickerHeading(
+    allowBatch: Boolean,
+    ready: Boolean,
+    count: Int?,
+    reviewing: Boolean,
+    onReview: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            if (count == null) {
+                Text(stringResource(R.string.app_picker_title), fontWeight = FontWeight.Bold, translate = false)
+            } else {
+                FilterChip(
+                    selected = reviewing,
+                    onClick = onReview,
+                    enabled = ready && count > 0,
+                    label = {
+                        Text(stringResource(R.string.batch_count, count, AppPickerFilter.MAX_BATCH_SIZE), translate = false)
+                    },
+                    trailingIcon = {
+                        Icon(if (reviewing) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    },
+                    modifier = Modifier.testTag("app-review"),
+                )
+            }
+        }
+        if (count != null) {
+            IconButton(onClick = onToggle, modifier = Modifier.testTag("app-multi")) {
+                Icon(Icons.Rounded.Close, stringResource(R.string.batch_cancel))
+            }
+        } else if (allowBatch) {
+            TextButton(onClick = onToggle, enabled = ready, modifier = Modifier.testTag("app-multi")) {
+                Text(stringResource(R.string.batch_select), translate = false)
+            }
+        }
+    }
 }
 
 @Composable
@@ -386,10 +504,16 @@ private fun ConditionalTargetDialog(
     }
     val nameHints = subscriptionId?.let { rememberPickerNameHints(nodes, it) }
     val orderedNodes = if (subscriptionId == null) emptyList() else rememberFilteredPickerNodes(
-        rememberRankedPickerNodes(nodes, healthByName, favorites, favoritesOnly, subscriptionId), nodeSearch,
+        rememberRankedPickerNodes(nodes, healthByName, favorites, favoritesOnly, subscriptionId, nameHints), nodeSearch,
     )
+    val filtering = nodeSearch.isNotBlank() || favoritesOnly
     val overviewScroll = key(section) { rememberLazyListState() }
     val detailScroll = key(subscriptionId) { rememberLazyListState() }
+    // Provider summary and search are the first two detail items.
+    val showSearchShortcut by remember(detailScroll) {
+        derivedStateOf { detailScroll.firstVisibleItemIndex > 1 }
+    }
+    var focusSearch by remember(subscriptionId) { mutableStateOf(false) }
     val returnToOverview = { selectedSubscriptionId = null }
     val compact = useCompactDialogChrome()
     val sectionTabs: @Composable () -> Unit = {
@@ -412,7 +536,8 @@ private fun ConditionalTargetDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = subscriptionId == null),
+        properties = DialogProperties(dismissOnBackPress = subscriptionId == null, decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
         title = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -429,6 +554,14 @@ private fun ConditionalTargetDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (subscriptionId != null && showSearchShortcut) {
+                        IconButton(onClick = {
+                            focusSearch = true
+                            detailScroll.requestScrollToItem(1)
+                        }) {
+                            Icon(Icons.Rounded.Search, localizedContentDescription("搜索节点或协议"))
+                        }
+                    }
                     if (compact) {
                         if (onDelete != null) {
                             IconButton(onClick = onDelete) {
@@ -549,14 +682,32 @@ private fun ConditionalTargetDialog(
                         }
                         item {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                val keyboard = LocalSoftwareKeyboardController.current
+                                val focus = remember { FocusRequester() }
+                                if (focusSearch) {
+                                    LaunchedEffect(focus) {
+                                        focus.requestFocus()
+                                        keyboard?.show()
+                                        focusSearch = false
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = nodeSearch,
                                     onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
-                                    label = { Text("搜索节点") },
+                                    label = { Text("搜索节点或协议") },
+                                    trailingIcon = if (nodeSearch.isEmpty()) null else {
+                                        {
+                                            IconButton(onClick = { nodeSearch = "" }) {
+                                                Icon(Icons.Rounded.Close, localizedContentDescription("清除搜索"))
+                                            }
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                                 )
-                                androidx.compose.material3.FilterChip(
+                                FilterChip(
                                     selected = favoritesOnly,
                                     onClick = { favoritesOnly = !favoritesOnly },
                                     label = { Text("只看收藏") },
@@ -571,8 +722,8 @@ private fun ConditionalTargetDialog(
                                 )
                             }
                         }
-                        item { TargetSectionLabel("出口") }
-                        if (!selectedSubscription.manualNode) item {
+                        if (!filtering) item { TargetSectionLabel("出口") }
+                        if (!filtering && !selectedSubscription.manualNode) item {
                             TargetOptionRow(
                                 icon = Icons.Rounded.AutoAwesome,
                                 title = "自动选择",
@@ -650,7 +801,7 @@ private fun ConditionalTargetDialog(
                         }
                         if (orderedNodes == null || nameHints == null) {
                             item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
-                        } else if (orderedNodes.isEmpty() && (nodeSearch.isNotBlank() || favoritesOnly)) {
+                        } else if (orderedNodes.isEmpty() && filtering) {
                             item { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
                         }
                         items(

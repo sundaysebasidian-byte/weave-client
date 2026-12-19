@@ -10,7 +10,7 @@
     <string name="privacy_dns_external">Une fuite DNS ne peut pas être déterminée précisément par le seul code local ; un service DNS faisant autorité indépendant doit observer la source des requêtes. Le test externe ci-dessous réalise la vérification réelle.</string>
     <string name="import_connect_check">L’analyse ne prouve pas la connectivité. Testez la sortie après connexion.</string>
     <string name="trace_retry">Preuve indisponible. Connectez-vous et réessayez ; aucune déduction de configuration ne la remplace.</string>
-    <string name="trace_scope">Enregistre l’application, le protocole et le port, pas les adresses. Cela ne prouve pas la règle finale du moteur.</string>
+    <string name="trace_scope">Android 10 et plus. Même en changeant d’appli, seuls l’appli, le protocole et le port sont relevés, sans adresse. Les connexions brèves peuvent manquer. La sortie indiquée est celle des réglages. Arrêt et effacement après deux minutes ou en quittant cette page.</string>
     <string name="profile_recovery_hint">La lecture ou la restauration des paramètres a échoué. Les données et journaux de restauration sont conservés, sans réinitialisation. Vérifiez l’espace libre et réessayez. Si le problème persiste, conservez les données pour réparation.</string>
     <string name="subscription_probe_loss">Résultats HTTP, pas une mesure de perte ICMP/UDP ; petit échantillon indicatif.</string>
     <string name="subscription_probe_blank">Seuls les champs réellement mesurés par le noyau sont affichés ; les éléments non testés restent « — ».</string>

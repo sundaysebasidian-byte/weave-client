@@ -29,6 +29,11 @@
     <string name="net_reconnect">تم الحفظ. أعد الاتصال لتطبيق التغييرات.</string>
     <string name="net_scene_detail">يسري أثناء الاتصال وتبقى إعداداتك الأساسية كما هي.</string>
     <string name="net_rule_detail">في وضع القواعد فقط. الأولوية لأطول نطاق مطابق. يظل حظر التطبيقات ساريًا.</string>
+    <string name="net_reselect">تغيير</string>
+    <string name="net_replace">استبدال</string>
+    <string name="net_rules_full">بلغت الحد الأقصى (%1$d). استبدل قاعدة أو احذفها.</string>
+    <string name="net_invalid_domain">أدخل نطاقًا صالحًا مثل example.org</string>
+    <string name="net_invalid_url">استخدم عنوان HTTPS مع مسار وبدون معلمات استعلام، بحد أقصى 256 حرفًا.</string>
     <string name="net_add">إضافة</string>
     <string name="net_save">حفظ</string>
     <string name="net_delete">إزالة</string>
@@ -97,6 +102,11 @@
     <string name="net_ai_checked">%1$s · استجابة HTTPS خلال %2$d مللي ثانية. لم نتحقق من تسجيل الدخول أو الإتاحة الإقليمية.</string>
     <string name="net_ai_failed">%1$s · لا توجد استجابة ناجحة عبر هذه العقدة</string>
     <string name="batch_route">توجيه الكل · %1$d</string>
+    <string name="batch_select">تحديد التطبيقات</string>
+    <string name="batch_cancel">إنهاء التحديد</string>
+    <string name="batch_count">المحدد %1$d من %2$d</string>
+    <string name="batch_limit">النتائج %1$d. اختر حتى %2$d تطبيقًا أو ضيّق نطاق البحث.</string>
+    <string name="batch_selected">توجيه المحدد · %1$d</string>
     <string name="batch_all">الكل</string>
     <string name="batch_other">أخرى</string>
     <string name="schedule_from">من</string>

@@ -134,12 +134,15 @@ internal fun HomeScreen(
     val scrollState = rememberScrollState()
     val fixedName = rememberFixedExitDisplayName(
         state.defaultRouteTarget, nodes,
-        liveName = state.activeNode?.name?.takeIf { state.connectionState == ConnectionState.CONNECTED },
+        liveName = state.activeNode?.name?.takeIf {
+            state.connectionState == ConnectionState.CONNECTED && state.retainedConfiguration == null
+        },
     )
     // Traffic counters should not invalidate the status block, the weave or the capsule.
     val overviewState = remember(
         state.connectionState, state.coreAvailable, state.startupCheck, state.networkPathStatus,
-        state.defaultRouteTarget, state.routingMode, state.connectionFailure, state.hasUsableSubscription,
+        state.defaultRouteTarget, state.routingMode, state.connectionFailure,
+        state.hasUsableSubscription, state.retainedConfiguration,
     ) {
         DashboardState(
             connectionState = state.connectionState,
@@ -148,18 +151,22 @@ internal fun HomeScreen(
             networkPathStatus = state.networkPathStatus,
             defaultRouteTarget = state.defaultRouteTarget,
             routingMode = state.routingMode,
+            retainedConfiguration = state.retainedConfiguration,
             connectionFailure = state.connectionFailure,
             hasUsableSubscription = state.hasUsableSubscription,
         )
     }
     val exitState = remember(
-        state.connectionState, state.activeNode, state.defaultRouteTarget, state.routingMode, state.hasUsableSubscription,
+        state.connectionState, state.activeNode, state.defaultRouteTarget, state.routingMode,
+        state.hasUsableSubscription, state.retainedConfiguration,
     ) {
         DashboardState(
             connectionState = state.connectionState,
-            activeNode = state.activeNode,
+            // The saved choice must not inherit the previous exit's protocol or latency.
+            activeNode = state.activeNode.takeIf { state.retainedConfiguration == null },
             defaultRouteTarget = state.defaultRouteTarget,
             routingMode = state.routingMode,
+            retainedConfiguration = state.retainedConfiguration,
             hasUsableSubscription = state.hasUsableSubscription,
         )
     }
@@ -170,7 +177,7 @@ internal fun HomeScreen(
             .collect { reportScrolling(it) }
     }
     DisposableEffect(Unit) { onDispose { reportScrolling(false) } }
-    ConnectionHaptics(state.connectionState)
+    ConnectionHaptics(state.connectionState, state.retainedConfiguration != null)
     val connected = state.connectionState == ConnectionState.CONNECTED
     val fontScale = LocalDensity.current.fontScale
     var capsuleHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -213,7 +220,9 @@ internal fun HomeScreen(
                                 )
                             }
                         }
-                        if (exitReadiness(exitState) == ExitReadiness.MISSING && exitState.hasUsableSubscription == true) {
+                        if (exitState.retainedConfiguration == null && exitReadiness(exitState) == ExitReadiness.MISSING &&
+                            exitState.hasUsableSubscription == true
+                        ) {
                             Text(
                                 "未选择时自动使用第一个可用订阅",
                                 modifier = Modifier.padding(horizontal = 24.dp).testTag("home-automatic-exit"),
@@ -318,13 +327,15 @@ private fun formatRate(bytesPerSecond: Long): String =
 
 /** A confirm tick when a connection comes up and a reject buzz when an attempt fails. */
 @Composable
-private fun ConnectionHaptics(connection: ConnectionState) {
+private fun ConnectionHaptics(connection: ConnectionState, retained: Boolean) {
     val haptics = LocalHapticFeedback.current
     var previous by remember { mutableStateOf(connection) }
     LaunchedEffect(connection) {
         if (previous == ConnectionState.CONNECTING) {
             when (connection) {
-                ConnectionState.CONNECTED -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                ConnectionState.CONNECTED -> haptics.performHapticFeedback(
+                    if (retained) HapticFeedbackType.Reject else HapticFeedbackType.Confirm,
+                )
                 ConnectionState.ERROR -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
                 else -> Unit
             }
@@ -450,7 +461,11 @@ internal fun StatusBlock(
 }
 
 /** The exit and the routing mode in one summary. */
-private fun exitSummary(state: DashboardState, fixedName: String?, copy: (String) -> String): String {
+internal fun exitSummary(state: DashboardState, fixedName: String?, copy: (String) -> String): String {
+    // Saved exit names can refer to a different subscription from the one still installed.
+    if (state.connectionState == ConnectionState.CONNECTED) {
+        state.retainedConfiguration?.let { return "${copy(it.mode.label)} · ${copy("原配置")}" }
+    }
     val mode = copy(state.routingMode.label)
     val node = state.activeNode?.takeIf { state.connectionState == ConnectionState.CONNECTED }
     val name = when (exitReadiness(state)) {
@@ -986,10 +1001,12 @@ private fun ConnectionIssueNotice(
     issue: HeroIssue,
     onChooseExit: () -> Unit,
 ) {
+    val retained = issue.kind == HeroIssueKind.CONFIGURATION_RETAINED
     WeaveNotice(
         icon = Icons.Rounded.Warning,
+        title = if (retained) "新配置未生效" else null,
         message = issue.message,
-        tone = WeaveStatusTone.CRITICAL,
+        tone = if (retained) WeaveStatusTone.CAUTION else WeaveStatusTone.CRITICAL,
         modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
         actionLabel = if (issue.offersExitChange) "更换出口" else null,
         onAction = if (issue.offersExitChange) onChooseExit else null,

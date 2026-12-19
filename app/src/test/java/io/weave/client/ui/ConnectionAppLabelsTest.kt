@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import io.weave.client.core.diagnostics.CoreConnection
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -31,7 +32,7 @@ class ConnectionAppLabelsTest {
 
     @Test
     fun noMissingLabelsMeansNoLookups() = runBlocking {
-        val result = resolveConnectionAppLabels(listOf(0, 31, 31).map { row("$it", it) }, setOf(31)) {
+        val result = resolveConnectionAppLabels<String>(listOf(0, 31, 31).map { row("$it", it) }, setOf(31)) {
             error("Unexpected label lookup for $it")
         }
         assertEquals(emptyMap<Int, String>(), result)
@@ -66,14 +67,14 @@ class ConnectionAppLabelsTest {
         val zero = row("zero", 0, process = " ")
         val pending = row("pending", 31)
         val rows = listOf(missing, zero, pending)
-        val labels = emptyMap<Int, String>()
+        val labels = emptyMap<Int, ConnectionLabel>()
 
         assertEquals("UID -1", connectionAppLabel(missing, null))
         assertEquals("UID 0", connectionAppLabel(zero, null))
         assertEquals(listOf(missing), filterConnectionRows(rows, " uid -1 ", labels))
         assertEquals(listOf(zero), filterConnectionRows(rows, "UID 0", labels))
         assertEquals(listOf(pending), filterConnectionRows(rows, "UID 31", labels))
-        assertEquals(emptyList<CoreConnection>(), filterConnectionRows(rows, "UID 31", mapOf(31 to "Reader")))
+        assertEquals(emptyList<CoreConnection>(), filterConnectionRows(rows, "UID 31", mapOf(31 to ConnectionLabel("Reader", Instant.EPOCH))))
     }
 
     @Test
@@ -82,7 +83,7 @@ class ConnectionAppLabelsTest {
         val processOnly = row("process", -1, process = "Fixture process")
         val destination = row("destination", 7, destination = "fixture.test")
         val rows = listOf(resolved, processOnly, destination)
-        val labels = mapOf(31 to "Library Reader", 7 to "")
+        val labels = mapOf(31 to ConnectionLabel("Library Reader", Instant.EPOCH), 7 to ConnectionLabel("", Instant.EPOCH))
         assertEquals("Library Reader", connectionAppLabel(resolved, labels[31]))
         assertEquals("Fixture process", connectionAppLabel(processOnly, null))
         assertEquals("", connectionAppLabel(destination, labels[7]))
@@ -96,8 +97,8 @@ class ConnectionAppLabelsTest {
     @Test
     fun matchingDestinationsAndRulesDoNotReadTheAppLabelCache() {
         var lookups = 0
-        val labels = object : Map<Int, String> by emptyMap() {
-            override fun get(key: Int): String? { lookups++; return null }
+        val labels = object : Map<Int, ConnectionLabel> by emptyMap() {
+            override fun get(key: Int): ConnectionLabel? { lookups++; return null }
         }
         val rows = List(500) { i ->
             if (i % 2 == 0) row("$i", i, destination = "example.test")
@@ -144,6 +145,35 @@ class ConnectionAppLabelsTest {
         assertEquals("0/23", connectionCountText(23, 0, 0))
     }
 
+    @Test fun ownerMustCoverEveryMeasuredSocketForATrafficBar() {
+        val label = ConnectionLabel("Reader", Instant.parse("2026-01-01T00:00:00Z"))
+        val current = row("live", 31).copy(hasMeasuredCounters = true, uploadBytes = 7)
+        val labels = mapOf(31 to label)
+        for (start in listOf("", "invalid", "2025-12-31T23:59:59.999999999Z")) {
+            val old = current.copy(id = "old", startedAt = start)
+            val rows = listOf(current, old)
+            assertEquals("UID 31", connectionAppLabel(old, label))
+            assertEquals("Reader", connectionAppLabel(current, label))
+            assertEquals(listOf(current), filterConnectionRows(rows, "reader", labels))
+            assertEquals(listOf(old), filterConnectionRows(rows, "UID 31", labels))
+            assertEquals("UID 31", connectionLeaderLabel(current, rows, labels))
+            assertEquals("Reader", connectionLeaderLabel(current, listOf(current, old.copy(uploadBytes = 0)), labels))
+        }
+        assertEquals("UID 31", connectionAppLabel(current, ConnectionLabel("Reader", null)))
+    }
+
+    @Test fun preparedSearchBelongsToItsSnapshotQueryAndLabelCache() = runBlocking {
+        val rows = List(500) { row("row$it", it, destination = "host$it.test") }
+        val labels = mapOf(1 to ConnectionLabel("Reader", Instant.EPOCH))
+        val result = requireNotNull(ConnectionMatches.prepare(rows, "reader", labels))
+        assertSame(rows[1], result.forDisplay(rows, "reader", labels)!!.single())
+        assertEquals(null, result.forDisplay(rows.reversed(), "reader", labels))
+        assertEquals(null, result.forDisplay(rows, "reader", emptyMap()))
+        assertEquals(null, result.forDisplay(rows, "host1", labels))
+        assertEquals(null, ConnectionMatches.prepare(rows, "", labels))
+        assertEquals(null, ConnectionMatches.prepare(rows.take(128), "reader", labels))
+    }
+
     private fun row(id: String, uid: Int, process: String = "", destination: String = "", rule: String = "") =
-        CoreConnection(id, uid, process, "tcp", destination, rule, emptyList(), 0L, 0L, "")
+        CoreConnection(id, uid, process, "tcp", destination, rule, emptyList(), 0L, 0L, "2026-01-01T00:00:00Z")
 }

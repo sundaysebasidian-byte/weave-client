@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.Subscription
 import kotlin.math.PI
@@ -107,12 +109,17 @@ private fun NodeOrbit(count: Int, modifier: Modifier) {
 @Composable
 internal fun SubscriptionNodesPreview(subscription: Subscription, nodes: List<ProxyNode>, close: () -> Unit) {
     var query by remember(subscription.id) { mutableStateOf("") }
-    val ranked = rememberRankedPickerNodes(nodes, remember { NodeHealthIndex(emptyList()) }, subscriptionId = subscription.id)
+    val nameHints = rememberPickerNameHints(nodes, subscription.id)
+    val ranked = rememberRankedPickerNodes(
+        nodes, remember { NodeHealthIndex(emptyList()) }, subscriptionId = subscription.id, nameHints = nameHints,
+    )
     val matches = rememberFilteredPickerNodes(ranked, query)
     val compact = useCompactDialogChrome()
     val scheme = MaterialTheme.colorScheme
     WeaveDialog(
         onDismissRequest = close,
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
         confirmButton = { TextButton(onClick = close) { Text("关闭") } },
         title = if (compact) null else ({
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -146,7 +153,9 @@ internal fun SubscriptionNodesPreview(subscription: Subscription, nodes: List<Pr
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(Modifier.size(6.dp).background(scheme.secondary, CircleShape))
-                            Text(node.name, modifier = Modifier.weight(1f), color = scheme.onSurface,
+                            val label = if (nameHints != null && node.id in nameHints) pickerDisplayName(node, nameHints)
+                                else node.name
+                            Text(label, modifier = Modifier.weight(1f), color = scheme.onSurface,
                                 fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
                             Text(node.protocol, color = scheme.onSurfaceVariant, fontSize = 12.sp, translate = false)
                         }

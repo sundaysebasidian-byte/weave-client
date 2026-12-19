@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.weave.client.data.ProfileStorage
+import io.weave.client.data.StaleProfileEditor
 import io.weave.client.data.utf8SizeUpTo
 import io.weave.client.domain.EditableSubscription
 import io.weave.client.domain.ProxyNode
@@ -375,9 +376,15 @@ class SubscriptionRepository(
             toDomain(saved, remote = false)
         }
 
-    suspend fun rename(subscriptionId: String, name: String): Subscription =
+    suspend fun rename(subscriptionId: String, name: String, expectedEpoch: String? = null): Subscription =
         withContext(Dispatchers.IO) {
-            toDomain(store.rename(subscriptionId, name, currentCoroutineContext()))
+            val job = currentCoroutineContext()
+            val saved = if (expectedEpoch == null) {
+                store.rename(subscriptionId, name, job)
+            } else {
+                ProfileStorage.withCurrentEpoch(appContext, expectedEpoch) { store.rename(subscriptionId, name, job) }
+            }
+            toDomain(saved)
         }
 
     /** Caller owns the IO dispatcher and, when updating routes/groups, the profile transaction. */
@@ -512,8 +519,9 @@ class SubscriptionRepository(
         }
     }
 
-    internal suspend fun refreshQuota(subscriptionId: String): Subscription = withContext(Dispatchers.IO) {
+    internal suspend fun refreshQuota(subscriptionId: String, expectedEpoch: String): Subscription = withContext(Dispatchers.IO) {
         val snapshot = store.quotaSnapshot(subscriptionId)
+        if (snapshot.epoch != expectedEpoch) throw StaleProfileEditor()
         val previousExpiry = SubscriptionUsage.decode(snapshot.usage)?.expireEpochSeconds
         val response = safeFetcher.fetch(snapshot.source, headersOnly = true, previousExpiry = previousExpiry)
         val usage = requireNotNull(response.usage)
@@ -522,8 +530,12 @@ class SubscriptionRepository(
     }
 
     /** Refreshes an existing HTTPS subscription without exposing its decrypted URL to UI state. */
-    suspend fun refreshRemote(subscriptionId: String): SubscriptionUpdate = withContext(Dispatchers.IO) {
-        val snapshot = store.readForUpdate(subscriptionId)
+    suspend fun refreshRemote(subscriptionId: String, expectedEpoch: String? = null): SubscriptionUpdate = withContext(Dispatchers.IO) {
+        val snapshot = if (expectedEpoch == null) {
+            store.readForUpdate(subscriptionId)
+        } else {
+            ProfileStorage.withCurrentEpoch(appContext, expectedEpoch) { store.readForUpdate(subscriptionId) }
+        }
         val record = snapshot.record
         val source = snapshot.source
         require(source.startsWith("https://", ignoreCase = true)) {

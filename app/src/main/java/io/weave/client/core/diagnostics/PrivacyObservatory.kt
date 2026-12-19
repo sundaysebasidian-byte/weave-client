@@ -1,11 +1,13 @@
 package io.weave.client.core.diagnostics
 
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
+import io.weave.client.core.vpn.isCurrentTun
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.Ipv6Mode
+import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.NetworkPreferences
-import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 
@@ -28,6 +30,7 @@ data class PrivacyObservationReport(
     val generatedAtEpochMillis: Long,
     val observations: List<PrivacyObservation>,
 ) {
+    val configurationUnknown: Boolean get() = observations.any { it.id == "configuration" && it.state == ObservatoryState.UNKNOWN }
     val verifiedCount: Int get() = observations.count { it.state == ObservatoryState.VERIFIED }
     val attentionCount: Int get() = observations.count { it.state == ObservatoryState.ATTENTION }
     val configuredCount: Int get() = observations.count { it.state == ObservatoryState.CONFIGURED }
@@ -40,6 +43,8 @@ data class PrivacyObservationReport(
  * therefore never turns configuration into a fabricated safety percentage.
  */
 object PrivacyObservatory {
+    private val runtimeEvidence = setOf("dns-leak-guard", "dns-filter", "ipv6", "webrtc")
+
     fun inspect(
         connectionState: ConnectionState,
         routingMode: RoutingMode,
@@ -48,6 +53,40 @@ object PrivacyObservatory {
         defaultTarget: RouteTarget? = null,
         now: Long = System.currentTimeMillis(),
         lockdownEnabled: Boolean? = null,
+    ): PrivacyObservationReport = report(
+        connectionState, PrivacyConfiguration.from(routingMode, preferences, routes, defaultTarget),
+        lockdownEnabled, now,
+    )
+
+    internal fun inspectSession(
+        runtime: VpnRuntimeSnapshot,
+        lockdownEnabled: Boolean?,
+        saved: () -> PrivacyConfiguration,
+    ): PrivacyObservationReport {
+        val connected = runtime.state == ConnectionState.CONNECTED
+        val state = when {
+            !connected -> runtime.state
+            runtime.isCurrentTun(runtime.revision) -> ConnectionState.CONNECTED
+            runtime.pathStatus == NetworkPathStatus.WAITING_NETWORK -> ConnectionState.ERROR
+            else -> ConnectionState.CONNECTING
+        }
+        val config = when (runtime.state) {
+            ConnectionState.CONNECTED -> runtime.installedPrivacy?.takeIf { it.ipv6Mode == runtime.installedTunIpMode }
+            ConnectionState.CONNECTING -> null
+            ConnectionState.ERROR, ConnectionState.DISCONNECTED -> saved()
+        }
+        return report(
+            state, config, lockdownEnabled, System.currentTimeMillis(),
+            runtime.retainedConfiguration?.reason?.takeIf { connected },
+        )
+    }
+
+    private fun report(
+        connectionState: ConnectionState,
+        config: PrivacyConfiguration?,
+        lockdownEnabled: Boolean?,
+        now: Long,
+        rejected: String? = null,
     ): PrivacyObservationReport {
         val observations = buildList {
             add(
@@ -68,107 +107,14 @@ object PrivacyObservatory {
                     },
                 ),
             )
-            add(
-                PrivacyObservation(
-                    id = "dns",
-                    title = "加密 DNS 配置",
-                    state = if (preferences.dnsProfile == DnsProfile.CUSTOM &&
-                        preferences.customDnsEndpoint.isBlank()
-                    ) ObservatoryState.ATTENTION else ObservatoryState.CONFIGURED,
-                    detail = if (preferences.dnsProfile == DnsProfile.CUSTOM &&
-                        preferences.customDnsEndpoint.isBlank()
-                    ) {
-                        "自定义配置为空"
-                    } else {
-                        if (preferences.bootstrapDns.encrypted) {
-                            "已选择加密引导 DNS，只解析加密 DNS 服务的地址"
-                        } else {
-                            "${preferences.effectiveDnsTransport.label} · ${preferences.dnsProfile.label}；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验"
-                        }
-                    },
-                ),
-            )
-            add(
-                PrivacyObservation(
-                    id = "dns-leak-guard",
-                    title = "DNS 旁路拒绝",
-                    state = if (connectionState == ConnectionState.CONNECTED) ObservatoryState.CONFIGURED
-                        else ObservatoryState.NOT_TESTED,
-                    detail = "已配置 DNS 旁路拒绝规则；实际阻断仍需核验，自定义浏览器 DoH 需单独检查",
-                ),
-            )
-            add(
-                PrivacyObservation(
-                    id = "dns-filter",
-                    title = "广告 / 家庭过滤",
-                    state = if (preferences.dnsProfile == DnsProfile.AD_BLOCK ||
-                        preferences.dnsProfile == DnsProfile.FAMILY
-                    ) ObservatoryState.CONFIGURED else ObservatoryState.NOT_TESTED,
-                    detail = if (preferences.dnsProfile == DnsProfile.AD_BLOCK ||
-                        preferences.dnsProfile == DnsProfile.FAMILY
-                    ) {
-                        "已选择本地广告或家庭过滤；实际过滤效果仍需核验"
-                    } else {
-                        "当前配置未启用本地过滤规则"
-                    },
-                ),
-            )
-            add(
-                PrivacyObservation(
-                    id = "ipv6",
-                    title = if (preferences.ipv6Mode == Ipv6Mode.IPV6_ONLY) "IPv4 旁路" else "IPv6 旁路",
-                    state = if (preferences.ipv6Mode != Ipv6Mode.DUAL_STACK) {
-                        ObservatoryState.CONFIGURED
-                    } else {
-                        ObservatoryState.UNKNOWN
-                    },
-                    detail = when (preferences.ipv6Mode) {
-                        Ipv6Mode.IPV4_ONLY -> "已选择仅 IPv4；IPv6 实际阻断情况仍需核验"
-                        Ipv6Mode.IPV6_ONLY -> "已选择仅 IPv6；IPv4 实际阻断情况仍需核验"
-                        Ipv6Mode.DUAL_STACK -> "双栈模式；未执行外部 IPv6 泄漏测试"
-                    },
-                ),
-            )
-            add(
-                PrivacyObservation(
-                    id = "webrtc",
-                    title = "WebRTC / STUN",
-                    state = if (preferences.blockUdpStun) {
-                        ObservatoryState.CONFIGURED
-                    } else {
-                        ObservatoryState.UNKNOWN
-                    },
-                    detail = if (preferences.blockUdpStun) {
-                        "已配置 STUN 端口拒绝规则；不代表禁用所有 WebRTC 连接"
-                    } else {
-                        "未启用 STUN 阻断，浏览器策略可能继续暴露候选地址"
-                    },
-                ),
-            )
-            add(
-                PrivacyObservation(
-                    id = "direct",
-                    title = "直连出口",
-                    state = when {
-                        routingMode == RoutingMode.DIRECT -> ObservatoryState.ATTENTION
-                        defaultTarget?.kind == RouteKind.DIRECT -> ObservatoryState.ATTENTION
-                        routingMode == RoutingMode.RULE && routes.any { it.target.kind == RouteKind.DIRECT } -> ObservatoryState.ATTENTION
-                        routingMode == RoutingMode.RULE && preferences.domesticDirect -> ObservatoryState.ATTENTION
-                        else -> ObservatoryState.UNKNOWN
-                    },
-                    detail = when {
-                        routingMode == RoutingMode.DIRECT -> "已选择直连模式，连接不经过代理节点"
-                        defaultTarget?.kind == RouteKind.DIRECT -> "默认出口为显式直连"
-                        routingMode == RoutingMode.RULE && routes.any { it.target.kind == RouteKind.DIRECT } ->
-                            "规则模式下，至少一个应用选择了直连；匹配的连接不经过代理节点"
-                        routingMode == RoutingMode.RULE && preferences.domesticDirect ->
-                            "中国大陆直连已开启；匹配的国内与局域网连接不经过代理节点"
-                        routingMode == RoutingMode.GLOBAL ->
-                            "全局模式忽略已保存的应用规则与国内直连；出口由默认路由决定，其他策略规则仍需核验"
-                        else -> "当前模式下未发现默认或应用直连出口；其他路由规则和真实旁路仍需核验"
-                    },
-                ),
-            )
+            if (rejected != null) {
+                add(PrivacyObservation("retained", "新配置未生效", ObservatoryState.ATTENTION, rejected))
+            }
+            if (config != null) {
+                addConfiguration(config)
+            } else {
+                add(PrivacyObservation("configuration", "本地配置证据", ObservatoryState.UNKNOWN, "未检测"))
+            }
             add(
                 PrivacyObservation(
                     id = "kill-switch",
@@ -187,9 +133,9 @@ object PrivacyObservatory {
             )
         }
         // Settings are not proof that runtime filtering is active while stopped or recovering.
-        val runtimeEvidence = setOf("dns-leak-guard", "dns-filter", "ipv6", "webrtc")
+        if (connectionState == ConnectionState.CONNECTED) return PrivacyObservationReport(now, observations)
         val scoped = observations.map { observation ->
-            if (connectionState != ConnectionState.CONNECTED && observation.id in runtimeEvidence) {
+            if (observation.id in runtimeEvidence) {
                 observation.copy(
                     state = ObservatoryState.NOT_TESTED,
                     detail = "未连接：仅保留配置，尚未验证运行效果",
@@ -197,5 +143,80 @@ object PrivacyObservatory {
             } else observation
         }
         return PrivacyObservationReport(now, scoped)
+    }
+
+    private fun MutableList<PrivacyObservation>.addConfiguration(config: PrivacyConfiguration) {
+        add(
+            PrivacyObservation(
+                id = "dns",
+                title = "加密 DNS 配置",
+                state = if (config.dnsTransport == null) ObservatoryState.ATTENTION else ObservatoryState.CONFIGURED,
+                detail = if (config.dnsTransport == null) {
+                    "自定义配置为空"
+                } else if (config.encryptedBootstrap) {
+                    "已选择加密引导 DNS，只解析加密 DNS 服务的地址"
+                } else {
+                    "${config.dnsTransport.label} · ${config.dnsProfile.label}；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验"
+                },
+            ),
+        )
+        add(
+            PrivacyObservation(
+                id = "dns-leak-guard",
+                title = "DNS 旁路拒绝",
+                state = ObservatoryState.CONFIGURED,
+                detail = "已配置 DNS 旁路拒绝规则；实际阻断仍需核验，自定义浏览器 DoH 需单独检查",
+            ),
+        )
+        val filtering = config.dnsProfile == DnsProfile.AD_BLOCK || config.dnsProfile == DnsProfile.FAMILY
+        add(
+            PrivacyObservation(
+                id = "dns-filter",
+                title = "广告 / 家庭过滤",
+                state = if (filtering) ObservatoryState.CONFIGURED else ObservatoryState.NOT_TESTED,
+                detail = if (filtering) {
+                    "已选择本地广告或家庭过滤；实际过滤效果仍需核验"
+                } else {
+                    "当前配置未启用本地过滤规则"
+                },
+            ),
+        )
+        add(
+            PrivacyObservation(
+                id = "ipv6",
+                title = if (config.ipv6Mode == Ipv6Mode.IPV6_ONLY) "IPv4 旁路" else "IPv6 旁路",
+                state = if (config.ipv6Mode != Ipv6Mode.DUAL_STACK) {
+                    ObservatoryState.CONFIGURED
+                } else {
+                    ObservatoryState.UNKNOWN
+                },
+                detail = when (config.ipv6Mode) {
+                    Ipv6Mode.IPV4_ONLY -> "已选择仅 IPv4；IPv6 实际阻断情况仍需核验"
+                    Ipv6Mode.IPV6_ONLY -> "已选择仅 IPv6；IPv4 实际阻断情况仍需核验"
+                    Ipv6Mode.DUAL_STACK -> "双栈模式；未执行外部 IPv6 泄漏测试"
+                },
+            ),
+        )
+        add(
+            PrivacyObservation(
+                id = "webrtc",
+                title = "WebRTC / STUN",
+                state = if (config.blockUdpStun) {
+                    ObservatoryState.CONFIGURED
+                } else {
+                    ObservatoryState.UNKNOWN
+                },
+                detail = if (config.blockUdpStun) {
+                    "已配置 STUN 端口拒绝规则；不代表禁用所有 WebRTC 连接"
+                } else {
+                    "未启用 STUN 阻断，浏览器策略可能继续暴露候选地址"
+                },
+            ),
+        )
+        val directState = when (config.direct) {
+            DirectExposure.GLOBAL, DirectExposure.UNCONFIRMED -> ObservatoryState.UNKNOWN
+            else -> ObservatoryState.ATTENTION
+        }
+        add(PrivacyObservation("direct", "直连出口", directState, config.direct.detail))
     }
 }

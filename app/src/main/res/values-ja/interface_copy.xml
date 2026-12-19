@@ -10,7 +10,7 @@
     <string name="privacy_dns_external">DNS リークは端末内のコードだけで正確に判定できません。独立した権威 DNS サービスが問い合わせ元を観測する必要があります。下の外部テストが実際の DNS リーク検証です。</string>
     <string name="import_connect_check">解析成功は到達性の証明ではありません。接続後に出口をテストしてください。</string>
     <string name="trace_retry">コアの接続証拠を取得できません。接続後に再試行してください。設定からの推測は表示しません。</string>
-    <string name="trace_scope">アプリの帰属、プロトコル、ポートのみ記録し、アドレスは保存しません。コアの最終ルール一致を示すものではありません。</string>
+    <string name="trace_scope">Android 10 以降。アプリ切替中もアプリ、プロトコル、ポートを記録します。アドレスは保存しません。短い接続は記録されないことがあります。出口は設定上のものです。2 分後またはこのページを閉じると停止し、記録を消去します。</string>
     <string name="profile_recovery_hint">設定の読み込みまたは復元が完了していません。既存のデータと復元記録は保持され、設定はリセットされません。空き容量を確認して再試行してください。解決しない場合は修復のためアプリのデータを保持してください。</string>
     <string name="subscription_probe_loss">HTTP プローブ結果であり、ICMP/UDP パケット損失率ではありません。少数のサンプルは参考値です。</string>
     <string name="subscription_probe_blank">実行中のコアが実測した項目だけを表示し、未測定項目は「—」のままにします。DNS、TLS、帯域幅は推定しません。</string>

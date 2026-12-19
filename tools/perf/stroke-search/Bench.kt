@@ -15,7 +15,7 @@ fun main() {
     val b = after.OneStroke(161)
     val x = FloatArray(161)
     val y = FloatArray(161)
-    val rows = List(10000) { ProxyNode(if (it % 100 == 0) "Osaka-$it" else "Berlin-$it", "vless") }
+    val rows = List(10000) { ProxyNode("id-$it", if (it % 100 == 0) "Osaka-$it" else "Berlin-$it", "", "fixture", "vless", null) }
     val old = before.RankedPickerNodes(Any(), rows)
     val new = after.RankedPickerNodes(Any(), rows)
     val terms = listOf("Osaka", "Osaka-1", "Osaka", "Osaka-2")

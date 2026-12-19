@@ -2,12 +2,18 @@ package io.weave.client.core.ipc
 
 import android.os.Bundle
 import io.weave.client.core.diagnostics.AppConnectionTrace
+import io.weave.client.core.diagnostics.DirectExposure
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.DnsProfile
+import io.weave.client.domain.DnsTransport
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.SessionTraffic
 
 /**
@@ -30,6 +36,7 @@ internal object CoreIpc {
     const val MSG_TRACE_SNAPSHOT = 23
     const val MSG_REPLY = 100
 
+    const val KEY_TRACE_DEADLINE = "trace_deadline"
     const val KEY_PROCESS = "vpn_process"
     const val KEY_PID = "vpn_pid"
     const val KEY_ERROR = "error"
@@ -43,9 +50,15 @@ internal object CoreIpc {
     private const val KEY_STATE = "state"
     private const val KEY_MESSAGE = "message"
     private const val KEY_PATH = "path"
+    private const val KEY_RETAINED_MODE = "retained_mode"
+    private const val KEY_RELOAD_FAILURE = "reload_failure"
+    private const val KEY_PRIVACY = "installed_privacy"
     private const val KEY_TUN_IP_MODE = "tun_ip_mode"
     private const val KEY_GRANT_RECEIPTS = "configured_grants"
-    private const val KEY_ITEMS = "items"
+    private const val TRACE_UIDS = "uids"
+    private const val TRACE_PROTOCOLS = "protocols"
+    private const val TRACE_PORTS = "ports"
+    private const val TRACE_TIMES = "times"
     private const val HEALTH_NAMES = "names"
     private const val HEALTH_PROTOCOLS = "protocols"
     private const val HEALTH_STATS = "stats"
@@ -57,6 +70,21 @@ internal object CoreIpc {
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
         putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
+        snapshot.installedPrivacy?.takeIf {
+            snapshot.state == ConnectionState.CONNECTED && it.ipv6Mode == snapshot.installedTunIpMode
+        }?.let { config ->
+            putBundle(KEY_PRIVACY, Bundle().apply {
+                putString("dns", config.dnsProfile.name)
+                putString("transport", config.dnsTransport?.name)
+                putInt("bootstrap", if (config.encryptedBootstrap) 1 else 0)
+                putInt("stun", if (config.blockUdpStun) 1 else 0)
+                putString("direct", config.direct.name)
+            })
+        }
+        snapshot.retainedConfiguration?.let {
+            putString(KEY_RETAINED_MODE, it.mode.name)
+            putString(KEY_RELOAD_FAILURE, it.reason)
+        }
         if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
         if (alwaysOn != null) putBoolean(KEY_ALWAYS_ON, alwaysOn)
         if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
@@ -67,7 +95,13 @@ internal object CoreIpc {
 
     fun decodeState(bundle: Bundle): VpnRuntimeSnapshot {
         val state = enumValue(bundle.getString(KEY_STATE), ConnectionState.DISCONNECTED)
+        val mode = bundle.getString(KEY_RETAINED_MODE)?.let { name -> RoutingMode.entries.firstOrNull { it.name == name } }
+        val reason = bundle.getString(KEY_RELOAD_FAILURE)
+        val ipMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } }
         return VpnRuntimeSnapshot(
+            retainedConfiguration = if (state == ConnectionState.CONNECTED && mode != null && !reason.isNullOrBlank()) {
+                RetainedConfiguration(mode, reason)
+            } else null,
             state = state,
             message = bundle.getString(KEY_MESSAGE),
             revision = bundle.getLong(KEY_REVISION),
@@ -75,7 +109,25 @@ internal object CoreIpc {
             systemAlwaysOn = bundle.getBoolean(KEY_ALWAYS_ON).takeIf { bundle.containsKey(KEY_ALWAYS_ON) },
             systemManagedSession = state != ConnectionState.DISCONNECTED && bundle.getBoolean(KEY_SYSTEM_MANAGED_SESSION),
             configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
-            installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
+            installedTunIpMode = ipMode,
+            installedPrivacy = if (state == ConnectionState.CONNECTED && ipMode != null) {
+                bundle.getBundle(KEY_PRIVACY)?.decodePrivacy(ipMode)
+            } else null,
+        )
+    }
+
+    // A partial or newer payload must not silently turn into default settings.
+    private fun Bundle.decodePrivacy(mode: Ipv6Mode): PrivacyConfiguration? {
+        val profile = getString("dns")
+        val transport = getString("transport")
+        val direct = getString("direct")
+        return PrivacyConfiguration(
+            dnsProfile = DnsProfile.entries.firstOrNull { it.name == profile } ?: return null,
+            dnsTransport = DnsTransport.entries.firstOrNull { it.name == transport } ?: return null,
+            encryptedBootstrap = readFlag("bootstrap") ?: return null,
+            ipv6Mode = mode,
+            blockUdpStun = readFlag("stun") ?: return null,
+            direct = DirectExposure.entries.firstOrNull { it.name == direct } ?: return null,
         )
     }
 
@@ -85,7 +137,9 @@ internal object CoreIpc {
         true -> 1
     })
 
-    fun Bundle.lockdown(): Boolean? = when (getInt(KEY_LOCKDOWN, -1)) {
+    fun Bundle.lockdown(): Boolean? = readFlag(KEY_LOCKDOWN)
+
+    private fun Bundle.readFlag(key: String): Boolean? = when (getInt(key, -1)) {
         0 -> false
         1 -> true
         else -> null
@@ -172,25 +226,28 @@ internal object CoreIpc {
         return result
     }
 
+    // Keep all observations in arrival order without a nested Parcelable per socket.
     fun encodeTrace(entries: List<AppConnectionTrace.Entry>): Bundle = Bundle().apply {
-        putParcelableArrayList(KEY_ITEMS, ArrayList(entries.map { entry ->
-            Bundle().apply {
-                putInt("uid", entry.uid)
-                putInt("protocol", entry.protocol)
-                putInt("port", entry.port)
-                putLong("at", entry.atMillis)
-            }
-        }))
+        require(entries.size <= AppConnectionTrace.CAPACITY)
+        putIntArray(TRACE_UIDS, IntArray(entries.size) { entries[it].uid })
+        putIntArray(TRACE_PROTOCOLS, IntArray(entries.size) { entries[it].protocol })
+        putIntArray(TRACE_PORTS, IntArray(entries.size) { entries[it].port })
+        putLongArray(TRACE_TIMES, LongArray(entries.size) { entries[it].atMillis })
     }
 
-    fun decodeTrace(bundle: Bundle): List<AppConnectionTrace.Entry> = bundleItems(bundle).map {
-        AppConnectionTrace.Entry(it.getInt("uid"), it.getInt("protocol"), it.getInt("port"), it.getLong("at"))
-    }
-
-    @Suppress("DEPRECATION")
-    private fun bundleItems(bundle: Bundle): List<Bundle> {
-        bundle.classLoader = Bundle::class.java.classLoader
-        return bundle.getParcelableArrayList<Bundle>(KEY_ITEMS).orEmpty()
+    fun decodeTrace(bundle: Bundle): List<AppConnectionTrace.Entry>? {
+        val uids = bundle.getIntArray(TRACE_UIDS) ?: return null
+        val protocols = bundle.getIntArray(TRACE_PROTOCOLS) ?: return null
+        val ports = bundle.getIntArray(TRACE_PORTS) ?: return null
+        val times = bundle.getLongArray(TRACE_TIMES) ?: return null
+        val size = uids.size
+        if (size > AppConnectionTrace.CAPACITY ||
+            protocols.size != size || ports.size != size || times.size != size
+        ) return null
+        return List(size) { i ->
+            if (uids[i] <= 0 || ports[i] !in 1..65535) return null
+            AppConnectionTrace.Entry(uids[i], protocols[i], ports[i], times[i])
+        }
     }
 
     private inline fun <reified T : Enum<T>> enumValue(name: String?, default: T): T =

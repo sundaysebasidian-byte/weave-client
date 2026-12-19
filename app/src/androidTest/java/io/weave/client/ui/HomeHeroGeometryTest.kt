@@ -27,6 +27,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.WeaveLanguage
 import org.junit.Assert.assertEquals
@@ -228,6 +230,12 @@ class HomeHeroGeometryTest {
         show("disconnected-core-missing")
         heroAction("连接").assertIsNotEnabled()
         assertEquals(3, connects)
+        compose.runOnIdle {
+            val connecting = HomeFixtures.byName("connecting").state
+            case.value = HomeFixtures.Case("waiting", connecting.copy(networkPathStatus = NetworkPathStatus.WAITING_NETWORK))
+        }
+        heroAction("断开").assertIsEnabled().performClick()
+        assertEquals(4, connects)
     }
 
     @Test
@@ -274,6 +282,24 @@ class HomeHeroGeometryTest {
             host.currentSnackbarData?.dismiss()
         }
         compose.onNodeWithText("Fixture: configuration rejected").assertExists()
+    }
+
+    @Test
+    fun rejectedModeSeparatesTheRunningSummaryFromTheSavedChoice() {
+        val saved = HomeFixtures.byName("connected-unverified").state.copy(routingMode = RoutingMode.GLOBAL)
+        val retained = RetainedConfiguration(RoutingMode.DIRECT, "Fixture failure")
+        val state = mutableStateOf(saved.copy(retainedConfiguration = retained))
+        compose.setContent {
+            HomeFixtureContent(HomeFixtures.Case("retained", state.value), WeaveLanguage.ENGLISH)
+        }
+        compose.onNodeWithText("${label("直连")} · ${label("原配置")}").assertIsDisplayed()
+        compose.onNodeWithText(label("新配置未生效")).assertIsDisplayed()
+        compose.onNodeWithText(retained.reason).assertIsDisplayed()
+        compose.onNode(hasText(label("全局")) and hasAnyAncestor(hasTestTag("home-capsule"))).assertIsDisplayed()
+        compose.onNodeWithContentDescription(label("断开")).assertIsEnabled()
+        compose.runOnIdle { state.value = saved }
+        compose.onNodeWithTextAbsent(retained.reason)
+        compose.onNodeWithTextAbsent(label("新配置未生效"))
     }
 
     @Test

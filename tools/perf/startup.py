@@ -14,6 +14,13 @@ def parse_launch(raw):
     return int(fields["TotalTime"])
 
 
+def launch_command(package, entry):
+    args = ["am", "start", "-W"]
+    if entry == "launcher":
+        args.extend(["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"])
+    return [*args, "-n", package + "/io.weave.client.MainActivity"]
+
+
 def adb(serial, *args):
     return subprocess.check_output(["adb", "-s", serial, "shell", *args], text=True, timeout=60)
 
@@ -23,6 +30,8 @@ def main():
     for flag in ("serial", "package", "build-id", "fixture-id"):
         p.add_argument("--" + flag, required=True)
     p.add_argument("--repeats", type=int, default=15)
+    p.add_argument("--entry", choices=("launcher", "component"), default="launcher",
+                   help="Use the launcher intent, or component for historical bare-intent comparisons.")
     a = p.parse_args()
     if (not re.fullmatch(r"emulator-[0-9]+", a.serial)
             or not re.fullmatch(r"io\.weave\.client\.next(?:\.acceptance)?", a.package)
@@ -34,7 +43,7 @@ def main():
     for _ in range(a.repeats):
         sh("am", "force-stop", a.package)
         time.sleep(.5)
-        launched = sh("am", "start", "-W", "-n", a.package + "/io.weave.client.MainActivity")
+        launched = sh(*launch_command(a.package, a.entry))
         total = parse_launch(launched)
         time.sleep(2)
         pss = re.search(r"TOTAL PSS:\s*(\d+)", sh("dumpsys", "meminfo", a.package))

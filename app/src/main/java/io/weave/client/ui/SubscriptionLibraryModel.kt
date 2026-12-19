@@ -69,3 +69,9 @@ internal fun subscriptionExpiryStatus(expireAtMillis: Long?, nowMillis: Long): S
 internal fun indexSubscriptionRefreshResults(
     results: List<SubscriptionRefreshResult>,
 ): Map<String, SubscriptionRefreshResult> = results.associateBy { it.subscriptionId }
+
+/** Progress snapshots share a bounded index. Ordinary lists still use the latest receipt. */
+internal fun subscriptionRefreshLookup(
+    results: List<SubscriptionRefreshResult>,
+): (String) -> SubscriptionRefreshResult? = if (results is ResultPrefix) results::lookup
+    else indexSubscriptionRefreshResults(results)::get

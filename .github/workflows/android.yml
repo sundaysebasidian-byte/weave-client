@@ -296,8 +296,8 @@ jobs:
               grep -iE 'GLES:|VkPhysicalDevice|llvmpipe|lavapipe' > "$WEAVE_TEST_RESULTS/guest-renderer.txt" || true
           fi
           bash tools/test-android-storage.sh emulator-5580
-          # The storage suite includes the three startup catalog regressions and the no-removal pin-store regression.
-          expected_storage_tests=123
+          # Includes saved reload, restore, and focused subscription read regressions.
+          expected_storage_tests=154
           if ! grep -Fx "OK ($expected_storage_tests tests)" "$WEAVE_TEST_RESULTS/instrumentation.txt"; then
             printf 'Expected %s passing storage tests; instrumentation summary:\n' "$expected_storage_tests" >&2
             grep -E '^OK \(|^Tests run:' "$WEAVE_TEST_RESULTS/instrumentation.txt" >&2 || true

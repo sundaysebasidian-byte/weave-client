@@ -12,12 +12,25 @@ class ConnectionTraceRouteIndexTest {
 
     @Test fun sharedUidsUseTheSameLastRouteAndLabelAndMissingPackagesStayAbsent() {
         val routes = listOf(route("a"), route("b"), route("gone"), route("c"))
-        val all = mapOf("test.a" to 4, "test.b" to 9, "test.c" to 4)
-        val visits = mutableListOf<String>()
-        val indexed = indexConnectionTraceRoutes(routes) { packageName -> visits += packageName; all[packageName] }
+        val all = mapOf(4 to arrayOf("test.c", "test.a"), 9 to arrayOf("test.b"))
+        val visits = mutableListOf<Int>()
+        val indexed = indexConnectionTraceRoutes(routes, setOf(4, 9, 12)) { uid -> visits += uid; all[uid] }
         assertEquals(listOf(4, 9), indexed.keys.toList())
-        assertEquals(routes.map { it.packageName }, visits)
+        assertEquals(listOf(4, 9, 12), visits)
         assertSame(routes[3], indexed[4])
         assertEquals("App c", indexed[4]?.appName)
+    }
+
+    @Test fun lookupsAreBoundedByDisplayedOwners() {
+        val routes = List(2000) { route(it.toString()) }
+        val visits = mutableListOf<Int>()
+        val indexed = indexConnectionTraceRoutes(routes, setOf(7)) { uid ->
+            visits += uid
+            arrayOf("test.1999")
+        }
+        assertEquals(listOf(7), visits)
+        assertSame(routes.last(), indexed[7])
+        assertEquals(emptyMap<Int, AppRoute>(), indexConnectionTraceRoutes(routes, emptySet()) { error("No rows") })
+        assertEquals(emptyMap<Int, AppRoute>(), indexConnectionTraceRoutes(emptyList(), setOf(1)) { error("No routes") })
     }
 }

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.MainActivity
 import io.weave.client.data.ProfileStorage
 import io.weave.client.data.QuickStartStore
+import io.weave.client.domain.StartupCheck
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -63,12 +65,15 @@ class HomeReadinessProbeTest {
         if (has("profile-recovery")) return Phase.PROFILE_RECOVERY
         if (has("profile-loading")) return Phase.PROFILE_LOADING
         if (!has("navigation-tab-HOME") || !has("home-hero") || !has("home-exit-choice")) return Phase.PENDING
-        var subscriptionsLoaded = false
+        var controlsReady = false
         scenario.onActivity { activity ->
             // The actual UI created this ViewModel. Do not instantiate one while loading.
-            subscriptionsLoaded = ViewModelProvider(activity)[AppViewModel::class.java].hasLoadedLocalSubscriptions()
+            val model = ViewModelProvider(activity)[AppViewModel::class.java]
+            val dashboard = model.dashboard.value
+            controlsReady = model.hasLoadedLocalSubscriptions() &&
+                dashboard.startupCheck == StartupCheck.COMPLETE && dashboard.coreAvailable
         }
-        return if (subscriptionsLoaded && compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()) {
+        return if (controlsReady && compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()) {
             Phase.HOME_READY
         } else Phase.HOME_LOADING
     }
@@ -82,6 +87,7 @@ class HomeReadinessProbeTest {
         }
         compose.onNodeWithTag("navigation-tab-HOME").assertIsDisplayed()
         compose.onNodeWithTag("home-exit-choice").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithTag("home-primary-action").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         assertEquals(Phase.HOME_READY, phase(scenario))
         return observed
     }
@@ -97,7 +103,11 @@ class HomeReadinessProbeTest {
         }
     }
 
-    @Test fun heldProfileLockShowsLoadingInsteadOfHome() {
+    @Test fun heldProfileLockShowsLoadingInsteadOfHome() = checkHeldProfile(recreate = false)
+
+    @Test fun recreationDuringProfileReadKeepsControlsUnavailable() = checkHeldProfile(recreate = true)
+
+    private fun checkHeldProfile(recreate: Boolean) {
         val app = fixture()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -117,9 +127,17 @@ class HomeReadinessProbeTest {
             assertTrue("Profile latch", entered.await(5, TimeUnit.SECONDS))
             assertEquals(null, failure.get())
             launch(app).use { scenario ->
-                compose.waitUntil(12_000) { phase(scenario) == Phase.PROFILE_LOADING }
-                compose.onNodeWithTag("profile-loading").assertIsDisplayed()
-                assertTrue(compose.onAllNodesWithTag("navigation-tab-HOME").fetchSemanticsNodes().isEmpty())
+                fun assertLoading() {
+                    compose.waitUntil(12_000) { phase(scenario) == Phase.PROFILE_LOADING }
+                    compose.onNodeWithTag("profile-loading").assertIsDisplayed()
+                    assertTrue(compose.onAllNodesWithTag("navigation-tab-HOME").fetchSemanticsNodes().isEmpty())
+                    assertTrue(compose.onAllNodesWithTag("home-primary-action").fetchSemanticsNodes().isEmpty())
+                }
+                assertLoading()
+                if (recreate) {
+                    scenario.recreate()
+                    assertLoading()
+                }
                 release.countDown()
                 awaitHome(scenario)
             }

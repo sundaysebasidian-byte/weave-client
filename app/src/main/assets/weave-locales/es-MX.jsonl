@@ -1416,6 +1416,11 @@
 {"id":"石墨画布、珍珠白控件与柔和的层次光","text":"Lienzo grafito, controles nacarados y luz suave por capas"}
 {"id":"跟随系统外观","text":"Según el sistema"}
 {"id":"随手机的深浅色设置，在浅色模式与深色模式之间自动切换","text":"Sigue el ajuste claro u oscuro del teléfono y cambia entre el modo claro y el modo oscuro"}
+{"id":"原配置","text":"Ajustes anteriores"}
+{"id":"新配置未生效","text":"No se aplicaron los nuevos ajustes"}
+{"id":"新配置未通过校验，已保留原配置","text":"Falló la validación. Se mantienen los ajustes anteriores."}
+{"id":"新配置启动失败，已恢复原配置","text":"Falló el inicio. Se restauraron los ajustes anteriores."}
+{"id":"请在恢复中心查看最近的失败记录","text":"Consulta el último error en el centro de recuperación."}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} [{code}]"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"Protección frente al tráfico DNS fuera del túnel"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

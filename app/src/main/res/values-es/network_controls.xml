@@ -29,6 +29,11 @@
     <string name="net_reconnect">Guardado. Vuelve a conectarte para aplicar los cambios.</string>
     <string name="net_scene_detail">Se aplica durante la conexión y conserva los ajustes básicos.</string>
     <string name="net_rule_detail">Solo en modo de reglas. Tiene prioridad el dominio coincidente más largo. Los bloqueos de apps siguen activos.</string>
+    <string name="net_reselect">Cambiar</string>
+    <string name="net_replace">Reemplazar</string>
+    <string name="net_rules_full">Límite de %1$d reglas. Reemplaza o elimina una.</string>
+    <string name="net_invalid_domain">Introduce un dominio válido, como example.org.</string>
+    <string name="net_invalid_url">Usa una URL HTTPS con ruta, sin parámetros y de hasta 256 caracteres.</string>
     <string name="net_add">Añadir</string>
     <string name="net_save">Guardar</string>
     <string name="net_delete">Eliminar</string>
@@ -97,6 +102,11 @@
     <string name="net_ai_checked">%1$s · Respuesta HTTPS en %2$d ms. Inicio de sesión y acceso regional sin verificar.</string>
     <string name="net_ai_failed">%1$s · Sin respuesta válida a través de este nodo</string>
     <string name="batch_route">Asignar todos · %1$d</string>
+    <string name="batch_select">Seleccionar</string>
+    <string name="batch_cancel">Salir de la selección</string>
+    <string name="batch_count">Selección · %1$d/%2$d</string>
+    <string name="batch_limit">%1$d resultados. Elige hasta %2$d apps o acota la búsqueda.</string>
+    <string name="batch_selected">Asignar selección · %1$d</string>
     <string name="batch_all">Todos</string>
     <string name="batch_other">Otros</string>
     <string name="schedule_from">Desde</string>

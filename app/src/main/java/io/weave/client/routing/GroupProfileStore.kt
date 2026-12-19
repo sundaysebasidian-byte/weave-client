@@ -9,6 +9,7 @@ import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteReferenceSanitizer
 import io.weave.client.domain.RouteTarget
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.hasLiveSubscriptionExit
 import io.weave.client.domain.liveGroupNames
 import io.weave.client.domain.Subscription
@@ -36,6 +37,7 @@ internal class GroupProfileStore(
         val name: String,
         val profile: Snapshot,
         val favorites: Set<String>,
+        val missingRequiredProxy: Boolean,
     )
 
     /** Startup and UI reads may present an unavailable exit, but never rewrite saved assignments
@@ -145,7 +147,11 @@ internal class GroupProfileStore(
         if (retainedFavorites != favorites) settings.setFavoriteNodeIds(retainedFavorites)
         val profile = readLocked(reconciled.routes, surviving, catalog)
             .also { if (it.routes != saved) routes.save(it.routes) }
-        SubscriptionDeletion(deleted.name, profile, retainedFavorites)
+        val missingRequiredProxy = profile.subscriptions.none { it.hasRuntimePayload } &&
+            settings.routingMode() != RoutingMode.DIRECT && profile.defaultTarget?.kind != RouteKind.DIRECT
+        // Invalidate the previous session atomically even if Android rejects delivery to :vpn.
+        if (missingRequiredProxy) settings.setResumableConnection(false)
+        SubscriptionDeletion(deleted.name, profile, retainedFavorites, missingRequiredProxy)
     }
 
     private fun readLocked(

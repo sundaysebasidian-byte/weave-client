@@ -10,7 +10,7 @@
     <string name="privacy_dns_external">An external DNS test shows which resolver sent your browser’s queries.</string>
     <string name="import_connect_check">After importing, connect to test the exit.</string>
     <string name="trace_retry">Active connections are unavailable. Connect the VPN and try again.</string>
-    <string name="trace_scope">Records app, protocol and port only. Addresses are not saved; final rule matches are not checked.</string>
+    <string name="trace_scope">Android 10+ · Samples app, protocol and port even while you switch apps. No addresses saved. Short connections can be missed. Exits reflect saved settings only. Stops and clears after two minutes or on leaving this page.</string>
     <string name="profile_recovery_hint">Your configuration and recovery records are intact. Check free space and retry. If it still fails, keep the app data.</string>
     <string name="subscription_probe_loss">Counts HTTP requests in this run. Network packet loss was not measured.</string>
     <string name="subscription_probe_blank">A dash means not measured.</string>

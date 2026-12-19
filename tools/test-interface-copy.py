@@ -64,7 +64,12 @@ class InterfaceCopyTest(unittest.TestCase):
 
     def test_share_flow_is_drawn_only_with_observed_devices(self):
         dialog = (UI / "LanShareDialog.kt").read_text()
-        self.assertRegex(dialog, r"if \(page == 1\) devices\?\.let \{ observed ->\s+ShareFlowStrip\(")
+        self.assertEqual(dialog.count("ShareFlowStrip("), 1)
+        self.assertRegex(
+            dialog,
+            r"if \(page == 1\) devices\?\.takeIf \{ deviceSnapshot\?\.complete == true \}\?\.let \{ observed ->\s+"
+            r"ShareFlowStrip\(shareFlowStage\(enabled, active, address != null, observed\.size\)\)",
+        )
         self.assertNotIn("devices?.size ?: 0", dialog)
 
 

@@ -3,6 +3,7 @@ package io.weave.client.ui
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
@@ -86,6 +87,23 @@ class HomeHeroModelTest {
             assertTrue(hero.actionEnabled)
             assertEquals(WeaveStatusTone.CAUTION, hero.tone)
         }
+    }
+
+    @Test fun `active recovery offers cancellation without presenting a failure or retry`() {
+        for ((path, detail) in listOf(
+            NetworkPathStatus.WAITING_NETWORK to HeroDetail.WAITING_NETWORK,
+            NetworkPathStatus.RECOVERING to HeroDetail.RECOVERING,
+        )) {
+            val waiting = state(ConnectionState.CONNECTING, path = path)
+            val hero = heroModel(waiting)
+            assertEquals(HeroHeadline.CONNECTING, hero.headline)
+            assertEquals(detail, hero.detail)
+            assertEquals(HeroAction.DISCONNECT, hero.action)
+            assertTrue(hero.actionEnabled)
+            assertNull(heroIssue(waiting))
+        }
+        assertFalse(heroModel(state(ConnectionState.CONNECTING, path = NetworkPathStatus.STARTING)).actionEnabled)
+        assertEquals(HeroAction.RETRY, heroModel(state(ConnectionState.ERROR)).action)
     }
 
     @Test
@@ -300,6 +318,20 @@ class HomeHeroModelTest {
             claims.getValue(language).forEach { claim ->
                 assertFalse("$language '$shown' makes the claim '$claim'", shown.lowercase().contains(claim))
             }
+        }
+    }
+
+    @Test fun retainedTunnelNeverUsesTheNewModeOrExitAsItsSummary() {
+        for (mode in RoutingMode.entries) {
+            val failure = RetainedConfiguration(mode, "rejected")
+            val ui = state(ConnectionState.CONNECTED, mode = RoutingMode.GLOBAL, path = NetworkPathStatus.VERIFIED)
+                .copy(retainedConfiguration = failure)
+            assertEquals("${mode.label} · 原配置", exitSummary(ui, "new exit") { it })
+            assertEquals(HeroAction.DISCONNECT, heroModel(ui).action)
+            assertEquals(HeroIssueKind.CONFIGURATION_RETAINED, heroIssue(ui)?.kind)
+            assertEquals(failure.reason, heroIssue(ui)?.message)
+            assertNull(heroIssue(ui.copy(retainedConfiguration = null)))
+            assertEquals("new exit · 全局", exitSummary(ui.copy(retainedConfiguration = null), "new exit") { it })
         }
     }
 }
