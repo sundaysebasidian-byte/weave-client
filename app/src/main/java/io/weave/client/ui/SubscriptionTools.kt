@@ -22,7 +22,14 @@ import io.weave.client.subscription.SubscriptionSecretStore
 internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     when (page) {
-        R.string.source_alert_title -> AlertCenter(vm.subscriptions.value, vm.groupProfileEpoch.value, close)
+        R.string.source_alert_title -> {
+            val subs by vm.subscriptions.collectAsStateWithLifecycle()
+            val epoch by vm.groupProfileEpoch.collectAsStateWithLifecycle()
+            key(epoch) {
+                if (epoch == null) PowerSheet(page, close, error = true) {}
+                else AlertCenter(subs, epoch, close)
+            }
+        }
         R.string.net_refresh_usage -> {
             val subs by vm.subscriptions.collectAsStateWithLifecycle()
             val epoch = remember { vm.groupProfileEpoch.value }
@@ -153,16 +160,18 @@ internal fun warningLabels(plan: Subscription, now: Long): List<Int> = buildList
 private fun AlertCenter(sources: List<Subscription>, epoch: String?, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val store = remember { SubscriptionSecretStore(context) }
-    val plans = remember { sources.filter { it.remote && it.enabled } }
+    val plans = remember(sources) { sources.filter { it.remote && it.enabled } }
     var before by remember { mutableStateOf<Map<String, SubscriptionSecretStore.SourceAlerts>?>(null) }
     var chosen by remember { mutableStateOf(emptySet<String>()) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val now = remember { System.currentTimeMillis() }
-    val labels = remember { plans.associate { it.id to warningLabels(it, now) } }
-    val sorted = remember { plans.sortedByDescending { labels.getValue(it.id).size } }
-    LaunchedEffect(Unit) {
+    val labels = remember(plans) { plans.associate { it.id to warningLabels(it, now) } }
+    val sorted = remember(plans) { plans.sortedByDescending { labels.getValue(it.id).size } }
+    LaunchedEffect(plans.map { it.id }) {
+        before = null
+        failed = false
         withContext(Dispatchers.IO) {
             runCatching {
                 plans.associate { it.id to store.readAlerts(it.id).also { alert -> check(alert.epoch == epoch) } }
