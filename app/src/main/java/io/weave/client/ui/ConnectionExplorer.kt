@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +19,7 @@ internal enum class SocketOrder { DEFAULT, TOTAL, DOWN, UP, OLDEST, NEWEST }
 
 internal data class SocketOptions(
     val order: SocketOrder = SocketOrder.DEFAULT,
+    val uid: Int? = null,
     val transport: Transport = Transport.ALL,
     val route: ConnectionRouteKind? = null,
 ) {
@@ -27,6 +30,7 @@ internal data class SocketOptions(
         if (this == SocketOptions()) return matches
         val result = matches.filterIndexedTo(ArrayList()) { index, row ->
             if (index % 128 == 0) check()
+            if (uid != null && row.uid != uid) return@filterIndexedTo false
             val protocol = when {
                 row.network.equals("tcp", true) -> Transport.TCP
                 row.network.equals("udp", true) -> Transport.UDP
@@ -118,11 +122,13 @@ internal fun groupSockets(
 }
 
 @Composable
-internal fun SocketGroupRow(group: SocketGroup) {
+internal fun SocketGroupRow(group: SocketGroup, open: (Int) -> Unit) {
     val name = group.label ?: group.uid?.let { "UID $it" } ?: stringResource(R.string.library_unknown)
     val totals = if (group.measured == 0) "—" else
         "↓ ${TrafficFormat.bytes(group.received)}   ↑ ${TrafficFormat.bytes(group.sent)}"
-    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+    val action = if (group.uid == null) Modifier else Modifier.testTag("socket-uid-${group.uid}")
+        .clickable { open(group.uid) }
+    LiquidGlassPanel(modifier = Modifier.fillMaxWidth().then(action), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall, translate = false)
             Text(totals, translate = false)

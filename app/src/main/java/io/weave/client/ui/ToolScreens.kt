@@ -348,7 +348,11 @@ private fun ConnectedSessionScreen(
     // Persist intent only. Rows, labels and query text belong to this screen instance.
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var options by remember { mutableStateOf(SocketOptions()) }
+    var criteria by remember { mutableStateOf(SocketOptions()) }
+    var selectedUid by remember { mutableStateOf<Int?>(null) }
+    var byApp by remember { mutableStateOf(false) }
+    val grouped = byApp && selectedUid == null
+    val options = criteria.copy(uid = selectedUid)
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
@@ -371,6 +375,7 @@ private fun ConnectedSessionScreen(
             override fun onReceive(context: Context, intent: Intent) {
                 // Invalidate even during a lookup, including cached unknown or shared owners.
                 displayReads.packagesChanged()
+                if (selectedUid != null) selectedUid = null
                 val uid = intent.getIntExtra(Intent.EXTRA_UID, -1)
                 if (uid >= 0 && uid !in labels) return
                 labels = if (uid < 0) emptyMap() else labels - uid
@@ -382,7 +387,13 @@ private fun ConnectedSessionScreen(
     }
     val rateHistory = remember { ConnectionRateHistory() }
     var rate by remember { mutableStateOf<ConnectionRateDisplay?>(null) }
-    val listState = rememberLazyListState()
+    val flatState = rememberLazyListState()
+    val groupState = rememberLazyListState()
+    val listState = when {
+        grouped -> groupState
+        selectedUid != null -> androidx.compose.runtime.key(selectedUid) { rememberLazyListState() }
+        else -> flatState
+    }
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     fun refresh() {
         paused = false
@@ -481,7 +492,6 @@ private fun ConnectedSessionScreen(
     val term = query.trim()
     val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
-    var grouped by remember { mutableStateOf(false) }
     val groups = if (grouped && filtered != null) {
         val project = remember(visible, labels) { { check: () -> Unit -> groupSockets(visible, labels, check) } }
         val scope = remember(options, term, labels) { Any() }
@@ -493,7 +503,7 @@ private fun ConnectedSessionScreen(
     WeaveToolScreen(
         title = "实时连接",
         subtitle = subtitle,
-        onDismiss = onDismiss,
+        onDismiss = { if (selectedUid != null) selectedUid = null else onDismiss() },
         secure = true,
         actions = {
             evidenceAction()
@@ -510,7 +520,7 @@ private fun ConnectedSessionScreen(
                 value = query,
                 onValueChange = { query = boundedSearchInput(it, 100) },
                 label = { Text("按应用、域名或规则筛选") },
-                leadingIcon = { SocketTools(options) { options = it } },
+                leadingIcon = { SocketTools(criteria) { criteria = it } },
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
                         Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
@@ -522,10 +532,13 @@ private fun ConnectedSessionScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
             androidx.compose.material3.FilterChip(
-                selected = grouped,
-                onClick = { grouped = !grouped },
+                selected = byApp,
+                onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },
                 modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps"),
-                label = { Text(stringResource(R.string.net_apps), translate = false) },
+                label = {
+                    val apps = stringResource(R.string.net_apps)
+                    Text(selectedUid?.let { "$apps  /  UID $it  ×" } ?: apps, translate = false)
+                },
             )
             if (closeFailed) {
                 WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
@@ -576,7 +589,7 @@ private fun ConnectedSessionScreen(
                             title = "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
                             actionLabel = "清除",
-                            onAction = { query = ""; options = SocketOptions() },
+                            onAction = { query = ""; criteria = SocketOptions(); selectedUid = null },
                         )
                         else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
                     }
@@ -584,7 +597,7 @@ private fun ConnectedSessionScreen(
             }
             if (grouped && visible.isNotEmpty()) {
                 if (groups == null) item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                else items(groups, key = { "app:${it.uid}" }) { SocketGroupRow(it) }
+                else items(groups, key = { "app:${it.uid}" }) { group -> SocketGroupRow(group) { selectedUid = it } }
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(
                     connection = connection,
