@@ -43,7 +43,7 @@ jobs:
           python3 macos/test-host-lifecycle.py --helper "$bin_root/WeaveCoreLifecycleProbe" --core "$PWD/macos/Resources/mihomo" --output "$RUNNER_TEMP/weave-host-lifecycle"
       - name: Preserve host lifecycle evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-macOS-host-lifecycle
           path: ${{ runner.temp }}/weave-host-lifecycle
@@ -58,7 +58,7 @@ jobs:
           test "${#bundles[@]}" = 1
           test -d "${bundles[0]}"
           WEAVE_TEST_PACKAGED_BUNDLE="$PWD/${bundles[0]}" bash macos/test.sh --filter packagedPreviewPassesTheNativeContentVerifier
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Weave-macOS-arm64-preview
           path: |

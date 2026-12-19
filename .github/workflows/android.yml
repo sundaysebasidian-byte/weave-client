@@ -72,7 +72,7 @@ jobs:
       # The authorized ARM64 device and signing host use these exact bytes; no keys leave it.
       - name: Preserve unsigned ARM64 acceptance APKs
         if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Android-ARM64-acceptance
           path: |
@@ -99,7 +99,7 @@ jobs:
           [[ $("$aapt" dump packagename "$test") == io.weave.client.next.acceptance.test ]]
       - name: Preserve namespace-isolated ARM64 backup picker APKs
         if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Android-ARM64-backup-picker
           path: |
@@ -327,7 +327,7 @@ jobs:
           fi
       - name: Preserve device test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Weave-Android-storage-tests
           path: ${{ runner.temp }}/weave-storage-results/
