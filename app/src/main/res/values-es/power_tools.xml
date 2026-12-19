@@ -35,4 +35,6 @@
     <string name="power_probe">Probar suscripción</string>
     <string name="power_repair">Reparar grupos</string>
     <string name="power_replace">Sustituir por</string>
+    <string name="power_tools">Herramientas de suscripción</string>
+    <string name="power_links">Importar enlaces</string>
 </resources>

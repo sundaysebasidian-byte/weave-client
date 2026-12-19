@@ -405,7 +405,7 @@ private fun SubscriptionsHeader(
         pill = { if (onCreateManual != null) ManualNodeButton(onCreateManual) },
     ) {
         if (onTools != null) IconButton(onClick = onTools, modifier = Modifier.size(WeaveUiTokens.headerActionSize)) {
-            Icon(Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_groups))
+            Icon(Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_tools))
         }
         if (hasRemote || refreshing) {
             IconButton(

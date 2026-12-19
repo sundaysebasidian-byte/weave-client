@@ -35,4 +35,6 @@
     <string name="power_probe">测速所选订阅</string>
     <string name="power_repair">修复策略组</string>
     <string name="power_replace">替换为</string>
+    <string name="power_tools">订阅工具</string>
+    <string name="power_links">批量导入订阅</string>
 </resources>

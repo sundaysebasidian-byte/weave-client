@@ -35,4 +35,6 @@
     <string name="power_probe">Dieses Abo testen</string>
     <string name="power_repair">Gruppen reparieren</string>
     <string name="power_replace">Ersetzen durch</string>
+    <string name="power_tools">Abo-Werkzeuge</string>
+    <string name="power_links">Links importieren</string>
 </resources>

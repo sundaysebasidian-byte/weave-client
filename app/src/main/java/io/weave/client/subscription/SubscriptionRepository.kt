@@ -563,6 +563,17 @@ class SubscriptionRepository(
             remoteMetadata = SubscriptionRemoteMetadata(null, null))
     }
 
+    internal suspend fun importRemoteOnce(epoch: String, name: String, rawUrl: String): Subscription =
+        withContext(Dispatchers.IO) {
+            val uri = SubscriptionUrlPolicy().validate(rawUrl)
+            val fetched = safeFetcher.fetch(rawUrl)
+            val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
+            val (payload, parsed) = prepared
+            require(parsed.nodeCount > 0)
+            toDomain(store.saveNewRemote(epoch, name, SubscriptionRequestCompatibility.adapt(uri).toString(),
+                payload, parsed, prepared.counts, fetched.remoteMetadata, currentCoroutineContext()))
+        }
+
     suspend fun import(name: String, rawUrl: String): Subscription = withContext(Dispatchers.IO) {
         val fetched = safeFetcher.fetch(rawUrl)
         replacePayload(null, name, SubscriptionRequestCompatibility.adapt(java.net.URI(rawUrl.trim())).toString(), fetched.body,

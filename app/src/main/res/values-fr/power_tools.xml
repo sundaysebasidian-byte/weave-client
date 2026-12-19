@@ -35,4 +35,6 @@
     <string name="power_probe">Tester cet abonnement</string>
     <string name="power_repair">Réparer les groupes</string>
     <string name="power_replace">Remplacer par</string>
+    <string name="power_tools">Outils des abonnements</string>
+    <string name="power_links">Importer des liens</string>
 </resources>

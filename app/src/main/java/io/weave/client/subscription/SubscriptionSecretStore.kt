@@ -137,6 +137,16 @@ class SubscriptionSecretStore(
         val historicalIds: List<StoredNode>? = null)
     private class StagedSave(val record: StoredSubscription, val payload: File, val obsoleteFiles: List<File>)
 
+    internal fun saveNewRemote(
+        epoch: String, name: String, url: String, payload: String, parsed: ParsedSubscription,
+        counts: SubscriptionImportCounts?, metadata: SubscriptionRemoteMetadata?, coroutine: CoroutineContext,
+    ): StoredSubscription = locked {
+        check(ProfileStorage.restoreEpoch(appContext) == epoch)
+        val snapshot = preferences
+        check(snapshot.getStringSet(KEY_IDS, null).orEmpty().none { readUrl(it, snapshot) == url })
+        save(name, url, payload, parsed, counts = counts, remoteMetadata = metadata, coroutine = coroutine)
+    }
+
     fun save(
         name: String,
         url: String,

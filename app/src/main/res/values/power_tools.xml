@@ -35,4 +35,6 @@
     <string name="power_probe">Test selected subscription</string>
     <string name="power_repair">Repair groups</string>
     <string name="power_replace">Replace with</string>
+    <string name="power_tools">Subscription tools</string>
+    <string name="power_links">Import links</string>
 </resources>

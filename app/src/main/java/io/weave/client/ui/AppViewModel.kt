@@ -1095,6 +1095,28 @@ class AppViewModel internal constructor(
         }
     }
 
+    internal suspend fun importLinks(
+        epoch: String, links: List<ImportLine>, progress: (Int, Boolean) -> Unit,
+    ) = viewModelScope.async {
+        startupJob.join()
+        require(links.size in 1..8)
+        val saved = linkedSetOf<String>()
+        for (link in links) {
+            val created = probeSafely {
+                check(profileEpoch == epoch)
+                subscriptionRepository.importRemoteOnce(epoch, link.title, link.url)
+            }.getOrNull()
+            if (created != null) saved += created.id
+            progress(link.number, created != null)
+        }
+        if (saved.isNotEmpty() && profileEpoch == epoch) {
+            probeSafely {
+                refreshSubscriptionsAndReferences(saved, epoch)
+                if (profileEpoch == epoch) reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
+            }.onFailure { mutableDashboard.update { it.copy(statusMessage = NodeRefreshWarning) } }
+        }
+    }.await()
+
     fun importSubscription(name: String, url: String) {
         runSubscriptionImport {
             subscriptionRepository.importText(name, url)

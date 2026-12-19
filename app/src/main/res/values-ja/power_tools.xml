@@ -35,4 +35,6 @@
     <string name="power_probe">選択した購読をテスト</string>
     <string name="power_repair">グループ修復</string>
     <string name="power_replace">置き換え</string>
+    <string name="power_tools">購読ツール</string>
+    <string name="power_links">リンク一括追加</string>
 </resources>

@@ -35,4 +35,6 @@
     <string name="power_probe">सदस्यता जाँचें</string>
     <string name="power_repair">समूह सुधारें</string>
     <string name="power_replace">बदलें</string>
+    <string name="power_tools">सदस्यता साधन</string>
+    <string name="power_links">लिंक आयात करें</string>
 </resources>

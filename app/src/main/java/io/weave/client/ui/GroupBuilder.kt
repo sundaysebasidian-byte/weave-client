@@ -25,7 +25,7 @@ private enum class GroupSource(val title: Int) {
 internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
 
 @Composable
-internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
+internal fun GroupTools(vm: AppViewModel, close: () -> Unit) {
     val epoch = remember { vm.groupProfileEpoch.value }
     val providers = remember { vm.subscriptions.value.filter { it.hasRuntimePayload } }
     val raw = remember { vm.nodes.value }

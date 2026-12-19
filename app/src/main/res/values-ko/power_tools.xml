@@ -35,4 +35,6 @@
     <string name="power_probe">선택한 구독 테스트</string>
     <string name="power_repair">그룹 복구</string>
     <string name="power_replace">교체</string>
+    <string name="power_tools">구독 도구</string>
+    <string name="power_links">링크 일괄 추가</string>
 </resources>

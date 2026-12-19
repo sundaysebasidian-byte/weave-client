@@ -35,4 +35,6 @@
     <string name="power_probe">اختبار الاشتراك</string>
     <string name="power_repair">إصلاح المجموعات</string>
     <string name="power_replace">استبدال بـ</string>
+    <string name="power_tools">أدوات الاشتراك</string>
+    <string name="power_links">استيراد روابط</string>
 </resources>
