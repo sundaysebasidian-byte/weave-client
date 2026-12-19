@@ -348,6 +348,7 @@ private fun ConnectedSessionScreen(
     // Persist intent only. Rows, labels and query text belong to this screen instance.
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var options by remember { mutableStateOf(SocketOptions()) }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
@@ -422,16 +423,16 @@ private fun ConnectedSessionScreen(
                         val snapshot = read()
                         val term = query.trim()
                         pending = when {
-                            term.isEmpty() -> null
+                            term.isEmpty() && options == SocketOptions() -> null
                             connections == snapshot.connections -> prepared
-                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels)
+                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels, options)
                         }
                         snapshot
                     },
                     publishSnapshot = { result ->
                         result.onSuccess { snapshot ->
                             connections = snapshot.connections
-                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels) != null }
+                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels, options) != null }
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
@@ -478,7 +479,7 @@ private fun ConnectedSessionScreen(
         }
     }
     val term = query.trim()
-    val filtered = rememberFilteredConnections(connections, term, labels, prepared)
+    val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
@@ -503,6 +504,7 @@ private fun ConnectedSessionScreen(
                 value = query,
                 onValueChange = { query = boundedSearchInput(it, 100) },
                 label = { Text("按应用、域名或规则筛选") },
+                leadingIcon = { SocketTools(options) { options = it } },
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
                         Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
@@ -534,7 +536,7 @@ private fun ConnectedSessionScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (loaded && term.isEmpty() && connections.isNotEmpty()) {
+            if (loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
                     ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
@@ -562,7 +564,7 @@ private fun ConnectedSessionScreen(
                             title = "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
                             actionLabel = "清除",
-                            onAction = { query = "" },
+                            onAction = { query = ""; options = SocketOptions() },
                         )
                         else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
                     }
@@ -595,12 +597,13 @@ private fun ConnectedSessionScreen(
 @Composable
 internal fun rememberFilteredConnections(
     rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, prepared: ConnectionMatches?,
+    options: SocketOptions = SocketOptions(),
 ): List<CoreConnection>? {
-    if (term.isEmpty()) return rows
+    if (term.isEmpty() && options == SocketOptions()) return rows
     // Counter updates and new sockets arrive together with their matches, without a loading frame.
-    prepared?.forDisplay(rows, term, labels)?.let { return it }
-    val owner = remember(rows, labels, term) { Any() }
-    val project = remember(owner) { { check: () -> Unit -> filterConnectionRows(rows, term, labels, check) } }
+    prepared?.forDisplay(rows, term, labels, options)?.let { return it }
+    val owner = remember(rows, labels, term, options) { Any() }
+    val project = remember(owner) { { check: () -> Unit -> options.project(rows, term, labels, check) } }
     return rememberNodeProjection(rows.size, owner, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
 }
 

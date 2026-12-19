@@ -30,4 +30,9 @@
     <string name="library_name">Название</string>
     <string name="library_compare">Сравнить</string>
     <string name="library_remove">Убрать %1$s</string>
+    <string name="library_tcp">TCP</string>
+    <string name="library_udp">UDP</string>
+    <string name="library_other">Другое</string>
+    <string name="library_exit">Выход</string>
+    <string name="library_block">Заблокировано</string>
 </resources>

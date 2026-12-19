@@ -30,4 +30,9 @@
     <string name="library_name">Name</string>
     <string name="library_compare">Vergleichen</string>
     <string name="library_remove">%1$s entfernen</string>
+    <string name="library_tcp">TCP</string>
+    <string name="library_udp">UDP</string>
+    <string name="library_other">Andere</string>
+    <string name="library_exit">Ausgang</string>
+    <string name="library_block">Blockiert</string>
 </resources>
