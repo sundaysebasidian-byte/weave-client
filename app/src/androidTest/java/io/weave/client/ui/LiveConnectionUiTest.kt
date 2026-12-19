@@ -1,8 +1,12 @@
 package io.weave.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +25,65 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LiveConnectionUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun appInstalledAfterTheConnectionIsNotItsOwnerOrASearchMatch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val uid = android.os.Process.myUid()
+        val label = context.packageManager.getApplicationLabel(context.applicationInfo).toString()
+        val rows = listOf(
+            CoreConnection("old", uid, "", "tcp", "old.fixture:443", "", emptyList(),
+                0, 0, "2000-01-01T00:00:00Z"),
+            CoreConnection("recent", uid, "", "tcp", "new.fixture:443", "", emptyList(),
+                0, 0, java.time.Instant.now().toString()),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme {
+                    ConnectionsScreen(
+                        onDismiss = {},
+                        read = { CoreConnectionsSnapshot(rows, 0, 0) },
+                        close = { false }, closeAll = { false },
+                    )
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("UID $uid", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("按应用、域名或规则筛选").performTextInput(label)
+        compose.onNodeWithText("new.fixture:443").assertIsDisplayed()
+        compose.onNodeWithText("old.fixture:443").assertDoesNotExist()
+    }
+
+    @Test fun largeLiveSearchDoesNotFlashLoadingWhenOnlyCountersChange() {
+        val rows = mutableStateOf(List(500) { i ->
+            CoreConnection("socket$i", 31, "", "tcp", "host$i.test", "", emptyList(), 0, 0,
+                "2026-01-01T00:00:00Z")
+        })
+        val labels = mutableStateOf(mapOf(31 to ConnectionLabel("Reader", java.time.Instant.EPOCH)))
+        val prepared = mutableStateOf<ConnectionMatches?>(null)
+        val term = mutableStateOf("Reader")
+        val rendered = java.util.concurrent.CopyOnWriteArrayList<Long?>()
+        compose.setContent {
+            val result = rememberFilteredConnections(rows.value, term.value, labels.value, prepared.value)
+            SideEffect { rendered.add(result?.let { it.firstOrNull()?.downloadBytes ?: -1L }) }
+        }
+        compose.waitUntil(5_000) { rendered.lastOrNull() == 0L }
+        val next = rows.value.map { it.copy(downloadBytes = 42) }
+        val matches = kotlinx.coroutines.runBlocking { ConnectionMatches.prepare(next, term.value, labels.value) }
+        compose.runOnIdle {
+            rendered.clear()
+            rows.value = next
+            prepared.value = matches
+        }
+        compose.waitUntil(5_000) { rendered.lastOrNull() == 42L }
+        assertEquals(listOf(42L), rendered.distinct())
+        compose.runOnIdle { labels.value = mapOf(31 to ConnectionLabel("Editor", java.time.Instant.EPOCH)) }
+        compose.waitUntil(5_000) { rendered.lastOrNull() == -1L }
+        compose.runOnIdle { term.value = "Editor" }
+        compose.waitUntil(5_000) { rendered.lastOrNull() == 42L }
+    }
 
     @Test fun disconnectedSessionDiscardsRowsAndDoesNotPollAnIdleCore() {
         val reads = AtomicInteger()

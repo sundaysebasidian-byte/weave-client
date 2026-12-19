@@ -9,7 +9,10 @@ import androidx.compose.ui.platform.testTag
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.SystemClock
@@ -60,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -96,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -350,9 +355,30 @@ private fun ConnectedSessionScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     // Until the first core answer arrives the list is unknown, not empty.
     var loaded by remember { mutableStateOf(false) }
-    var labels by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var labels by remember { mutableStateOf<Map<Int, ConnectionLabel>>(emptyMap()) }
+    var prepared by remember { mutableStateOf<ConnectionMatches?>(null) }
     var uninspected by remember { mutableIntStateOf(0) }
     val displayReads = remember { ConnectionDisplayReads() }
+    DisposableEffect(context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                // Invalidate even during a lookup, including cached unknown or shared owners.
+                displayReads.packagesChanged()
+                val uid = intent.getIntExtra(Intent.EXTRA_UID, -1)
+                if (uid >= 0 && uid !in labels) return
+                labels = if (uid < 0) emptyMap() else labels - uid
+                prepared = null
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
     val rateHistory = remember { ConnectionRateHistory() }
     var rate by remember { mutableStateOf<ConnectionRateDisplay?>(null) }
     val listState = rememberLazyListState()
@@ -371,6 +397,7 @@ private fun ConnectedSessionScreen(
                 val succeeded = if (id == null) closeAll() else close(id)
                 closeFailed = !succeeded
                 displayReads.disconnected(succeeded) {
+                    prepared = null
                     if (id == null) uninspected = 0
                     connections = if (id == null) emptyList() else connections.filterNot { it.id == id }
                     loaded = true
@@ -389,11 +416,22 @@ private fun ConnectedSessionScreen(
         var gap = false
         try {
             while (reading) {
+                var pending: ConnectionMatches? = null
                 displayReads.read(
-                    load = read,
+                    load = {
+                        val snapshot = read()
+                        val term = query.trim()
+                        pending = when {
+                            term.isEmpty() -> null
+                            connections == snapshot.connections -> prepared
+                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels)
+                        }
+                        snapshot
+                    },
                     publishSnapshot = { result ->
                         result.onSuccess { snapshot ->
                             connections = snapshot.connections
+                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels) != null }
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
@@ -418,11 +456,16 @@ private fun ConnectedSessionScreen(
                         }
                         gap = false
                         resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
-                            apps.connectionOwner(uid)?.app?.label ?: "UID $uid"
+                            val owner = apps.connectionOwner(uid)
+                            val installed = owner?.installedAt?.takeIf { it > 0 }?.let(java.time.Instant::ofEpochMilli)
+                            ConnectionLabel(owner?.app?.label.orEmpty(), installed)
                         }
                     },
                     publishLabels = { added ->
-                        labels = mergeConnectionLabels(labels, added, connections)
+                        if (added.isNotEmpty()) {
+                            labels = mergeConnectionLabels(labels, added, connections)
+                            prepared = null
+                        }
                     },
                     markLoaded = { loaded = true },
                 )
@@ -435,11 +478,7 @@ private fun ConnectedSessionScreen(
         }
     }
     val term = query.trim()
-    val filtered = if (term.isEmpty()) connections else {
-        val owner = remember(connections, labels, term) { Any() }
-        val project = remember(owner) { { check: () -> Unit -> filterConnectionRows(connections, term, labels, check) } }
-        rememberNodeProjection(connections.size, owner, project, asyncAbove = 128)
-    }
+    val filtered = rememberFilteredConnections(connections, term, labels, prepared)
     val visible = filtered.orEmpty()
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
@@ -553,12 +592,23 @@ private fun ConnectedSessionScreen(
     }
 }
 
+@Composable
+internal fun rememberFilteredConnections(
+    rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, prepared: ConnectionMatches?,
+): List<CoreConnection>? {
+    if (term.isEmpty()) return rows
+    // Counter updates and new sockets arrive together with their matches, without a loading frame.
+    prepared?.forDisplay(rows, term, labels)?.let { return it }
+    val owner = remember(rows, labels, term) { Any() }
+    val project = remember(owner) { { check: () -> Unit -> filterConnectionRows(rows, term, labels, check) } }
+    return rememberNodeProjection(rows.size, owner, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+}
 
 /** Live throughput, the route split and the heaviest apps of the inspected connections. */
 @Composable
 private fun ConnectionsOverview(
     connections: List<CoreConnection>,
-    labels: Map<Int, String>,
+    labels: Map<Int, ConnectionLabel>,
     rateSamples: List<Long>,
     currentRate: Pair<Long, Long>?,
 ) {
@@ -583,7 +633,7 @@ private fun ConnectionsOverview(
         }
     }
     val leaders = remember(connections, labels) {
-        connectionTrafficLeaders(connections, { connectionAppLabel(it, labels[it.uid]) }).map {
+        connectionTrafficLeaders(connections, { connectionLeaderLabel(it, connections, labels) }).map {
             WeaveRank(it.key, it.label, it.bytes, TrafficFormat.bytes(it.bytes))
         }
     }
