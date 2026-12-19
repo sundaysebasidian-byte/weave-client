@@ -54,7 +54,6 @@ internal data class NodeFilter(
                     NodeOrder.LATENCY -> sample?.latencyMs
                     NodeOrder.JITTER -> sample?.jitterMs
                     NodeOrder.P95 -> sample?.p95LatencyMs
-                    else -> null
                 }
             })
         }

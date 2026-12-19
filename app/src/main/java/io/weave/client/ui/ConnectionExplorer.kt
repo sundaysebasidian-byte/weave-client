@@ -96,14 +96,17 @@ internal data class SocketGroup(
 )
 
 internal fun groupSockets(
-    rows: List<CoreConnection>, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
+    rows: List<CoreConnection>,
+    labels: Map<Int, ConnectionLabel>,
+    order: SocketOrder = SocketOrder.DEFAULT,
+    check: () -> Unit,
 ): List<SocketGroup> {
     val owners = LinkedHashMap<Int?, MutableList<CoreConnection>>()
     rows.forEachIndexed { index, row ->
         if (index % 128 == 0) check()
         owners.getOrPut(row.uid.takeIf { it > 0 }) { ArrayList() }.add(row)
     }
-    return owners.map { (uid, sockets) ->
+    val groups = owners.map { (uid, sockets) ->
         check()
         val owner = uid?.let(labels::get)
         val name = owner?.takeIf { it.text.isNotBlank() && sockets.all(it::appliesTo) }?.text
@@ -117,8 +120,17 @@ internal fun groupSockets(
             measured++
         }
         SocketGroup(uid, name, sockets.size, measured, sent, received)
-    }.sortedWith(compareByDescending<SocketGroup> { it.measured > 0 }
-        .thenByDescending { saturatedSum(it.sent, it.received) }.thenByDescending { it.count })
+    }
+    // For age, the first socket in each group already has the requested extreme timestamp.
+    if (order == SocketOrder.OLDEST || order == SocketOrder.NEWEST) return groups
+    return groups.sortedWith(compareByDescending<SocketGroup> { it.measured > 0 }
+        .thenByDescending {
+            when (order) {
+                SocketOrder.UP -> it.sent
+                SocketOrder.DOWN -> it.received
+                else -> saturatedSum(it.sent, it.received)
+            }
+        }.thenByDescending { it.count })
 }
 
 @Composable

@@ -351,7 +351,8 @@ private fun ConnectedSessionScreen(
     var selectedUid by remember { mutableStateOf<Int?>(null) }
     var byApp by remember { mutableStateOf(false) }
     val grouped = byApp && selectedUid == null
-    val options = criteria.copy(uid = selectedUid)
+    // Keep the poller alive across edits, but prepare the next snapshot for the current filters.
+    val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(uid = selectedUid))
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
@@ -492,7 +493,10 @@ private fun ConnectedSessionScreen(
     val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
     val groups = if (grouped && filtered != null) {
-        val project = remember(visible, labels) { { check: () -> Unit -> groupSockets(visible, labels, check) } }
+        val order = options.order
+        val project = remember(visible, labels, order) {
+            { check: () -> Unit -> groupSockets(visible, labels, order, check) }
+        }
         val scope = remember(options, term, labels) { Any() }
         rememberNodeProjection(visible.size, scope, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
     } else null

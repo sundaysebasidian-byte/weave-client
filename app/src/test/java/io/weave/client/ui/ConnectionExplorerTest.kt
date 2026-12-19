@@ -28,6 +28,23 @@ class ConnectionExplorerTest {
         assertTrue(options.project(rows, "absent", emptyMap()) {}.isEmpty())
     }
 
+    @Test fun groupsRespectTheSelectedDirectionAndCombineSocketsBeforeRanking() {
+        val sockets = listOf(row, row.copy(id = "b"), row.copy(id = "c", uid = 20, uploadBytes = 5, downloadBytes = 6))
+        fun first(order: SocketOrder) = groupSockets(sockets, emptyMap(), order) {}.first().uid
+        assertEquals(10, first(SocketOrder.DOWN))
+        assertEquals(20, first(SocketOrder.UP))
+    }
+
+    @Test fun preparedResultsAreBoundToTheActiveFilterAndOwner() = kotlinx.coroutines.runBlocking {
+        val sockets = List(500) { row.copy(id = it.toString()) }
+        val labels = emptyMap<Int, ConnectionLabel>()
+        val filter = SocketOptions(transport = Transport.TCP)
+        val matches = requireNotNull(ConnectionMatches.prepare(sockets, "", labels, filter))
+        assertEquals(500, matches.forDisplay(sockets, "", labels, filter)?.size)
+        assertNull(matches.forDisplay(sockets, "", labels, filter.copy(uid = 20)))
+        assertNull(matches.forDisplay(sockets, "", labels, filter.copy(transport = Transport.UDP)))
+    }
+
     @Test fun missingCountersAndStartTimesAlwaysLast() {
         fun ids(order: SocketOrder) = SocketOptions(order).project(rows, "", emptyMap()) {}.map { it.id }
         assertEquals(listOf("b", "a", "?"), ids(SocketOrder.TOTAL))
