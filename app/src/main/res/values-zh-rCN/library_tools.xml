@@ -28,4 +28,6 @@
     <string name="library_jitter">抖动</string>
     <string name="library_p95">P95 延迟</string>
     <string name="library_name">名称</string>
+    <string name="library_compare">对比</string>
+    <string name="library_remove">移除 %1$s</string>
 </resources>

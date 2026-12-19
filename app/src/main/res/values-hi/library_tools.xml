@@ -28,4 +28,6 @@
     <string name="library_jitter">जिटर</string>
     <string name="library_p95">P95 विलंब</string>
     <string name="library_name">नाम</string>
+    <string name="library_compare">तुलना</string>
+    <string name="library_remove">%1$s हटाएँ</string>
 </resources>

@@ -889,6 +889,15 @@ internal fun SubscriptionManagerDialog(
     }
     val nameHints = rememberPickerNameHints(nodes, subscription.id)
     var nodeFilter by remember(subscription.id) { mutableStateOf(NodeFilter()) }
+    var comparing by remember(subscription.id) { mutableStateOf(false) }
+    var selected by remember(subscription.id, nodes) { mutableStateOf(emptyList<ProxyNode>()) }
+    var showComparison by remember(subscription.id, nodes) { mutableStateOf(false) }
+    if (showComparison && nameHints != null) {
+        CompareNodes(selected, nameHints, healthByName, health.checkedAtMillis != null, { showComparison = false }) {
+            selected = selected - it
+            if (selected.isEmpty()) showComparison = false
+        }
+    }
     val searchedNodes = rememberFilteredPickerNodes(
         rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
     )
@@ -1328,6 +1337,19 @@ internal fun SubscriptionManagerDialog(
                                 health = healthByName[node.name],
                                 checked = health.checkedAtMillis != null,
                                 onHistory = { historyNode = node },
+                                comparison = if (!comparing) null else {
+                                    {
+                                        val chosen = node in selected
+                                        androidx.compose.material3.Checkbox(
+                                            checked = chosen,
+                                            enabled = chosen || selected.size < 3,
+                                            onCheckedChange = {
+                                                selected = if (chosen) selected - node else (selected + node).take(3)
+                                            },
+                                            modifier = Modifier.testTag("compare-${node.id}"),
+                                        )
+                                    }
+                                },
                                 onCopy = onCopyNode?.takeUnless { state.running }?.let { copyNode -> { copyNode(node) } },
                             )
                         }
@@ -1336,6 +1358,15 @@ internal fun SubscriptionManagerDialog(
             }
         },
         confirmButton = {
+            if (nodes.size > 1 && !state.loading && !nodesPending) {
+                TextButton(
+                    onClick = { if (comparing && selected.isNotEmpty()) showComparison = true else comparing = !comparing },
+                    modifier = Modifier.testTag("node-compare"),
+                ) {
+                    val label = stringResource(R.string.library_compare)
+                    Text(if (comparing) "$label · ${selected.size}/3" else label, translate = false)
+                }
+            }
             TextButton(onClick = onDismiss, enabled = !state.running) {
                 Text("关闭")
             }
@@ -1368,6 +1399,7 @@ private fun SubscriptionNodeRow(
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
     onHistory: () -> Unit,
+    comparison: (@Composable () -> Unit)?,
     onCopy: (() -> Unit)?,
 ) {
     // Same structure as the route picker: full-width name, then one wrapping line with the
@@ -1378,6 +1410,7 @@ private fun SubscriptionNodeRow(
             modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            comparison?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     displayName,

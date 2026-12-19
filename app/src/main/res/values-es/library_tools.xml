@@ -28,4 +28,6 @@
     <string name="library_jitter">Variación</string>
     <string name="library_p95">Latencia P95</string>
     <string name="library_name">Nombre</string>
+    <string name="library_compare">Comparar</string>
+    <string name="library_remove">Quitar %1$s</string>
 </resources>

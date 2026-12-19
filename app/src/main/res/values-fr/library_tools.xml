@@ -28,4 +28,6 @@
     <string name="library_jitter">Gigue</string>
     <string name="library_p95">Latence P95</string>
     <string name="library_name">Nom</string>
+    <string name="library_compare">Comparer</string>
+    <string name="library_remove">Retirer %1$s</string>
 </resources>

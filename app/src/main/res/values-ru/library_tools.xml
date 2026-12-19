@@ -28,4 +28,6 @@
     <string name="library_jitter">Джиттер</string>
     <string name="library_p95">Задержка P95</string>
     <string name="library_name">Название</string>
+    <string name="library_compare">Сравнить</string>
+    <string name="library_remove">Убрать %1$s</string>
 </resources>

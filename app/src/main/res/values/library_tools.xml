@@ -28,4 +28,6 @@
     <string name="library_jitter">Jitter</string>
     <string name="library_p95">P95 latency</string>
     <string name="library_name">Name</string>
+    <string name="library_compare">Compare</string>
+    <string name="library_remove">Remove %1$s</string>
 </resources>

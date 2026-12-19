@@ -28,4 +28,6 @@
     <string name="library_jitter">التذبذب</string>
     <string name="library_p95">زمن P95</string>
     <string name="library_name">الاسم</string>
+    <string name="library_compare">مقارنة</string>
+    <string name="library_remove">إزالة %1$s</string>
 </resources>

@@ -1,6 +1,16 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.ProxyNode
 
@@ -100,4 +110,49 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
         ToolMenu(R.string.library_region, facets?.first.orEmpty(), draft.region) { update(draft.copy(region = it)) }
         ToolMenu(R.string.library_protocol, facets?.second.orEmpty(), draft.protocol) { update(draft.copy(protocol = it)) }
     }
+}
+
+@Composable
+internal fun CompareNodes(
+    selected: List<ProxyNode>,
+    names: Map<String, String>,
+    health: NodeHealthIndex,
+    checked: Boolean,
+    dismiss: () -> Unit,
+    remove: (ProxyNode) -> Unit,
+) {
+    WeaveDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.library_compare), translate = false) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (node in selected) {
+                    val result = health[node.name]
+                    val name = pickerDisplayName(node, names)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, modifier = Modifier.weight(1f), translate = false)
+                        IconButton(onClick = { remove(node) }) {
+                            Icon(Icons.Rounded.Close, stringResource(R.string.library_remove, name))
+                        }
+                    }
+                    NodeHealthEvidence(node.protocol, result, checked)
+                    val metrics = listOf(
+                        R.string.library_latency to result?.latencyMs,
+                        R.string.library_jitter to result?.jitterMs,
+                        R.string.library_p95 to result?.p95LatencyMs,
+                    )
+                    for ((label, delay) in metrics) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(label), modifier = Modifier.weight(1f), translate = false)
+                            Text(delay?.let { "$it ms" } ?: "—", translate = false)
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.ok), translate = false) }
+        },
+    )
 }

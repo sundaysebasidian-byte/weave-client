@@ -28,4 +28,6 @@
     <string name="library_jitter">지터</string>
     <string name="library_p95">P95 지연</string>
     <string name="library_name">이름</string>
+    <string name="library_compare">비교</string>
+    <string name="library_remove">%1$s 삭제</string>
 </resources>
