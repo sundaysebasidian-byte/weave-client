@@ -14,4 +14,6 @@
     <string name="library_remaining">残量が少ない順</string>
     <string name="library_updated">更新が新しい順</string>
     <string name="library_nodes">ノード数順</string>
+    <string name="library_plans">プラン使用量</string>
+    <string name="library_balance">残り %1$s / %2$s</string>
 </resources>

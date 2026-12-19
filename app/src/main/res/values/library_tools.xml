@@ -14,4 +14,6 @@
     <string name="library_remaining">Least remaining</string>
     <string name="library_updated">Recently updated</string>
     <string name="library_nodes">Most nodes</string>
+    <string name="library_plans">Plan usage</string>
+    <string name="library_balance">%1$s left of %2$s</string>
 </resources>

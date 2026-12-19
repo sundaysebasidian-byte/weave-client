@@ -14,4 +14,6 @@
     <string name="library_remaining">餘量最少</string>
     <string name="library_updated">最近更新</string>
     <string name="library_nodes">節點最多</string>
+    <string name="library_plans">方案用量</string>
+    <string name="library_balance">剩餘 %1$s，共 %2$s</string>
 </resources>

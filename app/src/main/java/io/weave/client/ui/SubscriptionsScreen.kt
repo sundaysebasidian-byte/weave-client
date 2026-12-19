@@ -264,6 +264,7 @@ internal fun SubscriptionsScreen(
             }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
+                    actions = { PlanDashboard(visible, onSubscriptionClick) },
                     options = options,
                     onOptions = { options = it },
                     query = query,
@@ -1073,6 +1074,7 @@ private fun failedNameList(names: List<String>, copy: (String) -> String): Strin
 
 @Composable
 private fun SubscriptionFindControls(
+    actions: @Composable () -> Unit,
     options: PlanOptions,
     onOptions: (PlanOptions) -> Unit,
     query: String,
@@ -1083,7 +1085,12 @@ private fun SubscriptionFindControls(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LibrarySearchField("搜索订阅名称", "subscription-search", query, onQueryChange, onSearchDone)
+        Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                LibrarySearchField("搜索订阅名称", "subscription-search", query, onQueryChange, onSearchDone)
+            }
+            actions()
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
                 .horizontalScroll(rememberScrollState()).selectableGroup(),

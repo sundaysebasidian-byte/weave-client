@@ -14,4 +14,6 @@
     <string name="library_remaining">잔여량 적은 순</string>
     <string name="library_updated">최근 업데이트</string>
     <string name="library_nodes">노드 많은 순</string>
+    <string name="library_plans">요금제 사용량</string>
+    <string name="library_balance">잔여 %1$s / %2$s</string>
 </resources>

@@ -14,4 +14,6 @@
     <string name="library_remaining">Wenigstes Restvolumen</string>
     <string name="library_updated">Zuletzt aktualisiert</string>
     <string name="library_nodes">Meiste Knoten</string>
+    <string name="library_plans">Tarifverbrauch</string>
+    <string name="library_balance">%1$s von %2$s übrig</string>
 </resources>
