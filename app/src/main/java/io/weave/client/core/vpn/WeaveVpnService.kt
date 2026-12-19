@@ -524,7 +524,12 @@ class WeaveVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun checkBackgroundPath(network: Network, changed: Boolean, pathPublished: Boolean = false) {
+    private fun checkBackgroundPath(
+        network: Network,
+        changed: Boolean,
+        pathPublished: Boolean = false,
+        handover: Boolean = false,
+    ) {
         if (shutdownRequested || preferredUnderlyingNetwork != network || lastSuccessfulRuntime == null) return
         val state = VpnRuntimeState.snapshot.value.state
         if (state != ConnectionState.CONNECTED && state != ConnectionState.ERROR) return
@@ -544,7 +549,9 @@ class WeaveVpnService : VpnService() {
 
         pathCheckJob?.cancel()
         pathCheckJob = serviceScope.launch {
-            val result = NetworkRecoveryPolicy.checkPath(::current, ::systemVpnRoute)
+            val result = NetworkRecoveryPolicy.checkPath(::current, ::systemVpnRoute, awaitSecondRoute = {
+                handover && underlyingNetworkMonitor.awaitSecondRoute(network, ::current)
+            })
             if (!isActive || !current()) return@launch
             when (result) {
                 NetworkRecoveryPolicy.PathCheck.STALE, NetworkRecoveryPolicy.PathCheck.UNKNOWN -> Unit
@@ -666,7 +673,7 @@ class WeaveVpnService : VpnService() {
         } else {
             // Protected sockets can follow the new default without rebuilding a healthy TUN.
             // Do not assume that Android retained the route just because the core has no error.
-            checkBackgroundPath(preferred, changed = true)
+            checkBackgroundPath(preferred, changed = true, handover = true)
         }
     }
 

@@ -23,6 +23,7 @@ internal class UnderlyingNetworkMonitor(
     private val onProfileChanged: () -> Unit = {},
 ) {
     private val paths = NetworkPathChanges<Network, List<String>>()
+    private val handover = DualStackHandover<Network>()
     private val tracker = NetworkAvailabilityTracker<Network>()
     private val capabilityLock = Any()
     private val capabilities = mutableMapOf<Network, NetworkCapabilities>()
@@ -125,7 +126,14 @@ internal class UnderlyingNetworkMonitor(
             )
             val changed = paths.changed(network, snapshot)
             val networks = publishCurrent(changedPath = network.takeIf { changed })
-            if (changed && networks.firstOrNull() == network) onPathChanged(network)
+            if (networks.firstOrNull() != network) return@event
+            val defaults = linkProperties.routes.filter { it.isDefaultRoute }
+            val merged = handover.observe(
+                network, linkProperties.interfaceName,
+                ipv4 = defaults.any { it.destination.address is java.net.Inet4Address },
+                ipv6 = defaults.any { it.destination.address is java.net.Inet6Address },
+            )
+            if (changed && !merged) onPathChanged(network)
         }
 
         override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = event {
@@ -133,6 +141,9 @@ internal class UnderlyingNetworkMonitor(
             update(network, !blocked && capabilitiesFor(network).isEligible())
         }
     }
+
+    suspend fun awaitSecondRoute(network: Network, current: () -> Boolean) =
+        handover.awaitSecondRoute(network, current)
 
     @Synchronized fun start() {
         if (registered) return
@@ -189,6 +200,7 @@ internal class UnderlyingNetworkMonitor(
         retired?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
         tracker.clear()
         paths.clear()
+        handover.clear()
         synchronized(capabilityLock) {
             sawUsableLink = false
             lostDuringStartup.clear()

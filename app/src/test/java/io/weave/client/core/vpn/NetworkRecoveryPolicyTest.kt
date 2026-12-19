@@ -31,19 +31,19 @@ class NetworkRecoveryPolicyTest {
 
     @Test fun healthyTunnelIsNotRebuiltAndOneTransientRouteMissIsTolerated() = runBlocking {
         val waits = mutableListOf<Long>()
-        val first = NetworkRecoveryPolicy.checkPath({ true }, { true }, { waits += it })
+        val first = NetworkRecoveryPolicy.checkPath({ true }, { true }, settle = { waits += it })
         assertEquals(PathCheck.READY, first)
         assertEquals(listOf(500L), waits)
         waits.clear()
         var checks = 0
-        val second = NetworkRecoveryPolicy.checkPath({ true }, { ++checks == 2 }, { waits += it })
+        val second = NetworkRecoveryPolicy.checkPath({ true }, { ++checks == 2 }, settle = { waits += it })
         assertEquals(PathCheck.READY, second)
         assertEquals(listOf(500L, 1_500L), waits)
     }
 
     @Test fun persistentMissingSystemRouteRequestsOneRecovery() = runBlocking {
         var checks = 0
-        val result = NetworkRecoveryPolicy.checkPath({ true }, { checks++; false }, {})
+        val result = NetworkRecoveryPolicy.checkPath({ true }, { checks++; false }, settle = {})
         assertEquals(PathCheck.RECONNECT, result)
         assertEquals(2, checks)
     }
@@ -58,7 +58,7 @@ class NetworkRecoveryPolicyTest {
 
     @Test fun aRouteThatReturnsAfterAmbiguousSamplesDoesNotRequestReplacement() = runBlocking {
         val reports = listOf(false, null, true).iterator()
-        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next, {})
+        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next, settle = {})
         assertEquals(PathCheck.READY, result)
     }
 
@@ -82,16 +82,16 @@ class NetworkRecoveryPolicyTest {
 
     @Test fun controllerTimeoutIsNotAReasonToDropAHealthyTunnel() = runBlocking {
         // The production decision deliberately takes no controller or diagnostics dependency.
-        val result = NetworkRecoveryPolicy.checkPath({ true }, { true }, {})
+        val result = NetworkRecoveryPolicy.checkPath({ true }, { true }, settle = {})
         assertEquals(PathCheck.READY, result)
         assertEquals(PathCheck.READY, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { true })
         assertEquals(PathCheck.UNKNOWN, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { null })
-        assertEquals(PathCheck.UNKNOWN, NetworkRecoveryPolicy.checkPath({ true }, { null }, {}))
+        assertEquals(PathCheck.UNKNOWN, NetworkRecoveryPolicy.checkPath({ true }, { null }, settle = {}))
     }
 
     @Test fun aRouteThatReturnedDuringQueueBackoffOrValidationCancelsReplacement() = runBlocking {
         var route = false
-        assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.checkPath({ true }, { route }, {}))
+        assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.checkPath({ true }, { route }, settle = {}))
         assertEquals(PathCheck.RECONNECT, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { route })
         route = true
         assertEquals(PathCheck.READY, NetworkRecoveryPolicy.beforeReplacement({ true }, false) { route })
@@ -141,9 +141,9 @@ class NetworkRecoveryPolicyTest {
     @Test fun supersededChecksCannotRebuildOrClaimSuccess() = runBlocking {
         for (ready in listOf(false, true)) {
             var current = true
-            val during = NetworkRecoveryPolicy.checkPath({ current }, { current = false; ready }, {})
+            val during = NetworkRecoveryPolicy.checkPath({ current }, { current = false; ready }, settle = {})
             assertEquals(PathCheck.STALE, during)
-            val before = NetworkRecoveryPolicy.checkPath({ false }, { error("stale request") }, {})
+            val before = NetworkRecoveryPolicy.checkPath({ false }, { error("stale request") }, settle = {})
             assertEquals(PathCheck.STALE, before)
         }
     }
@@ -154,5 +154,31 @@ class NetworkRecoveryPolicyTest {
         first[0] = Long.MAX_VALUE
 
         assertEquals(500L, NetworkRecoveryPolicy.retryDelays().first())
+    }
+
+    @Test fun delayedCompletionMustRecheckTheSystemVpnRoute() = runBlocking {
+        val reports = listOf(true, false, false).iterator()
+        val waits = mutableListOf<Long>()
+        val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next, { true }) { waits += it }
+        assertEquals(PathCheck.RECONNECT, result)
+        assertEquals(listOf(500L, 1500L), waits)
+        var current = true
+        val stale = NetworkRecoveryPolicy.checkPath({ current }, { true }, {
+            current = false
+            true
+        }) {}
+        assertEquals(PathCheck.STALE, stale)
+    }
+
+    @Test fun missingOrUnknownRoutesNeverWaitForTheSecondFamily() = runBlocking {
+        for (initial in listOf(false, null)) {
+            val reports = listOf(initial, true).iterator()
+            val waits = mutableListOf<Long>()
+            val result = NetworkRecoveryPolicy.checkPath({ true }, reports::next, {
+                error("Only a healthy first sample may wait")
+            }) { waits += it }
+            assertEquals(PathCheck.READY, result)
+            assertEquals(listOf(500L, 1500L), waits)
+        }
     }
 }
