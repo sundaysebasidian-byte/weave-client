@@ -19,4 +19,9 @@
     <string name="library_refresh">Gefilterte aktive Remote-Abos (%1$d) aktualisieren?</string>
     <string name="library_region">Region</string>
     <string name="library_protocol">Protokoll</string>
+    <string name="library_probe">Testergebnis</string>
+    <string name="library_ok">Erreichbar</string>
+    <string name="library_loss">Teilverlust</string>
+    <string name="library_timeout">Zeitüberschreitung</string>
+    <string name="library_unknown">Unbekannt</string>
 </resources>

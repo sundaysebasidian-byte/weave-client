@@ -19,4 +19,9 @@
     <string name="library_refresh">重新整理篩選結果中已啟用的 %1$d 個遠端訂閱？</string>
     <string name="library_region">地區</string>
     <string name="library_protocol">協定</string>
+    <string name="library_probe">測速結果</string>
+    <string name="library_ok">可用</string>
+    <string name="library_loss">部分丟包</string>
+    <string name="library_timeout">逾時</string>
+    <string name="library_unknown">未知</string>
 </resources>

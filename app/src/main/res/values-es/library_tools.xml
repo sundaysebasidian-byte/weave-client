@@ -19,4 +19,9 @@
     <string name="library_refresh">¿Actualizar las %1$d suscripciones remotas activas filtradas?</string>
     <string name="library_region">Región</string>
     <string name="library_protocol">Protocolo</string>
+    <string name="library_probe">Resultado de prueba</string>
+    <string name="library_ok">Disponible</string>
+    <string name="library_loss">Pérdida parcial</string>
+    <string name="library_timeout">Tiempo agotado</string>
+    <string name="library_unknown">Desconocido</string>
 </resources>

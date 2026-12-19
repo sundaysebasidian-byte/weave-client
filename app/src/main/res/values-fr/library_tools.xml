@@ -19,4 +19,9 @@
     <string name="library_refresh">Actualiser les %1$d abonnements distants actifs filtrés ?</string>
     <string name="library_region">Région</string>
     <string name="library_protocol">Protocole</string>
+    <string name="library_probe">Résultat du test</string>
+    <string name="library_ok">Répond</string>
+    <string name="library_loss">Perte partielle</string>
+    <string name="library_timeout">Délai dépassé</string>
+    <string name="library_unknown">Inconnu</string>
 </resources>

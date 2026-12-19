@@ -19,4 +19,9 @@
     <string name="library_refresh">필터와 일치하는 활성 원격 구독 %1$d개를 갱신할까요?</string>
     <string name="library_region">지역</string>
     <string name="library_protocol">프로토콜</string>
+    <string name="library_probe">측정 결과</string>
+    <string name="library_ok">응답 있음</string>
+    <string name="library_loss">일부 손실</string>
+    <string name="library_timeout">시간 초과</string>
+    <string name="library_unknown">알 수 없음</string>
 </resources>

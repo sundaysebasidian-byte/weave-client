@@ -19,4 +19,9 @@
     <string name="library_refresh">चुनी गई सक्रिय रिमोट सदस्यताएँ (%1$d) अपडेट करें?</string>
     <string name="library_region">क्षेत्र</string>
     <string name="library_protocol">प्रोटोकॉल</string>
+    <string name="library_probe">जाँच परिणाम</string>
+    <string name="library_ok">उपलब्ध</string>
+    <string name="library_loss">आंशिक हानि</string>
+    <string name="library_timeout">समय समाप्त</string>
+    <string name="library_unknown">अज्ञात</string>
 </resources>

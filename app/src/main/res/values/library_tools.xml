@@ -19,4 +19,9 @@
     <string name="library_refresh">Refresh matching enabled remote plans (%1$d)?</string>
     <string name="library_region">Region</string>
     <string name="library_protocol">Protocol</string>
+    <string name="library_probe">Probe result</string>
+    <string name="library_ok">Responsive</string>
+    <string name="library_loss">Partial loss</string>
+    <string name="library_timeout">Timeout</string>
+    <string name="library_unknown">Unknown</string>
 </resources>

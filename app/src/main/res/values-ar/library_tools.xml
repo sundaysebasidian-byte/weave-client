@@ -19,4 +19,9 @@
     <string name="library_refresh">تحديث الاشتراكات البعيدة النشطة المطابقة (%1$d)؟</string>
     <string name="library_region">المنطقة</string>
     <string name="library_protocol">البروتوكول</string>
+    <string name="library_probe">نتيجة الاختبار</string>
+    <string name="library_ok">متاح</string>
+    <string name="library_loss">فقد جزئي</string>
+    <string name="library_timeout">انتهت المهلة</string>
+    <string name="library_unknown">غير معروف</string>
 </resources>

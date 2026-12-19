@@ -892,7 +892,7 @@ internal fun SubscriptionManagerDialog(
     val searchedNodes = rememberFilteredPickerNodes(
         rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
     )
-    val orderedNodes = exploredNodes(searchedNodes, nodeFilter)
+    val orderedNodes = exploredNodes(searchedNodes, nodeFilter, healthByName, health.checkedAtMillis != null)
     val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
     // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
     val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {

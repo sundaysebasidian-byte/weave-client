@@ -19,4 +19,9 @@
     <string name="library_refresh">Обновить отобранные активные удалённые подписки (%1$d)?</string>
     <string name="library_region">Регион</string>
     <string name="library_protocol">Протокол</string>
+    <string name="library_probe">Результат теста</string>
+    <string name="library_ok">Доступно</string>
+    <string name="library_loss">Частичные потери</string>
+    <string name="library_timeout">Тайм-аут</string>
+    <string name="library_unknown">Неизвестно</string>
 </resources>
