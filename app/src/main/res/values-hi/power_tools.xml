@@ -6,4 +6,5 @@
     <string name="power_import">नियम आयात</string>
     <string name="power_batch">नए %1$d · दोहराव %2$d</string>
     <string name="power_lines">अमान्य पंक्तियाँ · %1$s</string>
+    <string name="power_hosts">Hosts अवरोध</string>
 </resources>

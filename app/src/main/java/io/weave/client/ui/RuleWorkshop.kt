@@ -11,7 +11,7 @@ import io.weave.client.R
 import io.weave.client.routing.*
 
 internal enum class RulePage(val label: Int) {
-    LIST(R.string.power_import),
+    LIST(R.string.power_import), HOSTS(R.string.power_hosts),
 }
 
 internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int)
@@ -36,6 +36,18 @@ private fun clashRule(text: String): LocalRouteRule {
     return LocalRouteRule(type = type, value = parts[1], action = action)
 }
 
+private fun hostsLine(text: String): List<LocalRouteRule> {
+    val words = text.split(Regex("\\s+"))
+    val domains = if (words.size == 1) words else {
+        require(words.first() in setOf("0.0.0.0", "127.0.0.1", "::", "::1"))
+        words.drop(1)
+    }
+    return domains.map { name ->
+        require(name.contains('.') && name.any(Char::isLetter) && !name.startsWith("."))
+        LocalRouteRule(type = LocalRuleType.DOMAIN, value = name, action = LocalRuleAction.REJECT)
+    }
+}
+
 internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: RulePage): RuleBatch {
     require(input.length <= MAX_TOOL_INPUT)
     val rows = mutableListOf<LocalRouteRule>()
@@ -49,6 +61,7 @@ internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: Rul
             require(line.length <= 1024)
             val parsed = when (page) {
                 RulePage.LIST -> listOf(clashRule(line))
+                RulePage.HOSTS -> hostsLine(line)
             }
             parsed.map(LocalRouteRuleValidator::normalize)
         }.onFailure { invalid.add(i + 1) }.onSuccess { rules ->
@@ -85,7 +98,7 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
         } else null,
         bar = { PowerTabs(RulePage.entries, page, { it.label }) { if (!busy) page = it } },
     ) {
-        item { DocumentInput(input, "DOMAIN-SUFFIX,example.org,DIRECT") { input = it } }
+        item { DocumentInput(input, if (page == RulePage.HOSTS) "0.0.0.0 ads.example.org" else "DOMAIN-SUFFIX,example.org,DIRECT") { input = it } }
         if (batch == null) item { LinearProgressIndicator() }
         else {
             item {

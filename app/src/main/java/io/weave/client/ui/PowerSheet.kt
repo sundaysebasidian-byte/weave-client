@@ -80,7 +80,7 @@ internal fun DocumentInput(text: String, hint: String, update: (String) -> Unit)
             reading = true
             try {
                 val value = withContext(Dispatchers.IO) {
-                    probeSafely {
+                    runCatching {
                         require(uri.scheme == "content")
                         requireNotNull(resolver.openInputStream(uri)).use { stream ->
                             val bytes = java.io.ByteArrayOutputStream()

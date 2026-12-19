@@ -6,4 +6,5 @@
     <string name="power_import">استيراد القواعد</string>
     <string name="power_batch">جديد %1$d · مكرر %2$d</string>
     <string name="power_lines">أسطر غير صالحة · %1$s</string>
+    <string name="power_hosts">حظر Hosts</string>
 </resources>
