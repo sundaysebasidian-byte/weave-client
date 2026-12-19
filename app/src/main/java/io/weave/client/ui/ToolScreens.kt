@@ -481,6 +481,12 @@ private fun ConnectedSessionScreen(
     val term = query.trim()
     val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
+    var grouped by remember { mutableStateOf(false) }
+    val groups = if (grouped && filtered != null) {
+        val project = remember(visible, labels) { { check: () -> Unit -> groupSockets(visible, labels, check) } }
+        val scope = remember(options, term, labels) { Any() }
+        rememberNodeProjection(visible.size, scope, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+    } else null
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
     }
@@ -515,6 +521,12 @@ private fun ConnectedSessionScreen(
                 keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
+            androidx.compose.material3.FilterChip(
+                selected = grouped,
+                onClick = { grouped = !grouped },
+                modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps"),
+                label = { Text(stringResource(R.string.net_apps), translate = false) },
+            )
             if (closeFailed) {
                 WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -536,7 +548,7 @@ private fun ConnectedSessionScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
+            if (!grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
                     ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
@@ -570,7 +582,10 @@ private fun ConnectedSessionScreen(
                     }
                 }
             }
-            items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
+            if (grouped && visible.isNotEmpty()) {
+                if (groups == null) item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                else items(groups, key = { "app:${it.uid}" }) { SocketGroupRow(it) }
+            } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(
                     connection = connection,
                     appName = connectionAppLabel(connection, labels[connection.uid]),

@@ -1,6 +1,13 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.weave.client.domain.TrafficFormat
 import io.weave.client.R
 import io.weave.client.core.diagnostics.CoreConnection
 
@@ -72,5 +79,58 @@ internal fun SocketTools(current: SocketOptions, apply: (SocketOptions) -> Unit)
                 ConnectionRouteKind.UNKNOWN -> R.string.library_unknown
             }
         }) { update(draft.copy(route = it)) }
+    }
+}
+
+internal data class SocketGroup(
+    val uid: Int?,
+    val label: String?,
+    val count: Int,
+    val measured: Int,
+    val sent: Long,
+    val received: Long,
+)
+
+internal fun groupSockets(
+    rows: List<CoreConnection>, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
+): List<SocketGroup> {
+    val owners = LinkedHashMap<Int?, MutableList<CoreConnection>>()
+    rows.forEachIndexed { index, row ->
+        if (index % 128 == 0) check()
+        owners.getOrPut(row.uid.takeIf { it > 0 }) { ArrayList() }.add(row)
+    }
+    return owners.map { (uid, sockets) ->
+        check()
+        val owner = uid?.let(labels::get)
+        val name = owner?.takeIf { it.text.isNotBlank() && sockets.all(it::appliesTo) }?.text
+        var sent = 0L
+        var received = 0L
+        var measured = 0
+        for (socket in sockets) {
+            if (!socket.hasMeasuredCounters) continue
+            sent = saturatedSum(sent, socket.uploadBytes)
+            received = saturatedSum(received, socket.downloadBytes)
+            measured++
+        }
+        SocketGroup(uid, name, sockets.size, measured, sent, received)
+    }.sortedWith(compareByDescending<SocketGroup> { it.measured > 0 }
+        .thenByDescending { saturatedSum(it.sent, it.received) }.thenByDescending { it.count })
+}
+
+@Composable
+internal fun SocketGroupRow(group: SocketGroup) {
+    val name = group.label ?: group.uid?.let { "UID $it" } ?: stringResource(R.string.library_unknown)
+    val totals = if (group.measured == 0) "—" else
+        "↓ ${TrafficFormat.bytes(group.received)}   ↑ ${TrafficFormat.bytes(group.sent)}"
+    LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, translate = false)
+            Text(totals, translate = false)
+            Text(
+                stringResource(R.string.library_measured, group.measured, group.count),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                translate = false,
+            )
+        }
     }
 }

@@ -40,4 +40,5 @@
     <string name="library_down">下載</string>
     <string name="library_oldest">持續最久</string>
     <string name="library_newest">最新連線</string>
+    <string name="library_measured">有流量資料的連線 · %1$d/%2$d</string>
 </resources>

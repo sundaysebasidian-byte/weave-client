@@ -40,4 +40,5 @@
     <string name="library_down">Descarga</string>
     <string name="library_oldest">Mayor duración</string>
     <string name="library_newest">Más recientes</string>
+    <string name="library_measured">Conexiones medidas · %1$d/%2$d</string>
 </resources>

@@ -13,6 +13,15 @@ class ConnectionExplorerTest {
         row,
     )
 
+    @Test fun incompleteAndMixedOwnershipCannotClaimAnAppOrZeroTraffic() {
+        val names = mapOf(10 to ConnectionLabel("Reader", java.time.Instant.EPOCH))
+        val groups = groupSockets(rows + rows.first().copy(uid = -1), names) {}
+        assertEquals(SocketGroup(10, null, 3, 2, Long.MAX_VALUE, 8), groups.first())
+        assertEquals(0, groups.last().measured)
+        assertNull(groups.last().uid)
+        assertEquals("Reader", groupSockets(listOf(row), names) {}.single().label)
+    }
+
     @Test fun unknownIsNotDirectAndSearchIntersects() {
         val options = SocketOptions(transport = Transport.TCP, route = ConnectionRouteKind.DIRECT)
         assertEquals(listOf(row), options.project(rows, "Example", emptyMap()) {})

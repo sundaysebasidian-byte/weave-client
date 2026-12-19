@@ -40,4 +40,5 @@
     <string name="library_down">Получено</string>
     <string name="library_oldest">Самые долгие</string>
     <string name="library_newest">Новые</string>
+    <string name="library_measured">Со счётчиками · %1$d/%2$d</string>
 </resources>
