@@ -24,4 +24,8 @@
     <string name="library_loss">Perte partielle</string>
     <string name="library_timeout">Délai dépassé</string>
     <string name="library_unknown">Inconnu</string>
+    <string name="library_latency">Latence</string>
+    <string name="library_jitter">Gigue</string>
+    <string name="library_p95">Latence P95</string>
+    <string name="library_name">Nom</string>
 </resources>

@@ -24,4 +24,8 @@
     <string name="library_loss">Partial loss</string>
     <string name="library_timeout">Timeout</string>
     <string name="library_unknown">Unknown</string>
+    <string name="library_latency">Latency</string>
+    <string name="library_jitter">Jitter</string>
+    <string name="library_p95">P95 latency</string>
+    <string name="library_name">Name</string>
 </resources>

@@ -16,7 +16,10 @@ internal fun probeFilterFor(result: io.weave.client.core.engine.NodeHealthSnapsh
     else -> ProbeFilter.OK
 }
 
+internal enum class NodeOrder { DEFAULT, LATENCY, JITTER, P95, NAME }
+
 internal data class NodeFilter(
+    val order: NodeOrder = NodeOrder.DEFAULT,
     val probe: ProbeFilter = ProbeFilter.ALL,
     val region: String? = null,
     val protocol: String? = null,
@@ -30,6 +33,20 @@ internal data class NodeFilter(
             if ((region == null || region == node.regionHint) &&
                 (probe == ProbeFilter.ALL || probe == probeFilterFor(health[node.name], checked)) &&
                 (protocol == null || protocol == node.protocol)) rows.add(node)
+        }
+        check()
+        when (order) {
+            NodeOrder.DEFAULT -> Unit
+            NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            else -> rows.sortWith(compareBy(nullsLast<Int>()) { node ->
+                val sample = health[node.name]
+                when (order) {
+                    NodeOrder.LATENCY -> sample?.latencyMs
+                    NodeOrder.JITTER -> sample?.jitterMs
+                    NodeOrder.P95 -> sample?.p95LatencyMs
+                    else -> null
+                }
+            })
         }
         return rows
     }
@@ -71,6 +88,15 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
                 ProbeFilter.UNKNOWN -> R.string.library_unknown
             }
         }) { update(draft.copy(probe = it)) }
+        ToolChoices(R.string.library_sort, NodeOrder.entries, draft.order, {
+            when (it) {
+                NodeOrder.DEFAULT -> R.string.library_default
+                NodeOrder.LATENCY -> R.string.library_latency
+                NodeOrder.JITTER -> R.string.library_jitter
+                NodeOrder.P95 -> R.string.library_p95
+                NodeOrder.NAME -> R.string.library_name
+            }
+        }) { update(draft.copy(order = it)) }
         ToolMenu(R.string.library_region, facets?.first.orEmpty(), draft.region) { update(draft.copy(region = it)) }
         ToolMenu(R.string.library_protocol, facets?.second.orEmpty(), draft.protocol) { update(draft.copy(protocol = it)) }
     }

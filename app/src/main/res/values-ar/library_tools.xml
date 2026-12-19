@@ -24,4 +24,8 @@
     <string name="library_loss">فقد جزئي</string>
     <string name="library_timeout">انتهت المهلة</string>
     <string name="library_unknown">غير معروف</string>
+    <string name="library_latency">زمن الاستجابة</string>
+    <string name="library_jitter">التذبذب</string>
+    <string name="library_p95">زمن P95</string>
+    <string name="library_name">الاسم</string>
 </resources>

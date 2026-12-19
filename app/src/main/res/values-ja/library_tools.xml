@@ -24,4 +24,8 @@
     <string name="library_loss">一部損失</string>
     <string name="library_timeout">タイムアウト</string>
     <string name="library_unknown">不明</string>
+    <string name="library_latency">遅延</string>
+    <string name="library_jitter">ジッター</string>
+    <string name="library_p95">P95 遅延</string>
+    <string name="library_name">名前</string>
 </resources>

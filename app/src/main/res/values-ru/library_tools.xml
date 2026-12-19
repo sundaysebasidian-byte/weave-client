@@ -24,4 +24,8 @@
     <string name="library_loss">Частичные потери</string>
     <string name="library_timeout">Тайм-аут</string>
     <string name="library_unknown">Неизвестно</string>
+    <string name="library_latency">Задержка</string>
+    <string name="library_jitter">Джиттер</string>
+    <string name="library_p95">Задержка P95</string>
+    <string name="library_name">Название</string>
 </resources>
