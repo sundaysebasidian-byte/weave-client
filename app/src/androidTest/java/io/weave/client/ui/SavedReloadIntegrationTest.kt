@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -17,8 +18,11 @@ import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.subscription.SafeSubscriptionFetcher
 import io.weave.client.subscription.SubscriptionRepository
+import io.weave.client.transfer.WeaveBackup
 import java.net.InetAddress
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -38,10 +42,12 @@ class SavedReloadIntegrationTest {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "saved-reload-").toFile()
         val requests = mutableListOf<String?>()
         var downloads = 0
+        var beforeResponse: () -> Unit = {}
         fun repository() = SubscriptionRepository(this, fetcher = SafeSubscriptionFetcher(
             resolver = { arrayOf(InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1))) },
             client = OkHttpClient.Builder().addInterceptor { chain ->
                 downloads++
+                beforeResponse()
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                     .code(200).message("fixture")
                     .body("proxies: [{name: A, type: socks5, server: example.test, port: 1080}]".toResponseBody())
@@ -185,5 +191,101 @@ class SavedReloadIntegrationTest {
         assertEquals(RouteKind.DIRECT, model.dashboard.value.defaultRouteTarget?.kind)
         assertEquals(listOf(WeaveVpnService.ACTION_RELOAD), app.requests)
         assertEquals("已保存，但未能发起 VPN 配置重载。请重新连接以应用更改。", model.dashboard.value.statusMessage)
+    }
+
+    private suspend fun prepareRestore(app: Fixture, model: AppViewModel) {
+        val target = Uri.fromFile(app.root.resolve("saved.backup"))
+        val password = "local fixture passphrase"
+        model.exportBackup(target, password.toCharArray())
+        assertNull(model.backupState.first { !it.running }.error)
+        model.readBackup(target, password.toCharArray())
+        val opened = model.backupState.first { !it.running }
+        assertNull(opened.error)
+        assertNotNull(opened.preview)
+    }
+
+    private suspend fun restore(model: AppViewModel, scope: WeaveBackup.Scope) {
+        val epoch = model.groupProfileEpoch.value
+        model.confirmRestore(scope)
+        val restored = model.backupState.first { !it.running }
+        assertNull(restored.error)
+        assertNotNull(restored.message)
+        assertNotEquals(epoch, model.groupProfileEpoch.value)
+    }
+
+    @Test fun restoreRetiresEditorEvenWhenSubscriptionIdentitySurvives() = isolated { app, model ->
+        model.importSubscription("Remote", "https://fixture.example.com/sub")
+        val id = requireNotNull(model.importState.first { !it.running }.completedId)
+        assertTrue(model.openSubscriptionEditor(id))
+        assertNotNull(model.editorState.first { !it.loading }.editor)
+        prepareRestore(app, model)
+        restore(model, WeaveBackup.Scope.ALL)
+        assertEquals(id, model.subscriptions.value.single().id)
+        model.renameSubscription(id, "Stale")
+        val state = model.editorState.first { !it.running }
+        assertEquals("Remote", SubscriptionRepository(app).loadEditor(id).name)
+        assertEquals(SubscriptionEditorState(), state)
+        assertTrue(model.openSubscriptionEditor(id))
+        assertEquals("Remote", model.editorState.first { !it.loading }.editor?.name)
+    }
+
+    @Test fun restoringOnlyRoutesRetiresAPreviewAndItsReceipt() = isolated { app, model ->
+        model.importSubscription("Remote", "https://fixture.example.com/sub")
+        val id = requireNotNull(model.importState.first { !it.running }.completedId)
+        model.refreshRemoteSubscription(id)
+        assertEquals(1, model.subscriptionRefreshState.first { !it.running }.reviewCount)
+        assertNotNull(model.updatePreview.value)
+        prepareRestore(app, model)
+        restore(model, WeaveBackup.Scope.ROUTES)
+        assertNull(model.updatePreview.value)
+        assertEquals(SubscriptionRefreshState(), model.subscriptionRefreshState.value)
+        model.confirmUpdatePreview(true)
+        assertFalse(model.editorState.value.running)
+        model.refreshRemoteSubscription(id)
+        assertEquals(1, model.subscriptionRefreshState.first { !it.running }.reviewCount)
+        assertEquals(3, app.downloads)
+    }
+
+    @Test fun rejectedRestoreKeepsTheExistingReviewUsable() = isolated { app, model ->
+        model.importSubscription("Remote", "https://fixture.example.com/sub")
+        val id = requireNotNull(model.importState.first { !it.running }.completedId)
+        model.refreshRemoteSubscription(id)
+        val receipt = model.subscriptionRefreshState.first { !it.running }
+        val preview = requireNotNull(model.updatePreview.value)
+        val epoch = model.groupProfileEpoch.value
+        prepareRestore(app, model)
+        // A local change to another record invalidates the backup plan only.
+        model.importSubscription("Local", "socks5://127.0.0.1:1080#Local")
+        requireNotNull(model.importState.first { !it.running }.completedId)
+        model.confirmRestore()
+        val rejected = model.backupState.first { !it.running }
+        assertNotNull(rejected.error)
+        assertEquals(epoch, model.groupProfileEpoch.value)
+        assertSame(preview, model.updatePreview.value)
+        assertSame(receipt, model.subscriptionRefreshState.value)
+        model.confirmUpdatePreview(true)
+        assertNull(model.editorState.first { !it.running }.error)
+        assertEquals(1, model.subscriptionRefreshState.value.completed)
+        assertEquals(2, app.downloads)
+    }
+
+    @Test fun restoreDoesNotWaitForPendingSubscriptionDownload() = isolated { app, model ->
+        model.importSubscription("Remote", "https://fixture.example.com/sub")
+        requireNotNull(model.importState.first { !it.running }.completedId)
+        prepareRestore(app, model)
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        app.beforeResponse = {
+            entered.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        model.refreshAllRemoteSubscriptions()
+        try {
+            entered.await()
+            restore(model, WeaveBackup.Scope.ROUTES)
+            assertEquals(SubscriptionRefreshState(), model.subscriptionRefreshState.value)
+        } finally {
+            release.countDown()
+        }
     }
 }

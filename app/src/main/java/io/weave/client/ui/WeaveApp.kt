@@ -1795,7 +1795,9 @@ fun WeaveApp(
         val selectNodes = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId)::get }
         val subscriptionNodes = rememberNodeProjection(nodes.size, selectNodes, selectNodes)
         val affectedRoutes = remember(routes, subscriptionId) { routes.count { it.target.subscriptionId == subscriptionId } }
-        if (subscription != null) {
+        if (editorState.subscriptionId != subscriptionId) {
+            LaunchedEffect(subscriptionId) { managedSubscriptionId = null }
+        } else if (subscription != null) {
             SubscriptionManagerDialog(
                 subscription = subscription,
                 nodes = subscriptionNodes.orEmpty(),

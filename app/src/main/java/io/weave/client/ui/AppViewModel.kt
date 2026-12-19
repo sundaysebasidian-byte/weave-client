@@ -355,6 +355,7 @@ class AppViewModel internal constructor(
 
     private var subscriptionEditorEpoch: String? = null
     private var subscriptionEditorRead = 0L
+    private var subscriptionPreviewJob: Job? = null
     private val mutableEditorState = MutableStateFlow(SubscriptionEditorState())
     val editorState = mutableEditorState.asStateFlow()
     private val mutableUpdatePreview = MutableStateFlow<io.weave.client.subscription.SubscriptionUpdatePreview?>(null)
@@ -382,7 +383,7 @@ class AppViewModel internal constructor(
         if (current.running || current.subscriptionId != id) return
         val active = current.copy(running = true, error = null)
         mutableEditorState.value = active
-        viewModelScope.launch {
+        subscriptionPreviewJob = viewModelScope.launch {
             var offered = false
             var error: String? = null
             try {
@@ -400,8 +401,8 @@ class AppViewModel internal constructor(
             } finally {
                 if (mutableEditorState.value === active) {
                     mutableEditorState.value = active.copy(running = false, error = error)
+                    onComplete(offered)
                 }
-                onComplete(offered)
             }
         }
     }
@@ -1254,9 +1255,9 @@ class AppViewModel internal constructor(
 
     fun openSubscriptionEditor(subscriptionId: String): Boolean {
         if (mutableEditorState.value.running) return false
+        val epoch = profileEpoch ?: return false
         discardUpdatePreview()
         val read = ++subscriptionEditorRead
-        val epoch = profileEpoch
         subscriptionEditorEpoch = epoch
         mutableEditorState.value = SubscriptionEditorState(subscriptionId = subscriptionId, loading = true)
         viewModelScope.launch {
@@ -1264,7 +1265,7 @@ class AppViewModel internal constructor(
             val current = mutableEditorState.value
             if (read != subscriptionEditorRead || current.subscriptionId != subscriptionId || !current.loading) return@launch
             mutableEditorState.value = when {
-                epoch != null && epoch != profileEpoch ->
+                epoch != profileEpoch ->
                     SubscriptionEditorState(subscriptionId = subscriptionId, error = StaleProfileEditor().message)
                 else -> loaded.fold(
                     onSuccess = { SubscriptionEditorState(subscriptionId = subscriptionId, editor = it) },
@@ -1445,11 +1446,12 @@ class AppViewModel internal constructor(
     }
 
     fun renameSubscription(subscriptionId: String, name: String) {
+        val epoch = subscriptionEditorEpoch ?: return
         runSubscriptionMutation(
             subscriptionId = subscriptionId,
             successMessage = { "订阅名称已更新" },
         ) {
-            subscriptionRepository.rename(subscriptionId, name)
+            subscriptionRepository.rename(subscriptionId, name, epoch)
         }
     }
 
@@ -1669,7 +1671,9 @@ class AppViewModel internal constructor(
 
     internal suspend fun refreshQuota(id: String) {
         val before = mutableSubscriptions.value.firstOrNull { it.id == id } ?: return
-        val fresh = subscriptionRepository.refreshQuota(id)
+        val epoch = profileEpoch ?: return
+        val fresh = subscriptionRepository.refreshQuota(id, epoch)
+        if (epoch != profileEpoch) return
         mutableSubscriptions.update { items ->
             items.map { if (it.id == id && it == before) it.copy(quota = fresh.quota) else it }
         }
@@ -1683,6 +1687,7 @@ class AppViewModel internal constructor(
         val subscription = mutableSubscriptions.value.firstOrNull { it.id == subscriptionId && it.remote } ?: return
         val previous = mutableSubscriptionRefreshState.value.results
         if (mutableEditorState.value.subscriptionId != subscriptionId) passiveHealthReadGeneration++
+        subscriptionEditorEpoch = profileEpoch ?: return
         // Only the opaque ID enters editor state; source credentials stay in the repository.
         mutableEditorState.value = SubscriptionEditorState(subscriptionId = subscriptionId)
         mutableSubscriptionRefreshState.value = SubscriptionRefreshState(
@@ -1714,6 +1719,7 @@ class AppViewModel internal constructor(
     private fun refreshRemoteSubscriptions(requestedIds: Set<String>?) {
         if (mutableSubscriptionRefreshState.value.running || mutableEditorState.value.running ||
             mutableUpdatePreview.value != null) return
+        val epoch = profileEpoch ?: return
         val previous = mutableSubscriptionRefreshState.value.results
         mutableSubscriptionRefreshState.value = SubscriptionRefreshState(
             running = true,
@@ -1736,12 +1742,13 @@ class AppViewModel internal constructor(
                         // Capture the receipt before returning to Main. A tap on Cancel can
                         // cancel that dispatcher handoff even after the write is durable.
                         withContext(Dispatchers.IO) {
-                            subscriptionRepository.refreshRemote(id)
+                            subscriptionRepository.refreshRemote(id, epoch)
                             committed[id] = names.getValue(id)
                         }
                     },
                     onUpdated = {},
-                    onProgress = { current, outcome ->
+                    onProgress = progress@{ current, outcome ->
+                        if (epoch != profileEpoch) return@progress
                         mutableSubscriptionRefreshState.update {
                             it.copy(
                                 currentId = current?.id, currentName = current?.name,
@@ -1762,12 +1769,15 @@ class AppViewModel internal constructor(
                 throw cancelled
             } catch (_: Exception) {
                 message = "订阅修改失败"
-                mutableSubscriptionRefreshState.update { it.copy(failed = maxOf(1, it.failed)) }
+                if (epoch == profileEpoch) mutableSubscriptionRefreshState.update { it.copy(failed = maxOf(1, it.failed)) }
             } finally {
                 withContext(NonCancellable) {
+                    // Ordinary cancellation keeps receipts. A restored profile owns a new batch.
+                    if (epoch != profileEpoch) return@withContext
                     mutableSubscriptionRefreshState.update { it.copy(canCancel = false) }
                     if (committed.isNotEmpty()) {
-                        val refreshed = probeSafely { refreshSubscriptionsAndReferences(committed.keys) }
+                        val refreshed = probeSafely { refreshSubscriptionsAndReferences(committed.keys, epoch) }
+                        if (epoch != profileEpoch) return@withContext
                         val reloadWarning = reloadIfConnected("订阅刷新完成，正在安全更新运行配置", ReloadRequestWarning)
                         message = reloadWarning ?: if (refreshed.isFailure) SavedDetailsRefreshWarning else message
                     }
@@ -2070,6 +2080,7 @@ class AppViewModel internal constructor(
         val current = mutableEditorState.value
         if (current.running || current.subscriptionId != subscriptionId) return
         val active = current.copy(running = true, error = null)
+        val epoch = subscriptionEditorEpoch ?: return
         val refreshAtWriteStart = mutableSubscriptionRefreshState.value
         mutableEditorState.value = active
 
@@ -2080,12 +2091,15 @@ class AppViewModel internal constructor(
                 save = mutation,
                 refresh = { result ->
                     val message = successMessage(result)
-                    refreshSubscriptionsAndReferences(subscriptionId)
+                    refreshSubscriptionsAndReferences(setOf(subscriptionId), epoch)
+                    if (epoch != profileEpoch) return@finishSubscriptionWrite
                     refreshedEditor = subscriptionRepository.loadEditor(subscriptionId)
+                    if (epoch != profileEpoch) return@finishSubscriptionWrite
                     mutableDashboard.update { it.copy(statusMessage = message) }
                     reloadWarning = reloadIfConnected("$message，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { result, refreshed ->
+                    if (epoch != profileEpoch) return@finishSubscriptionWrite
                     val warning = if (refreshed) reloadWarning else SavedDetailsRefreshWarning
                     if (result is SubscriptionUpdate) {
                         val message = warning ?: successMessage(result)
@@ -2122,9 +2136,10 @@ class AppViewModel internal constructor(
     private suspend fun refreshSubscriptionsAndReferences(subscriptionId: String) =
         refreshSubscriptionsAndReferences(setOf(subscriptionId))
 
-    private suspend fun refreshSubscriptionsAndReferences(ids: Set<String>) {
+    private suspend fun refreshSubscriptionsAndReferences(ids: Set<String>, expectedEpoch: String? = null) {
         profileOwner.withLock {
             val epoch = profileEpoch
+            if (expectedEpoch != null && expectedEpoch != epoch) return
             val current = withContext(Dispatchers.IO) {
                 try {
                     if (epoch == null) groupProfile.read() else groupProfile.refreshReferences(epoch)
@@ -2184,7 +2199,26 @@ class AppViewModel internal constructor(
         }
     }.await()
 
+    private fun retireSubscriptionSession() {
+        mutableGroupProfileEpoch.value = null
+        subscriptionBatchJob?.cancel()
+        subscriptionPreviewJob?.cancel()
+        subscriptionRepository.discardReview()
+        mutableUpdatePreview.value = null
+        subscriptionEditorRead++
+        subscriptionEditorEpoch = null
+        mutableEditorState.value = SubscriptionEditorState()
+        mutableSubscriptionRefreshState.value = SubscriptionRefreshState()
+        passiveHealthReadGeneration++
+        subscriptionHealthJob?.cancel()
+        subscriptionHealthJob = null
+        activeHealthSubscriptionId = null
+        healthCache.clear()
+        mutableSubscriptionHealth.value = SubscriptionHealthState()
+    }
+
     private fun publishGroupProfile(profile: GroupProfileStore.Snapshot) {
+        if (profileEpoch != null && profileEpoch != profile.epoch) retireSubscriptionSession()
         mutableGroupProfileEpoch.value = profile.epoch
         mutableCustomGroups.value = profile.groups
         mutableSubscriptions.value = profile.subscriptions
@@ -2360,6 +2394,8 @@ class AppViewModel internal constructor(
             profileOwner.withLock {
                 val result = withContext(Dispatchers.IO) { probeSafely { backup.restore(entries, scope) } }
                 result.onSuccess {
+                    // Retire old drafts even if re-reading the newly committed backup fails.
+                    retireSubscriptionSession()
                     finishCommittedBackupUi(
                         refresh = ::reloadLocalState,
                         stillCurrent = { generation == backupGeneration },
