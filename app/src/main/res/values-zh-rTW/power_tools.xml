@@ -7,4 +7,6 @@
     <string name="power_batch">新增 %1$d · 重複 %2$d</string>
     <string name="power_lines">無效行 · %1$s</string>
     <string name="power_hosts">Hosts 封鎖</string>
+    <string name="power_order">編輯優先序</string>
+    <string name="power_undo">復原</string>
 </resources>

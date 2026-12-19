@@ -7,4 +7,6 @@
     <string name="power_batch">Новых %1$d · Дубликатов %2$d</string>
     <string name="power_lines">Ошибки в строках · %1$s</string>
     <string name="power_hosts">Блокировка Hosts</string>
+    <string name="power_order">Изменить приоритет</string>
+    <string name="power_undo">Отменить</string>
 </resources>

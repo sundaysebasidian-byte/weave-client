@@ -11,7 +11,7 @@ import io.weave.client.R
 import io.weave.client.routing.*
 
 internal enum class RulePage(val label: Int) {
-    LIST(R.string.power_import), HOSTS(R.string.power_hosts),
+    ORDER(R.string.power_order), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
 }
 
 internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int)
@@ -62,6 +62,7 @@ internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: Rul
             val parsed = when (page) {
                 RulePage.LIST -> listOf(clashRule(line))
                 RulePage.HOSTS -> hostsLine(line)
+                else -> error("format")
             }
             parsed.map(LocalRouteRuleValidator::normalize)
         }.onFailure { invalid.add(i + 1) }.onSuccess { rules ->
@@ -76,13 +77,18 @@ internal typealias LocalRuleCommit = (List<LocalRouteRule>, List<LocalRouteRule>
 @Composable
 internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit, close: () -> Unit) {
     val base = remember { initial }
+    var edits by remember { mutableStateOf(listOf(base)) }
+    val draft = edits.last()
+    fun stage(rows: List<LocalRouteRule>) {
+        if (draft != rows) edits = (edits + listOf(rows)).takeLast(40)
+    }
     var page by remember { mutableStateOf(RulePage.LIST) }
     var input by remember(page) { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val project = remember(input, page) { { _: () -> Unit -> parseRuleBatch(input, base, page) } }
+    val project = remember(input, page, draft) { { _: () -> Unit -> parseRuleBatch(input, draft, page) } }
     val batch = rememberNodeProjection(input.length, project, project, debounceMillis = 140, asyncAbove = 256)
-    val next = batch?.let { base + it.rows }
+    val next = batch?.let { draft + it.rows }
     val canApply = next != null && next != base && next.size <= LocalRouteRuleValidator.MAX_RULES && batch.invalid.isEmpty()
     PowerSheet(
         R.string.power_rules, close, busy, failed,
@@ -98,6 +104,23 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
         } else null,
         bar = { PowerTabs(RulePage.entries, page, { it.label }) { if (!busy) page = it } },
     ) {
+        if (page == RulePage.ORDER) {
+            item {
+                Row {
+                    PowerButton(R.string.power_undo, "undo", edits.size > 1) { edits = edits.dropLast(1) }
+                    PowerButton(R.string.library_reset, "reset-order", draft != base) { stage(base) }
+                }
+            }
+            itemsIndexed(draft, key = { _, rule -> rule.id }) { index, rule ->
+                OrderedRule(rule, index, draft.size) { updated, position ->
+                    stage(draft.toMutableList().apply {
+                        removeAt(index)
+                        add(position, updated)
+                    })
+                }
+            }
+            return@PowerSheet
+        }
         item { DocumentInput(input, if (page == RulePage.HOSTS) "0.0.0.0 ads.example.org" else "DOMAIN-SUFFIX,example.org,DIRECT") { input = it } }
         if (batch == null) item { LinearProgressIndicator() }
         else {
@@ -107,7 +130,7 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
                     stringResource(R.string.power_lines, batch.invalid.take(12).joinToString()),
                     color = MaterialTheme.colorScheme.error, translate = false,
                 )
-                if (base.size + batch.rows.size > LocalRouteRuleValidator.MAX_RULES) Text("最多保存 256 条本地规则")
+                if (draft.size + batch.rows.size > LocalRouteRuleValidator.MAX_RULES) Text("最多保存 256 条本地规则")
             }
             itemsIndexed(batch.rows.take(LocalRouteRuleValidator.MAX_RULES)) { _, rule ->
                 RuleSummary(rule)
@@ -123,4 +146,43 @@ private fun RuleSummary(rule: LocalRouteRule) {
         Text(rule.type.label, style = MaterialTheme.typography.bodySmall)
         Text(rule.groupId ?: rule.action.label, color = MaterialTheme.colorScheme.primary, translate = rule.groupId == null)
     }
+}
+
+@Composable
+private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (LocalRouteRule, Int) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    LiquidGlassPanel(onClick = { editing = true }) {
+        Column(Modifier.padding(12.dp)) {
+            Text("#${index + 1}", style = MaterialTheme.typography.labelSmall, translate = false)
+            RuleSummary(rule)
+        }
+    }
+    if (!editing) return
+    var value by remember { mutableStateOf(rule.value) }
+    var position by remember { mutableStateOf((index + 1).toString()) }
+    var action by remember { mutableStateOf(rule.action) }
+    val valid = remember(value, action) {
+        runCatching { LocalRouteRuleValidator.normalize(rule.copy(value = value, action = action)) }.getOrNull()
+    }
+    val target = position.toIntOrNull()?.takeIf { it in 1..size }
+    WeaveDialog(
+        onDismissRequest = { editing = false },
+        title = { Text(rule.type.label) },
+        text = {
+            Column {
+                OutlinedTextField(value, { value = it }, isError = valid == null, maxLines = 3)
+                OutlinedTextField(position, { position = it }, isError = target == null,
+                    label = { Text("# 1–$size", translate = false) }, singleLine = true)
+                if (rule.groupId == null) {
+                    ChoiceChips(LocalRuleAction.entries, action, { rememberAppOwnedCopy()(it.label) }) { action = it }
+                }
+            }
+        },
+        confirmButton = {
+            PowerButton(R.string.power_apply, "move-rule", valid != null && target != null) {
+                replace(requireNotNull(valid), requireNotNull(target) - 1)
+                editing = false
+            }
+        },
+    )
 }

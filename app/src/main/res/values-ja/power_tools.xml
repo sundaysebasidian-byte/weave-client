@@ -7,4 +7,6 @@
     <string name="power_batch">新規 %1$d · 重複 %2$d</string>
     <string name="power_lines">無効な行 · %1$s</string>
     <string name="power_hosts">Hosts ブロック</string>
+    <string name="power_order">優先順位の編集</string>
+    <string name="power_undo">元に戻す</string>
 </resources>

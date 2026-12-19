@@ -7,4 +7,6 @@
     <string name="power_batch">جديد %1$d · مكرر %2$d</string>
     <string name="power_lines">أسطر غير صالحة · %1$s</string>
     <string name="power_hosts">حظر Hosts</string>
+    <string name="power_order">تعديل الأولوية</string>
+    <string name="power_undo">تراجع</string>
 </resources>

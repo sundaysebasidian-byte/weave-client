@@ -7,4 +7,6 @@
     <string name="power_batch">New %1$d · Duplicates %2$d</string>
     <string name="power_lines">Invalid lines · %1$s</string>
     <string name="power_hosts">Hosts blocklist</string>
+    <string name="power_order">Edit priority</string>
+    <string name="power_undo">Undo</string>
 </resources>
