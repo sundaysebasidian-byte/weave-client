@@ -37,9 +37,8 @@ internal object NetworkRecoveryPolicy {
         }
     }
 
-    // Owned by one recovery worker only. Android deactivates the old VPN once the replacement
-    // is established. Retain the replacement through native startup and its retries; a failed
-    // core must not release the only descriptor between attempts.
+    // The service serializes handovers. Keep one descriptor through native restarts and
+    // release it only once Android installs a successor or the session ends.
     class Handover<T : java.io.Closeable> : java.io.Closeable {
         private var held: T? = null
         suspend fun <R> takeOver(next: T, retireCore: suspend () -> Unit, duplicate: (T) -> R): R {

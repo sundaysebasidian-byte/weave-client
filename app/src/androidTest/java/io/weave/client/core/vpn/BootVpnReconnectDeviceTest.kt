@@ -3,6 +3,7 @@ package io.weave.client.core.vpn
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -29,6 +30,8 @@ import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.ui.AppViewModel
 import io.weave.client.ui.StartupProfile
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
@@ -251,10 +254,13 @@ class BootVpnReconnectDeviceTest {
         }
     }
 
-    private suspend fun wifi(enable: Boolean) = withContext(Dispatchers.IO) {
+    private suspend fun emulatorCommand(command: String) = withContext(Dispatchers.IO) {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val command = if (enable) "svc wifi enable" else "svc wifi disable"
-        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).bufferedReader().use { it.readText() }
+    }
+
+    private suspend fun wifi(enable: Boolean) {
+        emulatorCommand(if (enable) "svc wifi enable" else "svc wifi disable")
     }
 
     @Test(timeout = 100_000)
@@ -267,8 +273,12 @@ class BootVpnReconnectDeviceTest {
         val oldMode = settings.routingMode()
         val oldIp = settings.networkPreferences().ipv6Mode
         val tunnels = ConcurrentHashMap.newKeySet<Network>()
+        val interfaces = ConcurrentHashMap.newKeySet<String>()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { tunnels.add(network) }
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                linkProperties.interfaceName?.let(interfaces::add)
+            }
         }
         val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build()
@@ -311,14 +321,37 @@ class BootVpnReconnectDeviceTest {
             assertEquals(ConnectionState.CONNECTED, stable.state)
             assertEquals(Ipv6Mode.IPV4_ONLY, stable.installedTunIpMode)
             assertEquals(setOf(cm.activeNetwork), tunnels.toSet())
-            // A later change must still replace the established tunnel.
+            val first = requireNotNull(cm.getLinkProperties(cm.activeNetwork))
+            assertEquals(setOf(first.interfaceName), interfaces.toSet())
+            assertFalse(first.linkAddresses.any { it.address is Inet6Address })
+            // Android can keep the same Network across an atomic TUN replacement.
             onMainBounded { model.setIpv6Mode(Ipv6Mode.DUAL_STACK) }
             withTimeout(12_000) {
                 VpnRuntimeState.snapshot.first { it.revision > stable.revision && it.state == ConnectionState.CONNECTED &&
                     it.installedTunIpMode == Ipv6Mode.DUAL_STACK }
             }
-            withTimeout(5_000) { while (tunnels.size < 2) delay(100) }
-            assertEquals(2, tunnels.size)
+            withTimeout(5_000) { while (interfaces.size < 2) delay(100) }
+            val second = requireNotNull(cm.getLinkProperties(cm.activeNetwork))
+            Log.i("WeaveStartupSaves", "VPN networks=${tunnels.size} TUN interfaces=$interfaces")
+            assertTrue(second.linkAddresses.any { it.address is Inet6Address })
+            assertTrue(second.interfaceName != first.interfaceName)
+            assertEquals(setOf(first.interfaceName, second.interfaceName), interfaces.toSet())
+            // Alternate four more times. Android can recycle an old name once its fd closes.
+            var previousInterface = second.interfaceName
+            repeat(4) { index ->
+                val mode = if (index % 2 == 0) Ipv6Mode.IPV4_ONLY else Ipv6Mode.DUAL_STACK
+                val revision = VpnRuntimeState.snapshot.value.revision
+                onMainBounded { model.setIpv6Mode(mode) }
+                withTimeout(12_000) {
+                    VpnRuntimeState.snapshot.first { it.revision > revision && it.state == ConnectionState.CONNECTED &&
+                        it.installedTunIpMode == mode }
+                }
+                val link = requireNotNull(cm.getLinkProperties(cm.activeNetwork))
+                assertTrue(link.interfaceName != previousInterface)
+                assertEquals(mode.ipv6Enabled, link.linkAddresses.any { it.address is Inet6Address })
+                previousInterface = link.interfaceName
+            }
+            Log.i("WeaveStartupSaves", "Five changes: VPN networks=${tunnels.size}, TUN interfaces=$interfaces")
             onMainBounded {
                 WeaveVpnService.stop(context)
                 WeaveVpnService.reload(context)
@@ -326,6 +359,7 @@ class BootVpnReconnectDeviceTest {
             withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
             delay(500)
             assertEquals(ConnectionState.DISCONNECTED, VpnRuntimeState.snapshot.value.state)
+            withTimeout(5_000) { while (tunnels.any { cm.getNetworkCapabilities(it) != null }) delay(100) }
             assertFalse(settings.hasResumableConnection())
         } finally {
             try {
@@ -344,12 +378,17 @@ class BootVpnReconnectDeviceTest {
     }
 
     @Test(timeout = 100_000)
-    fun radioLossDuringReloadAppliesSavesOnTheFirstRetry() = exerciseOfflineRecovery(cancel = false)
+    fun radioLossDuringReloadAppliesSavesOnTheFirstRetry() = exerciseOfflineRecovery(OfflineAction.RESTORE)
 
     @Test(timeout = 100_000)
-    fun manualStopWhileWaitingCancelsAutomaticRecovery() = exerciseOfflineRecovery(cancel = true)
+    fun manualStopWhileWaitingCancelsAutomaticRecovery() = exerciseOfflineRecovery(OfflineAction.STOP)
 
-    private fun exerciseOfflineRecovery(cancel: Boolean) = runBlocking<Unit> {
+    @Test(timeout = 100_000)
+    fun revokedConsentReleasesTheOfflineVpnBeforeRetry() = exerciseOfflineRecovery(OfflineAction.REVOKE)
+
+    private enum class OfflineAction { RESTORE, STOP, REVOKE }
+
+    private fun exerciseOfflineRecovery(action: OfflineAction) = runBlocking<Unit> {
         val settings = disposableSettings("weaveOfflineRecovery")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(BuildConfig.DEBUG && context.packageName == "io.weave.client.next.acceptance")
@@ -360,6 +399,7 @@ class BootVpnReconnectDeviceTest {
         val oldIp = settings.networkPreferences().ipv6Mode
         var attached = false
         var started = false
+        var revoked = false
         try {
             settings.setRoutingMode(RoutingMode.DIRECT)
             settings.setIpv6Mode(Ipv6Mode.DUAL_STACK)
@@ -378,11 +418,20 @@ class BootVpnReconnectDeviceTest {
             }
             val connected = awaitNewConnection(initial.revision, 20_000)
             check(connected.state == ConnectionState.CONNECTED && !connected.systemManagedSession && hasVpn())
+            val original = requireNotNull(cm.activeNetwork)
+            val first = requireNotNull(cm.getLinkProperties(original))
+            check(first.linkAddresses.any { it.address is Inet6Address })
+            fun ownsOriginal(): Boolean {
+                val link = cm.getLinkProperties(original) ?: return false
+                return cm.getNetworkCapabilities(original)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                    link.interfaceName == first.interfaceName && link.routes.any { it.isDefaultRoute }
+            }
             wifi(false)
             withTimeout(12_000) {
                 VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED &&
                     it.pathStatus == NetworkPathStatus.WAITING_NETWORK }
             }
+            assertTrue("Radio loss alone must not release the established VPN", ownsOriginal())
             // A delayed reload can arrive after Android has withdrawn the underlying network.
             onMainBounded { WeaveVpnService.reload(context) }
             val waiting = withTimeout(12_000) {
@@ -392,16 +441,31 @@ class BootVpnReconnectDeviceTest {
             onMainBounded { model.setIpv6Mode(Ipv6Mode.IPV4_ONLY) }
             withTimeout(4_000) { model.networkPreferences.first { it.ipv6Mode == Ipv6Mode.IPV4_ONLY } }
             assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)
-            if (cancel) {
+            // ConnectivityService processes descriptor closure asynchronously.
+            delay(1_000)
+            Log.i("WeaveOfflineRoute", "Original VPN present during reload wait: ${ownsOriginal()}")
+            assertTrue("An offline reload dropped the existing VPN route before replacement", ownsOriginal())
+            if (action != OfflineAction.RESTORE) {
                 assertEquals(VpnShortcutAction.DISCONNECT, VpnShortcutAction.forSession(waiting.state, false))
-                onMainBounded { WeaveVpnService.stop(context) }
-                withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                if (action == OfflineAction.STOP) {
+                    onMainBounded { WeaveVpnService.stop(context) }
+                    withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                } else {
+                    check("ACTIVATE_VPN: allow" in emulatorCommand("cmd appops get ${context.packageName} ACTIVATE_VPN"))
+                    revoked = true
+                    emulatorCommand("cmd appops set ${context.packageName} ACTIVATE_VPN ignore")
+                }
                 wifi(true)
+                if (revoked) {
+                    withTimeout(12_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+                    assertTrue(VpnService.prepare(context) != null)
+                }
                 withTimeout(15_000) {
                     while (cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) delay(100)
                 }
                 delay(NetworkRecoveryPolicy.debounceMs)
                 assertFalse(hasVpn())
+                assertFalse(ownsOriginal())
                 assertFalse(settings.hasResumableConnection())
                 assertEquals(ConnectionState.DISCONNECTED, VpnRuntimeState.snapshot.value.state)
             } else {
@@ -412,6 +476,12 @@ class BootVpnReconnectDeviceTest {
                 }
                 assertEquals(Ipv6Mode.IPV4_ONLY, restored.installedTunIpMode)
                 assertTrue(hasVpn())
+                withTimeout(5_000) { while (ownsOriginal()) delay(100) }
+                val second = requireNotNull(cm.getLinkProperties(cm.activeNetwork))
+                Log.i("WeaveOfflineRoute", "TUN ${first.interfaceName} to ${second.interfaceName}, same network=${cm.activeNetwork == original}")
+                assertTrue(second.interfaceName != first.interfaceName)
+                assertTrue(second.linkAddresses.any { it.address is Inet4Address })
+                assertFalse(second.linkAddresses.any { it.address is Inet6Address })
                 assertEquals(ConnectionState.CONNECTING, waiting.state)
                 assertEquals(NetworkPathStatus.WAITING_NETWORK, waiting.pathStatus)
             }
@@ -425,6 +495,7 @@ class BootVpnReconnectDeviceTest {
                 if (attached) onMainBounded { CoreClient.detach() }
                 settings.setRoutingMode(oldMode)
                 settings.setIpv6Mode(oldIp)
+                if (revoked) emulatorCommand("cmd appops set ${context.packageName} ACTIVATE_VPN allow")
                 wifi(true)
             }
         }

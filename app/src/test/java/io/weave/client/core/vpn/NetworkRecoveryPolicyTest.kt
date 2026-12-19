@@ -124,6 +124,20 @@ class NetworkRecoveryPolicyTest {
         assertEquals(listOf("close1", "close2"), events.filter { it.startsWith("close") })
     }
 
+    @Test fun repeatedHandoverKeepsOnlyTheCurrentRouteAndClosesEachExactlyOnce() = runBlocking {
+        val handover = NetworkRecoveryPolicy.Handover<java.io.Closeable>()
+        val closed = mutableListOf<Int>()
+        repeat(100) { index ->
+            val route = java.io.Closeable { closed += index }
+            handover.takeOver(route, retireCore = {
+                assertEquals(index, closed.size)
+            }) { assertTrue(it === route) }
+        }
+        handover.close()
+        handover.close()
+        assertEquals((0 until 100).toList(), closed)
+    }
+
     @Test fun supersededChecksCannotRebuildOrClaimSuccess() = runBlocking {
         for (ready in listOf(false, true)) {
             var current = true

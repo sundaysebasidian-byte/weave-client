@@ -53,6 +53,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,7 +64,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Owns the complete Android VPN lifecycle and transfers the detached TUN fd to Mihomo.
  */
 class WeaveVpnService : VpnService() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Keep Android's route independent of the native core. During an offline reload the
+    // old core and listeners must stop, but the VPN must not disappear between attempts.
+    private val tunRoute = NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope ->
+        scope.coroutineContext.job.invokeOnCompletion { tunRoute.close() }
+    }
     private val engine by lazy { MihomoEngineAdapter(this) }
     private val configAssembler by lazy { MihomoConfigAssembler(this) }
     private val routeStore by lazy { AppRouteStore(this) }
@@ -199,6 +205,7 @@ class WeaveVpnService : VpnService() {
     private val startOwnership = VpnStartOwnership()
     // Commands delivered during a manual stop must run after teardown, not race it.
     private var queuedStartAfterStop: Intent? = null
+    private var revocationInProgress = false
     private var runtimeWorker: Job? = null
 
     private fun launchRuntimeWork(block: suspend () -> Unit) = synchronized(lifecycleLock) {
@@ -441,8 +448,10 @@ class WeaveVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         val revokeGeneration = synchronized(lifecycleLock) {
+            // Android's callback can race the consent check immediately before a retry.
+            if (revocationInProgress) return
+            revocationInProgress = true
             startOwnership.clear()
             queuedStartAfterStop = null
             shutdownRequested = true
@@ -451,6 +460,7 @@ class WeaveVpnService : VpnService() {
             probeSubscriptionId = null
             ++commandGeneration
         }
+        Log.w(LOG_TAG, "Android revoked the VpnService authorization")
         automaticStart.changed()
         SystemVpnProtection.changed()
         pathCheckJob?.cancel()
@@ -690,7 +700,6 @@ class WeaveVpnService : VpnService() {
         if (shutdownRequested || outboundRecoveryJob?.isActive == true) return
         fun current() = !shutdownRequested && commandGeneration == tunGeneration &&
             VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED && lastSuccessfulRuntime != null
-        val held = NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>()
         val worker = serviceScope.launch(start = CoroutineStart.LAZY) {
             var pendingRoute = missingRouteRevision
             fun stillCurrent(): Boolean {
@@ -716,13 +725,19 @@ class WeaveVpnService : VpnService() {
                 }
                 return decision == NetworkRecoveryPolicy.PathCheck.RECONNECT
             }
+            fun failRecovery(message: String) {
+                synchronized(lifecycleLock) {
+                    // A queued observation must never close a successor's descriptor.
+                    if (!stillCurrent() || startInProgress) return
+                    tunRoute.close()
+                    VpnRuntimeState.update(ConnectionState.ERROR, message)
+                }
+                notifyStatus(message)
+            }
             fun recoveryAllowed(): Boolean {
                 if (!stillCurrent()) return false
                 if (!recoveryVault.snapshot().safeMode) return stillCurrent()
-                if (pendingRoute == null && stillCurrent()) {
-                    VpnRuntimeState.update(ConnectionState.ERROR, RuntimeFailure.SAFE_MODE.message)
-                    notifyStatus(RuntimeFailure.SAFE_MODE.message)
-                }
+                if (pendingRoute == null) failRecovery(RuntimeFailure.SAFE_MODE.message)
                 return false
             }
             if (!recoveryAllowed()) return@launch
@@ -779,7 +794,7 @@ class WeaveVpnService : VpnService() {
                         refresh || index > 0 || runtime.lanSharing || runtime.sharePolicy.restricted || runtime.profiles != NetworkProfiles(),
                         ::prepareCurrentRuntime,
                     )
-                    val replacing = Replacement(::mayReplace, held) {
+                    val replacing = Replacement(::mayReplace) {
                         installed = true
                         pendingRoute = null
                         notifyStatus("正在恢复代理连接")
@@ -828,12 +843,8 @@ class WeaveVpnService : VpnService() {
                 }
                 synchronized(lifecycleLock) { startInProgress = false }
             }
-            if (!stillCurrent()) return@launch
-            notifyStatus(failure)
-            VpnRuntimeState.update(ConnectionState.ERROR, failure)
+            failRecovery(failure)
         }
-        // Release the extra descriptor on success, cancellation, revocation or exhausted budget.
-        worker.invokeOnCompletion { held.close() }
         val reserved = synchronized(lifecycleLock) {
             if (!current() || outboundRecoveryJob?.isCompleted == false) false
             else { outboundRecoveryJob = worker; true }
@@ -886,6 +897,7 @@ class WeaveVpnService : VpnService() {
             if (prepared == null) {
                 withContext(Dispatchers.Main.immediate) {
                     if (current()) {
+                        tunRoute.close()
                         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(latestStartId)
@@ -909,7 +921,7 @@ class WeaveVpnService : VpnService() {
                     error.javaClass.simpleName + "\n" +
                     error.stackTrace.take(12).joinToString("\n"),
             )
-            engine.stop()
+            stopSession()
             if (!current()) return
             if (error !is RuntimeFailureException || error.failure != RuntimeFailure.UNDERLYING_NETWORK) {
                 recoveryVault.recordFailure("$startupStage:${safeFailureCode(error)}")
@@ -1027,7 +1039,7 @@ class WeaveVpnService : VpnService() {
                 )
             } else {
                 // A partially launched rollback must not leave its listeners active.
-                engine.stop()
+                stopSession()
                 lastSuccessfulRuntime = null
                 recoveryVault.recordFailure("candidate_and_rollback_failed")
                 recoveryVault.enableSafeMode("候选配置与上一份配置均无法启动")
@@ -1053,7 +1065,7 @@ class WeaveVpnService : VpnService() {
             !configAssembler.sourcesStillPresent(runtime.assembled)
 
     private suspend fun stopUnsafeRollback(error: Throwable, staleProfile: Boolean = false) {
-        engine.stop()
+        stopSession()
         lastSuccessfulRuntime = null
         if (error is RuntimeFailureException && error.failure == RuntimeFailure.NO_SUBSCRIPTION) {
             runCatching { settingsStore.setResumableConnection(false) }
@@ -1180,7 +1192,6 @@ class WeaveVpnService : VpnService() {
 
     private class Replacement(
         val mayEstablish: () -> Boolean,
-        val held: NetworkRecoveryPolicy.Handover<ParcelFileDescriptor>,
         val installed: () -> Unit,
     )
 
@@ -1202,15 +1213,14 @@ class WeaveVpnService : VpnService() {
         }
         check(shareGrantsStillAuthorized(prepared)) { "Sharing authorization changed before activation" }
         val descriptor = establishTun(prepared, replacement?.mayEstablish) ?: return false
-        val tunFd = if (replacement == null) descriptor.detachFd() else {
-            // Builder atomically takes over the old route. Only now retire the old engine.
-            // Keep our own descriptor until the new core is confirmed or recovery is aborted.
-            replacement.held.takeOver(descriptor, retireCore = {
+        // establish() has switched the route. Only the duplicate passes to the native core.
+        val tunFd = tunRoute.takeOver(descriptor, retireCore = {
+            if (replacement != null) {
                 replacement.installed()
                 engine.stopForReconfiguration()
                 uidAttributionCache.clear()
-            }) { ParcelFileDescriptor.dup(it.fileDescriptor).detachFd() }
-        }
+            }
+        }) { ParcelFileDescriptor.dup(it.fileDescriptor).detachFd() }
         var handedToCore = false
         try {
             onStage("S05")
@@ -1242,9 +1252,7 @@ class WeaveVpnService : VpnService() {
             return true
         } finally {
             if (!handedToCore) {
-                // Builder.establish() transfers ownership through detachFd(). If validation or
-                // native startup fails, reclaim that descriptor so repeated retries cannot leak
-                // one TUN fd per attempt on OEM kernels.
+                // Native startup rejected the duplicate. The service still owns the route.
                 runCatching { ParcelFileDescriptor.adoptFd(tunFd).close() }
                     .onFailure { Log.w(LOG_TAG, "Failed to close rejected TUN fd", it) }
             }
@@ -1486,6 +1494,14 @@ class WeaveVpnService : VpnService() {
         InetSocketAddress(android.net.InetAddresses.parseNumericAddress(host), portText.toInt())
     }.getOrNull()
 
+    private suspend fun stopSession() {
+        try {
+            engine.stop()
+        } finally {
+            tunRoute.close()
+        }
+    }
+
     private suspend fun shutdown(message: String, generation: Long) {
         Log.i(LOG_TAG, "Shutting down runtime: $message")
         withContext(NonCancellable) {
@@ -1494,7 +1510,7 @@ class WeaveVpnService : VpnService() {
             oldWork?.join()
             outboundRecoveryJob?.join()
             if (commandGeneration != generation) return@withContext
-            engine.stop()
+            stopSession()
             withContext(Dispatchers.Main.immediate) finish@{
                 val candidate = synchronized(lifecycleLock) {
                     if (commandGeneration != generation) return@finish
@@ -1511,7 +1527,10 @@ class WeaveVpnService : VpnService() {
                     startInProgress = false
                     uidAttributionCache.clear()
                     VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
-                    if (pending != null) shutdownRequested = false
+                    if (pending != null) {
+                        shutdownRequested = false
+                        revocationInProgress = false
+                    }
                     pending
                 }
                 if (restart == null) {
