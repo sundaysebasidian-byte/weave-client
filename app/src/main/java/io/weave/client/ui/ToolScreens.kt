@@ -828,6 +828,7 @@ internal fun LogsScreen(
     var followsTail by remember { mutableStateOf(true) }
     var userPaused by rememberSaveable { mutableStateOf(false) }
     var redacted by remember { mutableStateOf(true) }
+    var view by remember { mutableStateOf(LogView()) }
     var error by remember { mutableStateOf(false) }
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
@@ -874,9 +875,11 @@ internal fun LogsScreen(
     // Sequence keys keep repeated messages distinct when the bounded window rotates.
     // The index is read here, with the rows this composition shows: a batch that lands before the
     // list recomposes must not send the scroll past the items the list knows about.
-    if (followsTail && lines.isNotEmpty()) {
-        val lastIndex = lines.lastIndex
-        LaunchedEffect(lines[lastIndex].id) {
+    val retained = lines.toList()
+    val shown = remember(retained, view, redacted) { view.project(retained, redacted) }
+    if (followsTail && shown.isNotEmpty()) {
+        val lastIndex = shown.lastIndex
+        LaunchedEffect(shown[lastIndex].id, lastIndex) {
             if (followsTail) listState.scrollToItem(lastIndex)
         }
     }
@@ -939,11 +942,17 @@ internal fun LogsScreen(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                LogTools(view) { view = it; followsTail = true }
                 Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
                 WeaveSwitch(checked = redacted, onCheckedChange = null)
             }
             LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            if (!followsTail && lines.isNotEmpty()) {
+            if (view != LogView()) {
+                TextButton(onClick = { view = LogView(); followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(stringResource(R.string.library_results, shown.size, retained.size), translate = false)
+                }
+            }
+            if (!followsTail && shown.isNotEmpty()) {
                 TextButton(onClick = { followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text("跳到最新日志")
                 }
@@ -975,10 +984,10 @@ internal fun LogsScreen(
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
-            items(lines, key = { it.id }, contentType = { "log-line" }) { row ->
+            items(shown, key = { it.id }, contentType = { "log-line" }) { row ->
                 val line = row.line
                 val label = remember(line, redacted) {
-                    "${line.level.uppercase().take(4)}  ${if (redacted) LogRedactor.redact(line.message) else line.message}"
+                    "${line.level.uppercase().take(4)}  ${row.message(redacted)}"
                 }
                 val marker = logLevelColor(line.level)
                 Text(
@@ -1010,7 +1019,6 @@ internal fun LogsScreen(
     }
 }
 
-private data class VisibleLogLine(val id: Long, val line: CoreLogLine)
 
 @Composable
 private fun logLevelColor(level: String): Color = when (level) {

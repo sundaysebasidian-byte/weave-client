@@ -41,4 +41,6 @@
     <string name="library_oldest">Самые долгие</string>
     <string name="library_newest">Новые</string>
     <string name="library_measured">Со счётчиками · %1$d/%2$d</string>
+    <string name="library_logs">Поиск по журналу</string>
+    <string name="library_results">%1$d/%2$d · Сбросить фильтры</string>
 </resources>

@@ -41,4 +41,6 @@
     <string name="library_oldest">持續最久</string>
     <string name="library_newest">最新連線</string>
     <string name="library_measured">有流量資料的連線 · %1$d/%2$d</string>
+    <string name="library_logs">搜尋日誌</string>
+    <string name="library_results">%1$d/%2$d · 清除篩選</string>
 </resources>

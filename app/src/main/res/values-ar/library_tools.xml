@@ -41,4 +41,6 @@
     <string name="library_oldest">الأطول مدة</string>
     <string name="library_newest">الأحدث</string>
     <string name="library_measured">اتصالات مقاسة · %1$d/%2$d</string>
+    <string name="library_logs">بحث في السجل</string>
+    <string name="library_results">%1$d/%2$d · مسح التصفية</string>
 </resources>

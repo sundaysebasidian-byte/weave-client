@@ -41,4 +41,6 @@
     <string name="library_oldest">오래된 순</string>
     <string name="library_newest">최신순</string>
     <string name="library_measured">측정된 연결 · %1$d/%2$d</string>
+    <string name="library_logs">로그 검색</string>
+    <string name="library_results">%1$d/%2$d · 필터 해제</string>
 </resources>

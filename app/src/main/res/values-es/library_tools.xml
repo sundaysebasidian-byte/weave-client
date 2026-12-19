@@ -41,4 +41,6 @@
     <string name="library_oldest">Mayor duración</string>
     <string name="library_newest">Más recientes</string>
     <string name="library_measured">Conexiones medidas · %1$d/%2$d</string>
+    <string name="library_logs">Buscar en registros</string>
+    <string name="library_results">%1$d/%2$d · Quitar filtros</string>
 </resources>

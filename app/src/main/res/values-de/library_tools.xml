@@ -41,4 +41,6 @@
     <string name="library_oldest">Längste Laufzeit</string>
     <string name="library_newest">Neueste</string>
     <string name="library_measured">Gemessene Verbindungen · %1$d/%2$d</string>
+    <string name="library_logs">Protokolle durchsuchen</string>
+    <string name="library_results">%1$d/%2$d · Filter löschen</string>
 </resources>
