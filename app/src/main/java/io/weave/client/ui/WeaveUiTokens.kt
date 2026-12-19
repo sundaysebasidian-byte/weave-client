@@ -12,10 +12,12 @@ internal object WeaveUiTokens {
     val screenTop: Dp = 16.dp
     val compactTitleHeight: Dp = 50.dp
     val screenBottom: Dp = 22.dp
-    val sectionGap: Dp = 16.dp
-    val panelRadius: Dp = 26.dp
-    val compactPanelRadius: Dp = 16.dp
-    val navigationRadius: Dp = 27.dp
+    val sectionGap: Dp = 14.dp
+    // Weave uses a quiet editorial geometry. Rounded corners are reserved for the dock and
+    // transient controls, while content panels use a short radius and hairlines.
+    val panelRadius: Dp = 14.dp
+    val compactPanelRadius: Dp = 10.dp
+    val navigationRadius: Dp = 18.dp
     val navigationHeight: Dp = 64.dp
     val navigationItemHeight: Dp = 52.dp
     // On tablets and in landscape the pages and the dock keep a phone-like reading width instead
@@ -26,7 +28,7 @@ internal object WeaveUiTokens {
     val headerActionSize: Dp = 48.dp
     // Shallow hardware shadows for panels; only the hero/dock float higher. No backdrop blur,
     // animated shaders or moving light sources are added to the scrolling list.
-    val panelElevation: Dp = 1.5.dp
+    val panelElevation: Dp = 0.5.dp
     val heroElevation: Dp = 4.dp
     val navigationElevation: Dp = 3.dp
     val panelBorderWidth: Dp = 0.5.dp
@@ -35,15 +37,15 @@ internal object WeaveUiTokens {
     val minTouchTarget: Dp = 48.dp
     /** Settings and list rows keep two lines of copy comfortably above the touch minimum. */
     val rowMinHeight: Dp = 56.dp
-    val rowHorizontal: Dp = 16.dp
+    val rowHorizontal: Dp = 14.dp
     val rowVertical: Dp = 12.dp
     /** Leading icon container used by rows, cards and empty states. */
     val iconTile: Dp = 36.dp
-    val iconTileRadius: Dp = 12.dp
+    val iconTileRadius: Dp = 9.dp
     val iconSize: Dp = 20.dp
     /** Primary actions inside a card: compact, but still well above the touch minimum. */
     val actionHeight: Dp = 52.dp
-    val actionRadius: Dp = 16.dp
+    val actionRadius: Dp = 10.dp
     val cardPadding: Dp = 18.dp
     val sectionLabelHorizontal: Dp = 24.dp
     val itemGap: Dp = 10.dp

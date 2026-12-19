@@ -45,11 +45,13 @@ internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE }
 @Composable
 internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkPreferences, diameter: androidx.compose.ui.unit.Dp) {
     val scheme = MaterialTheme.colorScheme
+    // One active ink keeps the illustration family coherent. State is carried by opacity and
+    // stroke weight, while the palette accent is reserved for the page's current action.
     val ink = when (kind) {
         SettingsIllustration.DNS -> scheme.primary
-        SettingsIllustration.STRATEGY -> scheme.secondary
-        SettingsIllustration.SHARE -> if (preferences.lanSharing) scheme.secondary else scheme.onSurfaceVariant
-        SettingsIllustration.UPDATE -> if (preferences.subscriptionAutoUpdateHours > 0) scheme.tertiary else scheme.onSurfaceVariant
+        SettingsIllustration.STRATEGY -> scheme.primary
+        SettingsIllustration.SHARE -> if (preferences.lanSharing) scheme.primary else scheme.onSurfaceVariant
+        SettingsIllustration.UPDATE -> if (preferences.subscriptionAutoUpdateHours > 0) scheme.primary else scheme.onSurfaceVariant
     }
     Box(Modifier.size(diameter).drawWithCache {
         val glow = Brush.radialGradient(
@@ -74,9 +76,9 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
                     }
                     val point = center + Offset(radius * 0.57f, -radius / 3)
                     drawCircle(scheme.surface, 3.4.dp.toPx(), point)
-                    drawCircle(scheme.tertiary, 2.35.dp.toPx(), point)
+                    drawCircle(ink, 2.35.dp.toPx(), point)
                 }
-                SettingsIllustration.STRATEGY -> strategyPaths(ink, scheme.primary, radius, preferences.automaticStrategy)
+                SettingsIllustration.STRATEGY -> strategyPaths(ink, ink, radius, preferences.automaticStrategy)
                 SettingsIllustration.SHARE -> {
                     val enabled = preferences.lanSharing
                     val point = center + Offset(0f, radius * 0.64f)

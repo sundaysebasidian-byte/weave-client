@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -1197,11 +1199,10 @@ private fun SettingsGroup(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) WeaveSectionHeading(title)
-        LiquidGlassPanel(
+        WeaveEditorialRail(
             modifier = Modifier
                 .padding(horizontal = WeaveUiTokens.screenHorizontal)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
         ) {
             Column(content = content)
         }
@@ -1223,9 +1224,7 @@ private fun SettingsCategoryStrip(
     val scroll = rememberScrollState()
     val current = pager.currentPage
     var scrubbing by remember { mutableStateOf(false) }
-    val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
-        Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
+    val track = Modifier
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("settings-tabs")
             .then(if (pinned) Modifier.background(scheme.background) else Modifier),
@@ -1250,17 +1249,23 @@ private fun SettingsCategoryStrip(
             },
         )
         Box(Modifier.fillMaxWidth().padding(horizontal = inset).then(track).then(gesture)) {
-            // One moving surface, separate from the seven stationary touch targets.
+            // A single hairline follows the page. The icons remain full touch targets without
+            // turning the navigation into a row of decorative buttons.
             Box(
                 Modifier.offset {
                     val position = motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction)
                     IntOffset((position * step.roundToPx()).roundToInt(), 0)
                 }
                     .size(step, WeaveUiTokens.minTouchTarget),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                Box(Modifier.size(39.dp).shadow(1.5.dp, CircleShape)
-                    .background(scheme.surface, CircleShape).border(0.75.dp, weaveRimBrush(), CircleShape))
+                Box(
+                    Modifier
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(scheme.primary, RoundedCornerShape(2.dp)),
+                )
             }
             Row(Modifier.selectableGroup()) {
                 categories.forEachIndexed { index, category ->
@@ -1311,38 +1316,41 @@ private fun SettingsCategoryStrip(
 private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences, tileHeight: Dp) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
-    val tileShape = RoundedCornerShape(21.dp)
     val graphite = isGraphite()
     val raisedTone = Graphite.raised
-    val rim = weaveRimBrush()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-        val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
-        val compact = maxWidth < 330.dp || tileHeight < 68.dp
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            entries.chunked(columns).forEach { group ->
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    WeaveEditorialRail(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
+            val compact = maxWidth < 330.dp || tileHeight < 68.dp
+            Column {
+                entries.chunked(columns).forEachIndexed { groupIndex, group ->
+                    if (groupIndex > 0) WeaveInsetDivider()
+                    Row(
+                        Modifier
+                            .height(IntrinsicSize.Min)
+                            .drawWithCache {
+                                val divider = scheme.outlineVariant.copy(alpha = 0.42f)
+                                onDrawBehind {
+                                    if (group.size > 1) {
+                                        drawLine(
+                                            divider,
+                                            Offset(size.width / 2f, 8.dp.toPx()),
+                                            Offset(size.width / 2f, size.height - 8.dp.toPx()),
+                                            0.5.dp.toPx(),
+                                        )
+                                    }
+                                }
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
                     group.forEach { entry ->
                         val interaction = remember { MutableInteractionSource() }
-                        val accent = when (entry.illustration) {
-                            SettingsIllustration.STRATEGY -> scheme.secondary
-                            SettingsIllustration.UPDATE -> scheme.tertiary
-                            else -> scheme.primary
-                        }
-                        val fill = remember(scheme, accent) {
-                            Brush.linearGradient(
-                                0f to scheme.surface,
-                                0.46f to lerp(scheme.surface, accent, 0.025f),
-                                1f to lerp(scheme.surface, accent, 0.115f),
-                            )
-                        }
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                                 .heightIn(min = tileHeight)
                                 .pressScale(interaction, pressedScale = 0.96f)
-                                .then(
-                                    if (graphite) Modifier.graphiteRaised(tileShape, lerp(raisedTone, accent, 0.04f))
-                                    else Modifier.shadow(1.dp, tileShape).clip(tileShape).background(fill).border(0.7.dp, rim, tileShape),
-                                )
+                                .then(if (graphite) Modifier.graphiteRaised(RoundedCornerShape(0.dp), raisedTone)
+                                    else Modifier.background(scheme.surfaceVariant.copy(alpha = 0.16f)))
                                 .clickable(interaction, androidx.compose.foundation.LocalIndication.current,
                                     role = Role.Button, onClick = entry.onClick)
                                 .padding(start = if (compact) 10.dp else 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -1359,6 +1367,8 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
             }
         }
     }
+}
+
 }
 
 /** Rows' leading icons share one column; dividers start where the row text starts. */

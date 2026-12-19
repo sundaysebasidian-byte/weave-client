@@ -7,12 +7,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -92,6 +96,38 @@ internal fun WeaveInsetDivider(modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A content rail for dense pages. It gives a section one authored edge and a pair of hairlines,
+ * instead of placing every group inside another rounded rectangle.
+ */
+@Composable
+internal fun WeaveEditorialRail(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, animationSpec = tween(durationMillis = 420))
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val hairline = 0.5.dp.toPx()
+                val rail = 1.5.dp.toPx()
+                onDrawBehind {
+                    drawLine(scheme.outlineVariant.copy(alpha = 0.48f), Offset(8.dp.toPx(), 0f), Offset(size.width, 0f), hairline)
+                    drawLine(scheme.outlineVariant.copy(alpha = 0.48f), Offset(8.dp.toPx(), size.height), Offset(size.width, size.height), hairline)
+                    val progress = reveal.value
+                    val start = 8.dp.toPx() + (size.height - 16.dp.toPx()) * (1f - progress)
+                    drawLine(scheme.primary.copy(alpha = 0.48f * progress), Offset(1.dp.toPx(), start), Offset(1.dp.toPx(), size.height - 8.dp.toPx()), rail)
+                }
+            }
+            .padding(start = 10.dp),
+    ) { content() }
+}
+
 @Composable
 internal fun LiquidGlassPanel(
     modifier: Modifier = Modifier,
@@ -169,23 +205,11 @@ internal fun LiquidGlassPanel(
                 },
             )
         } else {
-            Brush.linearGradient(
-                colors = if (dark) {
-                    listOf(
-                        surface,
-                        androidx.compose.ui.graphics.lerp(surface, secondaryContainer, 0.14f),
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.18f),
-                        surface,
-                    )
-                } else {
-                    listOf(
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.30f),
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.15f),
-                        androidx.compose.ui.graphics.lerp(surface, secondaryContainer, 0.16f),
-                        androidx.compose.ui.graphics.lerp(surface, tertiary, 0.035f),
-                        surface,
-                    )
-                },
+            // Art palettes keep their colour in the atmosphere and state marks. Content surfaces
+            // stay almost monochrome so a page reads as one composition instead of many cards.
+            Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.lerp(surface, Color.White, if (dark) 0.06f else 0.18f),
+                1f to androidx.compose.ui.graphics.lerp(surface, Color.Black, if (dark) 0.04f else 0.015f),
             )
         }
     }
