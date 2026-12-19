@@ -91,9 +91,24 @@ object VpnRuntimeState {
         if (state != ConnectionState.CONNECTED) mutableExitName.value = null
     }
 
-    @Synchronized internal fun reportGrantReceipts(receipts: Set<String>) {
-        val current = mutableSnapshot.value
-        if (current.state == ConnectionState.CONNECTED) mutableSnapshot.value = current.copy(configuredGrantReceipts = receipts)
+    // A tunnel and its configuration are one observation. A collector must never see
+    // TUN_READY before the network path, IP mode and grant receipts are known.
+    @Synchronized internal fun tunnelConnected(
+        message: String?,
+        path: NetworkPathStatus,
+        ipMode: Ipv6Mode,
+        receipts: Set<String>,
+    ) {
+        val previous = mutableSnapshot.value
+        mutableSnapshot.value = VpnRuntimeSnapshot(
+            state = ConnectionState.CONNECTED,
+            message = message,
+            revision = previous.revision + 1,
+            pathStatus = path,
+            installedTunIpMode = ipMode,
+            configuredGrantReceipts = receipts,
+            systemManagedSession = previous.systemManagedSession,
+        )
     }
 
     @Synchronized internal fun reportInstalledTunIpMode(mode: Ipv6Mode?) {
@@ -103,16 +118,23 @@ object VpnRuntimeState {
 
     @Synchronized fun pathChanged(status: NetworkPathStatus) {
         val current = mutableSnapshot.value
-        mutableSnapshot.value = current.copy(revision = current.revision + 1, pathStatus = status)
+        if (current.state != ConnectionState.CONNECTED) return
+        mutableSnapshot.value = current.copy(
+            revision = current.revision + 1,
+            pathStatus = status,
+            message = if (status == NetworkPathStatus.WAITING_NETWORK)
+                "底层网络已断开，Weave 将在网络恢复后自动重连" else current.message,
+        )
     }
 
-    @Synchronized internal fun pathRestored(revision: Long) {
+    @Synchronized internal fun pathRestored(revision: Long): Boolean {
         val current = mutableSnapshot.value
         if (current.revision != revision || current.state != ConnectionState.CONNECTED ||
-            current.pathStatus != NetworkPathStatus.RECOVERING) return
+            current.pathStatus != NetworkPathStatus.RECOVERING) return false
         mutableSnapshot.value = current.copy(
             revision = revision + 1, pathStatus = NetworkPathStatus.TUN_READY, message = null,
         )
+        return true
     }
 
     @Synchronized fun acceptsEvidence(revision: Long): Boolean = mutableSnapshot.value.isCurrentTun(revision)

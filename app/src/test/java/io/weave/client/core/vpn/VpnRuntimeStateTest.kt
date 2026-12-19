@@ -1,6 +1,8 @@
 package io.weave.client.core.vpn
 
+import io.weave.client.core.ipc.taskerStatus
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 import org.junit.Assert.*
 import org.junit.After
@@ -10,19 +12,51 @@ class VpnRuntimeStateTest {
     @After fun reset() { VpnRuntimeState.update(ConnectionState.DISCONNECTED) }
 
     @Test fun `generic connected and a rollback cannot confirm a newly saved grant`() {
-        VpnRuntimeState.update(ConnectionState.CONNECTING)
-        VpnRuntimeState.reportGrantReceipts(setOf("candidate"))
-        assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
-        VpnRuntimeState.update(ConnectionState.CONNECTED)
-        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        VpnRuntimeState.tunnelConnected(null, NetworkPathStatus.TUN_READY, Ipv6Mode.DUAL_STACK, setOf("candidate"))
+        assertEquals(setOf("candidate"), VpnRuntimeState.snapshot.value.configuredGrantReceipts)
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
         VpnRuntimeState.update(ConnectionState.CONNECTED)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
-        VpnRuntimeState.reportGrantReceipts(setOf("previous"))
+        VpnRuntimeState.tunnelConnected("rollback", NetworkPathStatus.TUN_READY, Ipv6Mode.IPV4_ONLY, setOf("previous"))
+        assertEquals(setOf("previous"), VpnRuntimeState.snapshot.value.configuredGrantReceipts)
         assertFalse("candidate" in VpnRuntimeState.snapshot.value.configuredGrantReceipts)
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         assertTrue(VpnRuntimeState.snapshot.value.configuredGrantReceipts.isEmpty())
+    }
+
+    @Test fun `rejected reload retains installed facts without granting offline reachability`() {
+        VpnRuntimeState.mirror(VpnRuntimeSnapshot(
+            state = ConnectionState.CONNECTING, revision = 42, systemManagedSession = true,
+        ))
+        VpnRuntimeState.tunnelConnected("rejected", NetworkPathStatus.WAITING_NETWORK, Ipv6Mode.DUAL_STACK, setOf("old"))
+        val retained = VpnRuntimeState.snapshot.value
+        assertEquals(43L, retained.revision)
+        assertTrue(retained.systemManagedSession)
+        assertEquals("rejected", retained.message)
+        assertEquals("recovering", taskerStatus(retained))
+        assertEquals(setOf("old"), retained.configuredGrantReceipts)
+        assertEquals(Ipv6Mode.DUAL_STACK, retained.installedTunIpMode)
+        assertNull(retained.appliedTunIpMode())
+        VpnRuntimeState.confirmReachable(retained.revision)
+        assertEquals(retained, VpnRuntimeState.snapshot.value)
+        VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        assertFalse(VpnRuntimeState.pathRestored(retained.revision))
+        assertTrue(VpnRuntimeState.pathRestored(VpnRuntimeState.snapshot.value.revision))
+        val ready = VpnRuntimeState.snapshot.value
+        assertEquals(Ipv6Mode.DUAL_STACK, ready.appliedTunIpMode())
+        assertEquals("connected", taskerStatus(ready))
+        assertEquals(NetworkPathStatus.TUN_READY, ready.pathStatus)
+    }
+
+    @Test fun `late network updates cannot mark a disconnected or starting session ready`() {
+        for (state in listOf(ConnectionState.DISCONNECTED, ConnectionState.CONNECTING, ConnectionState.ERROR)) {
+            VpnRuntimeState.update(state)
+            val before = VpnRuntimeState.snapshot.value
+            VpnRuntimeState.pathChanged(NetworkPathStatus.TUN_READY)
+            VpnRuntimeState.pathChanged(NetworkPathStatus.WAITING_NETWORK)
+            assertEquals(before, VpnRuntimeState.snapshot.value)
+        }
     }
 
     @Test fun `tunnel start is not reachability evidence`() {

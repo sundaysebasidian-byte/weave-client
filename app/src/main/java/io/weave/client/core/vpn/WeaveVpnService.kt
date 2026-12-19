@@ -524,7 +524,7 @@ class WeaveVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun checkBackgroundPath(network: Network, changed: Boolean) {
+    private fun checkBackgroundPath(network: Network, changed: Boolean, pathPublished: Boolean = false) {
         if (shutdownRequested || preferredUnderlyingNetwork != network || lastSuccessfulRuntime == null) return
         val state = VpnRuntimeState.snapshot.value.state
         if (state != ConnectionState.CONNECTED && state != ConnectionState.ERROR) return
@@ -534,7 +534,7 @@ class WeaveVpnService : VpnService() {
         }
         // A simultaneous task removal must not cancel the handover's DNS reset.
         if (!changed && pathCheckJob?.isActive == true) return
-        if (changed) VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
+        if (changed && !pathPublished) VpnRuntimeState.pathChanged(NetworkPathStatus.RECOVERING)
         val revision = VpnRuntimeState.snapshot.value.revision
         val generation = commandGeneration
         fun current() = !shutdownRequested && generation == commandGeneration &&
@@ -550,7 +550,9 @@ class WeaveVpnService : VpnService() {
                 NetworkRecoveryPolicy.PathCheck.STALE, NetworkRecoveryPolicy.PathCheck.UNKNOWN -> Unit
                 NetworkRecoveryPolicy.PathCheck.READY -> {
                     if (changed) engine.resetDnsAfterHandover(::current)
-                    if (isActive && current()) VpnRuntimeState.pathRestored(revision)
+                    if (isActive && current() && VpnRuntimeState.pathRestored(revision)) {
+                        refreshConnectedNotification()
+                    }
                 }
                 NetworkRecoveryPolicy.PathCheck.RECONNECT -> scheduleOutboundRecovery(generation, revision)
             }
@@ -680,12 +682,7 @@ class WeaveVpnService : VpnService() {
             updateVpnUnderlyingNetworks(emptyArray())
         }
         networkRecoveryJob?.cancel()
-        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
-            VpnRuntimeState.update(
-                ConnectionState.CONNECTED,
-                "底层网络已断开，Weave 将在网络恢复后自动重连",
-            )
-        }
+        refreshConnectedNotification()
     }
 
     /**
@@ -937,10 +934,12 @@ class WeaveVpnService : VpnService() {
     }
 
     private suspend fun reloadRuntime() {
-        val (tunGeneration, retainedIpMode) = synchronized(lifecycleLock) {
-            commandGeneration to VpnRuntimeState.snapshot.value.appliedTunIpMode()
+        val tunGeneration = commandGeneration
+        val readyOn = synchronized(this) {
+            val before = VpnRuntimeState.snapshot.value
+            VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
+            preferredUnderlyingNetwork.takeIf { before.isCurrentTun(before.revision) }
         }
-        VpnRuntimeState.update(ConnectionState.CONNECTING, "正在安全应用新规则")
         val previous = lastSuccessfulRuntime
         if (previous == null || VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED) {
             startRuntime()
@@ -973,12 +972,12 @@ class WeaveVpnService : VpnService() {
                     return
                 }
                 recoveryVault.recordFailure("candidate_validation_failed:${safeFailureCode(error)}")
-                VpnRuntimeState.update(
-                    ConnectionState.CONNECTED,
-                    "新配置未通过校验，已继续使用原连接：${safeError(error)}",
+                // Validation did not replace the TUN. Its installed mode remains known
+                // even when the path is offline and cannot accept reachability evidence.
+                publishConnected(
+                    previous, "新配置未通过校验，已继续使用原连接：${safeError(error)}",
+                    tunGeneration, restored = true, readyOn = readyOn,
                 )
-                reportAppliedGrants(tunGeneration, previous)
-                reportInstalledTunMode(tunGeneration, retainedIpMode.takeIf { preferredUnderlyingNetwork != null })
                 return
             }
 
@@ -1282,25 +1281,31 @@ class WeaveVpnService : VpnService() {
         fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
     }
 
-    // A late result from a superseded command is not evidence for the current descriptor.
-    private fun reportInstalledTunMode(generation: Long, mode: Ipv6Mode?) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) VpnRuntimeState.reportInstalledTunIpMode(mode)
-    }
-
-    private fun reportAppliedGrants(generation: Long, prepared: PreparedRuntime) = synchronized(lifecycleLock) {
-        if (!shutdownRequested && generation == commandGeneration) {
-            VpnRuntimeState.reportGrantReceipts(prepared.assembled.configuredGrantReceipts)
-        }
-    }
-
-    private fun publishConnected(prepared: PreparedRuntime, message: String?, tunGeneration: Long, restored: Boolean = false) {
-        synchronized(lifecycleLock) {
-            if (shutdownRequested || commandGeneration != tunGeneration) return
-            VpnRuntimeState.update(ConnectionState.CONNECTED, message)
-            VpnRuntimeState.pathChanged(if (preferredUnderlyingNetwork == null)
-                NetworkPathStatus.WAITING_NETWORK else NetworkPathStatus.TUN_READY)
-            reportInstalledTunMode(tunGeneration, prepared.ipMode)
-            reportAppliedGrants(tunGeneration, prepared)
+    private fun publishConnected(
+        prepared: PreparedRuntime,
+        message: String?,
+        tunGeneration: Long,
+        restored: Boolean = false,
+        readyOn: Network? = preferredUnderlyingNetwork,
+    ) {
+        // Serialize with onUnderlyingNetworksChanged. A network can return while
+        // validation runs, when the callback cannot yet check a CONNECTING session.
+        synchronized(this) {
+            val network = preferredUnderlyingNetwork
+            val path = when {
+                network == null -> NetworkPathStatus.WAITING_NETWORK
+                network != readyOn -> NetworkPathStatus.RECOVERING
+                else -> NetworkPathStatus.TUN_READY
+            }
+            synchronized(lifecycleLock) {
+                if (shutdownRequested || commandGeneration != tunGeneration) return
+                VpnRuntimeState.tunnelConnected(
+                    message, path, prepared.ipMode, prepared.assembled.configuredGrantReceipts,
+                )
+            }
+            if (network != null && path == NetworkPathStatus.RECOVERING) {
+                checkBackgroundPath(network, changed = true, pathPublished = true)
+            }
         }
         scheduleProfileChange(prepared)
         if (!restored) reconsiderProfile()
@@ -1310,18 +1315,28 @@ class WeaveVpnService : VpnService() {
             "已连接 · ${prepared.assembled.usableSubscriptions} 个订阅"
         }
         if (connectedAtMillis == 0L) connectedAtMillis = System.currentTimeMillis()
-        notifyStatus(connectedStatus)
-        startTrafficNotification()
+        refreshConnectedNotification()
     }
 
-    private fun notifyStatus(status: String, speed: String? = null) {
-        if (status != connectedStatus) {
-            connectedAtMillis = 0L
-            stopTrafficNotification()
+    @Synchronized
+    private fun refreshConnectedNotification() {
+        val current = VpnRuntimeState.snapshot.value
+        if (shutdownRequested || current.state != ConnectionState.CONNECTED) return
+        val status = when (current.pathStatus) {
+            NetworkPathStatus.WAITING_NETWORK -> "等待底层网络恢复"
+            NetworkPathStatus.RECOVERING -> "正在恢复代理连接"
+            else -> connectedStatus
         }
+        // Pausing the sampler for a retained route must not reset the session clock.
+        notifyStatus(status, keepSession = true)
+        if (status == connectedStatus) startTrafficNotification()
+    }
+
+    private fun notifyStatus(status: String, keepSession: Boolean = false) {
+        if (!keepSession) connectedAtMillis = 0L
+        if (status != connectedStatus) stopTrafficNotification()
         getSystemService(NotificationManager::class.java).notify(
-            NOTIFICATION_ID,
-            buildNotification(status, speed),
+            NOTIFICATION_ID, buildNotification(status),
         )
     }
 
@@ -1364,7 +1379,7 @@ class WeaveVpnService : VpnService() {
     private fun trafficSurface(): TrafficSurface {
         val manager = getSystemService(NotificationManager::class.java)
         return TrafficNotificationPolicy.surface(
-            connected = !shutdownRequested && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED,
+            connected = !shutdownRequested && VpnRuntimeState.snapshot.value.let { it.isCurrentTun(it.revision) },
             interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
             notificationVisible = manager.areNotificationsEnabled() &&
                 manager.getNotificationChannel(CONNECTION_NOTIFICATION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE,

@@ -1,5 +1,7 @@
 package io.weave.client.core.vpn
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -30,6 +32,7 @@ import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.ui.AppViewModel
 import io.weave.client.ui.StartupProfile
+import io.weave.client.ui.localizeWeaveText
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetSocketAddress
@@ -386,7 +389,54 @@ class BootVpnReconnectDeviceTest {
     @Test(timeout = 100_000)
     fun revokedConsentReleasesTheOfflineVpnBeforeRetry() = exerciseOfflineRecovery(OfflineAction.REVOKE)
 
-    private enum class OfflineAction { RESTORE, STOP, REVOKE }
+    @Test(timeout = 100_000)
+    fun rejectedReloadRetainsOfflinePathAndInstalledMode() = exerciseOfflineRecovery(OfflineAction.REJECT)
+
+    private enum class OfflineAction { RESTORE, STOP, REVOKE, REJECT }
+
+    private suspend fun checkRejectedReload(
+        context: Context,
+        settings: RuntimeSettingsStore,
+        ownsOriginal: () -> Boolean,
+    ) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        suspend fun awaitStatus(text: String) {
+            if (InstrumentationRegistry.getArguments().getString("weaveCheckNotification") != "true") return
+            check(notifications.areNotificationsEnabled())
+            val expected = localizeWeaveText(text, settings.language())
+            withTimeout(5_000) {
+                while (notifications.activeNotifications.none {
+                    it.notification.channelId == WeaveVpnService.CONNECTION_NOTIFICATION_CHANNEL_ID &&
+                        it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == expected
+                }) delay(100)
+            }
+            Log.i("WeaveOfflineRoute", "Notification confirmed: $text")
+        }
+        check(SubscriptionRepository(context).loadMetadata().isEmpty() && settings.defaultRouteTarget() == null)
+        settings.setRoutingMode(RoutingMode.GLOBAL)
+        settings.setIpv6Mode(Ipv6Mode.IPV4_ONLY)
+        val revision = VpnRuntimeState.snapshot.value.revision
+        onMainBounded { WeaveVpnService.reload(context) }
+        val retained = withTimeout(12_000) {
+            VpnRuntimeState.snapshot.first { it.revision > revision && it.state == ConnectionState.CONNECTED &&
+                it.message?.contains("未通过校验") == true }
+        }
+        Log.i("WeaveOfflineRoute", "Rejected reload: path=${retained.pathStatus}, installed=${retained.installedTunIpMode}")
+        assertEquals(NetworkPathStatus.WAITING_NETWORK, retained.pathStatus)
+        assertEquals(Ipv6Mode.DUAL_STACK, retained.installedTunIpMode)
+        assertTrue(ownsOriginal())
+        assertFalse(retained.isCurrentTun(retained.revision))
+        assertEquals(VpnShortcutAction.DISCONNECT, VpnShortcutAction.forSession(retained.state, false))
+        awaitStatus("等待底层网络恢复")
+        wifi(true)
+        val recovered = withTimeout(15_000) {
+            VpnRuntimeState.snapshot.first { it.revision > retained.revision && it.isCurrentTun(it.revision) }
+        }
+        assertTrue(ownsOriginal())
+        assertEquals(Ipv6Mode.DUAL_STACK, recovered.appliedTunIpMode())
+        awaitStatus("已连接 · 直连规则")
+        assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)
+    }
 
     private fun exerciseOfflineRecovery(action: OfflineAction) = runBlocking<Unit> {
         val settings = disposableSettings("weaveOfflineRecovery")
@@ -432,6 +482,10 @@ class BootVpnReconnectDeviceTest {
                     it.pathStatus == NetworkPathStatus.WAITING_NETWORK }
             }
             assertTrue("Radio loss alone must not release the established VPN", ownsOriginal())
+            if (action == OfflineAction.REJECT) {
+                checkRejectedReload(context, settings, ::ownsOriginal)
+                return@runBlocking
+            }
             // A delayed reload can arrive after Android has withdrawn the underlying network.
             onMainBounded { WeaveVpnService.reload(context) }
             val waiting = withTimeout(12_000) {
