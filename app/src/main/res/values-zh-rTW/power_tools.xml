@@ -30,4 +30,6 @@
     <string name="power_review">預覽</string>
     <string name="power_provider">訂閱</string>
     <string name="power_strategy">策略</string>
+    <string name="power_saved">收藏</string>
+    <string name="power_seed">使用收藏（最多 128 個）</string>
 </resources>

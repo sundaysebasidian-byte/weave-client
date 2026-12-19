@@ -30,4 +30,6 @@
     <string name="power_review">مراجعة</string>
     <string name="power_provider">اشتراك</string>
     <string name="power_strategy">استراتيجية</string>
+    <string name="power_saved">المفضلة</string>
+    <string name="power_seed">استخدام المفضلة (حتى 128)</string>
 </resources>

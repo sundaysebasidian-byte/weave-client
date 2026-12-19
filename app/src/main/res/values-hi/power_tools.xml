@@ -30,4 +30,6 @@
     <string name="power_review">समीक्षा</string>
     <string name="power_provider">सदस्यता</string>
     <string name="power_strategy">रणनीति</string>
+    <string name="power_saved">पसंदीदा</string>
+    <string name="power_seed">पसंदीदा उपयोग करें (अधिकतम 128)</string>
 </resources>

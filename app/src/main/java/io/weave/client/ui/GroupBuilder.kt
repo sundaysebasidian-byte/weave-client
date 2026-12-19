@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import io.weave.client.routing.*
 
 private enum class GroupSource(val title: Int) {
-    MANUAL(R.string.power_select), REGIONS(R.string.library_region),
+    MANUAL(R.string.power_select), FAVORITES(R.string.power_saved), REGIONS(R.string.library_region),
 }
 
 internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
@@ -39,7 +39,8 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
         PowerSheet(R.string.power_groups, close, error = failed) { if (!failed) item { LinearProgressIndicator() } }
         return
     }
-    GroupBuilder(nodes.orEmpty(), names, saving, failed, close) { group, previous ->
+    val favorites = remember { vm.favoriteNodes.value }
+    GroupBuilder(nodes.orEmpty(), names, favorites, saving, failed, close) { group, previous ->
         if (!saving) {
             saving = true
             scope.launch {
@@ -53,7 +54,7 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
 
 @Composable
 internal fun GroupBuilder(
-    nodes: List<ProxyNode>, names: Map<String, String>, saving: Boolean, failed: Boolean, close: () -> Unit,
+    nodes: List<ProxyNode>, names: Map<String, String>, favorites: Set<String>, saving: Boolean, failed: Boolean, close: () -> Unit,
     save: (CustomProxyGroup, CustomProxyGroup?) -> Unit,
 ) {
     var mode by remember { mutableStateOf(GroupSource.MANUAL) }
@@ -72,10 +73,14 @@ internal fun GroupBuilder(
                 .groupBy({ it.first }, { it.second }).toSortedMap()
         }
     }
+    val pickedFavorites = remember(nodes, favorites) {
+        nodes.filter { "${it.subscriptionId}/${it.id}" in favorites }
+    }
     val rows by produceState<List<ProxyNode>?>(null, mode, query, provider) {
         value = null
         value = withContext(Dispatchers.Default) {
-            nodes.filter { (provider == null || it.subscriptionId == provider) && it.name.contains(query.trim(), true) }
+            val pool = if (mode == GroupSource.FAVORITES) pickedFavorites else nodes
+            pool.filter { (provider == null || it.subscriptionId == provider) && it.name.contains(query.trim(), true) }
         }
     }
     val visible = rows.orEmpty()
@@ -116,6 +121,13 @@ internal fun GroupBuilder(
                         selected = if (it) selected + members.take(remaining) else selected - members.toSet()
                     }
                 }
+            }
+        }
+        if (mode == GroupSource.FAVORITES && !review) item {
+            Text("★ ${pickedFavorites.size} / ${favorites.size}", translate = false)
+            PowerButton(R.string.power_seed, "seed-favorites", pickedFavorites.isNotEmpty()) {
+                selected = pickedFavorites.take(limit).mapTo(linkedSetOf()) { it.groupRef() }
+                review = true
             }
         }
         if (!review && mode != GroupSource.REGIONS) {

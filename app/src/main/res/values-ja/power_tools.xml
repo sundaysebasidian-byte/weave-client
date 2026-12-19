@@ -30,4 +30,6 @@
     <string name="power_review">確認</string>
     <string name="power_provider">購読</string>
     <string name="power_strategy">戦略</string>
+    <string name="power_saved">お気に入り</string>
+    <string name="power_seed">お気に入りから追加（最大128）</string>
 </resources>

@@ -30,4 +30,6 @@
     <string name="power_review">Revisar</string>
     <string name="power_provider">Suscripción</string>
     <string name="power_strategy">Estrategia</string>
+    <string name="power_saved">Favoritos</string>
+    <string name="power_seed">Usar favoritos (máx. 128)</string>
 </resources>

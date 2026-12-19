@@ -30,4 +30,6 @@
     <string name="power_review">검토</string>
     <string name="power_provider">구독</string>
     <string name="power_strategy">전략</string>
+    <string name="power_saved">즐겨찾기</string>
+    <string name="power_seed">즐겨찾기 사용 (최대 128개)</string>
 </resources>
