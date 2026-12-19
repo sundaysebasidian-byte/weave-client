@@ -697,6 +697,18 @@ class SubscriptionSecretStore(
         SourceAlerts(ProfileStorage.restoreEpoch(appContext), snapshot.getBoolean(key(id, "local_alerts"), false))
     }
 
+    internal fun saveAlerts(before: Map<String, SourceAlerts>, enabled: Set<String>) = locked {
+        require(before.keys.containsAll(enabled))
+        val edit = preferences.edit()
+        for ((id, expected) in before) {
+            check(readAlerts(id) == expected)
+            if (expected.enabled == (id in enabled)) continue
+            edit.putBoolean(key(id, "local_alerts"), id in enabled)
+            if (id !in enabled) edit.remove(key(id, "last_alert"))
+        }
+        check(edit.commit())
+    }
+
     internal fun saveSourcePolicy(id: String, epoch: String, cadence: SourceCadence, nextCadence: SourceCadence,
         alerts: Boolean, nextAlerts: Boolean) = locked {
         val snapshot = preferences
