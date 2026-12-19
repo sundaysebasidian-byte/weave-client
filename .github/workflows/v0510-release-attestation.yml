@@ -1,0 +1,79 @@
+name: Weave Android v0.5.10 release evidence attestation
+on:
+  push:
+    branches: [release-evidence/android-v0.5.10-attestation]
+    paths: [.github/workflows/v0510-release-attestation.yml]
+permissions: {}
+jobs:
+  release-evidence-attestation:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.ref == 'refs/heads/release-evidence/android-v0.5.10-attestation' && github.actor == 'sundaysebasidian-byte' && github.triggering_actor == 'sundaysebasidian-byte' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Verify the public source and Android checks for the release record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=sundaysebasidian-byte/weave-client
+          gh api "repos/$repo/git/commits/9fb0631fd589b373f21aff4440e0be1d02522d24" | jq -e '.tree.sha=="c5445e94b92c686f30b946f2557e945bbe774673"' >/dev/null
+          gh api "repos/$repo/pulls/206" | jq -e '.merged and .merge_commit_sha=="9fb0631fd589b373f21aff4440e0be1d02522d24" and .head.sha=="4e18a5254f0c5872b658a045112e42511defa039"' >/dev/null
+          gh api "repos/$repo/actions/runs/50488723074" | jq -e '.event=="pull_request" and .path==".github/workflows/android.yml" and .head_sha=="4e18a5254f0c5872b658a045112e42511defa039"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155786813356" | jq -e '.run_id==50488723074 and .name=="linux-build" and .conclusion=="success"' >/dev/null
+          cat >"$RUNNER_TEMP/weave-release-subjects" <<'CHECKSUMS'
+          27b3c6d0e58a66ab245273960d11351c0c878f16cf19a258c512b60ba82cceaf  Weave-Next-0.5.10-build161-ARM64-Build-Info.zip
+          5567997d031f79d9a0f4d00ff71fa97a3e4d4c98ca59b88513ac566dea29ad32  Weave-Next-0.5.10-build161-ARM64-Corresponding-Source.zip
+          5eb0a5f58dda99942d55fb6f82ba484338f3563c39025dd02899b6e293c21367  Weave-Next-0.5.10-build161-ARM64-Notices.zip
+          67e4a67e59f539e8c143d28115d003fb4f7e45839f380907269de21d65935049  Weave-Next-0.5.10-build161-arm64-v8a.apk
+          CHECKSUMS
+          cat >"$RUNNER_TEMP/weave-release-predicate.json" <<'PREDICATE'
+          {
+            "schema": "weave-android-release-evidence/v1",
+            "source": {
+              "repository": "https://github.com/sundaysebasidian-byte/weave-client",
+              "commit": "9fb0631fd589b373f21aff4440e0be1d02522d24",
+              "tree": "c5445e94b92c686f30b946f2557e945bbe774673"
+            },
+            "build": {
+              "platform": "Local macOS ARM64, JDK 17, Android NDK 29.0.14206865",
+              "scope": "The workflow verifies the merged commit and Linux job. The APK, mapping and accompanying archives were built locally. This signature covers the supplied checksums and evidence.",
+              "linuxCheck": "https://github.com/sundaysebasidian-byte/weave-client/actions/runs/50488723074/job/155786813356"
+            },
+            "release": {
+              "version": "0.5.10",
+              "versionCode": 161,
+              "apkSigningCertificateSha256": [
+                "db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e"
+              ],
+              "signedUpgradeReceiptSha256": "4fde7b989c05090a673057d3483d18621b56acc5fb16bdde67cbc94f03fcad2a",
+              "negativeChecks": {
+                "wrongPackage": "rejected",
+                "wrongBuild": "rejected",
+                "wrongCertificate": "rejected",
+                "mutatedByte": "rejected"
+              }
+            }
+          }
+          PREDICATE
+      - name: Sign independent release evidence (not the build or APK)
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: ${{ runner.temp }}/weave-release-subjects
+          predicate-type: https://github.com/sundaysebasidian-byte/weave-client/blob/9fb0631fd589b373f21aff4440e0be1d02522d24/docs/RELEASING.md
+          predicate-path: ${{ runner.temp }}/weave-release-predicate.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Preserve the detached signature bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-161-release-attestation
+          path: ${{ steps.attest.outputs.bundle-path }}
+          if-no-files-found: error
+          retention-days: 1
