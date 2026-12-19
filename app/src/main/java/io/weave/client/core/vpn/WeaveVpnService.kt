@@ -387,7 +387,7 @@ class WeaveVpnService : VpnService() {
             SystemVpnProtection.changed()
         }
         val action = commandForSession(intent, systemManaged)
-        if (explicitSystemStart || systemManaged || action == ACTION_START) cancelDisconnect()
+        if (explicitSystemStart || systemManaged) cancelDisconnect()
         if (action == ACTION_STOP) return requestStop(startId)
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
         val resume = when {
@@ -448,6 +448,7 @@ class WeaveVpnService : VpnService() {
         if (alreadyRunningOrDone == 0) return START_STICKY
 
         if (!reloading) {
+            cancelDisconnect()
             outboundRecoveryJob?.cancel()
         }
         sendBroadcast(Intent(ACTION_SERVICE_STARTED).setPackage(packageName))

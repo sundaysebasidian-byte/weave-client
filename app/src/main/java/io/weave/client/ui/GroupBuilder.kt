@@ -75,6 +75,7 @@ internal fun GroupBuilder(
     var review by remember(mode) { mutableStateOf(false) }
     val index = remember(nodes) { nodes.associateBy { it.groupRef() } }
     if (mode == GroupSource.REPAIR) {
+        LaunchedEffect(Unit) { observe(null) }
         RepairGroups(groups, index, names, saving, failed, close, { mode = it }, save)
         return
     }
@@ -135,7 +136,7 @@ internal fun GroupBuilder(
                 item {
                     val included = members.count { it in selected }
                     val remaining = limit - selected.size
-                    val label = java.util.Locale("", code).displayCountry
+                    val label = java.util.Locale.Builder().setRegion(code).build().displayCountry
                     PickRow("$code · $label", "$included / ${members.size}", included > 0) {
                         selected = if (it) selected + members.take(remaining) else selected - members.toSet()
                     }

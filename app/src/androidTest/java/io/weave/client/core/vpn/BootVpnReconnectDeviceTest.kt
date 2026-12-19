@@ -835,6 +835,51 @@ class BootVpnReconnectDeviceTest {
         }
     }
 
+    @Test(timeout = 130_000)
+    fun countdownRejectsStaleCommandsAndReleasesVpn() = runBlocking<Unit> {
+        val settings = disposableSettings("weaveRapidStartStop")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        fun vpn() = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        check(!vpn())
+        val mode = settings.routingMode()
+        var attached = false
+        var issued = false
+        try {
+            settings.setRoutingMode(RoutingMode.DIRECT)
+            onMainBounded {
+                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                CoreClient.attach(context)
+                attached = true
+            }
+            withTimeout(15_000) { while (!onMainBounded { resumedWeaveActivity() }) delay(100) }
+            check(CoreClient.awaitConnected(5_000))
+            val revision = VpnRuntimeState.snapshot.value.revision
+            onMainBounded { WeaveVpnService.start(context); issued = true }
+            val active = awaitNewConnection(revision, 30_000)
+            check(!active.systemManagedSession && vpn())
+            val token = requireNotNull(CoreClient.timer()).first
+            val first = requireNotNull(CoreClient.timer(token, 2))
+            check(CoreClient.timer(token, 0) == null)
+            val cancelled = requireNotNull(CoreClient.timer(first.first, 0))
+            assertEquals(0L, cancelled.second)
+            val last = requireNotNull(CoreClient.timer(cancelled.first, 1))
+            onMainBounded { WeaveVpnService.start(context) }
+            delay(600)
+            assertEquals(last, CoreClient.timer())
+            withTimeout(75_000) {
+                VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED && it.revision > active.revision }
+                check(android.os.SystemClock.elapsedRealtime() >= last.second)
+                while (vpn()) delay(100)
+            }
+            issued = false
+        } finally {
+            if (issued) onMainBounded { WeaveVpnService.stop(context) }
+            if (attached) onMainBounded { CoreClient.detach() }
+            settings.setRoutingMode(mode)
+        }
+    }
+
     private fun resumedWeaveActivity(): Boolean =
         ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
             .any { it is MainActivity }

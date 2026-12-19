@@ -1679,12 +1679,12 @@ class AppViewModel internal constructor(
     }
 
     internal suspend fun refreshQuota(id: String) {
-        refreshQuotaForBatch(id, profileEpoch ?: return)
+        refreshQuotaForBatch(id, profileEpoch ?: return, requireEnabled = false)
     }
 
-    internal suspend fun refreshQuotaForBatch(id: String, epoch: String) {
+    internal suspend fun refreshQuotaForBatch(id: String, epoch: String, requireEnabled: Boolean = true) {
         check(profileEpoch == epoch)
-        val before = mutableSubscriptions.value.single { it.id == id && it.remote && it.enabled }
+        val before = mutableSubscriptions.value.single { it.id == id && it.remote && (!requireEnabled || it.enabled) }
         val fresh = subscriptionRepository.refreshQuota(id, epoch)
         check(epoch == profileEpoch && mutableSubscriptions.value.any { it == before || it == fresh })
         mutableSubscriptions.update { items ->

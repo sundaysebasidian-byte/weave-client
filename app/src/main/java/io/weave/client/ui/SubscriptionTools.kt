@@ -69,7 +69,7 @@ internal fun LinkBatch(close: () -> Unit, load: suspend (List<ImportLine>, (Int,
     var skipped by remember(raw) { mutableStateOf(emptySet<Int>()) }
     val pending = lines.orEmpty().filter { it.number !in skipped && results[it.number] != true }
     PowerSheet(R.string.power_links, close, running, lines == null,
-        action = R.string.power_import, apply = if (pending.isEmpty()) null else ({
+        action = R.string.shortcut_import_short, apply = if (pending.isEmpty()) null else ({
             running = true
             scope.launch {
                 try { load(pending) { i, ok -> results = results + (i to ok) } }

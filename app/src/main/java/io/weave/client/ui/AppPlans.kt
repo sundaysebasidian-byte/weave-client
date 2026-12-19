@@ -132,7 +132,9 @@ internal fun AppPlanEditor(
     var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
     var source by remember(mode) { mutableStateOf<RouteTarget?>(null) }
     val sources = remember(base) { base.map { it.target }.distinctBy { it.copy(label = "") } }
-    val transfer = remember(raw, exits) { runCatching { decodePlan(raw, exits) }.getOrNull() }
+    val transfer = remember(mode, raw, exits) {
+        if (mode == PlanMode.SHARE) runCatching { decodePlan(raw, exits) }.getOrNull() else null
+    }
     var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
     var overwrite by remember(mode) { mutableStateOf(false) }
     val packages = remember(raw, mode, categories, overwrite, installed, source) {
@@ -146,14 +148,17 @@ internal fun AppPlanEditor(
             PlanMode.PACKAGES -> packageList(raw)
         }
     }
-    val unknown = remember(mode, packages, installed) { if (mode != PlanMode.PACKAGES && mode != PlanMode.SHARE) emptySet() else packages - installed.keys }
-    val candidates = remember(mode, packages, installed, old, target) {
+    val unknown = remember(mode, packages, installed) {
+        if (mode == PlanMode.PACKAGES || mode == PlanMode.SHARE) packages - installed.keys else emptySet()
+    }
+    val candidates = remember(mode, packages, installed, old, target, transfer) {
         buildMap<String, AppRoute?> {
             for (pkg in packages) {
                 if (mode == PlanMode.CLEAN) {
                     put(pkg, null)
                     continue
                 }
+                if (pkg in unknown) continue
                 val next = target ?: transfer?.get(pkg) ?: continue
                 val prior = old[pkg]
                 if (prior != null) {
