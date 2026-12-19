@@ -25,4 +25,9 @@
     <string name="power_transfer">Transfert</string>
     <string name="power_remap">Choisissez une sortie commune</string>
     <string name="power_export">Exporter paquets et ID de sortie</string>
+    <string name="power_groups">Créer un groupe</string>
+    <string name="power_select">Nœuds</string>
+    <string name="power_review">Vérifier</string>
+    <string name="power_provider">Abonnement</string>
+    <string name="power_strategy">Stratégie</string>
 </resources>

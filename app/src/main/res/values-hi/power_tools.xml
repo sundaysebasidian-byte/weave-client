@@ -25,4 +25,9 @@
     <string name="power_transfer">स्थानांतरण</string>
     <string name="power_remap">एक साझा मार्ग चुनें</string>
     <string name="power_export">पैकेज और मार्ग आईडी निर्यात करें</string>
+    <string name="power_groups">समूह बनाएँ</string>
+    <string name="power_select">नोड चुनें</string>
+    <string name="power_review">समीक्षा</string>
+    <string name="power_provider">सदस्यता</string>
+    <string name="power_strategy">रणनीति</string>
 </resources>

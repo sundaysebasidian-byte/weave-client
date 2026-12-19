@@ -25,4 +25,9 @@
     <string name="power_transfer">전송</string>
     <string name="power_remap">모든 항목의 경로 선택</string>
     <string name="power_export">패키지 및 경로 ID 내보내기</string>
+    <string name="power_groups">그룹 만들기</string>
+    <string name="power_select">노드 선택</string>
+    <string name="power_review">검토</string>
+    <string name="power_provider">구독</string>
+    <string name="power_strategy">전략</string>
 </resources>

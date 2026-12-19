@@ -25,4 +25,9 @@
     <string name="power_transfer">Перенос файла</string>
     <string name="power_remap">Выберите общий выход</string>
     <string name="power_export">Экспорт пакетов и ID выходов</string>
+    <string name="power_groups">Создать группу</string>
+    <string name="power_select">Узлы</string>
+    <string name="power_review">Проверка</string>
+    <string name="power_provider">Подписка</string>
+    <string name="power_strategy">Стратегия</string>
 </resources>

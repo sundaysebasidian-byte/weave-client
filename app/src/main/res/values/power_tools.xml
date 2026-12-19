@@ -25,4 +25,9 @@
     <string name="power_transfer">Transfer</string>
     <string name="power_remap">Missing exits. Choose one exit for all.</string>
     <string name="power_export">Export packages and exit IDs</string>
+    <string name="power_groups">Group builder</string>
+    <string name="power_select">Pick nodes</string>
+    <string name="power_review">Review</string>
+    <string name="power_provider">Subscription</string>
+    <string name="power_strategy">Strategy</string>
 </resources>

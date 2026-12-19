@@ -25,4 +25,9 @@
     <string name="power_transfer">転送</string>
     <string name="power_remap">全件の出口を指定</string>
     <string name="power_export">パッケージと出口 ID を保存</string>
+    <string name="power_groups">グループ作成</string>
+    <string name="power_select">ノード選択</string>
+    <string name="power_review">確認</string>
+    <string name="power_provider">購読</string>
+    <string name="power_strategy">戦略</string>
 </resources>

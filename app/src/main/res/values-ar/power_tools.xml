@@ -25,4 +25,9 @@
     <string name="power_transfer">نقل</string>
     <string name="power_remap">حدد مخرجًا للجميع</string>
     <string name="power_export">تصدير الحزم ومعرفات المخارج</string>
+    <string name="power_groups">إنشاء مجموعة</string>
+    <string name="power_select">العقد</string>
+    <string name="power_review">مراجعة</string>
+    <string name="power_provider">اشتراك</string>
+    <string name="power_strategy">استراتيجية</string>
 </resources>

@@ -58,6 +58,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Info
@@ -124,6 +125,7 @@ internal fun SubscriptionsScreen(
     onManageManual: (() -> Unit)? = null,
     nodes: List<ProxyNode>? = null,
     reselectRevision: Int = 0,
+    onTools: (() -> Unit)? = null,
     onRefreshMatching: ((Set<String>) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
@@ -209,6 +211,7 @@ internal fun SubscriptionsScreen(
     ) {
         entranceItem("subscriptions", "header", 0) {
             SubscriptionsHeader(
+                onTools = onTools,
                 empty = empty,
                 hasRemote = hasRemote,
                 refreshing = refreshState.running,
@@ -388,6 +391,7 @@ private fun SubscriptionPullRefresh(
 /** The empty state already has the primary import action. */
 @Composable
 private fun SubscriptionsHeader(
+    onTools: (() -> Unit)?,
     empty: Boolean,
     hasRemote: Boolean,
     refreshing: Boolean,
@@ -400,6 +404,9 @@ private fun SubscriptionsHeader(
         title = "订阅",
         pill = { if (onCreateManual != null) ManualNodeButton(onCreateManual) },
     ) {
+        if (onTools != null) IconButton(onClick = onTools, modifier = Modifier.size(WeaveUiTokens.headerActionSize)) {
+            Icon(Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_groups))
+        }
         if (hasRemote || refreshing) {
             IconButton(
                 onClick = onRefresh,

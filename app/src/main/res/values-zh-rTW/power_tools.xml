@@ -25,4 +25,9 @@
     <string name="power_transfer">匯入匯出</string>
     <string name="power_remap">缺少出口，請為整批指定出口</string>
     <string name="power_export">匯出套件與出口 ID</string>
+    <string name="power_groups">策略組工坊</string>
+    <string name="power_select">選節點</string>
+    <string name="power_review">預覽</string>
+    <string name="power_provider">訂閱</string>
+    <string name="power_strategy">策略</string>
 </resources>

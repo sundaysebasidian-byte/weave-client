@@ -992,7 +992,10 @@ fun WeaveApp(
                 val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
+                var tools by remember { mutableStateOf(false) }
+                if (tools) SubscriptionTools(viewModel) { tools = false }
                 SubscriptionsScreen(
+                    onTools = { tools = true },
                     reselectRevision = subscriptionsReselectRevision,
                     nodes = viewModel.nodes.collectAsStateWithLifecycle().value,
                     subscriptions = subscriptions,
