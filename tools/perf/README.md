@@ -65,3 +65,15 @@ using the original map lookup for the baseline. Each fresh JVM processes 512 syn
 sources per batch and checks two cards after each receipt or every sixteenth receipt.
 Compare matching checksums and the median of 31 groups of four batches after 20 warmups
 in A/B/B/A order. Timings exclude storage, network, Compose and device rendering.
+
+## Android startup
+
+`startup.py` defaults to `--entry launcher` (MAIN and LAUNCHER). Use
+`--entry component` for older runs that started the activity without an action.
+Compare like entries, build types and DEX packaging. Android's TotalTime measures
+the initial display, which may still show a profile check.
+
+For a separate readiness check, run `HomeReadinessProbeTest` on the isolated
+offline acceptance emulator with `-e weaveIsolatedEmulator 1`. It checks the
+loaded profile, subscription and core checks, and the enabled Home action.
+Its in-process timing includes Compose polling and excludes process startup.

@@ -507,13 +507,15 @@ class AppViewModel internal constructor(
     private var subscriptionScheduleSync = 0L
 
     init {
-        viewModelScope.launch { syncSubscriptionSchedule() }
         // The store constructor can repair encrypted indexes. Never do that on the UI thread,
         // and never sanitize references against an empty, still-loading node list.
         startupJob = viewModelScope.launch {
             profileOwner.withLock {
-                val loaded = withContext(Dispatchers.IO) {
-                    probeSafely { withValidatedStartupSubscriptionIndexes { groupProfile.read() } }
+                // Check the APK in the same IO pass so a slow first composition cannot
+                // strand the connection controls between two main-thread dispatches.
+                val (loaded, coreAvailable) = withContext(Dispatchers.IO) {
+                    val profile = probeSafely { withValidatedStartupSubscriptionIndexes { groupProfile.read() } }
+                    profile to (profile.isSuccess && io.weave.client.core.bridge.NativeBridge.isInstalled(application))
                 }
                 loaded.onSuccess {
                     publishGroupProfile(it)
@@ -521,8 +523,11 @@ class AppViewModel internal constructor(
                 }.onFailure {
                     mutableDashboard.update { it.copy(statusMessage = "订阅读取失败，请重新打开应用") }
                 }
+                mutableDashboard.update { it.finishStartupCheck(subscriptionsLoaded, coreAvailable) }
             }
+            readiness.complete(Unit)
         }
+        viewModelScope.launch { syncSubscriptionSchedule() }
         viewModelScope.launch {
             var previousRevision = VpnRuntimeState.snapshot.value.revision
             var previousState = VpnRuntimeState.snapshot.value.state
@@ -560,14 +565,6 @@ class AppViewModel internal constructor(
                 }
                 if (changed || newMessage != null) refreshRecoveryState()
             }
-        }
-        viewModelScope.launch {
-            startupJob.join()
-            val coreAvailable = withContext(Dispatchers.IO) {
-                subscriptionsLoaded && io.weave.client.core.bridge.NativeBridge.isInstalled(getApplication())
-            }
-            mutableDashboard.update { it.finishStartupCheck(subscriptionsLoaded, coreAvailable) }
-            readiness.complete(Unit)
         }
         viewModelScope.launch {
             var previousRevision: Long? = null

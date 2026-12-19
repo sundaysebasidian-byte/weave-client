@@ -170,6 +170,12 @@ android {
     }
 }
 
+// The unshrunk debug DEX is large. Map it directly in both app processes so cold
+// launches and service bindings do not repeatedly decompress it. Keep release APKs compact.
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.packaging.dex.useLegacyPackaging.set(false)
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.06.00"))
     // Keep the existing AndroidX runtime versions; SDK 37 is needed by the HTTPS client.
