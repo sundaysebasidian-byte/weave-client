@@ -42,7 +42,18 @@ jobs:
           gh api "repos/$repo/actions/jobs/155379209362" | jq -e '.run_id==50365729046 and .name=="android-exact-unsigned" and .status=="completed" and .conclusion=="success"' >/dev/null
           gh api "repos/$repo/actions/artifacts/17257569894" | jq -e '.workflow_run.id==50365729046 and .name=="Weave-Android-159-exact-main-unsigned" and .size_in_bytes==26959269 and .digest=="sha256:2718b481f02a05375cffd7ddd05612cf03138c26ec766d7de576d7e532e569f8" and .expired==false' >/dev/null
           # The currently returned log must still classify the recorded failure BEFORE APK install.
-          gh api "repos/$repo/actions/jobs/155354831000/logs" >"$RUNNER_TEMP/weave-hosted-pre-app.log"
+          # Keep the fixed historical log in a file; strip color/control escapes before classification.
+          gh api --allow-escape-sequences "repos/$repo/actions/jobs/155354831000/logs" >"$RUNNER_TEMP/weave-hosted-pre-app.raw"
+          python3 -I - "$RUNNER_TEMP/weave-hosted-pre-app.raw" "$RUNNER_TEMP/weave-hosted-pre-app.log" <<'PYLOG'
+          import pathlib
+          import re
+          import sys
+          raw = pathlib.Path(sys.argv[1]).read_bytes()
+          clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", raw)
+          if b"\x1b" in clean:
+              raise SystemExit("Unexpected log control sequence")
+          pathlib.Path(sys.argv[2]).write_bytes(clean)
+          PYLOG
           grep -Fq 'RuntimeError: Android guest UI preflight failed: platform Settings did not own the window' "$RUNNER_TEMP/weave-hosted-pre-app.log"
           if grep -Eq '^([0-9T:.Z-]+[[:space:]]+)?INSTRUMENTATION_STATUS_CODE:' "$RUNNER_TEMP/weave-hosted-pre-app.log"; then
             echo 'Hosted failure no longer classifies as pre-app.' >&2
