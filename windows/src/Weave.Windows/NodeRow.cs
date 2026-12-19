@@ -10,10 +10,12 @@ namespace Weave.Windows;
 public sealed class NodeRow : INotifyPropertyChanged
 {
     private string? _region;
+    private readonly string? _pickerLabel;
 
-    public NodeRow(ProxyNode? node, bool tested = false, int? delay = null, IReadOnlyList<int?>? trend = null, bool isAuto = false)
+    public NodeRow(ProxyNode? node, bool tested = false, int? delay = null, IReadOnlyList<int?>? trend = null, bool isAuto = false, string? pickerLabel = null)
     {
         Node = node; Tested = tested; Delay = delay; Trend = trend ?? Array.Empty<int?>(); IsAuto = isAuto;
+        _pickerLabel = pickerLabel;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -24,6 +26,7 @@ public sealed class NodeRow : INotifyPropertyChanged
     public IReadOnlyList<int?> Trend { get; }
 
     public string Name => IsAuto ? L.T("自动") : Node!.Name;
+    public string PickerLabel => _pickerLabel ?? Name;
     public string Protocol => IsAuto ? L.T("最低延迟") : Node!.Protocol.ToUpperInvariant();
     public string Region => IsAuto ? "" : _region ??= NodeRegion.Code(Node!);
     /// <summary>Two letters in the small chip; "··" when the region is unknown, so the column never looks broken.</summary>

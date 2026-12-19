@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 181 && github.event.pull_request.base.ref == 'main' && github.head_ref == 'windows/receive-drafts-node-order-20261216' && 3 || 1 }}
       - name: Validate native installer storage boundary
         shell: pwsh
         env:
@@ -62,6 +64,58 @@ jobs:
           name: Weave-Windows-core-test-results
           path: windows/artifacts/test-results/
           if-no-files-found: warn
+      - name: Verify scene observation adapter with synthetic profiles
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $probe = 'windows/tests/Weave.SceneObservationProbe/Weave.SceneObservationProbe.csproj'
+          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw 'Expected scene probe project is missing.' }
+
+          dotnet build $probe --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Scene observation probe build failed.' }
+          $results = @(dotnet run --project $probe --configuration Release --no-build --no-restore)
+          if ($LASTEXITCODE -ne 0) { throw 'Scene observation probe execution failed.' }
+
+          $expected = @(
+            'PASS paired-profile-and-effective-options'
+            'PASS fault-and-ambiguity-hold'
+            'PASS newer-pair-owns-revision'
+            'PASS owner-stop-fences-old-proposal'
+            'PASS paused-owner-stop-no-rest-read'
+            'PASS paused-operation-cancel-no-rest-read'
+          )
+          if ($results.Count -ne $expected.Count) { throw 'Scene probe did not report all six acceptance checks.' }
+          for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($results[$i] -cne $expected[$i]) { throw "Unexpected scene probe receipt at check $($i + 1)." }
+          }
+          $results | Write-Output
+      - name: Verify model stop ownership with injected effects
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $probe = 'windows/tests/Weave.SceneAppOwnerProbe/Weave.SceneAppOwnerProbe.csproj'
+          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw 'Expected model owner probe project is missing.' }
+
+          dotnet build $probe --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Model owner probe build failed.' }
+          $results = @(dotnet run --project $probe --configuration Release --no-build --no-restore)
+          if ($LASTEXITCODE -ne 0) { throw 'Model owner probe execution failed.' }
+
+          $expected = @(
+            'PASS real-model-probe-rejects-default-null-and-native-paths'
+            'PASS real-model-connect-commits-snapshot-rejects-old-exit'
+            'PASS real-model-stop-fences-start-and-queued-connect'
+            'PASS real-model-late-observation-cannot-propose-after-stop'
+            'PASS real-model-eof-and-ack-hold-retry'
+            'PASS real-model-hold-reasons-respect-owning-evidence'
+          )
+          if ($results.Count -ne $expected.Count) { throw 'Model probe did not report all six acceptance checks.' }
+          for ($i = 0; $i -lt $expected.Count; $i++) {
+            if ($results[$i] -cne $expected[$i]) { throw "Unexpected model probe receipt at check $($i + 1)." }
+          }
+          $results | Write-Output
       - name: Check packaged app starts
         shell: pwsh
         env:
@@ -223,7 +277,39 @@ jobs:
         shell: pwsh
         env:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
-        run: ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA
+          WEAVE_PR_CROSS_VERSION: ${{ github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository }}
+          WEAVE_PR_181_CAPTURE_CANDIDATE: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 181 && github.event.pull_request.base.ref == 'main' && github.head_ref == 'windows/receive-drafts-node-order-20261216' }}
+          WEAVE_PR_181_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $crossVersion = $env:WEAVE_PR_CROSS_VERSION -eq 'true'
+          Remove-Item Env:WEAVE_CROSS_VERSION_NATIVE_READBACK -ErrorAction SilentlyContinue
+          if ($crossVersion -and $env:WEAVE_PR_181_CAPTURE_CANDIDATE -eq 'true') {
+            $checkedMerge = & git rev-parse --verify HEAD
+            if ($LASTEXITCODE -ne 0 -or -not $checkedMerge -or $checkedMerge -cne $env:GITHUB_SHA) { throw 'Unexpected opt-in merge checkout.' }
+            $candidateHead = & git rev-parse --verify 'HEAD^2'
+            if ($LASTEXITCODE -ne 0 -or -not $candidateHead -or $candidateHead -cne $env:WEAVE_PR_181_EVENT_HEAD) { throw 'Unexpected opt-in PR head.' }
+            $parents = & git rev-list --parents -n 1 $candidateHead
+            if ($LASTEXITCODE -ne 0 -or -not $parents) { throw 'Cannot identify the opt-in diagnostic parent.' }
+            $parentFields = $parents -split ' '
+            if ($parentFields.Count -ne 2) { throw 'Opt-in diagnostic head must have one visible parent.' }
+            $candidateParent = $parentFields[1]
+            if ($candidateParent -ceq '314a51f3f9f11f31bec63ac77bc5b7ef92a0257b' -and $env:GITHUB_RUN_ATTEMPT -ceq '1') {
+              $changed = @(& git diff-tree --no-commit-id --name-only --no-renames -r $candidateParent $candidateHead)
+              if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 2 -or
+                  $changed -cnotcontains '.github/workflows/windows-preview.yml' -or
+                  $changed -cnotcontains 'windows/tests/WeaveOwnedBeforeImageFixture.cs') {
+                throw 'Unexpected opt-in diagnostic scope.'
+              }
+              $captureFixture = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/Test-CrossVersionInstallerFixture.ps1).Hash.ToLowerInvariant()
+              $captureProbe = (Get-FileHash -Algorithm SHA256 -LiteralPath windows/tests/WeaveOwnedBeforeImageFixture.cs).Hash.ToLowerInvariant()
+              if ($captureFixture -cne 'b9b0aaa1d6470470bdf7943b8315424e4ecaf74d048a46f40ce62f0b1585513d' -or
+                  $captureProbe -cne '295b66a9611f2ad2a52fd0931e313abd2900b69f37877d4858a207577d4abfc8') {
+                throw 'Unexpected opt-in readback fixture bytes.'
+              }
+              $env:WEAVE_CROSS_VERSION_NATIVE_READBACK = '1'
+            }
+          }
+          ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId $env:GITHUB_SHA -CrossVersion:$crossVersion
       - name: Preserve installer acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
