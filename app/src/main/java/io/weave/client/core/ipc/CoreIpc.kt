@@ -55,7 +55,10 @@ internal object CoreIpc {
     private const val KEY_PRIVACY = "installed_privacy"
     private const val KEY_TUN_IP_MODE = "tun_ip_mode"
     private const val KEY_GRANT_RECEIPTS = "configured_grants"
-    private const val KEY_ITEMS = "items"
+    private const val TRACE_UIDS = "uids"
+    private const val TRACE_PROTOCOLS = "protocols"
+    private const val TRACE_PORTS = "ports"
+    private const val TRACE_TIMES = "times"
     private const val HEALTH_NAMES = "names"
     private const val HEALTH_PROTOCOLS = "protocols"
     private const val HEALTH_STATS = "stats"
@@ -223,25 +226,28 @@ internal object CoreIpc {
         return result
     }
 
+    // Keep all observations in arrival order without a nested Parcelable per socket.
     fun encodeTrace(entries: List<AppConnectionTrace.Entry>): Bundle = Bundle().apply {
-        putParcelableArrayList(KEY_ITEMS, ArrayList(entries.map { entry ->
-            Bundle().apply {
-                putInt("uid", entry.uid)
-                putInt("protocol", entry.protocol)
-                putInt("port", entry.port)
-                putLong("at", entry.atMillis)
-            }
-        }))
+        require(entries.size <= AppConnectionTrace.CAPACITY)
+        putIntArray(TRACE_UIDS, IntArray(entries.size) { entries[it].uid })
+        putIntArray(TRACE_PROTOCOLS, IntArray(entries.size) { entries[it].protocol })
+        putIntArray(TRACE_PORTS, IntArray(entries.size) { entries[it].port })
+        putLongArray(TRACE_TIMES, LongArray(entries.size) { entries[it].atMillis })
     }
 
-    fun decodeTrace(bundle: Bundle): List<AppConnectionTrace.Entry> = bundleItems(bundle).map {
-        AppConnectionTrace.Entry(it.getInt("uid"), it.getInt("protocol"), it.getInt("port"), it.getLong("at"))
-    }
-
-    @Suppress("DEPRECATION")
-    private fun bundleItems(bundle: Bundle): List<Bundle> {
-        bundle.classLoader = Bundle::class.java.classLoader
-        return bundle.getParcelableArrayList<Bundle>(KEY_ITEMS).orEmpty()
+    fun decodeTrace(bundle: Bundle): List<AppConnectionTrace.Entry>? {
+        val uids = bundle.getIntArray(TRACE_UIDS) ?: return null
+        val protocols = bundle.getIntArray(TRACE_PROTOCOLS) ?: return null
+        val ports = bundle.getIntArray(TRACE_PORTS) ?: return null
+        val times = bundle.getLongArray(TRACE_TIMES) ?: return null
+        val size = uids.size
+        if (size > AppConnectionTrace.CAPACITY ||
+            protocols.size != size || ports.size != size || times.size != size
+        ) return null
+        return List(size) { i ->
+            if (uids[i] <= 0 || ports[i] !in 1..65535) return null
+            AppConnectionTrace.Entry(uids[i], protocols[i], ports[i], times[i])
+        }
     }
 
     private inline fun <reified T : Enum<T>> enumValue(name: String?, default: T): T =

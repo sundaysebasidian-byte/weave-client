@@ -2,6 +2,7 @@ package io.weave.client.core.diagnostics
 
 /** Opt-in, bounded in-memory observations. No destination addresses or payloads are retained. */
 object AppConnectionTrace {
+    const val CAPACITY = 64
     const val DURATION_MS = 120_000L
     data class Entry(val uid: Int, val protocol: Int, val port: Int, val atMillis: Long)
     @Volatile var enabled: Boolean = false
@@ -29,12 +30,12 @@ object AppConnectionTrace {
     @Synchronized fun snapshot(): List<Entry> = if (active()) entries.toList().asReversed() else emptyList()
 
     @Synchronized fun record(uid: Int, protocol: Int, port: Int, now: Long = System.currentTimeMillis()) {
-        if (!active() || uid <= 0) return
+        if (!active() || uid <= 0 || port !in 1..65535) return
         val previous = entries.lastOrNull()
         if (previous != null && previous.uid == uid && previous.protocol == protocol &&
             previous.port == port && now >= previous.atMillis &&
             now - previous.atMillis in 0L until 1_000L) return
-        if (entries.size >= 64) entries.removeFirst()
+        if (entries.size >= CAPACITY) entries.removeFirst()
         entries.addLast(Entry(uid, protocol, port, now))
     }
 }

@@ -57,7 +57,7 @@ object PrivateCoreConnections {
     ): List<AppConnectionTrace.Entry> = buildList {
         var lookups = 0
         for (index in 0 until rows.length()) {
-            if (lookups == 64) break
+            if (lookups == AppConnectionTrace.CAPACITY) break
             val row = rows.optJSONObject(index) ?: continue
             val data = row.optJSONObject("metadata") ?: continue
             if (data.text("type") != "Tun" || data.optInt("uid", 0) > 0) continue

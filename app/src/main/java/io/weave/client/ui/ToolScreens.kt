@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.apps.InstalledAppRepository
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
@@ -332,7 +333,8 @@ private fun ConnectedSessionScreen(
     sampling: ForegroundTraffic?,
     evidenceAction: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
+    val apps = remember(context) { InstalledAppRepository(context) }
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var connections by remember { mutableStateOf<List<CoreConnection>>(emptyList()) }
@@ -416,7 +418,7 @@ private fun ConnectedSessionScreen(
                         }
                         gap = false
                         resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
-                            appLabel(context, uid)
+                            apps.connectionOwner(uid)?.app?.label ?: "UID $uid"
                         }
                     },
                     publishLabels = { added ->
@@ -716,12 +718,6 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
         translate = false,
     )
 }
-
-private fun appLabel(context: Context, uid: Int): String = runCatching {
-    val manager = context.packageManager
-    val packageName = manager.getPackagesForUid(uid)?.firstOrNull() ?: return@runCatching "UID $uid"
-    manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
-}.getOrDefault("UID $uid")
 
 /**
  * Temporary core log viewer. Nothing is written to disk; copying always uses the redacted form.

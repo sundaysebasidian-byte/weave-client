@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
+import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 
 @Immutable
@@ -17,8 +19,13 @@ data class InstalledApp(
     val category: Int = android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
 )
 
+internal data class ConnectionOwner(val app: InstalledApp, val installedAt: Long) {
+    // Android may have reassigned the observed UID after an uninstall.
+    fun appAt(timeMillis: Long): InstalledApp? = app.takeIf { installedAt in 1..timeMillis }
+}
+
 /**
- * Lists only apps that advertise a launcher activity.
+ * Lists launchable apps and resolves individual Android socket owners on demand.
  *
  * This intentionally avoids QUERY_ALL_PACKAGES. It is enough for a user-driven app picker and
  * respects Android 11+ package visibility and Google Play's sensitive-permission policy.
@@ -26,6 +33,28 @@ data class InstalledApp(
 class InstalledAppRepository(
     private val context: Context,
 ) {
+    /** A shared UID cannot identify a specific app, even when only one package is visible. */
+    @Suppress("DEPRECATION")
+    internal fun connectionOwner(uid: Int): ConnectionOwner? {
+        if (uid <= 0 || UserHandle.getUserHandleForUid(uid) != Process.myUserHandle()) return null
+        val manager = context.packageManager
+        return try {
+            val name = manager.getPackagesForUid(uid)?.singleOrNull() ?: return null
+            val info = manager.getPackageInfo(name, 0)
+            val app = info.applicationInfo ?: return null
+            if (app.uid != uid || info.sharedUserId != null || info.packageName != name) return null
+            val label = manager.getApplicationLabel(app).toString().lineSequence().first().trim()
+                .take(80).dropLastWhile { it.isHighSurrogate() }.ifBlank { name }
+            ConnectionOwner(InstalledApp(name, label, label.monogram(), tintFor(name)), info.firstInstallTime)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: android.content.res.Resources.NotFoundException) {
+            null
+        }
+    }
+
     fun listLaunchableApps(): List<InstalledApp> {
         val tv = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
             android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
@@ -53,7 +82,7 @@ class InstalledAppRepository(
                 packageName = packageName,
                 label = label,
                 monogram = label.monogram(),
-                tint = APP_TINTS[(packageName.hashCode() and Int.MAX_VALUE) % APP_TINTS.size],
+                tint = tintFor(packageName),
                 migrationCandidate = ProxyClientDetector.matches(packageName, label),
                 launcherActivity = info.activityInfo.name,
                 category = info.activityInfo.applicationInfo.category,
@@ -73,6 +102,8 @@ class InstalledAppRepository(
             }
         }
     }
+
+    private fun tintFor(packageName: String) = APP_TINTS[(packageName.hashCode() and Int.MAX_VALUE) % APP_TINTS.size]
 
     private fun String.monogram(): String = LauncherLabelMonogram.of(this)
 
