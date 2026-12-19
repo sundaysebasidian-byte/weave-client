@@ -21,6 +21,11 @@ import io.weave.client.subscription.SubscriptionUrlPolicy
 internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     when (page) {
+        R.string.net_refresh_usage -> {
+            val subs by vm.subscriptions.collectAsStateWithLifecycle()
+            val epoch = remember { vm.groupProfileEpoch.value }
+            UsageBatch(subs, close) { id -> vm.refreshQuotaForBatch(id, requireNotNull(epoch)) }
+        }
         R.string.power_groups -> GroupTools(vm, close)
         R.string.power_links -> {
             val epoch = remember { vm.groupProfileEpoch.value }
@@ -29,6 +34,7 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
         }
         else -> PowerSheet(R.string.power_tools, close) {
             item { PowerButton(R.string.power_groups, "groups") { page = R.string.power_groups } }
+            item { PowerButton(R.string.net_refresh_usage, "balances") { page = R.string.net_refresh_usage } }
             item { PowerButton(R.string.power_links, "links") { page = R.string.power_links } }
         }
     }
@@ -77,6 +83,56 @@ internal fun LinkBatch(close: () -> Unit, load: suspend (List<ImportLine>, (Int,
                     line.number !in skipped) { yes ->
                     if (!running) skipped = if (yes) skipped - line.number else skipped + line.number
                 }
+            }
+        }
+    }
+}
+
+private fun usage(plan: Subscription?) = plan?.quota?.let {
+    TrafficFormat.bytes(it.usedBytes) + " / " + (if (it.totalBytes > 0) TrafficFormat.bytes(it.totalBytes) else "—")
+} ?: "—"
+
+@Composable
+internal fun UsageBatch(current: List<Subscription>, close: () -> Unit, refresh: suspend (String) -> Unit) {
+    val initial = remember { current.filter { it.enabled && it.remote } }
+    val live = current.associateBy { it.id }
+    var results by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    PowerSheet(R.string.net_refresh_usage, close, running, action = R.string.net_refresh_usage,
+        apply = if (selected.isEmpty()) null else ({
+            val queue = selected
+            running = true
+            scope.launch {
+                try {
+                    for (id in queue) {
+                        val ok = try { refresh(id); true }
+                        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                        catch (_: Exception) { false }
+                        results = results + (id to ok)
+                        if (ok) selected = selected - id
+                    }
+                } finally { running = false }
+            }
+        })) {
+        item {
+            Row {
+                PowerButton(R.string.library_all, "all-plans", !running) { selected = initial.mapTo(hashSetOf()) { it.id } }
+                PowerButton(R.string.library_reset, "reset-plans", !running) { selected = emptySet() }
+            }
+            Text("${selected.size} / ${initial.size}")
+        }
+        items(initial.size) { i ->
+            val plan = initial[i]
+            val id = plan.id
+            val detail = when (results[id]) {
+                true -> "✓ ${usage(plan)} → ${usage(live[id])}"
+                false -> "× ${usage(plan)} · " + stringResource(R.string.net_no_usage)
+                null -> usage(plan)
+            }
+            PickRow(plan.name, detail, id in selected) {
+                if (!running) selected = if (it) selected + id else selected - id
             }
         }
     }
