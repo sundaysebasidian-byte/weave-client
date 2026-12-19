@@ -178,6 +178,22 @@ class SubscriptionLibraryUiTest {
         }
     }
 
+    @Test fun nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames() {
+        val jp = ProxyNode("one", "🇯🇵 Tokyo", "", "a", "socks5", null)
+        val us = ProxyNode("two", "🇺🇸 Tokyo", "", "a", "socks5", null)
+        nodes.value = listOf(jp, us, jp.copy(subscriptionId = "b", name = "US · Tokyo"))
+        start()
+        scrollTo("subscription-card-a")
+        tag("subscription-nodes-a").performClick()
+        tag("node-preview-search").performTextReplacement("us · tokyo")
+        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        compose.onNodeWithText("US · Tokyo").assertIsDisplayed()
+        compose.runOnIdle { nodes.value = listOf(us) }
+        tag("node-preview-count").assertTextContains(en("0 个节点"))
+        tag("node-preview-search").performTextReplacement("tokyo")
+        compose.onNodeWithText(us.name).assertIsDisplayed()
+    }
+
     @Test fun reselectingTheLibraryRevealsEverySourceWithoutOpeningACard() {
         start()
         find("subscription-filter-LOCAL").performClick()

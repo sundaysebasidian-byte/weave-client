@@ -16,7 +16,9 @@ private const val PACKED_RANKING_LIMIT = 16384
 internal class RankedPickerNodes(
     val scope: Any,
     val rows: List<ProxyNode>,
-    private val filter: (List<ProxyNode>, String, () -> Unit) -> List<ProxyNode> = ::filterNamedPickerRows,
+    private val filter: (List<ProxyNode>, String, () -> Unit) -> List<ProxyNode> = { rows, term, check ->
+        filterNamedPickerRows(rows, term, checkActive = check)
+    },
 ) {
     // Keep two selective results for one ranking, including the previous edit for backspace.
     // A worker publishes both slots together only after completing a cancellable scan.
@@ -24,7 +26,9 @@ internal class RankedPickerNodes(
     @Volatile private var recent = emptyList<Hit>()
 
     inner class Search(private val term: String) {
-        private val reusable = rows.size > 512 && term.isNotEmpty() && term.none(Char::isSurrogate)
+        // A trailing high surrogate may turn into a different character on the next edit.
+        // Complete flags and other supplementary characters are safe prefix boundaries.
+        private val reusable = rows.size > 512 && term.isNotEmpty() && !term.last().isHighSurrogate()
         private val hit = if (reusable) recent.filter { term.startsWith(it.term) }.maxByOrNull { it.term.length } else null
         private val input = hit?.rows ?: rows
         val size: Int get() = input.size
@@ -70,6 +74,7 @@ internal fun rememberRankedPickerNodes(
     favorites: Set<String> = emptySet(),
     favoritesOnly: Boolean = false,
     subscriptionId: String? = null,
+    nameHints: Map<String, String>? = emptyMap(),
 ): RankedPickerNodes? {
     // Updated latency can reorder the same selectable rows. A different provider, catalog,
     // or favorites-only selection invalidates those rows immediately.
@@ -90,7 +95,15 @@ internal fun rememberRankedPickerNodes(
         }
     }
     val ranked = rememberNodeProjection(nodes.size, scope, rank)
-    return remember(scope, ranked) { ranked?.let { RankedPickerNodes(scope, it) } }
+    // Hints are assigned before sorting or filtering. A change of labels invalidates
+    // searches, but need not start a second sort when the name projection completes.
+    val searchScope = remember(scope, nameHints) { Any() }
+    return remember(searchScope, ranked) {
+        if (ranked == null || nameHints == null) null
+        else RankedPickerNodes(searchScope, ranked) { rows, term, check ->
+            filterNamedPickerRows(rows, term, nameHints, check)
+        }
+    }
 }
 
 @Composable
@@ -126,13 +139,24 @@ internal fun <T> rememberNodeProjection(
 }
 
 internal fun filterNamedPickerRows(
-    rows: List<ProxyNode>, term: String, checkActive: () -> Unit,
+    rows: List<ProxyNode>, term: String, nameHints: Map<String, String> = emptyMap(), checkActive: () -> Unit,
 ): List<ProxyNode> {
     if (term.isEmpty()) return rows
     val needle = CaseFoldNeedle(term)
+    val hasHints = nameHints.isNotEmpty()
+    val crossesSeparator = '·' in term
+    fun matchesName(node: ProxyNode): Boolean {
+        if (needle.foundIn(node.name)) return true
+        if (!hasHints) return false
+        val hint = nameHints[node.id] ?: return false
+        // The core is already a substring of the raw name. Only a query spanning the
+        // separator needs the full decorated label, e.g. "JP · Tokyo".
+        return if (crossesSeparator) needle.foundIn(pickerDisplayName(node, nameHints))
+            else needle.foundIn(hint)
+    }
     if (rows.size <= 512 || term.all { it in '0'..'9' }) return rows.filterIndexed { index, node ->
         if (index % 128 == 0) checkActive()
-        needle.foundIn(node.name) || needle.foundIn(node.protocol)
+        matchesName(node) || needle.foundIn(node.protocol)
     }
     // Usually a handful of protocol strings are shared by thousands of rows. Preserve exact
     // JVM Unicode matching and compute the answer once per distinct protocol per query.
@@ -142,7 +166,7 @@ internal fun filterNamedPickerRows(
         val matches = protocolMatches[node.protocol] ?: needle.foundIn(node.protocol).also {
             if (protocolMatches.size < 16) protocolMatches[node.protocol] = it
         }
-        matches || needle.foundIn(node.name)
+        matches || matchesName(node)
     }
 }
 

@@ -39,3 +39,15 @@ warms up 12 batches, then reports the median of 31 batches of 32 four-edit seque
 4,096 synthetic apps. Compare the returned row counts and the unrelated-query control.
 The planned debounce is summed separately per sequence. Timings exclude that delay, Android
 scheduling, Compose and drawing.
+
+## Exit picker search
+
+From the repository root, run `bash tools/perf/stroke-search/run.sh --node-search bee82454`
+with JDK 17 and the Android Gradle dependency cache. This mode compiles
+`NodePickerSearchBench.kt` with the search functions from the specified revision and the
+working tree. It runs each in a fresh JVM with a 128–256 MiB heap in A/B/B/A order.
+The fixture has 8,192 unambiguous names, including 128 with the same flag.
+It checks each sequence against raw names and protocols, warms 10 batches, and reports
+the median of 21 batches of eight four-edit sequences. The three workloads cover a flag
+prefix, an ASCII prefix and unrelated searches. Timings exclude UI, debounce, ranking
+and generation of hints for duplicate names.

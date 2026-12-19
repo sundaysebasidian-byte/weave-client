@@ -185,6 +185,38 @@ class RoutePickerNodeOrderTest {
         assertEquals(rows.take(1), picker.Search("𐐀").run {})
     }
 
+    @Test fun displayedHintsMatchAlongsideNamesAndProtocolsWithoutSearchingPrivateIds() {
+        val duplicates = listOf(
+            node("private-one", "🇯🇵 Tokyo"), node("private-two", "🇺🇸 Tokyo"),
+            node("private-three", "JP · Tokyo"), node("four", "Paris"), node("five", "Paris"),
+        )
+        for (rows in listOf(duplicates, duplicates + List(1100) { node("item-$it", "Other $it") })) {
+            val hints = pickerNameHints(rows, "fixture")
+            val reversed = rows.reversed()
+            for (query in listOf("JP (2)", "jp (2) · tok", "· PARIS", "US", "#2", "2", "🇯🇵", "vless", "private-")) {
+                val expected = reversed.filter { it.name.contains(query, true) || it.protocol.contains(query, true) ||
+                    pickerDisplayName(it, hints).contains(query, true) }
+                assertEquals(query, expected, filterNamedPickerRows(reversed, query, hints) {})
+            }
+        }
+    }
+
+    @Test fun completeFlagsNarrowTheNextEditAndCancelSafely() {
+        val rows = List(8192) { node("id-$it", if (it % 64 == 0) "🇯🇵 Tokyo-$it" else "London-$it") }
+        val picker = RankedPickerNodes(Any(), rows)
+        val matches = picker.Search("🇯🇵").run {}
+        assertEquals(128, matches.size)
+        val refinement = picker.Search("🇯🇵 Tok")
+        assertEquals(matches.size, refinement.size)
+        assertThrows(CancellationException::class.java) {
+            refinement.run { throw CancellationException() }
+        }
+        assertEquals(null, picker.Search("🇯🇵 Tok").cached)
+        assertEquals(matches, refinement.run {})
+        assertEquals(matches, picker.Search("🇯🇵").cached)
+        assertEquals(rows.size, picker.Search("🇯🇵 " + "𐐀".take(1)).size)
+    }
+
     @Test fun unmeasuredStarsPartitionStablyAndStayCancellable() {
         val rows = List(1025) { node("id-$it", "tie", if (it % 5 == 0) "old/provider" else "p") }
         for (stars in listOf(setOf("p/id-7", "p/id-1"), setOf("old/provider/id-10"), setOf("absent/x"),

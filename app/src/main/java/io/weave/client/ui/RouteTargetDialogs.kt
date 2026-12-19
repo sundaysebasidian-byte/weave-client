@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Checkbox
@@ -71,6 +72,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +86,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -499,10 +504,16 @@ private fun ConditionalTargetDialog(
     }
     val nameHints = subscriptionId?.let { rememberPickerNameHints(nodes, it) }
     val orderedNodes = if (subscriptionId == null) emptyList() else rememberFilteredPickerNodes(
-        rememberRankedPickerNodes(nodes, healthByName, favorites, favoritesOnly, subscriptionId), nodeSearch,
+        rememberRankedPickerNodes(nodes, healthByName, favorites, favoritesOnly, subscriptionId, nameHints), nodeSearch,
     )
+    val filtering = nodeSearch.isNotBlank() || favoritesOnly
     val overviewScroll = key(section) { rememberLazyListState() }
     val detailScroll = key(subscriptionId) { rememberLazyListState() }
+    // Provider summary and search are the first two detail items.
+    val showSearchShortcut by remember(detailScroll) {
+        derivedStateOf { detailScroll.firstVisibleItemIndex > 1 }
+    }
+    var focusSearch by remember(subscriptionId) { mutableStateOf(false) }
     val returnToOverview = { selectedSubscriptionId = null }
     val compact = useCompactDialogChrome()
     val sectionTabs: @Composable () -> Unit = {
@@ -525,7 +536,8 @@ private fun ConditionalTargetDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = subscriptionId == null),
+        properties = DialogProperties(dismissOnBackPress = subscriptionId == null, decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
         title = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -542,6 +554,14 @@ private fun ConditionalTargetDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (subscriptionId != null && showSearchShortcut) {
+                        IconButton(onClick = {
+                            focusSearch = true
+                            detailScroll.requestScrollToItem(1)
+                        }) {
+                            Icon(Icons.Rounded.Search, localizedContentDescription("搜索节点或协议"))
+                        }
+                    }
                     if (compact) {
                         if (onDelete != null) {
                             IconButton(onClick = onDelete) {
@@ -662,12 +682,30 @@ private fun ConditionalTargetDialog(
                         }
                         item {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                val keyboard = LocalSoftwareKeyboardController.current
+                                val focus = remember { FocusRequester() }
+                                if (focusSearch) {
+                                    LaunchedEffect(focus) {
+                                        focus.requestFocus()
+                                        keyboard?.show()
+                                        focusSearch = false
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = nodeSearch,
                                     onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
-                                    label = { Text("搜索节点") },
+                                    label = { Text("搜索节点或协议") },
+                                    trailingIcon = if (nodeSearch.isEmpty()) null else {
+                                        {
+                                            IconButton(onClick = { nodeSearch = "" }) {
+                                                Icon(Icons.Rounded.Close, localizedContentDescription("清除搜索"))
+                                            }
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                                 )
                                 FilterChip(
                                     selected = favoritesOnly,
@@ -684,8 +722,8 @@ private fun ConditionalTargetDialog(
                                 )
                             }
                         }
-                        item { TargetSectionLabel("出口") }
-                        if (!selectedSubscription.manualNode) item {
+                        if (!filtering) item { TargetSectionLabel("出口") }
+                        if (!filtering && !selectedSubscription.manualNode) item {
                             TargetOptionRow(
                                 icon = Icons.Rounded.AutoAwesome,
                                 title = "自动选择",
@@ -763,7 +801,7 @@ private fun ConditionalTargetDialog(
                         }
                         if (orderedNodes == null || nameHints == null) {
                             item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
-                        } else if (orderedNodes.isEmpty() && (nodeSearch.isNotBlank() || favoritesOnly)) {
+                        } else if (orderedNodes.isEmpty() && filtering) {
                             item { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
                         }
                         items(

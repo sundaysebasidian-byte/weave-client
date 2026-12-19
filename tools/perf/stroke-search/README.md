@@ -3,7 +3,7 @@
 On Apple silicon with JAVA_HOME set to JDK 17, Clang, Rust and a populated Gradle cache
 (after testDebugUnitTest), fetch tag weave-next-v0.5.5 and run
 `bash tools/perf/stroke-search/run.sh`. The harness extracts both production algorithms,
-substitutes only the two node fields read by the filter, verifies coordinates and result
+uses the production node data class without its Compose annotation, verifies coordinates and result
 parity, then rotates five workloads through 12 warmup and 31 timed batches.
 
 * 20,000 connected frames per batch, 161 samples, fixed viewport, varying phase and radius.

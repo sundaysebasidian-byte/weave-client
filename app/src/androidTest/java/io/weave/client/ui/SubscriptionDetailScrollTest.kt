@@ -51,6 +51,26 @@ class SubscriptionDetailScrollTest {
         }
     }
 
+    @Test fun subscriptionSearchFindsDisplayedOrdinalAndRawProtocol() {
+        val nodes = List(10) { ProxyNode("id-$it", "Tokyo", "", "fixture", "HTTP", null) }
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", nodes.size), nodes,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        val list = compose.onNodeWithTag("subscription-detail-list")
+        list.performScrollToNode(hasText("搜索节点或协议"))
+        val field = compose.onNodeWithText("搜索节点或协议")
+        field.performTextReplacement("#3 · tokyo")
+        list.performScrollToNode(hasText("#3 · Tokyo"))
+        compose.onNodeWithText("#3 · Tokyo").assertIsDisplayed()
+        compose.onNodeWithText("#2 · Tokyo").assertDoesNotExist()
+        list.performScrollToNode(hasText("搜索节点或协议"))
+        field.performTextReplacement("http")
+        list.performScrollToNode(hasText("#2 · Tokyo"))
+        compose.onNodeWithText("#2 · Tokyo").assertIsDisplayed()
+    }
+
     @Test fun pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults() {
         val pending = mutableStateOf(true)
         val editor = EditableSubscription("fixture", "Original", SubscriptionSourceKind.REMOTE, "https://example.test/fixture")
