@@ -16,4 +16,5 @@
     <string name="library_nodes">노드 많은 순</string>
     <string name="library_plans">요금제 사용량</string>
     <string name="library_balance">잔여 %1$s / %2$s</string>
+    <string name="library_refresh">필터와 일치하는 활성 원격 구독 %1$d개를 갱신할까요?</string>
 </resources>

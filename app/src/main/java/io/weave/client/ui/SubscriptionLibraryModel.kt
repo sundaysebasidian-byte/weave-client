@@ -108,3 +108,7 @@ internal fun subscriptionRefreshLookup(
     results: List<SubscriptionRefreshResult>,
 ): (String) -> SubscriptionRefreshResult? = if (results is ResultPrefix) results::lookup
     else indexSubscriptionRefreshResults(results)::get
+
+internal fun List<Subscription>.refreshableIds(): Set<String> = buildSet {
+    for (row in this@refreshableIds) if (row.enabled && row.remote) add(row.id)
+}

@@ -39,6 +39,12 @@ class SubscriptionLibraryModelTest {
         assertEquals(listOf("b", "a", "c"), ids(rows))
     }
 
+    @Test
+    fun scopedRefreshExcludesDisabledAndLocalAndDeduplicatesIds() {
+        assertEquals(setOf("a"), listOf(work, home, work, backup.copy(remote = true, enabled = false)).refreshableIds())
+        assertEquals(emptySet<String>(), emptyList<Subscription>().refreshableIds())
+    }
+
     private fun ids(list: List<Subscription>) = list.map { it.id }
 
     @Test

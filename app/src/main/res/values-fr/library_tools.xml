@@ -16,4 +16,5 @@
     <string name="library_nodes">Plus de nœuds</string>
     <string name="library_plans">Consommation des forfaits</string>
     <string name="library_balance">Reste %1$s sur %2$s</string>
+    <string name="library_refresh">Actualiser les %1$d abonnements distants actifs filtrés ?</string>
 </resources>

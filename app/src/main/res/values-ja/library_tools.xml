@@ -16,4 +16,5 @@
     <string name="library_nodes">ノード数順</string>
     <string name="library_plans">プラン使用量</string>
     <string name="library_balance">残り %1$s / %2$s</string>
+    <string name="library_refresh">該当する有効なリモート購読（%1$d 件）を更新しますか？</string>
 </resources>

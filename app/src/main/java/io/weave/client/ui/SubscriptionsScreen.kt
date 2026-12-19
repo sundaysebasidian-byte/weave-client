@@ -124,6 +124,7 @@ internal fun SubscriptionsScreen(
     onManageManual: (() -> Unit)? = null,
     nodes: List<ProxyNode>? = null,
     reselectRevision: Int = 0,
+    onRefreshMatching: ((Set<String>) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     var showExactReview by remember { mutableStateOf(false) }
@@ -264,7 +265,12 @@ internal fun SubscriptionsScreen(
             }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
-                    actions = { PlanDashboard(visible, onSubscriptionClick) },
+                    actions = {
+                        PlanDashboard(visible, onSubscriptionClick)
+                        if (filtering && !status.running && onRefreshMatching != null) {
+                            RefreshMatching(visible, onRefreshMatching)
+                        }
+                    },
                     options = options,
                     onOptions = { options = it },
                     query = query,

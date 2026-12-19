@@ -16,4 +16,5 @@
     <string name="library_nodes">節點最多</string>
     <string name="library_plans">方案用量</string>
     <string name="library_balance">剩餘 %1$s，共 %2$s</string>
+    <string name="library_refresh">重新整理篩選結果中已啟用的 %1$d 個遠端訂閱？</string>
 </resources>

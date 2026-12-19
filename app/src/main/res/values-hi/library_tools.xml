@@ -16,4 +16,5 @@
     <string name="library_nodes">सबसे अधिक नोड</string>
     <string name="library_plans">प्लान उपयोग</string>
     <string name="library_balance">%2$s में %1$s शेष</string>
+    <string name="library_refresh">चुनी गई सक्रिय रिमोट सदस्यताएँ (%1$d) अपडेट करें?</string>
 </resources>
