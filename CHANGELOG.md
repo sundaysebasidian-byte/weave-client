@@ -13,6 +13,8 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.8](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.8) | 2026-12-19 | 改善双色应用图标和筛选位置，修复部分连接恢复问题和原生库识别。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-8-notes) |
+| [v0.5.7](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.7) | 2026-12-18 | 分流图标更清楚，流量环跟随实际流量，共享设备状态显示更可靠。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-7-notes) |
 | [v0.5.6](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.6) | 2026-12-17 | 连接页复用墨迹几何，修复首帧闪线，减少节点搜索回删时的重复筛选，统一路由校验。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-6-notes) |
 | [v0.5.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.5) | 2026-12-17 | 连接页新增墨迹动效，改进断连反馈、设置位置保留与导入取消。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-5-notes) |
 | [v0.5.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.5.4) | 2026-12-16 | 节点与应用搜索提速，订阅详情编辑和导入更稳定，同一 Wi-Fi 计费状态变化后重新匹配网络场景。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-5-4-notes) |
