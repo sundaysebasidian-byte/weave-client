@@ -1,0 +1,178 @@
+name: Weave Android v0.5.8 release evidence attestation
+on:
+  push:
+    branches: [release-evidence/android-v0.5.8-attestation]
+    paths: [.github/workflows/v058-release-attestation.yml]
+permissions: {}
+jobs:
+  release-evidence-attestation:
+    if: github.event_name == 'push' && github.repository == 'sundaysebasidian-byte/weave-client' && github.ref == 'refs/heads/release-evidence/android-v0.5.8-attestation' && github.actor == 'sundaysebasidian-byte' && github.triggering_actor == 'sundaysebasidian-byte' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Require exact source, successful main standard Android integrity, historical PR receipt, and build custody
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=sundaysebasidian-byte/weave-client
+          product=45591f9fd075ea23407a6ced32610bf0f953278c
+          tree=3f93a564a9602d1716cffaf292dcd10f6a301642
+          pr_head=3d04fdc26a79b4f91615dc609d1f3f3d9b106f2f
+          custody_head=897879464ffb427372576b9cda7c817343291f95
+          gh api "repos/$repo/git/commits/$product" | jq -e --arg tree "$tree" '.tree.sha==$tree' >/dev/null
+          gh api "repos/$repo/pulls/197" | jq -e --arg sha "$product" --arg head "$pr_head" --arg repo "$repo" '.merged == true and .number==197 and .merge_commit_sha==$sha and .head.sha==$head and .head.ref=="ux/android-daily-2026-12-19" and .head.repo.full_name==$repo and .base.ref=="main" and .base.repo.full_name==$repo' >/dev/null
+          gh api "repos/$repo/actions/runs/50365640238" | jq -e --arg sha "$product" '.id==50365640238 and .workflow_id==335580837 and .event=="push" and .path==".github/workflows/android.yml" and .head_branch=="main" and .head_sha==$sha and .run_attempt==1 and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155378902834" | jq -e '.run_id==50365640238 and .name=="linux-build" and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155378902562" | jq -e '.run_id==50365640238 and .name=="storage-on-disposable-emulator" and .status=="completed" and .conclusion=="success" and any(.steps[]; .name=="Storage transactions on a disposable Android emulator" and .conclusion=="success")' >/dev/null
+          gh api "repos/$repo/actions/jobs/155409450462" | jq -e '.run_id==50365640238 and .name=="test-and-build" and .status=="completed" and .conclusion=="success" and any(.steps[]; .name=="Require both Android checks" and .conclusion=="success")' >/dev/null
+          gh api "repos/$repo/actions/artifacts/17261167214" | jq -e --arg sha "$product" '.workflow_run.id==50365640238 and .workflow_run.head_branch=="main" and .workflow_run.head_sha==$sha and .name=="Weave-Android-storage-tests" and .size_in_bytes==2986565 and .digest=="sha256:63d197f7b752feff016d37866789fe325feedbc223821774857c58f9a32e6c9b"' >/dev/null
+          # Historical pull-request diagnostics are not the applicable standard main test.
+          gh api "repos/$repo/actions/runs/50358723749" | jq -e --arg head "$pr_head" '.event=="pull_request" and .path==".github/workflows/android.yml" and .head_sha==$head and .run_attempt==1 and .status=="completed" and .conclusion=="failure"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155354830170" | jq -e '.run_id==50358723749 and .name=="linux-build" and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155354831000" | jq -e '.run_id==50358723749 and .name=="storage-on-disposable-emulator" and .status=="completed" and .conclusion=="failure" and any(.steps[]; .name=="Storage transactions on a disposable Android emulator" and .conclusion=="failure")' >/dev/null
+          gh api "repos/$repo/actions/artifacts/17256342007" | jq -e '.workflow_run.id==50358723749 and .name=="Weave-Android-storage-tests" and .size_in_bytes==68810 and .digest=="sha256:0eab3154bd53d2a1ffdfbbe9dbc09888004f6e8a3de78835d67be7964dd97fd3" and .expired==false' >/dev/null
+          gh api "repos/$repo/actions/runs/50365729046" | jq -e --arg head "$custody_head" '.event=="push" and .path==".github/workflows/qa-android-v058-release-build.yml" and .head_sha==$head and .head_branch=="release-custody/android-v0.5.8-45591f9fd075" and .run_attempt==1 and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/jobs/155379209362" | jq -e '.run_id==50365729046 and .name=="android-exact-unsigned" and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/artifacts/17257569894" | jq -e '.workflow_run.id==50365729046 and .name=="Weave-Android-159-exact-main-unsigned" and .size_in_bytes==26959269 and .digest=="sha256:2718b481f02a05375cffd7ddd05612cf03138c26ec766d7de576d7e532e569f8" and .expired==false' >/dev/null
+          # The currently returned log must still classify the recorded failure BEFORE APK install.
+          gh api "repos/$repo/actions/jobs/155354831000/logs" >"$RUNNER_TEMP/weave-hosted-pre-app.log"
+          grep -Fq 'RuntimeError: Android guest UI preflight failed: platform Settings did not own the window' "$RUNNER_TEMP/weave-hosted-pre-app.log"
+          if grep -Eq '^([0-9T:.Z-]+[[:space:]]+)?INSTRUMENTATION_STATUS_CODE:' "$RUNNER_TEMP/weave-hosted-pre-app.log"; then
+            echo 'Hosted failure no longer classifies as pre-app.' >&2
+            exit 1
+          fi
+          cat >"$RUNNER_TEMP/weave-release-subjects" <<'CHECKSUMS'
+          884dd2db984e080c9d5f8bae9d0bd40161857bb0b03d1c02c5925d7a49a2e3c9  Weave-Next-0.5.8-build159-arm64-v8a.apk
+          483dfbe13775cf902307ae49ce0a7b299457fba13b51eda652097a63e4c13b94  Weave-Next-0.5.8-build159-ARM64-Build-Info.zip
+          864b61a7ee3c7857c4639cc3e211ff22bc366ba6b0b2c75a21805b43bc0e7f76  Weave-Next-0.5.8-build159-ARM64-Notices.zip
+          2cdbf2436119642984cf411a7635a5d366fc39b77e1db36dc2400962008377bd  Weave-Next-0.5.8-build159-ARM64-Corresponding-Source.zip
+          CHECKSUMS
+          cat >"$RUNNER_TEMP/weave-release-predicate.json" <<'PREDICATE'
+          {
+            "build": {
+              "exactMergedCustody": {
+                "archiveBytes": 26959269,
+                "archiveSha256": "2718b481f02a05375cffd7ddd05612cf03138c26ec766d7de576d7e532e569f8",
+                "artifactId": 17257569894,
+                "attempt": 1,
+                "job": 155379209362,
+                "libbridgeBuildId": "ef9e1a3670ecd1112a877261d2f9f932dbfb99b8",
+                "mappingSha256": "c68f469dc8aee5797f99c1f478cbb232973b4241ec342b5d4636ad2f7896d73e",
+                "unsignedApkSha256": "7272e5eb2294010840d32641fea86c05e1fe92b9492797abf56012ae119aa457",
+                "workflow": "https://github.com/sundaysebasidian-byte/weave-client/actions/runs/50365729046",
+                "wrapperCommit": "897879464ffb427372576b9cda7c817343291f95"
+              },
+              "historicalPullRequestAndroid": {
+                "attempt": 1,
+                "intelStorageArtifact": 17256342007,
+                "intelStorageArtifactSha256": "0eab3154bd53d2a1ffdfbbe9dbc09888004f6e8a3de78835d67be7964dd97fd3",
+                "intelStorageConclusion": "failure",
+                "intelStorageFailure": "Before app installation: platform Settings did not own the guest window",
+                "intelStorageJob": 155354831000,
+                "linuxConclusion": "success",
+                "linuxJob": 155354830170,
+                "overall": "failure",
+                "run": 50358723749,
+                "scope": "Historical PR #197 diagnostic; applicability superseded by the exact main standard pass"
+              },
+              "originalMacEquivalent": {
+                "nonpass": 0,
+                "receiptSha256": "194dd884b67532f72709ab6576d136e1ff0745823b97cb6328b9303a15414123",
+                "scope": "Registered original Mac; native ARM64 Android API 36 isolated AVD; full stock readiness and stable control; no physical device evidence.",
+                "screenshotCount": 9,
+                "startedAndPassedByBatch": {
+                  "backup-picker.txt": 2,
+                  "import-dispatch-instrumentation.txt": 2,
+                  "instrumentation.txt": 123,
+                  "quality-regressions.txt": 106,
+                  "routing-instrumentation.txt": 43
+                }
+              },
+              "primaryAndroidIntegrity": {
+                "attempt": 1,
+                "branch": "main",
+                "event": "push",
+                "hostedStorageArtifact": 17261167214,
+                "hostedStorageArtifactBytes": 2986565,
+                "hostedStorageArtifactSha256": "63d197f7b752feff016d37866789fe325feedbc223821774857c58f9a32e6c9b",
+                "hostedStorageConclusion": "success",
+                "hostedStorageJob": 155378902562,
+                "hostedStoragePassedByBatch": {
+                  "backup-picker.txt": 2,
+                  "import-dispatch-instrumentation.txt": 2,
+                  "instrumentation.txt": 123,
+                  "quality-regressions.txt": 106,
+                  "routing-instrumentation.txt": 43
+                },
+                "linuxConclusion": "success",
+                "linuxJob": 155378902834,
+                "overall": "success",
+                "productCommit": "45591f9fd075ea23407a6ced32610bf0f953278c",
+                "run": 50365640238,
+                "scope": "Standard GitHub-hosted Android integrity for the exact merged main push",
+                "testAndBuildConclusion": "success",
+                "testAndBuildJob": 155409450462,
+                "workflowId": 335580837,
+                "workflowPath": ".github/workflows/android.yml"
+              },
+              "scope": "This hosted workflow verifies provenance inputs and attests final subject digests; it does not build or sign the APK."
+            },
+            "mode": "exact product release evidence",
+            "release": {
+              "abi": "arm64-v8a",
+              "apkSigningCertificateSha256": [
+                "db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e"
+              ],
+              "applicationId": "io.weave.client.next",
+              "artifactAuditSha256": "460d3e65c2639fcc6ec25022ce036d01c647356c5d5661a6eed578397ef0f948",
+              "pinnedApkSignerVerification": {
+                "apksignerJarSha256": "3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec",
+                "apksignerOutputSha256": "2c9048f3b0b5cf14123f2563fadcc5044ae18a8225bafaaee21c301e2119ee80",
+                "verificationMinApi": 23,
+                "verifiedSchemes": [
+                  "v1",
+                  "v2",
+                  "v3"
+                ]
+              },
+              "scope": "Actual original production signer; v0.5.7 to v0.5.8 signed in-place; isolated ARM64 emulator cold foreground and retained synthetic profile.",
+              "signedApkSha256": "884dd2db984e080c9d5f8bae9d0bd40161857bb0b03d1c02c5925d7a49a2e3c9",
+              "signedUpgradeRawReceiptSha256": "665a46d6ea56e1d98b262ce10c5920b59762241edbbb08e99eacdec7bd848f24",
+              "signedUpgradeReceiptSha256": "10008030c76a684e4e9b0390f9dd9b541f2ba1c9ce453d76ba4371608cc5c9b7",
+              "version": "0.5.8",
+              "versionCode": 159
+            },
+            "schema": "weave-android-release-evidence/v1",
+            "source": {
+              "commit": "45591f9fd075ea23407a6ced32610bf0f953278c",
+              "nativeTestCheckout": "f8809c21bd0695d8e0aeefa200f92b65f6e3d13c",
+              "pr": 197,
+              "prHead": "3d04fdc26a79b4f91615dc609d1f3f3d9b106f2f",
+              "repository": "https://github.com/sundaysebasidian-byte/weave-client",
+              "tree": "3f93a564a9602d1716cffaf292dcd10f6a301642"
+            }
+          }
+          PREDICATE
+      - name: Attest the four exact release subjects (does not build or sign the APK)
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: ${{ runner.temp }}/weave-release-subjects
+          predicate-type: https://github.com/sundaysebasidian-byte/weave-client/blob/45591f9fd075ea23407a6ced32610bf0f953278c/docs/RELEASING.md
+          predicate-path: ${{ runner.temp }}/weave-release-predicate.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Preserve the detached signature bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-159-release-attestation
+          path: ${{ steps.attest.outputs.bundle-path }}
+          if-no-files-found: error
+          retention-days: 1
