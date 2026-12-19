@@ -22,4 +22,7 @@
     <string name="power_move">Mover</string>
     <string name="power_from">Origen</string>
     <string name="power_hidden">Ocultas o desinstaladas. Marca las reglas a eliminar.</string>
+    <string name="power_transfer">Transferir</string>
+    <string name="power_remap">Elige una salida común</string>
+    <string name="power_export">Exportar paquetes e ID de salida</string>
 </resources>

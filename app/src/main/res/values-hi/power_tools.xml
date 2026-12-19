@@ -22,4 +22,7 @@
     <string name="power_move">नियम बदलें</string>
     <string name="power_from">मूल मार्ग</string>
     <string name="power_hidden">छिपे या हटाए गए ऐप के नियम हटाने के लिए चुनें।</string>
+    <string name="power_transfer">स्थानांतरण</string>
+    <string name="power_remap">एक साझा मार्ग चुनें</string>
+    <string name="power_export">पैकेज और मार्ग आईडी निर्यात करें</string>
 </resources>

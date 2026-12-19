@@ -9,7 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import io.weave.client.R
 import io.weave.client.domain.*
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ import io.weave.client.apps.InstalledAppRepository
 
 private enum class PlanMode(val title: Int) {
     PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category), MOVE(R.string.power_move),
-    CLEAN(R.string.power_missing),
+    CLEAN(R.string.power_missing), SHARE(R.string.power_transfer),
 }
 
 @Suppress("DEPRECATION")
@@ -131,10 +132,12 @@ internal fun AppPlanEditor(
     var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
     var source by remember(mode) { mutableStateOf<RouteTarget?>(null) }
     val sources = remember(base) { base.map { it.target }.distinctBy { it.copy(label = "") } }
+    val transfer = remember(raw, exits) { runCatching { decodePlan(raw, exits) }.getOrNull() }
     var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
     var overwrite by remember(mode) { mutableStateOf(false) }
     val packages = remember(raw, mode, categories, overwrite, installed, source) {
         when (mode) {
+            PlanMode.SHARE -> transfer.orEmpty().keys
             PlanMode.CLEAN -> missing
             PlanMode.MOVE -> base.filter { it.target.copy(label = "") == source?.copy(label = "") }
                 .mapTo(linkedSetOf()) { it.packageName }
@@ -143,7 +146,7 @@ internal fun AppPlanEditor(
             PlanMode.PACKAGES -> packageList(raw)
         }
     }
-    val unknown = remember(mode, packages, installed) { if (mode != PlanMode.PACKAGES) emptySet() else packages - installed.keys }
+    val unknown = remember(mode, packages, installed) { if (mode != PlanMode.PACKAGES && mode != PlanMode.SHARE) emptySet() else packages - installed.keys }
     val candidates = remember(mode, packages, installed, old, target) {
         buildMap<String, AppRoute?> {
             for (pkg in packages) {
@@ -151,7 +154,7 @@ internal fun AppPlanEditor(
                     put(pkg, null)
                     continue
                 }
-                val next = target ?: continue
+                val next = target ?: transfer?.get(pkg) ?: continue
                 val prior = old[pkg]
                 if (prior != null) {
                     if (prior.target.copy(label = "") != next.copy(label = "")) put(pkg, prior.copy(target = next))
@@ -174,8 +177,17 @@ internal fun AppPlanEditor(
         else -> "${t.kind} · ${t.label} · ${(t.groupId ?: t.subscriptionId).orEmpty().takeLast(6)}"
     }
     PowerSheet(R.string.power_plans, close, saving, failed,
-        apply = if (count in 1..limit) ({ save(candidates - excluded) }) else null,
+        apply = if (count in 1..limit && (target != null || transfer?.containsValue(null) != true)) ({ save(candidates - excluded) }) else null,
         bar = { PowerTabs(PlanMode.entries, mode, { it.title }) { mode = it } }) {
+        if (mode == PlanMode.SHARE) item {
+            PlanExport(base)
+            DocumentInput(raw, PLAN_HEADER) { raw = it }
+            if (raw.isNotBlank() && transfer == null) Text(stringResource(R.string.power_failed), translate = false)
+            if (transfer?.containsValue(null) == true && target == null) {
+                Text(stringResource(R.string.power_remap), translate = false)
+            }
+            if (target != null) PowerButton(R.string.library_reset, "reset-map") { target = null }
+        }
         if (mode == PlanMode.MOVE) item { PickValue(R.string.power_from, sources, source, ::label) { source = it } }
         if (mode == PlanMode.CATEGORY) {
             apps.groupingBy { it.category }.eachCount().toSortedMap().forEach { (category, total) ->
@@ -205,4 +217,57 @@ internal fun AppPlanEditor(
             }
         }
     }
+}
+
+private const val PLAN_HEADER = "Weave-App-Routes/1"
+
+private fun RouteTarget.identity(): String {
+    val ids = listOf(subscriptionId, nodeId, groupId).map {
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it.orEmpty().toByteArray())
+    }
+    return kind.name + ":" + ids.joinToString(":")
+}
+
+internal fun encodePlan(routes: List<AppRoute>): String = buildString {
+    appendLine(PLAN_HEADER)
+    routes.forEach { appendLine("${it.packageName},${it.target.identity()}") }
+}.also { require(it.length <= MAX_TOOL_INPUT) }
+
+internal fun decodePlan(raw: String, exits: List<RouteTarget>): Map<String, RouteTarget?> {
+    require(raw.length <= MAX_TOOL_INPUT && raw.substringBefore('\n').trimEnd() == PLAN_HEADER)
+    val available = exits.associateBy { it.identity() }
+    val format = Regex("[A-Za-z0-9_.]+,(AUTO|DIRECT|BLOCK|FIXED|GROUP)(:[a-zA-Z0-9_-]*){3}")
+    return buildMap {
+        for (line in raw.lineSequence().drop(1).filter(String::isNotBlank)) {
+            val pkg = line.substringBefore(',')
+            require(format.matches(line) && pkg !in this)
+            put(pkg, available[line.substringAfter(',')])
+        }
+    }
+}
+
+@Composable
+private fun PlanExport(base: List<AppRoute>) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var success by remember { mutableStateOf<Boolean?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            writing = true
+            success = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = encodePlan(base)
+                    require(uri.scheme == "content")
+                    requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(payload) }
+                }.isSuccess
+            }
+            writing = false
+        }
+    }
+    PowerButton(R.string.power_export, "plan-export", base.isNotEmpty() && !writing) {
+        if (runCatching { create.launch("weave-routes.txt") }.isFailure) success = false
+    }
+    if (writing) LinearProgressIndicator()
+    success?.let { Text(if (it) "✓" else stringResource(R.string.power_failed), translate = false) }
 }

@@ -22,4 +22,7 @@
     <string name="power_move">Move rules</string>
     <string name="power_from">From</string>
     <string name="power_hidden">Hidden or uninstalled. Select rules to remove.</string>
+    <string name="power_transfer">Transfer</string>
+    <string name="power_remap">Missing exits. Choose one exit for all.</string>
+    <string name="power_export">Export packages and exit IDs</string>
 </resources>

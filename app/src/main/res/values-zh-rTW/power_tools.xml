@@ -22,4 +22,7 @@
     <string name="power_move">遷移出口</string>
     <string name="power_from">原出口</string>
     <string name="power_hidden">應用可能已隱藏或移除，勾選要刪除的規則。</string>
+    <string name="power_transfer">匯入匯出</string>
+    <string name="power_remap">缺少出口，請為整批指定出口</string>
+    <string name="power_export">匯出套件與出口 ID</string>
 </resources>

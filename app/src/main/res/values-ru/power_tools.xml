@@ -22,4 +22,7 @@
     <string name="power_move">Перенос</string>
     <string name="power_from">Откуда</string>
     <string name="power_hidden">Скрыты или удалены. Выберите правила для удаления.</string>
+    <string name="power_transfer">Перенос файла</string>
+    <string name="power_remap">Выберите общий выход</string>
+    <string name="power_export">Экспорт пакетов и ID выходов</string>
 </resources>

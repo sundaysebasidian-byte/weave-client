@@ -22,4 +22,7 @@
     <string name="power_move">Déplacer</string>
     <string name="power_from">Départ</string>
     <string name="power_hidden">Applis masquées ou supprimées. Cochez les règles à supprimer.</string>
+    <string name="power_transfer">Transfert</string>
+    <string name="power_remap">Choisissez une sortie commune</string>
+    <string name="power_export">Exporter paquets et ID de sortie</string>
 </resources>

@@ -22,4 +22,7 @@
     <string name="power_move">이전</string>
     <string name="power_from">기존 경로</string>
     <string name="power_hidden">숨김 또는 삭제됨. 제거할 규칙을 선택하세요.</string>
+    <string name="power_transfer">전송</string>
+    <string name="power_remap">모든 항목의 경로 선택</string>
+    <string name="power_export">패키지 및 경로 ID 내보내기</string>
 </resources>

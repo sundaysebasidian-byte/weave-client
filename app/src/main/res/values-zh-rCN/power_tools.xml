@@ -22,4 +22,7 @@
     <string name="power_move">迁移出口</string>
     <string name="power_from">原出口</string>
     <string name="power_hidden">应用可能已隐藏或卸载，勾选要移除的规则。</string>
+    <string name="power_transfer">导入导出</string>
+    <string name="power_remap">出口缺失，请为整批指定出口</string>
+    <string name="power_export">导出包名与出口 ID</string>
 </resources>

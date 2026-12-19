@@ -22,4 +22,7 @@
     <string name="power_move">Verschieben</string>
     <string name="power_from">Von</string>
     <string name="power_hidden">Verborgen oder deinstalliert. Zu löschende Regeln auswählen.</string>
+    <string name="power_transfer">Übertragen</string>
+    <string name="power_remap">Ein Ziel für alle wählen</string>
+    <string name="power_export">Pakete und Ziel-IDs exportieren</string>
 </resources>

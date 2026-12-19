@@ -22,4 +22,7 @@
     <string name="power_move">نقل القواعد</string>
     <string name="power_from">من</string>
     <string name="power_hidden">مخفية أو محذوفة. حدد القواعد لحذفها.</string>
+    <string name="power_transfer">نقل</string>
+    <string name="power_remap">حدد مخرجًا للجميع</string>
+    <string name="power_export">تصدير الحزم ومعرفات المخارج</string>
 </resources>
