@@ -65,3 +65,11 @@ internal fun LogTools(current: LogView, apply: (LogView) -> Unit) {
         )
     }
 }
+
+internal fun redactedResults(
+    shown: List<VisibleLogLine>, repeats: Map<Long, Int>, check: () -> Unit,
+): String = shown.joinToString("\n") { row ->
+    check()
+    val count = repeats[row.id]?.let { "×$it " }.orEmpty()
+    "$count[${row.line.level}] ${row.safeText}"
+}

@@ -109,7 +109,6 @@ import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
 import io.weave.client.core.diagnostics.CoreLogLine
-import io.weave.client.core.diagnostics.LogRedactor
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.TrafficFormat
@@ -901,18 +900,12 @@ internal fun LogsScreen(
                 Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
             }
             IconButton(onClick = {
-                if (lines.isEmpty()) return@IconButton
-                val retained = lines.toList()
-                copy.start(redact = {
-                    retained.joinToString("\n") { row ->
-                        ensureActive()
-                        "[${row.line.level}] ${LogRedactor.redact(row.line.message)}"
-                    }
-                }) { text ->
+                if (shown.isEmpty()) return@IconButton
+                copy.start(redact = { redactedResults(shown, repeats) { ensureActive() } }) { text ->
                     val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
                     notice.show(localizeWeaveText(status, language))
                 }
-            }, enabled = lines.isNotEmpty() && !copying) {
+            }, enabled = shown.isNotEmpty() && !copying) {
                 Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
             }
             IconButton(onClick = ::clearRows, enabled = lines.isNotEmpty()) {
@@ -942,17 +935,17 @@ internal fun LogsScreen(
             }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
-                    .toggleable(redacted, role = Role.Switch, onValueChange = { redacted = it })
+                    .toggleable(redacted, role = Role.Switch, onValueChange = { copy.cancel(); redacted = it })
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LogTools(view) { view = it; followsTail = true }
+                LogTools(view) { copy.cancel(); view = it; followsTail = true }
                 Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
                 WeaveSwitch(checked = redacted, onCheckedChange = null)
             }
             LogLevelOverview(lines, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             if (view != LogView()) {
-                TextButton(onClick = { view = LogView(); followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
+                TextButton(onClick = { copy.cancel(); view = LogView(); followsTail = true }, modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(stringResource(R.string.library_results, shown.size, retained.size), translate = false)
                 }
             }

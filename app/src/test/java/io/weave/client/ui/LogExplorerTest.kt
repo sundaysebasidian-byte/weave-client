@@ -23,6 +23,14 @@ class LogExplorerTest {
         assertTrue(LogView().repetitions(repeated).isEmpty())
     }
 
+    @Test fun clipboardIsAlwaysRedactedAndExcludesNonMatches() {
+        val selected = LogView("192.0.2.70").project(rows, false)
+        val output = redactedResults(selected, mapOf(1L to 2)) {}
+        assertFalse(output.contains("192.0.2.70"))
+        assertFalse(output.contains("error"))
+        assertTrue(output.contains("×2"))
+    }
+
     @Test fun levelSelectionKeepsBufferAndOrder() {
         assertEquals(listOf(other), LogView(" DNS ", "error").project(rows, true))
         assertSame(rows, LogView().project(rows, true))

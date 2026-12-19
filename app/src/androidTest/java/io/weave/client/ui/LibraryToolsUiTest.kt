@@ -32,6 +32,28 @@ class LibraryToolsUiTest {
         compose.onNodeWithTag("socket-uid-32").assertIsDisplayed()
     }
 
+    @Test fun filterAndFoldLogWithoutRestarting() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        compose.setContent {
+            WeaveTheme {
+                LogsScreen(onDismiss = {}) { _, emit ->
+                    calls.incrementAndGet()
+                    repeat(3) { emit(io.weave.client.core.diagnostics.CoreLogLine("info", "target")) }
+                    emit(io.weave.client.core.diagnostics.CoreLogLine("info", "other"))
+                    kotlinx.coroutines.awaitCancellation()
+                }
+            }
+        }
+        compose.waitUntil(8000) { compose.onAllNodesWithText("INFO  other").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("log-tools").performClick()
+        compose.onNodeWithTag("log-query").performTextInput("Target")
+        compose.onNodeWithTag("log-fold").performScrollTo().performClick()
+        compose.onNodeWithTag("library-apply").performClick()
+        compose.onNodeWithText("×3  INFO  target").assertIsDisplayed()
+        compose.onNodeWithText("INFO  other").assertDoesNotExist()
+        assertEquals(1, calls.get())
+    }
+
     @Test fun confirmMatchingOnly() {
         var selected = emptySet<String>()
         val plan = Subscription("a", "Alpha", 1, quota = SubscriptionQuota(98, 100, null), remote = true)
