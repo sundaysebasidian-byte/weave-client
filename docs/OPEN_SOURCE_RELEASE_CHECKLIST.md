@@ -48,4 +48,5 @@ an unsigned developer preview.
 - [ ] Privacy notice matches the exact build and all bundled SDK behavior.
 - [ ] GitHub private vulnerability reporting is enabled and tested.
 - [ ] Store VpnService declaration, Data Safety form, screenshots, and review video match.
-- [ ] Release notes identify known limitations and migration/rollback behavior.
+- [ ] Record known limitations and migration or rollback behavior in the release review. Document any steps users need in the guide.
+- [ ] Follow the [release notes template](RELEASING.md#发布说明模板) on GitHub and the website. Include only user-facing improvements and fixes. Quantify measured gains for the specific operation and match figures across languages.
