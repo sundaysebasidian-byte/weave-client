@@ -242,6 +242,10 @@ quality_cases=(
   io.weave.client.ui.ConnectionAuditUiTest#deepExitSearchReturnsToTheFieldWithoutLosingTheQuery
   io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
+  io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend
+  io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain
+  io.weave.client.ui.NetworkRuleEditorTest#longPasteCannotCreateARuleForADifferentDomain
+  io.weave.client.ui.NetworkRuleEditorTest#longProbeUrlCannotSaveItsValidPrefix
   io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
   io.weave.client.ui.NetworkProfilesUiTest#appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears
   io.weave.client.ui.NetworkProfilesUiTest#appPickerBackspaceUsesCurrentCatalogForBatch

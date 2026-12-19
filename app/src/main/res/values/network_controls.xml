@@ -29,6 +29,11 @@
     <string name="net_reconnect">Saved. Reconnect to apply.</string>
     <string name="net_scene_detail">Applies while connected. Leaves your base settings intact.</string>
     <string name="net_rule_detail">Rule mode only. The longest domain match wins. Explicit app blocks still apply.</string>
+    <string name="net_reselect">Change</string>
+    <string name="net_replace">Replace</string>
+    <string name="net_rules_full">Limit reached (%1$d). Replace or remove a rule.</string>
+    <string name="net_invalid_domain">Enter a valid domain, e.g. example.org</string>
+    <string name="net_invalid_url">Use an HTTPS URL with a path and no query, up to 256 characters.</string>
     <string name="net_add">Add</string>
     <string name="net_save">Save</string>
     <string name="net_delete">Remove</string>

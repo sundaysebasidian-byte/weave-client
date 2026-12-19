@@ -45,6 +45,19 @@ class NetworkProfilesTest {
         assertThrows(IllegalArgumentException::class.java) { day.copy(quietEnd = 8) }
     }
 
+    @Test fun probeEditorAndStoredProfileHaveTheSameBoundary() {
+        val limit = "https://example.org/".padEnd(256, 'x')
+        for (valid in listOf("", limit, "https://example.org/", "https://a-1.example.org/health_check")) {
+            assertTrue(NetworkProfiles.validHealthUrl(valid))
+            assertEquals(valid, NetworkProfiles(healthUrl = valid).healthUrl)
+        }
+        for (invalid in listOf(limit + "x", "https://example.org", "https://x.local/a", "https://host.1/a",
+            "https://a..example.org/", "https://user:pass@example.org/", "https://example.org/a?b")) {
+            assertFalse(NetworkProfiles.validHealthUrl(invalid))
+            assertThrows(IllegalArgumentException::class.java) { NetworkProfiles(healthUrl = invalid) }
+        }
+    }
+
     @Test fun staleGroupNeverBecomesDirect() {
         val id = java.util.UUID.randomUUID().toString()
         val rule = base.copy(action = DestinationAction.GROUP, group = id)

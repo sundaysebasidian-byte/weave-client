@@ -29,6 +29,11 @@
     <string name="net_reconnect">Enregistré. Reconnectez-vous pour appliquer.</string>
     <string name="net_scene_detail">Ce profil s’applique pendant la connexion. Les réglages de base sont conservés.</string>
     <string name="net_rule_detail">Mode règles uniquement. La correspondance de domaine la plus longue prime. Les blocages d’applis restent actifs.</string>
+    <string name="net_reselect">Changer</string>
+    <string name="net_replace">Remplacer</string>
+    <string name="net_rules_full">Limite de %1$d règles atteinte. Remplacez ou supprimez une règle.</string>
+    <string name="net_invalid_domain">Saisissez un domaine valide, par exemple example.org.</string>
+    <string name="net_invalid_url">URL HTTPS avec chemin, sans paramètres, 256 caractères maximum.</string>
     <string name="net_add">Ajouter</string>
     <string name="net_save">Enregistrer</string>
     <string name="net_delete">Supprimer</string>

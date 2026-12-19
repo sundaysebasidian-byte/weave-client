@@ -29,6 +29,11 @@
     <string name="net_reconnect">تم الحفظ. أعد الاتصال لتطبيق التغييرات.</string>
     <string name="net_scene_detail">يسري أثناء الاتصال وتبقى إعداداتك الأساسية كما هي.</string>
     <string name="net_rule_detail">في وضع القواعد فقط. الأولوية لأطول نطاق مطابق. يظل حظر التطبيقات ساريًا.</string>
+    <string name="net_reselect">تغيير</string>
+    <string name="net_replace">استبدال</string>
+    <string name="net_rules_full">بلغت الحد الأقصى (%1$d). استبدل قاعدة أو احذفها.</string>
+    <string name="net_invalid_domain">أدخل نطاقًا صالحًا مثل example.org</string>
+    <string name="net_invalid_url">استخدم عنوان HTTPS مع مسار وبدون معلمات استعلام، بحد أقصى 256 حرفًا.</string>
     <string name="net_add">إضافة</string>
     <string name="net_save">حفظ</string>
     <string name="net_delete">إزالة</string>

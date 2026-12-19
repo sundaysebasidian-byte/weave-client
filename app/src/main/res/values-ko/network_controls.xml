@@ -29,6 +29,11 @@
     <string name="net_reconnect">저장했습니다. 다시 연결하면 적용됩니다.</string>
     <string name="net_scene_detail">연결 중에만 적용되며 기본 설정은 유지됩니다.</string>
     <string name="net_rule_detail">규칙 모드에서만 적용됩니다. 가장 길게 일치하는 도메인이 우선하며 앱 차단 설정은 유지됩니다.</string>
+    <string name="net_reselect">변경</string>
+    <string name="net_replace">교체</string>
+    <string name="net_rules_full">최대 %1$d개입니다. 규칙을 교체하거나 삭제하세요.</string>
+    <string name="net_invalid_domain">올바른 도메인을 입력하세요(예: example.org).</string>
+    <string name="net_invalid_url">경로를 포함하고 쿼리가 없는 HTTPS 주소를 256자 이내로 입력하세요.</string>
     <string name="net_add">추가</string>
     <string name="net_save">저장</string>
     <string name="net_delete">삭제</string>

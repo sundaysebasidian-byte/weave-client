@@ -29,6 +29,11 @@
     <string name="net_reconnect">已保存，请重新连接使其生效。</string>
     <string name="net_scene_detail">仅连接期间生效，原设置保持不变。</string>
     <string name="net_rule_detail">仅规则模式生效。优先匹配最长域名，保留应用阻止规则。</string>
+    <string name="net_reselect">重选</string>
+    <string name="net_replace">替换</string>
+    <string name="net_rules_full">已达 %1$d 条上限，可替换或移除规则。</string>
+    <string name="net_invalid_domain">请输入有效域名，如 example.org</string>
+    <string name="net_invalid_url">请输入带路径的 HTTPS 地址，不含查询参数，最多 256 个字符。</string>
     <string name="net_add">添加</string>
     <string name="net_save">保存</string>
     <string name="net_delete">移除</string>

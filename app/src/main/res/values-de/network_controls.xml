@@ -29,6 +29,11 @@
     <string name="net_reconnect">Gespeichert. Zum Anwenden neu verbinden.</string>
     <string name="net_scene_detail">Gilt während der Verbindung. Die Grundeinstellungen bleiben erhalten.</string>
     <string name="net_rule_detail">Nur im Regelmodus. Die längste passende Domain hat Vorrang. App-Sperren bleiben aktiv.</string>
+    <string name="net_reselect">Ändern</string>
+    <string name="net_replace">Ersetzen</string>
+    <string name="net_rules_full">Limit von %1$d Regeln erreicht. Eine Regel ersetzen oder entfernen.</string>
+    <string name="net_invalid_domain">Gültige Domain eingeben, z. B. example.org.</string>
+    <string name="net_invalid_url">HTTPS-URL mit Pfad, ohne Abfrageparameter, maximal 256 Zeichen.</string>
     <string name="net_add">Hinzufügen</string>
     <string name="net_save">Speichern</string>
     <string name="net_delete">Entfernen</string>

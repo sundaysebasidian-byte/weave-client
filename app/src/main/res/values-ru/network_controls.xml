@@ -29,6 +29,11 @@
     <string name="net_reconnect">Сохранено. Для применения подключитесь заново.</string>
     <string name="net_scene_detail">Действует при подключении. Базовые настройки сохраняются.</string>
     <string name="net_rule_detail">Только в режиме правил. Приоритет у самого длинного совпадения домена. Блокировки приложений сохраняются.</string>
+    <string name="net_reselect">Изменить</string>
+    <string name="net_replace">Заменить</string>
+    <string name="net_rules_full">Достигнут лимит (%1$d). Замените или удалите правило.</string>
+    <string name="net_invalid_domain">Введите домен, например example.org.</string>
+    <string name="net_invalid_url">Используйте HTTPS-адрес с путём без параметров, до 256 символов.</string>
     <string name="net_add">Добавить</string>
     <string name="net_save">Сохранить</string>
     <string name="net_delete">Удалить</string>

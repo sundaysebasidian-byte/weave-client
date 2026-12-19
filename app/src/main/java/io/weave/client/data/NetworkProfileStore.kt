@@ -44,7 +44,7 @@ internal object NetworkProfileCodec {
         val scenes = value.getJSONObject("scenes")
         val rules = value.getJSONArray("rules")
         val dns = value.getJSONArray("dns")
-        require(rules.length() <= 256 && dns.length() <= 64)
+        require(rules.length() <= NetworkProfiles.MAX_APP_RULES && dns.length() <= NetworkProfiles.MAX_DNS_RULES)
         return NetworkProfiles(
             scenes.keys().asSequence().associate { key ->
                 val item = scenes.getJSONObject(key)

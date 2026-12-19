@@ -29,6 +29,11 @@
     <string name="net_reconnect">已儲存，請重新連線使其生效。</string>
     <string name="net_scene_detail">僅連線期間生效，原設定保持不變。</string>
     <string name="net_rule_detail">僅規則模式生效。優先比對最長網域，保留應用阻止規則。</string>
+    <string name="net_reselect">重選</string>
+    <string name="net_replace">取代</string>
+    <string name="net_rules_full">已達 %1$d 條上限，可取代或移除規則。</string>
+    <string name="net_invalid_domain">請輸入有效的網域名稱，如 example.org</string>
+    <string name="net_invalid_url">請輸入含路徑的 HTTPS 網址，不含查詢參數，最多 256 個字元。</string>
     <string name="net_add">新增</string>
     <string name="net_save">儲存</string>
     <string name="net_delete">移除</string>

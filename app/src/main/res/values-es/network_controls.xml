@@ -29,6 +29,11 @@
     <string name="net_reconnect">Guardado. Vuelve a conectarte para aplicar los cambios.</string>
     <string name="net_scene_detail">Se aplica durante la conexión y conserva los ajustes básicos.</string>
     <string name="net_rule_detail">Solo en modo de reglas. Tiene prioridad el dominio coincidente más largo. Los bloqueos de apps siguen activos.</string>
+    <string name="net_reselect">Cambiar</string>
+    <string name="net_replace">Reemplazar</string>
+    <string name="net_rules_full">Límite de %1$d reglas. Reemplaza o elimina una.</string>
+    <string name="net_invalid_domain">Introduce un dominio válido, como example.org.</string>
+    <string name="net_invalid_url">Usa una URL HTTPS con ruta, sin parámetros y de hasta 256 caracteres.</string>
     <string name="net_add">Añadir</string>
     <string name="net_save">Guardar</string>
     <string name="net_delete">Eliminar</string>
