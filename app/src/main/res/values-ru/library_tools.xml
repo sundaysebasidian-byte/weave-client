@@ -45,4 +45,5 @@
     <string name="library_results">%1$d/%2$d · Сбросить фильтры</string>
     <string name="library_level">Уровень записей в памяти</string>
     <string name="library_fold">Объединить повторы</string>
+    <string name="library_coverage">Дней с данными · %1$d/%2$d</string>
 </resources>

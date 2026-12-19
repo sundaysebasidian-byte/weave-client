@@ -10,6 +10,7 @@ internal class TrafficEvidencePresentation(
     val routes: List<TrafficDay>,
     val rules: List<TrafficDay>,
 ) {
+    val period = totals.values.fold(TrafficCount(), TrafficCount::plus)
     val totalRows = totals.entries.toList()
 }
 

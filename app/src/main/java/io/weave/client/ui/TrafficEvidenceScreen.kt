@@ -119,6 +119,7 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
+            if (totals.isNotEmpty()) item("period") { PeriodSummary(prepared, minOf(enabled, viewDays)) }
             if (axis == null && totals.isNotEmpty() && viewDays > 1 && enabled > 1) {
                 item("calendar") { TrafficCalendar(totals, prepared.routes) }
             }
