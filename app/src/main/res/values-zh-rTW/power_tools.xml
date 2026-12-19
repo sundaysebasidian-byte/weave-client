@@ -32,4 +32,5 @@
     <string name="power_strategy">策略</string>
     <string name="power_saved">收藏</string>
     <string name="power_seed">使用收藏（最多 128 個）</string>
+    <string name="power_probe">測速所選訂閱</string>
 </resources>

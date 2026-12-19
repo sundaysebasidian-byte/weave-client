@@ -19,6 +19,7 @@ import io.weave.client.routing.*
 
 private enum class GroupSource(val title: Int) {
     MANUAL(R.string.power_select), FAVORITES(R.string.power_saved), REGIONS(R.string.library_region),
+    QUALITY(R.string.library_probe),
 }
 
 internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
@@ -40,7 +41,11 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
         return
     }
     val favorites = remember { vm.favoriteNodes.value }
-    GroupBuilder(nodes.orEmpty(), names, favorites, saving, failed, close) { group, previous ->
+    val owner = remember { Any() }
+    val health by vm.subscriptionHealth.collectAsStateWithLifecycle()
+    DisposableEffect(owner) { onDispose { vm.selectRouteHealthSubscription(owner, null) } }
+    GroupBuilder(nodes.orEmpty(), names, favorites, saving, failed, close, health,
+        { vm.selectRouteHealthSubscription(owner, it) }, { vm.checkRouteSubscriptionHealth(owner, it) }) { group, previous ->
         if (!saving) {
             saving = true
             scope.launch {
@@ -55,6 +60,7 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
 @Composable
 internal fun GroupBuilder(
     nodes: List<ProxyNode>, names: Map<String, String>, favorites: Set<String>, saving: Boolean, failed: Boolean, close: () -> Unit,
+    health: SubscriptionHealthState, observe: (String?) -> Unit, probe: (String) -> Unit,
     save: (CustomProxyGroup, CustomProxyGroup?) -> Unit,
 ) {
     var mode by remember { mutableStateOf(GroupSource.MANUAL) }
@@ -76,11 +82,19 @@ internal fun GroupBuilder(
     val pickedFavorites = remember(nodes, favorites) {
         nodes.filter { "${it.subscriptionId}/${it.id}" in favorites }
     }
-    val rows by produceState<List<ProxyNode>?>(null, mode, query, provider) {
+    var maxDelay by remember { mutableIntStateOf(300) }
+    var maxLoss by remember { mutableIntStateOf(0) }
+    val quality = mode == GroupSource.QUALITY
+    LaunchedEffect(quality, provider) { observe(provider.takeIf { quality }) }
+    val samples = health.takeIf { quality && provider != null && it.subscriptionId == provider && !it.running }
+    val scores = remember(samples) { NodeHealthIndex(samples?.nodes.orEmpty()) }
+    val rows by produceState<List<ProxyNode>?>(null, mode, query, provider, samples, maxDelay, maxLoss) {
         value = null
         value = withContext(Dispatchers.Default) {
             val pool = if (mode == GroupSource.FAVORITES) pickedFavorites else nodes
-            pool.filter { (provider == null || it.subscriptionId == provider) && it.name.contains(query.trim(), true) }
+            val scoped = pool.filter { provider == null || it.subscriptionId == provider }
+            val ranked = if (quality) rankedCandidates(scoped, scores, maxDelay, maxLoss) else scoped
+            ranked.filter { it.name.contains(query.trim(), true) }
         }
     }
     val visible = rows.orEmpty()
@@ -134,6 +148,14 @@ internal fun GroupBuilder(
             item { ToolMenu(R.string.power_provider, names.keys.map(::providerName), provider?.let(::providerName)) { key ->
                 provider = names.keys.singleOrNull { providerName(it) == key }
             } }
+            if (quality) item {
+                PowerButton(R.string.power_probe, "probe-group", !health.running && provider != null) { provider?.let(probe) }
+                if (health.running) LinearProgressIndicator()
+                else if (samples?.error != null) Text(stringResource(R.string.power_failed), translate = false)
+                Text("≤ $maxDelay ms · ${stringResource(R.string.library_loss)} ≤ $maxLoss%", translate = false)
+                Slider(maxDelay.toFloat(), { maxDelay = it.toInt() }, valueRange = 50f..1500f)
+                Slider(maxLoss.toFloat(), { maxLoss = it.toInt() }, valueRange = 0f..90f)
+            }
             item {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(android.R.string.search_go), translate = false) })
@@ -152,9 +174,23 @@ internal fun GroupBuilder(
                 PowerButton(R.string.power_promote, "top-$i") { selected = linkedSetOf(ref) + selected }
             }
             val title = (if (review) "${i + 1}. " else "") + node.name
-            PickRow(title, "${providerName(node.subscriptionId)} · ${node.protocol}", ref in selected) {
+            val metric = if (quality && provider == node.subscriptionId) scores[node.name]?.let {
+                " · ${it.latencyMs ?: "—"} ms · ${it.packetLossPercent}%"
+            }.orEmpty() else ""
+            PickRow(title, "${providerName(node.subscriptionId)} · ${node.protocol}$metric", ref in selected) {
                 if (!it) selected = selected - ref else if (selected.size < limit) selected = selected + ref
             }
         }
     }
+}
+
+internal fun rankedCandidates(
+    nodes: List<ProxyNode>, scores: NodeHealthIndex, maxDelay: Int, maxLoss: Int,
+): List<ProxyNode> {
+    val counts = nodes.groupingBy { it.name }.eachCount()
+    return nodes.filter { node ->
+        val score = scores[node.name] ?: return@filter false
+        counts[node.name] == 1 && score.successfulSamples > 0 &&
+            score.latencyMs != null && score.latencyMs <= maxDelay && score.packetLossPercent <= maxLoss
+    }.sortedBy { scores[it.name]?.qualityScoreMs }
 }

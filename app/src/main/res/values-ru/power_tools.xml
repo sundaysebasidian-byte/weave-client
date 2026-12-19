@@ -32,4 +32,5 @@
     <string name="power_strategy">Стратегия</string>
     <string name="power_saved">Избранное</string>
     <string name="power_seed">Из избранного (до 128)</string>
+    <string name="power_probe">Проверить подписку</string>
 </resources>

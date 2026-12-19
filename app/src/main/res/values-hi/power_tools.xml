@@ -32,4 +32,5 @@
     <string name="power_strategy">रणनीति</string>
     <string name="power_saved">पसंदीदा</string>
     <string name="power_seed">पसंदीदा उपयोग करें (अधिकतम 128)</string>
+    <string name="power_probe">सदस्यता जाँचें</string>
 </resources>

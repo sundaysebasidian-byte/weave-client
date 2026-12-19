@@ -32,4 +32,5 @@
     <string name="power_strategy">Stratégie</string>
     <string name="power_saved">Favoris</string>
     <string name="power_seed">Utiliser les favoris (128 max.)</string>
+    <string name="power_probe">Tester cet abonnement</string>
 </resources>
