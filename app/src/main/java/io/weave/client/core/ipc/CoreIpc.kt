@@ -2,10 +2,14 @@ package io.weave.client.core.ipc
 
 import android.os.Bundle
 import io.weave.client.core.diagnostics.AppConnectionTrace
+import io.weave.client.core.diagnostics.DirectExposure
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.DnsProfile
+import io.weave.client.domain.DnsTransport
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RetainedConfiguration
@@ -47,6 +51,7 @@ internal object CoreIpc {
     private const val KEY_PATH = "path"
     private const val KEY_RETAINED_MODE = "retained_mode"
     private const val KEY_RELOAD_FAILURE = "reload_failure"
+    private const val KEY_PRIVACY = "installed_privacy"
     private const val KEY_TUN_IP_MODE = "tun_ip_mode"
     private const val KEY_GRANT_RECEIPTS = "configured_grants"
     private const val KEY_ITEMS = "items"
@@ -61,6 +66,17 @@ internal object CoreIpc {
         putLong(KEY_REVISION, snapshot.revision)
         putString(KEY_PATH, snapshot.pathStatus.name)
         putString(KEY_TUN_IP_MODE, snapshot.installedTunIpMode?.name)
+        snapshot.installedPrivacy?.takeIf {
+            snapshot.state == ConnectionState.CONNECTED && it.ipv6Mode == snapshot.installedTunIpMode
+        }?.let { config ->
+            putBundle(KEY_PRIVACY, Bundle().apply {
+                putString("dns", config.dnsProfile.name)
+                putString("transport", config.dnsTransport?.name)
+                putInt("bootstrap", if (config.encryptedBootstrap) 1 else 0)
+                putInt("stun", if (config.blockUdpStun) 1 else 0)
+                putString("direct", config.direct.name)
+            })
+        }
         snapshot.retainedConfiguration?.let {
             putString(KEY_RETAINED_MODE, it.mode.name)
             putString(KEY_RELOAD_FAILURE, it.reason)
@@ -77,6 +93,7 @@ internal object CoreIpc {
         val state = enumValue(bundle.getString(KEY_STATE), ConnectionState.DISCONNECTED)
         val mode = bundle.getString(KEY_RETAINED_MODE)?.let { name -> RoutingMode.entries.firstOrNull { it.name == name } }
         val reason = bundle.getString(KEY_RELOAD_FAILURE)
+        val ipMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } }
         return VpnRuntimeSnapshot(
             retainedConfiguration = if (state == ConnectionState.CONNECTED && mode != null && !reason.isNullOrBlank()) {
                 RetainedConfiguration(mode, reason)
@@ -88,7 +105,25 @@ internal object CoreIpc {
             systemAlwaysOn = bundle.getBoolean(KEY_ALWAYS_ON).takeIf { bundle.containsKey(KEY_ALWAYS_ON) },
             systemManagedSession = state != ConnectionState.DISCONNECTED && bundle.getBoolean(KEY_SYSTEM_MANAGED_SESSION),
             configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
-            installedTunIpMode = bundle.getString(KEY_TUN_IP_MODE)?.let { name -> Ipv6Mode.entries.firstOrNull { it.name == name } },
+            installedTunIpMode = ipMode,
+            installedPrivacy = if (state == ConnectionState.CONNECTED && ipMode != null) {
+                bundle.getBundle(KEY_PRIVACY)?.decodePrivacy(ipMode)
+            } else null,
+        )
+    }
+
+    // A partial or newer payload must not silently turn into default settings.
+    private fun Bundle.decodePrivacy(mode: Ipv6Mode): PrivacyConfiguration? {
+        val profile = getString("dns")
+        val transport = getString("transport")
+        val direct = getString("direct")
+        return PrivacyConfiguration(
+            dnsProfile = DnsProfile.entries.firstOrNull { it.name == profile } ?: return null,
+            dnsTransport = DnsTransport.entries.firstOrNull { it.name == transport } ?: return null,
+            encryptedBootstrap = readFlag("bootstrap") ?: return null,
+            ipv6Mode = mode,
+            blockUdpStun = readFlag("stun") ?: return null,
+            direct = DirectExposure.entries.firstOrNull { it.name == direct } ?: return null,
         )
     }
 
@@ -98,7 +133,9 @@ internal object CoreIpc {
         true -> 1
     })
 
-    fun Bundle.lockdown(): Boolean? = when (getInt(KEY_LOCKDOWN, -1)) {
+    fun Bundle.lockdown(): Boolean? = readFlag(KEY_LOCKDOWN)
+
+    private fun Bundle.readFlag(key: String): Boolean? = when (getInt(key, -1)) {
         0 -> false
         1 -> true
         else -> null

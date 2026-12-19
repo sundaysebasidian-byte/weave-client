@@ -24,6 +24,7 @@ import io.weave.client.data.quickRoutingPreset
 import io.weave.client.data.RoutingPresetSlot
 import io.weave.client.data.RoutingPresetSnapshot
 import io.weave.client.data.StaleProfileEditor
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.diagnostics.PrivacyObservationReport
 import io.weave.client.core.diagnostics.PrivacyObservatory
 import io.weave.client.core.diagnostics.CommonEndpointProbe
@@ -34,6 +35,7 @@ import io.weave.client.core.ipc.CoreClient
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.ipquality.IpQualityProbe
 import io.weave.client.core.ipquality.IpQualityReport
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.core.vpn.appliedTunIpMode
@@ -689,22 +691,13 @@ class AppViewModel internal constructor(
         mutableDashboard.clearDisplayedStatus(displayed)
     }
 
-    fun privacyReport(): PrivacyObservationReport {
-        val saved = mutableNetworkPreferences.value
-        val appliedIpMode = VpnRuntimeState.snapshot.value.appliedTunIpMode()
-        val effective = if (appliedIpMode != null && appliedIpMode != saved.ipv6Mode) {
-            saved.copy(ipv6Mode = appliedIpMode)
-        } else {
-            saved
-        }
-        return PrivacyObservatory.inspect(
-            connectionState = if (VpnRuntimeState.snapshot.value.pathStatus == io.weave.client.domain.NetworkPathStatus.WAITING_NETWORK)
-                ConnectionState.ERROR else mutableDashboard.value.connectionState,
-            routingMode = mutableDashboard.value.routingMode,
-            preferences = effective,
-            routes = mutableRoutes.value,
-            defaultTarget = mutableDashboard.value.defaultRouteTarget,
-            lockdownEnabled = io.weave.client.core.vpn.SystemVpnProtection.lockdownEnabled(),
+    fun privacyReport(
+        runtime: VpnRuntimeSnapshot = VpnRuntimeState.snapshot.value,
+        lockdown: Boolean? = CoreClient.lockdownEnabled,
+    ): PrivacyObservationReport = PrivacyObservatory.inspectSession(runtime, lockdown) {
+        val saved = mutableDashboard.value
+        PrivacyConfiguration.from(
+            saved.routingMode, mutableNetworkPreferences.value, mutableRoutes.value, saved.defaultRouteTarget,
         )
     }
 

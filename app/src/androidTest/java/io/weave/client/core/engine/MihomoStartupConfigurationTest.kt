@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.core.diagnostics.DirectExposure
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.*
 import io.weave.client.subscription.SubscriptionPayloadParser
@@ -101,6 +102,16 @@ class MihomoStartupConfigurationTest {
                                 networkPreferences = settings,
                             )
                             engine.validate(assembled.yaml).getOrThrow()
+                            assertEquals(settings.dnsProfile, assembled.privacy.dnsProfile)
+                            assertEquals(settings.effectiveDnsTransport, assembled.privacy.dnsTransport)
+                            assertEquals(settings.bootstrapDns.encrypted, assembled.privacy.encryptedBootstrap)
+                            assertEquals(settings.blockUdpStun, assembled.privacy.blockUdpStun)
+                            assertEquals(settings.ipv6Mode, assembled.privacy.ipv6Mode)
+                            assertEquals(when (mode) {
+                                RoutingMode.DIRECT -> DirectExposure.ALL
+                                RoutingMode.GLOBAL -> DirectExposure.GLOBAL
+                                RoutingMode.RULE -> if (settings.domesticDirect) DirectExposure.DOMESTIC else DirectExposure.UNCONFIRMED
+                            }, assembled.privacy.direct)
                             if (settings.dnsProfile == DnsProfile.CUSTOM) {
                                 assertTrue(assembled.yaml.contains(settings.customDnsEndpoint))
                             }

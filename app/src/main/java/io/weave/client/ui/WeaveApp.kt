@@ -1272,11 +1272,18 @@ fun WeaveApp(
         val ipQualityState by viewModel.ipQualityState.collectAsStateWithLifecycle()
         val commonEndpointState by viewModel.commonEndpointState.collectAsStateWithLifecycle()
         val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
-        val diagnosticDashboard by viewModel.dashboard.collectAsStateWithLifecycle()
-        val diagnosticRoutes by viewModel.routes.collectAsStateWithLifecycle()
-        val privacyReport = remember(diagnosticDashboard.connectionState, diagnosticDashboard.networkPathStatus,
-            diagnosticDashboard.routingMode, diagnosticDashboard.defaultRouteTarget,
-            diagnosticRoutes, networkPreferences, resumeRevision) { viewModel.privacyReport() }
+        val lockdown by io.weave.client.core.ipc.CoreClient.lockdown.collectAsStateWithLifecycle()
+        val privacyReport = if (probeRuntime.state == ConnectionState.CONNECTED ||
+            probeRuntime.state == ConnectionState.CONNECTING
+        ) {
+            // No saved route list or live traffic counters participate in installed configuration.
+            remember(probeRuntime, lockdown, resumeRevision) { viewModel.privacyReport(probeRuntime, lockdown) }
+        } else {
+            val saved by viewModel.dashboard.collectAsStateWithLifecycle()
+            val routes by viewModel.routes.collectAsStateWithLifecycle()
+            remember(probeRuntime, lockdown, saved.routingMode, saved.defaultRouteTarget, routes,
+                networkPreferences, resumeRevision) { viewModel.privacyReport(probeRuntime, lockdown) }
+        }
         NetworkPrivacyCenterDialog(
             systemAlwaysOn = probeRuntime.systemAlwaysOn,
             dns = viewModel.privacyDns.collectAsStateWithLifecycle().value,

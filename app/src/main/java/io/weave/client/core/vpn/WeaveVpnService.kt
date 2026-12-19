@@ -1186,7 +1186,6 @@ class WeaveVpnService : VpnService() {
                 profile = active,
             ),
             installedApps = installedApps,
-            ipMode = networkPreferences.ipv6Mode,
             // Only explicit per-app DIRECT rules in rule mode; global/direct modes route every app
             // through the core so the mode switch keeps meaning what it says.
             bypassPackages = if (
@@ -1324,6 +1323,7 @@ class WeaveVpnService : VpnService() {
                 if (restored) lastSuccessfulRuntime = prepared
                 VpnRuntimeState.tunnelConnected(
                     message, path, prepared.ipMode, prepared.assembled.configuredGrantReceipts,
+                    installedPrivacy = prepared.assembled.privacy,
                     retainedConfiguration = prepared.reloadFailure?.let { RetainedConfiguration(prepared.mode, it) },
                 )
             }
@@ -1775,12 +1775,13 @@ class WeaveVpnService : VpnService() {
         val activeProfile: ActiveNetworkProfile,
         val assembled: AssembledMihomoConfig,
         val installedApps: List<Pair<Int, String>>,
-        val ipMode: Ipv6Mode,
         val bypassPackages: List<String> = emptyList(),
         val httpProxyPort: Int? = null,
         val lanSharing: Boolean = false,
         val trustedLink: ShareBinding? = null,
         val sharePolicy: io.weave.client.data.TrustedLanPolicy,
         val reloadFailure: String? = null,
-    )
+    ) {
+        val ipMode: Ipv6Mode get() = assembled.privacy.ipv6Mode
+    }
 }

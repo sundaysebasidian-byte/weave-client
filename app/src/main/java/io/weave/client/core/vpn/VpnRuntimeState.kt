@@ -1,5 +1,6 @@
 package io.weave.client.core.vpn
 
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
@@ -25,6 +26,7 @@ data class VpnRuntimeSnapshot(
     /** Positive ownership for app controls only; false also covers unknown or inactive sessions. */
     val systemManagedSession: Boolean = false,
     val retainedConfiguration: RetainedConfiguration? = null,
+    val installedPrivacy: PrivacyConfiguration? = null,
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
@@ -88,6 +90,7 @@ object VpnRuntimeState {
             },
             configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),
             retainedConfiguration = previous.retainedConfiguration.takeIf { !changed && state == ConnectionState.CONNECTED },
+            installedPrivacy = previous.installedPrivacy.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
             systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
         )
@@ -102,6 +105,7 @@ object VpnRuntimeState {
         ipMode: Ipv6Mode,
         receipts: Set<String>,
         retainedConfiguration: RetainedConfiguration? = null,
+        installedPrivacy: PrivacyConfiguration? = null,
     ) {
         val previous = mutableSnapshot.value
         mutableSnapshot.value = VpnRuntimeSnapshot(
@@ -112,13 +116,18 @@ object VpnRuntimeState {
             installedTunIpMode = ipMode,
             configuredGrantReceipts = receipts,
             retainedConfiguration = retainedConfiguration,
+            installedPrivacy = installedPrivacy?.takeIf { it.ipv6Mode == ipMode },
             systemManagedSession = previous.systemManagedSession,
         )
     }
 
     @Synchronized internal fun reportInstalledTunIpMode(mode: Ipv6Mode?) {
         val current = mutableSnapshot.value
-        mutableSnapshot.value = current.copy(installedTunIpMode = mode.takeIf { current.state == ConnectionState.CONNECTED })
+        val installed = mode.takeIf { current.state == ConnectionState.CONNECTED }
+        mutableSnapshot.value = current.copy(
+            installedTunIpMode = installed,
+            installedPrivacy = current.installedPrivacy?.takeIf { it.ipv6Mode == installed },
+        )
     }
 
     @Synchronized fun pathChanged(status: NetworkPathStatus) {

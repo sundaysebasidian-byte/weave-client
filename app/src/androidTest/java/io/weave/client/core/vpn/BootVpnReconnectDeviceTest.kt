@@ -23,9 +23,12 @@ import androidx.test.runner.lifecycle.Stage
 import io.weave.client.BuildConfig
 import io.weave.client.MainActivity
 import io.weave.client.core.diagnostics.CoreApi
+import io.weave.client.core.diagnostics.DirectExposure
+import io.weave.client.core.diagnostics.ObservatoryState
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.RetainedConfiguration
@@ -415,9 +418,13 @@ class BootVpnReconnectDeviceTest {
             Log.i("WeaveOfflineRoute", "Notification confirmed: $text")
         }
         check(SubscriptionRepository(context).loadMetadata().isEmpty() && settings.defaultRouteTarget() == null)
-        settings.setIpv6Mode(Ipv6Mode.IPV4_ONLY)
         val revision = VpnRuntimeState.snapshot.value.revision
-        onMainBounded { model.selectMode(RoutingMode.GLOBAL) }
+        onMainBounded {
+            model.selectMode(RoutingMode.GLOBAL)
+            model.setBlockUdpStun(true)
+            model.setDnsProfile(DnsProfile.FAMILY)
+            model.setIpv6Mode(Ipv6Mode.IPV4_ONLY)
+        }
         val retained = withTimeout(12_000) {
             VpnRuntimeState.snapshot.first { it.revision > revision && it.state == ConnectionState.CONNECTED &&
                 it.message?.contains("未通过校验") == true }
@@ -439,6 +446,11 @@ class BootVpnReconnectDeviceTest {
         }
         onMainBounded { model.dismissMessage() }
         awaitDashboard(NetworkPathStatus.WAITING_NETWORK)
+        fun report() = model.privacyReport().observations.associateBy { it.id }
+        val offline = report()
+        assertEquals(ObservatoryState.ATTENTION, offline.getValue("vpn").state)
+        assertEquals(ObservatoryState.NOT_TESTED, offline.getValue("webrtc").state)
+        assertEquals(DirectExposure.ALL.detail, offline.getValue("direct").detail)
         awaitStatus("等待底层网络恢复")
         wifi(true)
         val recovered = withTimeout(15_000) {
@@ -448,6 +460,14 @@ class BootVpnReconnectDeviceTest {
         assertEquals(Ipv6Mode.DUAL_STACK, recovered.appliedTunIpMode())
         assertEquals(previous, recovered.retainedConfiguration)
         awaitDashboard(recovered.pathStatus)
+        val online = report()
+        assertEquals(previous.reason, online.getValue("retained").detail)
+        assertEquals(DirectExposure.ALL.detail, online.getValue("direct").detail)
+        assertEquals(ObservatoryState.NOT_TESTED, online.getValue("dns-filter").state)
+        assertEquals(ObservatoryState.UNKNOWN, online.getValue("webrtc").state)
+        assertEquals(DnsProfile.PRIVACY, recovered.installedPrivacy?.dnsProfile)
+        assertEquals(DnsProfile.FAMILY, model.networkPreferences.value.dnsProfile)
+        assertTrue(model.networkPreferences.value.blockUdpStun)
         awaitStatus("已连接 · 直连规则")
         assertEquals(Ipv6Mode.IPV4_ONLY, settings.networkPreferences().ipv6Mode)
 
@@ -463,6 +483,11 @@ class BootVpnReconnectDeviceTest {
                     it.retainedConfiguration == null
             }
         }
+        val updated = report()
+        assertFalse("retained" in updated)
+        for (id in listOf("webrtc", "dns-filter", "ipv6")) {
+            assertEquals(ObservatoryState.CONFIGURED, updated.getValue(id).state)
+        }
     }
 
     private fun exerciseOfflineRecovery(action: OfflineAction) = runBlocking<Unit> {
@@ -473,11 +498,15 @@ class BootVpnReconnectDeviceTest {
         fun hasVpn() = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         check(!hasVpn() && !settings.hasResumableConnection())
         val oldMode = settings.routingMode()
-        val oldIp = settings.networkPreferences().ipv6Mode
+        val originalPreferences = settings.networkPreferences()
         var attached = false
         var started = false
         var revoked = false
         try {
+            if (action == OfflineAction.REJECT) {
+                settings.setDnsProfile(DnsProfile.PRIVACY)
+                settings.setBlockUdpStun(false)
+            }
             settings.setRoutingMode(RoutingMode.DIRECT)
             settings.setIpv6Mode(Ipv6Mode.DUAL_STACK)
             val model = foregroundModel(context)
@@ -579,7 +608,11 @@ class BootVpnReconnectDeviceTest {
             } finally {
                 if (attached) onMainBounded { CoreClient.detach() }
                 settings.setRoutingMode(oldMode)
-                settings.setIpv6Mode(oldIp)
+                settings.setIpv6Mode(originalPreferences.ipv6Mode)
+                if (action == OfflineAction.REJECT) {
+                    settings.setDnsProfile(originalPreferences.dnsProfile)
+                    settings.setBlockUdpStun(originalPreferences.blockUdpStun)
+                }
                 if (revoked) emulatorCommand("cmd appops set ${context.packageName} ACTIVATE_VPN allow")
                 wifi(true)
             }

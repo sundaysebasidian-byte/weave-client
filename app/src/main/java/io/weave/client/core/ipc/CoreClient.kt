@@ -50,8 +50,9 @@ object CoreClient {
     private val connected = MutableStateFlow(false)
     internal val connectionReady = connected.asStateFlow()
 
-    @Volatile var lockdownEnabled: Boolean? = null
-        private set
+    private val mutableLockdown = MutableStateFlow<Boolean?>(null)
+    internal val lockdown = mutableLockdown.asStateFlow()
+    val lockdownEnabled: Boolean? get() = lockdown.value
     private var bindCount = 0
     private var connection: ControlConnection? = null
 
@@ -136,10 +137,10 @@ object CoreClient {
         binding.clear()
         stateMirror.reset()
         VpnRuntimeState.mirror(VpnRuntimeState.snapshot.value.copy(
-            systemAlwaysOn = null, systemManagedSession = false, installedTunIpMode = null,
+            systemAlwaysOn = null, systemManagedSession = false, installedTunIpMode = null, installedPrivacy = null,
         ))
         connected.value = false
-        lockdownEnabled = null
+        mutableLockdown.value = null
         failPending()
     }
 
@@ -162,7 +163,7 @@ object CoreClient {
 
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->
-            lockdownEnabled = bundle.lockdown()
+            mutableLockdown.value = bundle.lockdown()
             CoreIpc.decodeRuntime(bundle)
         }
 
@@ -234,7 +235,7 @@ object CoreClient {
                 val data = message.data
                 val decoded = CoreIpc.decodeState(data)
                 if (!stateMirror.accept(decoded.revision)) return
-                lockdownEnabled = data.lockdown()
+                mutableLockdown.value = data.lockdown()
                 connection?.let {
                     ProcessExitObserver.observe(it.context, data.getBinder(CoreIpc.KEY_PROCESS), data.getInt(CoreIpc.KEY_PID))
                 }

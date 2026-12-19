@@ -773,6 +773,7 @@ private fun DiagnosticsSummary(
     val localMetric = when {
         report.observations.isEmpty() -> untested to EvidenceTone.QUIET
         localWarning -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
+        report.configurationUnknown -> unknown to EvidenceTone.UNKNOWN
         else -> stringResource(R.string.privacy_local_ok) to EvidenceTone.OBSERVED
     }
     LiquidGlassPanel(

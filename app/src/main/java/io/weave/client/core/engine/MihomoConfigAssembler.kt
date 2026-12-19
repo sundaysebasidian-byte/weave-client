@@ -1,6 +1,7 @@
 package io.weave.client.core.engine
 
 import android.content.Context
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.vpn.RuntimeFailure
 import io.weave.client.core.vpn.LanProxyAddresses
 import io.weave.client.core.vpn.RuntimeFailureException
@@ -37,6 +38,7 @@ data class AssembledMihomoConfig(
     val yaml: String,
     internal val subscriptionIds: Set<String>,
     val requiredNodeGroups: Set<String>,
+    val privacy: PrivacyConfiguration,
     /** Identities in this exact private runtime config, never passwords. */
     val installedShareGrantUsers: Set<String> = emptySet(),
     val configuredGrantReceipts: Set<String> = emptySet(),
@@ -624,6 +626,7 @@ class MihomoConfigAssembler(
 
         AssembledMihomoConfig(
             yaml, activeSubscriptions.mapTo(mutableSetOf()) { it.id }, requiredNodeGroups,
+            PrivacyConfiguration.from(mode, networkPreferences, effectiveRoutes, effectiveDefaultTarget),
             shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts,
         )
     }

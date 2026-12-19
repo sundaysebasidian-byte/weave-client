@@ -13,6 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.core.diagnostics.*
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
+import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.NetworkPreferences
+import io.weave.client.domain.RetainedConfiguration
+import io.weave.client.domain.RoutingMode
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DiagnosticSummaryUiTest {
     @get:Rule val compose = createComposeRule()
+    private var localReport by mutableStateOf(PrivacyObservationReport(1, emptyList()))
     private var extraProgress by mutableStateOf(emptyList<CommonEndpointResult>())
 
     private fun capture(name: String) {
@@ -55,7 +62,7 @@ class DiagnosticSummaryUiTest {
                 WeaveTheme {
                     NetworkPrivacyCenterDialog(
                         dns = dns,
-                        report = PrivacyObservationReport(1, emptyList()),
+                        report = localReport,
                         ipQualityState = IpQualityProbeState(),
                         endpointState = CommonEndpointProbeState(running = running,
                             report = if (running) null else CommonEndpointReport(1, listOf(row), 10),
@@ -75,6 +82,36 @@ class DiagnosticSummaryUiTest {
         val tag = "diagnostic-$tab"
         compose.onNodeWithTag("diagnostic-tabs").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).performClick()
+    }
+
+    @Test fun localReportUpdatesRetainedConfigurationAndLockdownInPlace() {
+        val config = PrivacyConfiguration.from(RoutingMode.DIRECT, NetworkPreferences(), emptyList(), null)
+        val runtime = VpnRuntimeSnapshot(
+            state = ConnectionState.CONNECTED, pathStatus = NetworkPathStatus.TUN_READY,
+            installedTunIpMode = config.ipv6Mode, installedPrivacy = config,
+            retainedConfiguration = RetainedConfiguration(RoutingMode.DIRECT, "Fixture rejection"),
+        )
+        localReport = PrivacyObservatory.inspectSession(runtime, false) { error("Unexpected saved settings") }
+        show(running = false)
+        openTab("LOCAL")
+        val list = compose.onNodeWithTag("network-privacy-list")
+        fun reveal(text: String) {
+            list.performScrollToNode(hasText(text))
+            compose.onNodeWithText(text).assertIsDisplayed()
+        }
+        reveal("新配置未生效")
+        reveal("Fixture rejection")
+        capture("privacy-retained.png")
+        reveal(DirectExposure.ALL.detail)
+        reveal("系统断网保护尚未开启；请在系统 VPN 设置中开启")
+        compose.runOnIdle {
+            localReport = PrivacyObservatory.inspectSession(runtime.copy(retainedConfiguration = null), true) {
+                error("Unexpected saved settings")
+            }
+        }
+        reveal("系统已确认始终开启 VPN 和阻止无 VPN 连接")
+        reveal("本地运行状态确认 TUN 已建立")
+        compose.onNodeWithText("Fixture rejection").assertDoesNotExist()
     }
 
     @Test fun browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope() {

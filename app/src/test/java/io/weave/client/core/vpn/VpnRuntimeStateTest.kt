@@ -1,6 +1,8 @@
 package io.weave.client.core.vpn
 
+import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.ipc.taskerStatus
+import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPathStatus
@@ -161,5 +163,22 @@ class VpnRuntimeStateTest {
         retained()
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         assertNull(VpnRuntimeState.snapshot.value.retainedConfiguration)
+    }
+
+    @Test fun installedEvidenceFollowsOneTunnelAndIsRetiredWithIt() {
+        val config = PrivacyConfiguration.from(RoutingMode.DIRECT, NetworkPreferences(), emptyList(), null)
+        fun installed() = VpnRuntimeState.tunnelConnected(
+            null, NetworkPathStatus.TUN_READY, config.ipv6Mode, emptySet(), installedPrivacy = config,
+        )
+        installed()
+        VpnRuntimeState.pathChanged(NetworkPathStatus.WAITING_NETWORK)
+        assertEquals(config, VpnRuntimeState.snapshot.value.installedPrivacy)
+        VpnRuntimeState.reportInstalledTunIpMode(null)
+        assertNull(VpnRuntimeState.snapshot.value.installedPrivacy)
+        for (state in listOf(ConnectionState.CONNECTING, ConnectionState.DISCONNECTED, ConnectionState.ERROR)) {
+            installed()
+            VpnRuntimeState.update(state)
+            assertNull(VpnRuntimeState.snapshot.value.installedPrivacy)
+        }
     }
 }
