@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">필터 및 정렬</string>
+    <string name="library_reset">초기화</string>
+    <string name="library_state">상태</string>
+    <string name="library_all">전체</string>
+    <string name="library_enabled">활성</string>
+    <string name="library_disabled">비활성</string>
+    <string name="library_soon">7일 내 만료</string>
+    <string name="library_expired">만료</string>
+    <string name="library_low">잔여 10% 이하</string>
+</resources>

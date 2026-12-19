@@ -18,6 +18,17 @@ class SubscriptionLibraryModelTest {
     private val backup = sub("c", "WORK backup", remote = false)
     private val all = listOf(work, home, backup)
 
+    @Test
+    fun renewalAndLowQuotaIgnoreUnknownsAndRespectBoundaries() {
+        val row = work.copy(quota = SubscriptionQuota(90, 100, now + week))
+        assertEquals(true, PlanState.SOON.matches(row, now))
+        assertEquals(true, PlanState.EXPIRED.matches(row, now + week))
+        assertEquals(true, PlanState.LOW.matches(row, now))
+        assertEquals(false, PlanState.LOW.matches(work.copy(quota = SubscriptionQuota(90, 101, null)), now))
+        assertEquals(false, PlanState.EXPIRED.matches(home, now))
+        assertEquals(false, PlanState.LOW.matches(work.copy(quota = SubscriptionQuota(90, 0, null)), now))
+    }
+
     private fun ids(list: List<Subscription>) = list.map { it.id }
 
     @Test

@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">筛选与排序</string>
+    <string name="library_reset">重置</string>
+    <string name="library_state">状态</string>
+    <string name="library_all">全部</string>
+    <string name="library_enabled">已启用</string>
+    <string name="library_disabled">已停用</string>
+    <string name="library_soon">7 天内到期</string>
+    <string name="library_expired">已到期</string>
+    <string name="library_low">剩余不超过 10%</string>
+</resources>

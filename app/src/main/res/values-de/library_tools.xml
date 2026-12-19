@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">Filtern und sortieren</string>
+    <string name="library_reset">Zurücksetzen</string>
+    <string name="library_state">Status</string>
+    <string name="library_all">Alle</string>
+    <string name="library_enabled">Aktiv</string>
+    <string name="library_disabled">Inaktiv</string>
+    <string name="library_soon">Läuft in 7 Tagen ab</string>
+    <string name="library_expired">Abgelaufen</string>
+    <string name="library_low">Höchstens 10% übrig</string>
+</resources>

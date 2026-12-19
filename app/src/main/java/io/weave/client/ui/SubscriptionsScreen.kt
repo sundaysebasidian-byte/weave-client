@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
@@ -136,9 +137,12 @@ internal fun SubscriptionsScreen(
     val source = SubscriptionSourceFilter.entries.firstOrNull { it.name == sourceName }
         ?: SubscriptionSourceFilter.ALL
     val term = query.trim()
-    val scope = remember(subscriptions, term, source) { Any() }
-    val project = remember(scope) { { check: () -> Unit -> projectSubscriptions(subscriptions, term, source, check) } }
-    val filtering = term.isNotEmpty() || source != SubscriptionSourceFilter.ALL
+    var options by remember { mutableStateOf(PlanOptions()) }
+    val timeFilter = options.state == PlanState.SOON || options.state == PlanState.EXPIRED
+    val stamp = if (timeFilter) rememberListClock(nowMillis, true).longValue else 0L
+    val scope = remember(subscriptions, term, source, options, stamp) { Any() }
+    val project = remember(scope) { { check: () -> Unit -> projectSubscriptions(subscriptions, term, source, options, stamp, check) } }
+    val filtering = options != PlanOptions() || term.isNotEmpty() || source != SubscriptionSourceFilter.ALL
     // A refresh or insertion in the unfiltered library must keep the existing LazyColumn keys
     // all the way through the update so the current card remains under the user's finger.
     val projection = if (filtering) {
@@ -174,6 +178,7 @@ internal fun SubscriptionsScreen(
     }
     fun resetFilters() {
         focusManager.clearFocus()
+        options = PlanOptions()
         query = ""
         sourceName = SubscriptionSourceFilter.ALL.name
     }
@@ -259,6 +264,8 @@ internal fun SubscriptionsScreen(
             }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
+                    options = options,
+                    onOptions = { options = it },
                     query = query,
                     onQueryChange = { query = boundedSearchInput(it, MAX_QUERY_LENGTH) },
                     source = source,
@@ -1066,6 +1073,8 @@ private fun failedNameList(names: List<String>, copy: (String) -> String): Strin
 
 @Composable
 private fun SubscriptionFindControls(
+    options: PlanOptions,
+    onOptions: (PlanOptions) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     source: SubscriptionSourceFilter,
@@ -1080,6 +1089,18 @@ private fun SubscriptionFindControls(
                 .horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            LibraryTools("plan-tools", options, PlanOptions(), onOptions) { draft, change ->
+                ToolChoices(R.string.library_state, PlanState.entries, draft.state, {
+                    when (it) {
+                        PlanState.ANY -> R.string.library_all
+                        PlanState.ENABLED -> R.string.library_enabled
+                        PlanState.DISABLED -> R.string.library_disabled
+                        PlanState.SOON -> R.string.library_soon
+                        PlanState.EXPIRED -> R.string.library_expired
+                        PlanState.LOW -> R.string.library_low
+                    }
+                }) { change(draft.copy(state = it)) }
+            }
             SUBSCRIPTION_FILTERS.forEach { (filter, label) ->
                 val active = source == filter
                 val interaction = remember { MutableInteractionSource() }

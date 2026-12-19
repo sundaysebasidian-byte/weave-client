@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">Filtrar y ordenar</string>
+    <string name="library_reset">Restablecer</string>
+    <string name="library_state">Estado</string>
+    <string name="library_all">Todo</string>
+    <string name="library_enabled">Activado</string>
+    <string name="library_disabled">Desactivado</string>
+    <string name="library_soon">Vence en 7 días</string>
+    <string name="library_expired">Caducado</string>
+    <string name="library_low">Queda un 10% o menos</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">Фильтр и сортировка</string>
+    <string name="library_reset">Сбросить</string>
+    <string name="library_state">Состояние</string>
+    <string name="library_all">Все</string>
+    <string name="library_enabled">Включено</string>
+    <string name="library_disabled">Отключено</string>
+    <string name="library_soon">Истекает в течение 7 дней</string>
+    <string name="library_expired">Истекло</string>
+    <string name="library_low">Осталось не более 10%</string>
+</resources>

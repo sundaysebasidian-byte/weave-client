@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">絞り込みと並べ替え</string>
+    <string name="library_reset">リセット</string>
+    <string name="library_state">状態</string>
+    <string name="library_all">すべて</string>
+    <string name="library_enabled">有効</string>
+    <string name="library_disabled">無効</string>
+    <string name="library_soon">7日以内に期限切れ</string>
+    <string name="library_expired">期限切れ</string>
+    <string name="library_low">残り10%以下</string>
+</resources>

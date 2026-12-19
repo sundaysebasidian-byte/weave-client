@@ -1,0 +1,11 @@
+<resources>
+    <string name="library_filter">تصفية وترتيب</string>
+    <string name="library_reset">إعادة ضبط</string>
+    <string name="library_state">الحالة</string>
+    <string name="library_all">الكل</string>
+    <string name="library_enabled">مفعّل</string>
+    <string name="library_disabled">معطّل</string>
+    <string name="library_soon">ينتهي خلال ٧ أيام</string>
+    <string name="library_expired">منتهي</string>
+    <string name="library_low">المتبقي 10% أو أقل</string>
+</resources>
