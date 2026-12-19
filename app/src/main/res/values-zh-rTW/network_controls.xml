@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · HTTPS 回應 %2$d ms，未驗證登入或地區權限。</string>
     <string name="net_ai_failed">%1$s · 此節點未收到成功回應</string>
     <string name="batch_route">一起分流 · %1$d</string>
+    <string name="batch_select">多選</string>
+    <string name="batch_cancel">退出多選</string>
+    <string name="batch_count">已選 %1$d/%2$d</string>
+    <string name="batch_limit">找到 %1$d 款，最多選 %2$d 款。可繼續篩選。</string>
+    <string name="batch_selected">一起分流 · %1$d</string>
     <string name="batch_all">全部</string>
     <string name="batch_other">其他</string>
     <string name="schedule_from">開始</string>

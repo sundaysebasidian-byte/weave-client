@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · HTTPS response %2$d ms. Sign-in and region access unverified.</string>
     <string name="net_ai_failed">%1$s · No successful response from this node</string>
     <string name="batch_route">Route all · %1$d</string>
+    <string name="batch_select">Select apps</string>
+    <string name="batch_cancel">Exit selection</string>
+    <string name="batch_count">Selected · %1$d/%2$d</string>
+    <string name="batch_limit">%1$d matches. Select up to %2$d apps or narrow your search.</string>
+    <string name="batch_selected">Route selected · %1$d</string>
     <string name="batch_all">All</string>
     <string name="batch_other">Other</string>
     <string name="schedule_from">From</string>

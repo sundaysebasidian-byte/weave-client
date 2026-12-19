@@ -1547,7 +1547,7 @@ fun WeaveApp(
                     if (!routePickerSaving) {
                         appPickerEpoch = null
                         editingRoute = AppRouteSelection(epoch, apps.take(3).joinToString(" · ") { it.label },
-                            pickerResources.getString(R.string.batch_route, apps.size), newApps = apps)
+                            pickerResources.getString(R.string.batch_selected, apps.size), newApps = apps)
                     }
                 },
                 onSelect = onSelectApp@{ packageName ->

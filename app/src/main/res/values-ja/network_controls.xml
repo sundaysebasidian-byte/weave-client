@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · HTTPS 応答 %2$d ms。ログインと地域制限は未確認です。</string>
     <string name="net_ai_failed">%1$s · このノードから正常な応答なし</string>
     <string name="batch_route">一括設定 · %1$d</string>
+    <string name="batch_select">複数選択</string>
+    <string name="batch_cancel">複数選択を終了</string>
+    <string name="batch_count">選択中 %1$d/%2$d</string>
+    <string name="batch_limit">%1$d 件。%2$d 件まで選択するか、検索を絞り込んでください。</string>
+    <string name="batch_selected">選択分を一括設定 · %1$d</string>
     <string name="batch_all">すべて</string>
     <string name="batch_other">その他</string>
     <string name="schedule_from">開始</string>

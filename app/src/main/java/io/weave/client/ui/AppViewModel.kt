@@ -1054,7 +1054,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     internal fun addAppRoutes(epoch: String, apps: List<InstalledApp>, target: RouteTarget, onComplete: (Result<Unit>) -> Unit) {
         changeAppRoutes(epoch, "正在安全应用新的应用分流", onComplete) { profile ->
             val packages = apps.mapTo(hashSetOf()) { it.packageName }
-            if (apps.size !in 1..128 || packages.size != apps.size ||
+            if (apps.size !in 1..AppPickerFilter.MAX_BATCH_SIZE || packages.size != apps.size ||
                 profile.routes.any { it.packageName in packages } ||
                 !target.hasLiveSubscriptionExit(profile.subscriptions, profile.nodes, profile.groups)
             ) throw StaleProfileEditor()

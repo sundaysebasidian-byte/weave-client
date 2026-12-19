@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · Ответ HTTPS за %2$d мс. Вход и региональный доступ не проверялись.</string>
     <string name="net_ai_failed">%1$s · Нет успешного ответа через этот узел</string>
     <string name="batch_route">Назначить всем · %1$d</string>
+    <string name="batch_select">Выбрать</string>
+    <string name="batch_cancel">Завершить выбор</string>
+    <string name="batch_count">Выбрано %1$d/%2$d</string>
+    <string name="batch_limit">Найдено приложений — %1$d. Выберите до %2$d или уточните запрос.</string>
+    <string name="batch_selected">Назначить выбранным · %1$d</string>
     <string name="batch_all">Все</string>
     <string name="batch_other">Другие</string>
     <string name="schedule_from">Начало</string>

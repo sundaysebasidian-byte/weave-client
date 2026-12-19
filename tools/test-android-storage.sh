@@ -236,6 +236,8 @@ quality_cases=(
   io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows
   io.weave.client.ui.NetworkProfilesUiTest#appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears
   io.weave.client.ui.NetworkProfilesUiTest#appPickerBackspaceUsesCurrentCatalogForBatch
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches
+  io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps
   io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges
   io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes
   io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible

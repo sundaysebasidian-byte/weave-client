@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · HTTPS 응답 %2$d ms. 로그인과 지역 권한은 확인하지 않았습니다.</string>
     <string name="net_ai_failed">%1$s · 이 노드에서 정상 응답을 받지 못했습니다</string>
     <string name="batch_route">일괄 설정 · %1$d</string>
+    <string name="batch_select">여러 개 선택</string>
+    <string name="batch_cancel">선택 종료</string>
+    <string name="batch_count">선택됨 %1$d/%2$d</string>
+    <string name="batch_limit">검색 결과 %1$d개. 최대 %2$d개를 선택하거나 검색 범위를 좁히세요.</string>
+    <string name="batch_selected">선택 항목 설정 · %1$d</string>
     <string name="batch_all">전체</string>
     <string name="batch_other">기타</string>
     <string name="schedule_from">시작</string>

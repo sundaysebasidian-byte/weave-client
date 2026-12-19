@@ -97,6 +97,11 @@
     <string name="net_ai_checked">%1$s · Réponse HTTPS en %2$d ms. Connexion au compte et accès régional non vérifiés.</string>
     <string name="net_ai_failed">%1$s · Aucune réponse positive via ce nœud</string>
     <string name="batch_route">Tout acheminer · %1$d</string>
+    <string name="batch_select">Sélectionner</string>
+    <string name="batch_cancel">Quitter la sélection</string>
+    <string name="batch_count">Sélection · %1$d/%2$d</string>
+    <string name="batch_limit">%1$d résultats. Sélectionnez jusqu’à %2$d applis ou affinez la recherche.</string>
+    <string name="batch_selected">Acheminer la sélection · %1$d</string>
     <string name="batch_all">Tout</string>
     <string name="batch_other">Autres</string>
     <string name="schedule_from">Début</string>

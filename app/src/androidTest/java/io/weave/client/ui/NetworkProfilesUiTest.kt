@@ -8,6 +8,7 @@ import java.util.Locale
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -151,6 +152,91 @@ class NetworkProfilesUiTest {
         }
         compose.onNodeWithTag("app-batch").assertDoesNotExist()
         compose.onNodeWithText("Editor 31").assertDoesNotExist()
+    }
+
+    @Test fun appPickerShowsLimitAndNeverSilentlyTruncatesMatches() {
+        val matching = List(128) { InstalledApp("fixture.$it", "Maps Pro $it", "M", 0, category = 0) }
+        val apps = matching + InstalledApp("fixture.lite", "Maps Lite", "L", 0, category = 0) +
+            InstalledApp("fixture.photo", "Photos", "P", 0, category = 3)
+        var batch = emptyList<InstalledApp>()
+        var single = ""
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                AppPickerDialog(apps, {}, { single = it }, onBatch = { batch = it })
+            }
+        }
+        compose.onNodeWithTag("app-batch-limit").assertDoesNotExist()
+        compose.onNodeWithTag("app-category-0").performClick()
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithTag("app-batch-limit").assertIsDisplayed()
+        compose.onNodeWithText("Maps Pro 0").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals("fixture.0", single) }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Maps Pro")
+        compose.onNodeWithTag("app-batch-limit").assertDoesNotExist()
+        compose.onNodeWithTag("app-batch").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(matching, batch) }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Maps")
+        compose.onNodeWithTag("app-batch-limit").assertIsDisplayed()
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+    }
+
+    @Test fun appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps() {
+        val game = InstalledApp("fixture.game", "Arcade", "A", 0, category = 0)
+        val photo = InstalledApp("fixture.photo", "Camera", "C", 0, category = 3)
+        val other = InstalledApp("fixture.other", "Unrelated", "U", 0, category = 3)
+        var apps by mutableStateOf(listOf(game, photo, other))
+        var batch = emptyList<InstalledApp>()
+        var open by mutableStateOf(true)
+        var status by mutableStateOf(InstalledAppsStatus.READY)
+        compose.setContent {
+            WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                val state = rememberSaveableStateHolder()
+                if (open) state.SaveableStateProvider("route-app-picker") {
+                    AppPickerDialog(
+                        apps, {}, { error("Unexpected single tap") },
+                        onBatch = { batch = it; open = false },
+                        status = status,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("app-multi").performClick()
+        compose.onNodeWithTag("app-category-0").performClick()
+        compose.onNodeWithText(game.label).performClick().assertIsOn()
+        compose.onNodeWithTag("app-category-3").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Cam")
+        compose.onNodeWithText(photo.label).performClick().assertIsOn()
+        compose.onNodeWithTag("app-review").performClick()
+        compose.onNodeWithText(game.label).assertIsOn()
+        compose.onNodeWithText(photo.label).assertIsOn()
+        compose.onNodeWithText(other.label).assertDoesNotExist()
+        compose.onNodeWithTag("app-batch").performClick()
+        compose.onNodeWithTag("app-review").assertDoesNotExist()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(listOf(game, photo), batch)
+            open = true
+            status = InstalledAppsStatus.LOADING
+            apps = emptyList()
+        }
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.runOnIdle {
+            apps = listOf(game, photo, other)
+            status = InstalledAppsStatus.READY
+        }
+        compose.onNodeWithTag("app-review").assertIsSelected()
+        compose.onNodeWithText(game.label).assertIsOn()
+        compose.onNodeWithText(photo.label).assertIsOn()
+        compose.runOnIdle { apps = listOf(photo, other) }
+        compose.onNodeWithText(game.label).assertDoesNotExist()
+        compose.runOnIdle { apps = listOf(game, photo, other) }
+        compose.onNodeWithText(game.label).assertDoesNotExist()
+        compose.onNodeWithTag("app-review").performClick()
+        compose.onNodeWithTag("app-category-3").assertIsSelected()
+        compose.onNode(hasSetTextAction()).assertTextContains("Cam")
+        compose.onNodeWithText(photo.label).performClick().assertIsOff()
+        compose.onNodeWithTag("app-batch").assertDoesNotExist()
+        compose.onNodeWithTag("app-multi").performClick()
+        compose.onNodeWithTag("app-review").assertDoesNotExist()
     }
 
     @Test fun appPickerResetsToFirstResultWhenQueryOrCategoryChanges() {
