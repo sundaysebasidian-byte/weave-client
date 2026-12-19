@@ -194,7 +194,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
     // Safe YAML data parsing for nested Clash providers; never construct arbitrary Java objects.
-    implementation("org.yaml:snakeyaml:2.5")
+    implementation("org.yaml:snakeyaml:2.7")
     // A validated DNS implementation supplies the exact addresses used by the HTTPS socket.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // Verify APK bytes independently; PackageManager archive parsing does not verify them.
