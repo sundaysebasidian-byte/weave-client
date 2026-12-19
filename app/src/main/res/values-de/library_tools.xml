@@ -44,4 +44,5 @@
     <string name="library_logs">Protokolle durchsuchen</string>
     <string name="library_results">%1$d/%2$d · Filter löschen</string>
     <string name="library_level">Gespeicherte Stufe anzeigen</string>
+    <string name="library_fold">Wiederholungen bündeln</string>
 </resources>

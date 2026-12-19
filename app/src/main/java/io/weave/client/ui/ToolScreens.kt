@@ -876,7 +876,11 @@ internal fun LogsScreen(
     // The index is read here, with the rows this composition shows: a batch that lands before the
     // list recomposes must not send the scroll past the items the list knows about.
     val retained = lines.toList()
-    val shown = remember(retained, view, redacted) { view.project(retained, redacted) }
+    val matches = remember(retained, view, redacted) { view.project(retained, redacted) }
+    val repeats = remember(matches, view.fold) { view.repetitions(matches) }
+    val shown = remember(matches, repeats) {
+        if (repeats.isEmpty()) matches else matches.filter { repeats[it.id] != 0 }
+    }
     if (followsTail && shown.isNotEmpty()) {
         val lastIndex = shown.lastIndex
         LaunchedEffect(shown[lastIndex].id, lastIndex) {
@@ -986,8 +990,10 @@ internal fun LogsScreen(
         ) {
             items(shown, key = { it.id }, contentType = { "log-line" }) { row ->
                 val line = row.line
-                val label = remember(line, redacted) {
-                    "${line.level.uppercase().take(4)}  ${row.message(redacted)}"
+                val count = repeats[row.id]
+                val label = remember(row, redacted, count) {
+                    val prefix = if (count == null) "" else "×$count  "
+                    "$prefix${line.level.uppercase().take(4)}  ${row.message(redacted)}"
                 }
                 val marker = logLevelColor(line.level)
                 Text(

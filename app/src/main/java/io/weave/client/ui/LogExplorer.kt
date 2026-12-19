@@ -19,7 +19,24 @@ internal class VisibleLogLine(val id: Long, val line: CoreLogLine) {
 internal data class LogView(
     val query: String = "",
     val level: String? = null,
+    val fold: Boolean = false,
 ) {
+    fun repetitions(rows: List<VisibleLogLine>): Map<Long, Int> {
+        if (!fold) return emptyMap()
+        val counts = mutableMapOf<Long, Int>()
+        var first: VisibleLogLine? = null
+        var lastId = -1L
+        for (row in rows) {
+            // Neither redaction collisions nor filtered-out events may create a run.
+            if (first != null && row.id == lastId + 1 && row.line == first.line) {
+                counts[first.id] = (counts[first.id] ?: 1) + 1
+                counts[row.id] = 0
+            } else first = row
+            lastId = row.id
+        }
+        return counts
+    }
+
     fun project(rows: List<VisibleLogLine>, redacted: Boolean): List<VisibleLogLine> {
         val term = query.trim()
         if (level == null && term.isEmpty()) return rows
@@ -41,5 +58,10 @@ internal fun LogTools(current: LogView, apply: (LogView) -> Unit) {
         ChoiceChips(listOf(null) + CoreApi.LEVELS, draft.level, { it ?: stringResource(R.string.library_all) }) {
             update(draft.copy(level = it))
         }
+        androidx.compose.material3.FilterChip(
+            selected = draft.fold, onClick = { update(draft.copy(fold = !draft.fold)) },
+            modifier = Modifier.testTag("log-fold"),
+            label = { Text(stringResource(R.string.library_fold), translate = false) },
+        )
     }
 }

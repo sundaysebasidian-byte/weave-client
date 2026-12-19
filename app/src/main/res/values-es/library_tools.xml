@@ -44,4 +44,5 @@
     <string name="library_logs">Buscar en registros</string>
     <string name="library_results">%1$d/%2$d · Quitar filtros</string>
     <string name="library_level">Nivel de registros en memoria</string>
+    <string name="library_fold">Agrupar repeticiones</string>
 </resources>

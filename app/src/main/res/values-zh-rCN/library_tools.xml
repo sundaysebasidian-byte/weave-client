@@ -44,4 +44,5 @@
     <string name="library_logs">搜索日志</string>
     <string name="library_results">%1$d/%2$d · 清除筛选</string>
     <string name="library_level">仅显示已有日志中的级别</string>
+    <string name="library_fold">合并连续重复事件</string>
 </resources>

@@ -16,6 +16,13 @@ class LogExplorerTest {
         assertEquals(listOf(first), view.project(rows, false))
     }
 
+    @Test fun onlyConsecutiveIdenticalOriginalsFold() {
+        val repeated = listOf(first, line(2, first.line.message), line(3, first.line.message),
+            line(5, first.line.message), line(6, "DNS 192.0.2.71"), line(7, "DNS 192.0.2.71", "error"))
+        assertEquals(mapOf(1L to 3, 2L to 0, 3L to 0), LogView(fold = true).repetitions(repeated))
+        assertTrue(LogView().repetitions(repeated).isEmpty())
+    }
+
     @Test fun levelSelectionKeepsBufferAndOrder() {
         assertEquals(listOf(other), LogView(" DNS ", "error").project(rows, true))
         assertSame(rows, LogView().project(rows, true))
