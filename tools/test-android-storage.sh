@@ -229,6 +229,8 @@ quality_cases=(
   io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap
   io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult
   io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult
+  io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction
+  io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch
   io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames

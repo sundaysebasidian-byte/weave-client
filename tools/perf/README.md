@@ -51,3 +51,17 @@ It checks each sequence against raw names and protocols, warms 10 batches, and r
 the median of 21 batches of eight four-edit sequences. The three workloads cover a flag
 prefix, an ASCII prefix and unrelated searches. Timings exclude UI, debounce, ranking
 and generation of hints for duplicate names.
+
+## Subscription refresh progress
+
+With JDK 17 and the project's Android Gradle cache, run
+`./gradlew -PweaveDeviceTest=true -PweaveArm64Only=true :app:bundleDebugClassesToRuntimeJar`
+in separate checkouts of the baseline (8ad13129) and candidate. Save each
+`app/build/intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar`
+and run `bash tools/perf/bench-subscription-refresh.sh baseline.jar candidate.jar`.
+
+The benchmark runs the real batch, review counter and UI receipt lookup on the host,
+using the original map lookup for the baseline. Each fresh JVM processes 512 synthetic
+sources per batch and checks two cards after each receipt or every sixteenth receipt.
+Compare matching checksums and the median of 31 groups of four batches after 20 warmups
+in A/B/B/A order. Timings exclude storage, network, Compose and device rendering.

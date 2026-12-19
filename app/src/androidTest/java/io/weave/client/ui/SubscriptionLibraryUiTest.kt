@@ -57,6 +57,7 @@ class SubscriptionLibraryUiTest {
     private var bulk = 0
     private var stopped = 0
     private var failedOnly = 0
+    private var retried = emptySet<String>()
     private val rows = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private val nodes = mutableStateOf<List<ProxyNode>?>(null)
@@ -75,7 +76,7 @@ class SubscriptionLibraryUiTest {
             WeaveTheme {
                 Box(Modifier.requiredWidth(widthDp.dp).fillMaxHeight().testTag("harness")) {
                     SubscriptionsScreen(subscriptions.value, emptyList(), {}, {}, {}, refresh.value, { bulk++ },
-                        { opened += it }, PaddingValues(0.dp), { rows += it }, { failedOnly++ }, now.value,
+                        { opened += it }, PaddingValues(0.dp), { rows += it }, { ids -> failedOnly++; retried = ids }, now.value,
                         nodes = nodes.value, reselectRevision = reselectRevision.value,
                         onCancelRefresh = {
                             stopped++
@@ -294,6 +295,62 @@ class SubscriptionLibraryUiTest {
         tag("subscription-refresh-all").performClick()
         assertEquals(1, bulk)
         assertEquals(1, failedOnly)
+    }
+
+    @Test fun newerReviewOrSuccessRetiresTheOldFailedOnlyAction() {
+        refresh.value = SubscriptionRefreshState(total = 2, failed = 2, message = ReloadRequestWarning, results = listOf(
+            result("a", "Alpha Cloud", false),
+            result("d", "Delta Expiry", false),
+            result("a", "Alpha Cloud", true),
+            SubscriptionRefreshResult("d", "Delta Expiry", false, reviewRequired = true),
+        ))
+        start()
+        top()
+        tag("subscription-retry-failed").assertDoesNotExist()
+        compose.onNodeWithText(en("重试")).assertDoesNotExist()
+        compose.onNodeWithText(en(ReloadRequestWarning)).assertIsDisplayed()
+        inCard("subscription-outcome", "a").assertTextContains(en("已更新"))
+        inCard("subscription-outcome", "d").assertTextContains(en("需确认更新"))
+        compose.runOnIdle {
+            refresh.value = SubscriptionRefreshState(
+                failed = 1, message = "Saved", results = listOf(result("a", "Alpha Cloud", true)),
+            )
+        }
+        top()
+        compose.onNodeWithText("Saved").assertIsDisplayed()
+        compose.onNodeWithText(en("重试")).assertDoesNotExist()
+        assertEquals(0, bulk)
+    }
+
+    @Test fun retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch() {
+        refresh.value = SubscriptionRefreshState(total = 3, failed = 3, results = listOf(
+            result("a", "Alpha Cloud", false),
+            result("d", "Delta Expiry", false),
+            result("e", "Echo Expired", false),
+        ))
+        start()
+        find("subscription-search").performTextReplacement("Bravo")
+        compose.runOnIdle {
+            subscriptions.value = LIBRARY.filterNot { it.id == "a" }.map {
+                when (it.id) {
+                    "d" -> it.copy(name = "Updated provider")
+                    "e" -> it.copy(remote = false)
+                    else -> it
+                }
+            }
+        }
+        top()
+        tag("subscription-refresh-failed").assertTextContains("Updated provider", substring = true)
+        compose.onNodeWithText("Alpha Cloud", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Echo Expired", substring = true).assertDoesNotExist()
+        tag("subscription-retry-failed").performClick()
+        assertEquals(1, failedOnly)
+        assertEquals(setOf("d"), retried)
+        compose.runOnIdle { subscriptions.value = subscriptions.value.filterNot { it.id == "d" } }
+        top()
+        tag("subscription-retry-failed").assertDoesNotExist()
+        compose.onNodeWithText(en("重试")).assertDoesNotExist()
+        assertEquals(0, bulk)
     }
 
     @Test fun legacyFailureWithoutResultsKeepsWholeListRetry() {

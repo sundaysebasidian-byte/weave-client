@@ -1675,7 +1675,8 @@ class AppViewModel internal constructor(application: Application, initialProfile
     fun refreshRemoteSubscription(subscriptionId: String) {
         if (mutableSubscriptionRefreshState.value.running || mutableEditorState.value.running ||
             mutableUpdatePreview.value != null) return
-        val subscription = mutableSubscriptions.value.firstOrNull { it.id == subscriptionId } ?: return
+        val subscription = mutableSubscriptions.value.firstOrNull { it.id == subscriptionId && it.remote } ?: return
+        val previous = mutableSubscriptionRefreshState.value.results
         if (mutableEditorState.value.subscriptionId != subscriptionId) passiveHealthReadGeneration++
         // Only the opaque ID enters editor state; source credentials stay in the repository.
         mutableEditorState.value = SubscriptionEditorState(subscriptionId = subscriptionId)
@@ -1688,14 +1689,13 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 message = if (offered) "订阅已准备好，请确认更新" else "订阅修改失败",
                 results = listOf(SubscriptionRefreshResult(subscriptionId, subscription.name,
                     succeeded = false, reviewRequired = offered)),
-            )
+            ).forLibrary(mutableSubscriptions.value, previous)
         }) { subscriptionRepository.previewRemoteRefresh(subscriptionId) }
     }
 
-    fun retryFailedRemoteSubscriptions() {
-        val failedIds = mutableSubscriptionRefreshState.value.failedIds
-        // A failure to enumerate sources has no provider IDs; the generic retry can enumerate again.
-        refreshRemoteSubscriptions(requestedIds = failedIds.takeIf { it.isNotEmpty() })
+    fun retryFailedRemoteSubscriptions(requestedIds: Set<String>) {
+        val remaining = mutableSubscriptionRefreshState.value.remainingFailures(requestedIds)
+        if (remaining.isNotEmpty()) refreshRemoteSubscriptions(requestedIds = remaining)
     }
 
     private var subscriptionBatchJob: Job? = null
@@ -1709,6 +1709,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
     private fun refreshRemoteSubscriptions(requestedIds: Set<String>?) {
         if (mutableSubscriptionRefreshState.value.running || mutableEditorState.value.running ||
             mutableUpdatePreview.value != null) return
+        val previous = mutableSubscriptionRefreshState.value.results
         mutableSubscriptionRefreshState.value = SubscriptionRefreshState(
             running = true,
             canCancel = true,
@@ -1717,6 +1718,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
         subscriptionBatchJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val committed = linkedMapOf<String, String>()
             var message = "没有可刷新的 HTTPS 远程订阅"
+            var keepUnprocessed = requestedIds != null
             try {
                 val remoteIds = withContext(Dispatchers.IO) { subscriptionRepository.loadRemoteIds() }
                 val targets = SubscriptionRefreshBatch.selectTargets(mutableSubscriptions.value, remoteIds, requestedIds)
@@ -1751,6 +1753,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                 }
             } catch (cancelled: CancellationException) {
                 message = "已停止订阅刷新"
+                keepUnprocessed = true
                 throw cancelled
             } catch (_: Exception) {
                 message = "订阅修改失败"
@@ -1774,7 +1777,7 @@ class AppViewModel internal constructor(application: Application, initialProfile
                             running = false, currentId = null, currentName = null, message = message,
                             completed = state.completed + missing.size,
                             results = state.results + missing.map { (id, name) -> SubscriptionRefreshResult(id, name, true) },
-                        )
+                        ).forLibrary(mutableSubscriptions.value, if (keepUnprocessed) previous else emptyList())
                     }
                     mutableDashboard.update { it.copy(statusMessage = message) }
                 }
