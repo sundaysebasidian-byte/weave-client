@@ -41,4 +41,5 @@
     <string name="power_unavailable">Connexion gérée par Weave requise</string>
     <string name="power_unschedule">Annuler le minuteur</string>
     <string name="power_timer_note">Session actuelle. Retard possible en veille.</string>
+    <string name="power_new_rule">Ajouter une règle</string>
 </resources>

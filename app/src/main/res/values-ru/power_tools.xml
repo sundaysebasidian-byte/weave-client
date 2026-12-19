@@ -41,4 +41,5 @@
     <string name="power_unavailable">Нужно активное подключение Weave</string>
     <string name="power_unschedule">Отменить таймер</string>
     <string name="power_timer_note">Только для сеанса. Возможна задержка в спящем режиме.</string>
+    <string name="power_new_rule">Добавить правило</string>
 </resources>

@@ -41,4 +41,5 @@
     <string name="power_unavailable">Requiere conexión gestionada por Weave</string>
     <string name="power_unschedule">Cancelar temporizador</string>
     <string name="power_timer_note">Solo esta sesión. Puede retrasarse en reposo.</string>
+    <string name="power_new_rule">Añadir regla</string>
 </resources>

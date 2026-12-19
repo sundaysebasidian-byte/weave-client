@@ -41,4 +41,5 @@
     <string name="power_unavailable">Nur bei aktiver Weave-Verbindung</string>
     <string name="power_unschedule">Timer löschen</string>
     <string name="power_timer_note">Nur diese Sitzung. Verzögerung im Ruhemodus möglich.</string>
+    <string name="power_new_rule">Regel hinzufügen</string>
 </resources>

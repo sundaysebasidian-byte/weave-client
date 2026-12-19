@@ -41,4 +41,5 @@
     <string name="power_unavailable">Requires an active connection controlled by Weave.</string>
     <string name="power_unschedule">Cancel timer</string>
     <string name="power_timer_note">This session only. Sleep may delay disconnection.</string>
+    <string name="power_new_rule">Add routing rule</string>
 </resources>

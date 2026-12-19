@@ -41,4 +41,5 @@
     <string name="power_unavailable">Weave 管理の接続のみ</string>
     <string name="power_unschedule">タイマー解除</string>
     <string name="power_timer_note">今回のみ。スリープ中は遅れる場合があります。</string>
+    <string name="power_new_rule">ルール追加</string>
 </resources>

@@ -41,4 +41,5 @@
     <string name="power_unavailable">Weave 관리 연결만 가능</string>
     <string name="power_unschedule">예약 취소</string>
     <string name="power_timer_note">현재 연결만. 절전 시 지연될 수 있습니다.</string>
+    <string name="power_new_rule">규칙 추가</string>
 </resources>

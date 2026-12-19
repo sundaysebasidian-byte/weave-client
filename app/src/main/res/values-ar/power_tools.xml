@@ -41,4 +41,5 @@
     <string name="power_unavailable">يلزم اتصال يديره Weave</string>
     <string name="power_unschedule">إلغاء المؤقت</string>
     <string name="power_timer_note">لهذه الجلسة فقط. قد يتأخر في وضع السكون.</string>
+    <string name="power_new_rule">إضافة قاعدة</string>
 </resources>

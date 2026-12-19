@@ -41,4 +41,5 @@
     <string name="power_unavailable">仅适用于由 Weave 管理的活动连接</string>
     <string name="power_unschedule">取消定时</string>
     <string name="power_timer_note">仅限本次连接，设备休眠时可能延后。</string>
+    <string name="power_new_rule">添加分流规则</string>
 </resources>
