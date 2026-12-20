@@ -24,6 +24,7 @@ import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleType
 import io.weave.client.subscription.SafeSubscriptionFetcher
 import io.weave.client.subscription.SubscriptionRepository
+import io.weave.client.transfer.BackupCodec
 import io.weave.client.transfer.WeaveBackup
 import java.net.InetAddress
 import java.nio.file.Files
@@ -91,8 +92,7 @@ class SavedReloadIntegrationTest {
             }
             runBlocking {
                 withContext(Dispatchers.Main) {
-                    // Catches a hang, not slowness: a restore derives its backup key twice, which takes
-                    // close to 20 seconds on the software-rendered hosted emulator.
+                    // Catches a hang; the hosted emulator can be dozens of times slower than a local one.
                     withTimeout(60_000) {
                         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
                         val model = ViewModelProvider(owner, factory)[AppViewModel::class.java]
@@ -378,11 +378,14 @@ class SavedReloadIntegrationTest {
     }
 
     private suspend fun prepareRestore(app: Fixture, model: AppViewModel) {
-        val target = Uri.fromFile(app.root.resolve("saved.backup"))
+        val saved = app.root.resolve("saved.backup")
         val password = "local fixture passphrase"
-        model.exportBackup(target, password.toCharArray())
-        assertNull(model.backupState.first { !it.running }.error)
-        model.readBackup(target, password.toCharArray())
+        // The lowest accepted work factor: key derivation is nearly all of these tests' running time.
+        withContext(Dispatchers.IO) {
+            saved.writeBytes(BackupCodec.encrypt(WeaveBackup(app, app.repository()).exportEntries(),
+                password.toCharArray(), iterations = 100_000, formatVersion = 2))
+        }
+        model.readBackup(Uri.fromFile(saved), password.toCharArray())
         val opened = model.backupState.first { !it.running }
         assertNull(opened.error)
         assertNotNull(opened.preview)
