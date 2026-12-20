@@ -113,7 +113,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -267,13 +269,15 @@ internal fun SettingsScreen(
                     translateSubtitle = false,
                     keywords = listOf("locale", "language"),
                 ) { showLanguage = true },
-                // System mode resolves to one of the two neutral palettes. Art palettes already
-                // have their own day/night variants and must never be reset by this switch.
-                if (preferences.weavePalette.resolve(systemDark) in neutralPalettes) {
+                // Keep the default appearance reachable after choosing a neutral palette. It is
+                // intentionally absent from the gallery so the visual choice stays focused.
+                if (preferences.weavePalette.resolve(systemDark) in neutralPalettes &&
+                    preferences.weavePalette != WeavePalette.MINIMAL_SYSTEM
+                ) {
                     ToggleEntry(
                         Icons.Rounded.AutoAwesome, WeavePalette.MINIMAL_SYSTEM.label, null,
-                        preferences.weavePalette == WeavePalette.MINIMAL_SYSTEM,
-                        { follow -> onPaletteSelected(if (follow) WeavePalette.MINIMAL_SYSTEM else preferences.weavePalette.resolve(systemDark)) },
+                        checked = false,
+                        onCheckedChange = { onPaletteSelected(WeavePalette.MINIMAL_SYSTEM) },
                     )
                 } else null,
             ),
@@ -1195,16 +1199,31 @@ private fun SettingsGroup(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) WeaveSectionHeading(title)
-        LiquidGlassPanel(
-            modifier = Modifier
-                .padding(horizontal = WeaveUiTokens.screenHorizontal)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
-        ) {
-            Column(content = content)
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .padding(horizontal = WeaveUiTokens.screenHorizontal)
+            .drawWithCache {
+                val rule = scheme.outlineVariant.copy(alpha = 0.42f)
+                val rail = scheme.primary.copy(alpha = 0.18f)
+                onDrawBehind {
+                    drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 0.5.dp.toPx())
+                    drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 0.5.dp.toPx())
+                    drawLine(rail, Offset(0f, 0f), Offset(0f, size.height), 1.5.dp.toPx())
+                }
+            }
+            .padding(start = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (title != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WeaveSectionHeading(title)
+            }
         }
+        Column(content = content)
     }
 }
 
@@ -1311,38 +1330,43 @@ private fun SettingsCategoryStrip(
 private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences, tileHeight: Dp) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
-    val tileShape = RoundedCornerShape(21.dp)
     val graphite = isGraphite()
-    val raisedTone = Graphite.raised
-    val rim = weaveRimBrush()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
         val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
         val compact = maxWidth < 330.dp || tileHeight < 68.dp
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
             entries.chunked(columns).forEach { group ->
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    group.forEach { entry ->
+                Row(
+                    Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    group.forEachIndexed { index, entry ->
                         val interaction = remember { MutableInteractionSource() }
                         val accent = when (entry.illustration) {
                             SettingsIllustration.STRATEGY -> scheme.secondary
                             SettingsIllustration.UPDATE -> scheme.tertiary
                             else -> scheme.primary
                         }
-                        val fill = remember(scheme, accent) {
-                            Brush.linearGradient(
-                                0f to scheme.surface,
-                                0.46f to lerp(scheme.surface, accent, 0.025f),
-                                1f to lerp(scheme.surface, accent, 0.115f),
-                            )
-                        }
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                                 .heightIn(min = tileHeight)
                                 .pressScale(interaction, pressedScale = 0.96f)
-                                .then(
-                                    if (graphite) Modifier.graphiteRaised(tileShape, lerp(raisedTone, accent, 0.04f))
-                                    else Modifier.shadow(1.dp, tileShape).clip(tileShape).background(fill).border(0.7.dp, rim, tileShape),
-                                )
+                                .drawWithCache {
+                                    val rule = accent.copy(alpha = 0.48f)
+                                    val wash = accent.copy(alpha = if (graphite) 0.05f else 0.035f)
+                                    onDrawBehind {
+                                        drawRect(wash)
+                                        drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 1.5.dp.toPx())
+                                        if (index > 0) {
+                                            drawLine(
+                                                scheme.outlineVariant.copy(alpha = 0.55f),
+                                                Offset(-9.dp.toPx(), 10.dp.toPx()),
+                                                Offset(-9.dp.toPx(), size.height - 10.dp.toPx()),
+                                                0.5.dp.toPx(),
+                                            )
+                                        }
+                                    }
+                                }
                                 .clickable(interaction, androidx.compose.foundation.LocalIndication.current,
                                     role = Role.Button, onClick = entry.onClick)
                                 .padding(start = if (compact) 10.dp else 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
