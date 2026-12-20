@@ -270,15 +270,28 @@ public sealed class MihomoConfigBuilder
 
     private static int AvailableLocalPort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try
+        // Mihomo's mixed-port binds TCP and UDP. Windows can reserve UDP
+        // ranges (for example Hyper-V/WSL) independently of TCP, so probing
+        // only TCP can return a port that fails during Mihomo startup.
+        while (true)
         {
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
-        finally
-        {
-            listener.Stop();
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var udp = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)
+            {
+                ExclusiveAddressUse = true,
+            };
+            try
+            {
+                udp.Bind(new IPEndPoint(IPAddress.Loopback, port));
+                return port;
+            }
+            catch (SocketException)
+            {
+                // Retry with a fresh TCP port when the matching UDP bind is
+                // excluded or already occupied.
+            }
         }
     }
 }
