@@ -65,6 +65,8 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 正式签名或长时间验收前后运行 `bash tools/cleanup-local-artifacts.sh`。它只删除本地可重建的 Gradle 输出、临时发布副本、旧模拟器副本和构建日志，不触碰源码、Git、签名托管目录或 GitHub 已发布资产。发布脚本应把它放在结束清理步骤，避免下一轮继承上一轮的 APK、模拟器快照和失败日志。
 
+本机 UI 验收只使用名为 `weave-ui` 的 Android 36 ARM64 AVD。启动时使用 `bash tools/run-weave-ui-emulator.sh`，它固定采用软件渲染并以前台进程运行，结束测试即 `Ctrl-C`，不会留下多个后台模拟器。当前配置为 1536 MB RAM 和 2 GB 数据盘，避免宿主机为多套 2 GB/6 GB guest 同时分配内存。
+
 ## Windows 发布步骤
 
 签名、生成更新源和端到端验证的细节见 [windows/releases/README.md](../windows/releases/README.md)。与渠道有关的要点：
