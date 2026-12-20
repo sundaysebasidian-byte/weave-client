@@ -5,12 +5,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,29 +79,50 @@ private fun PaletteCard(
     modifier: Modifier,
 ) {
     val tokens = remember(option, dark) { paletteTokens(option, dark) }
-    val shape = RoundedCornerShape(17.dp)
+    val artworkShape = RoundedCornerShape(11.dp)
     val interaction = remember { MutableInteractionSource() }
     val description = rememberAppOwnedCopy()(option.description)
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier.fillMaxHeight().pressScale(interaction, 0.965f)
-            .clip(shape).background(tokens.paper)
-            .border(if (selected) 1.6.dp else 0.7.dp,
-                if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f), shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick,
                 interactionSource = interaction, indication = WeaveIndication)
             .semantics { stateDescription = description }
             .testTag("settings-swatch-${option.name}"),
     ) {
-        PaletteArtwork(option, tokens, Modifier.fillMaxWidth().height(artwork))
-        Row(
-            Modifier.fillMaxWidth().padding(start = 13.dp, end = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Box(
+            Modifier.fillMaxWidth().height(artwork)
+                .clip(artworkShape)
+                .background(tokens.paper)
+                .border(
+                    if (selected) 1.2.dp else 0.55.dp,
+                    if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.5f),
+                    artworkShape,
+                ),
         ) {
-            Text(option.label, modifier = Modifier.weight(1f), color = tokens.ink,
-                fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 19.sp)
-            if (selected) Icon(Icons.Rounded.Check, null, tint = tokens.ink, modifier = Modifier.size(17.dp))
+            PaletteArtwork(option, tokens, Modifier.fillMaxSize())
+            if (selected) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = 18.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(scheme.primary),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The label sits on the page canvas, not inside the palette preview. Using the
+            // preview's ink here made light themes disappear on a dark settings page.
+            Text(option.label, modifier = Modifier.weight(1f), color = scheme.onSurface,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 14.sp, lineHeight = 19.sp)
+            if (selected) {
+                Icon(Icons.Rounded.Check, null, tint = scheme.primary, modifier = Modifier.size(16.dp))
+            }
         }
     }
 }
