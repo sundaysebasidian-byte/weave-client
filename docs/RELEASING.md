@@ -67,7 +67,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 本机 UI 验收只使用名为 `weave-ui` 的 Android 36 ARM64 AVD。启动时使用 `bash tools/run-weave-ui-emulator.sh`，它固定采用软件渲染并以前台进程运行，结束测试即 `Ctrl-C`，不会留下多个后台模拟器。当前配置为 1536 MB RAM 和 2 GB 数据盘，避免宿主机为多套 2 GB/6 GB guest 同时分配内存。
 
-日常改动使用 `bash tools/fast-android-ui-check.sh`。它复用 Gradle 构建缓存，只编译受影响任务，随后运行单测和 17 个关键 UI 用例。正式发布仍运行完整 CI 和发布审计，不用快速检查替代正式门槛。
+日常改动使用 `bash tools/fast-android-ui-check.sh`。它在模拟器在线时用一次 Gradle 调用复用 Daemon、configuration cache 和构建缓存，只编译受影响任务，随后运行单测和 17 个关键 UI 用例。正式发布仍运行完整 CI 和发布审计，不用快速检查替代正式门槛。
 
 ## Windows 发布步骤
 
