@@ -91,7 +91,9 @@ class SavedReloadIntegrationTest {
             }
             runBlocking {
                 withContext(Dispatchers.Main) {
-                    withTimeout(20_000) {
+                    // Catches a hang, not slowness: a restore derives its backup key twice, which takes
+                    // close to 20 seconds on the software-rendered hosted emulator.
+                    withTimeout(60_000) {
                         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
                         val model = ViewModelProvider(owner, factory)[AppViewModel::class.java]
                         model.awaitReady()
