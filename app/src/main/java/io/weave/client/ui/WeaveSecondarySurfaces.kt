@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -183,7 +182,7 @@ internal fun WeaveChoiceRow(
                 title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (enabled) Color.Unspecified else disabled,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled,
                 translate = translateTitle,
             )
             if (!supporting.isNullOrBlank()) {
@@ -241,7 +240,7 @@ internal fun WeaveActionRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) Color.Unspecified else disabled)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled)
             if (!supporting.isNullOrBlank()) {
                 Text(
                     supporting,
@@ -405,7 +404,7 @@ internal fun WeaveStateBlock(
     title: String,
     modifier: Modifier = Modifier,
     message: String? = null,
-    icon: ImageVector = Icons.Rounded.Info,
+    icon: ImageVector = WeaveIcons.Info,
     tone: WeaveStatusTone = WeaveStatusTone.NEUTRAL,
     loading: Boolean = false,
     actionLabel: String? = null,

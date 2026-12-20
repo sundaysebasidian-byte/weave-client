@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.SyncAlt
@@ -364,7 +363,7 @@ private fun X2raySourceCard() {
     WeaveToolSection(
         modifier = Modifier.testTag("client-source-x2ray"),
         title = "x2ray",
-        icon = Icons.Rounded.Info,
+        icon = WeaveIcons.Info,
         translateTitle = false,
     ) {
         SourceNote("x2ray 尚未确认对应应用和公开接口，当前不提供订阅列表迁移。")
@@ -389,7 +388,7 @@ private fun CatalogueSelection(
         Text("选择要导入的订阅", style = MaterialTheme.typography.titleMedium)
         Text("来源：${catalogue.sourceName}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         if (catalogue.entries.isEmpty()) {
-            WeaveStateBlock(title = "没有找到可导入的订阅", icon = Icons.Rounded.Info)
+            WeaveStateBlock(title = "没有找到可导入的订阅", icon = WeaveIcons.Info)
         } else {
             AdaptiveHeadingAction(
                 heading = { headingModifier ->
@@ -475,7 +474,7 @@ private fun BatchPreview(
         }
         entries.forEach { preview -> PreviewSummary(preview) }
         WeaveNotice(
-            icon = Icons.Rounded.Info,
+            icon = WeaveIcons.Info,
             message = "确认后所选订阅一并加密保存；任一订阅出错时不会保存任何一个。",
             tone = WeaveStatusTone.NEUTRAL,
         )

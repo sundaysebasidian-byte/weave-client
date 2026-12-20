@@ -7,6 +7,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.weave.client.core.engine.ManualScenario
 import io.weave.client.core.quality.ThroughputSamples
@@ -23,7 +24,7 @@ import kotlinx.coroutines.delay
 internal fun ManualScenarioPanel(subscription: Subscription, nodes: List<ProxyNode>, health: SubscriptionHealthState) {
     val copy = rememberAppOwnedCopy()
     var opened by remember(subscription.id) { mutableStateOf(false) }
-    TextButton(onClick = { opened = !opened }) { Text("手动推荐") }
+    TextButton(onClick = { opened = !opened }, modifier = Modifier.flushStart()) { Text("手动推荐") }
     if (!opened) return
     var selected by remember(subscription.id) { mutableStateOf(ManualScenario.AI) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

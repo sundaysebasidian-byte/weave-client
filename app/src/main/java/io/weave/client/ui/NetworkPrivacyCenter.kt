@@ -23,12 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -226,7 +222,7 @@ internal fun NetworkPrivacyCenterDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Security, contentDescription = null) },
+        icon = { Icon(WeaveIcons.Shield, contentDescription = null) },
         title = {
             Text(l("网络与隐私检测"), fontWeight = FontWeight.Bold)
         },
@@ -330,7 +326,7 @@ internal fun NetworkPrivacyCenterDialog(
                                 enabled = browserCheckEnabled,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Rounded.Visibility, contentDescription = null)
+                                Icon(WeaveIcons.Eye, contentDescription = null)
                                 Spacer(Modifier.width(7.dp))
                                 Text(l("仅重新检测浏览器表面"))
                             }
@@ -370,7 +366,7 @@ internal fun NetworkPrivacyCenterDialog(
                     }
 
                     if (section == DiagnosticSection.LOCAL) {
-                        item { DiagnosticsSectionTitle(l("本地配置证据"), Icons.Rounded.Lock) }
+                        item { DiagnosticsSectionTitle(l("本地配置证据"), WeaveIcons.Lock) }
                         item { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) }
                         items(
                             items = report.observations,
@@ -598,7 +594,7 @@ internal fun NetworkPrivacyCenterDialog(
                             Text(stringResource(R.string.privacy_local_probe), style = MaterialTheme.typography.bodySmall)
                         }
                         browserResult?.let { browser ->
-                            item { DiagnosticsSectionTitle(l("浏览器隐私表面"), Icons.Rounded.Visibility) }
+                            item { DiagnosticsSectionTitle(l("浏览器隐私表面"), WeaveIcons.Eye) }
                             item {
                                 val (status, tone) = webRtcMetric(webRtc.verdict, l("未知"), l("检测中…"), l("未检测"))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -623,7 +619,7 @@ internal fun NetworkPrivacyCenterDialog(
                         if (!browserRunning && browserResult == null && browserError == null) item {
                             Button(onClick = onRunBrowserCheck, enabled = browserCheckEnabled && !running,
                                 modifier = Modifier.fillMaxWidth().testTag("diagnostic-run-browser")) {
-                                Icon(Icons.Rounded.Visibility, contentDescription = null)
+                                Icon(WeaveIcons.Eye, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.privacy_run_browser), translate = false)
                             }
@@ -641,7 +637,7 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.DNS) item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DiagnosticsSectionTitle(l("解析路径"), Icons.Rounded.Security)
+                            DiagnosticsSectionTitle(l("解析路径"), WeaveIcons.Shield)
                             Text(stringResource(R.string.guide_dns), style = MaterialTheme.typography.bodySmall)
                             when {
                                 dns.running -> DiagnosticProgress(l("检测中…"))
@@ -669,7 +665,7 @@ internal fun NetworkPrivacyCenterDialog(
                     if (section == DiagnosticSection.OVERVIEW) item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = { showScope = !showScope }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(WeaveIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.privacy_about_check), translate = false)
                             }
@@ -938,10 +934,10 @@ private fun DiagnosticProgress(label: String) {
 private fun NetworkObservationRow(observation: PrivacyObservation) {
     val (icon, color, label) = when (observation.state) {
         ObservatoryState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
-        ObservatoryState.CONFIGURED -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
+        ObservatoryState.CONFIGURED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
         ObservatoryState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        ObservatoryState.UNKNOWN -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
-        ObservatoryState.NOT_TESTED -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
+        ObservatoryState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        ObservatoryState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
     WeaveEvidenceRow(
         icon = icon,
@@ -1057,8 +1053,8 @@ private fun NetworkIpCheckRow(check: IpQualityCheck) {
     val (icon, color, label) = when (check.state) {
         IpQualityState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
         IpQualityState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        IpQualityState.UNKNOWN -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
-        IpQualityState.NOT_TESTED -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
+        IpQualityState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        IpQualityState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
     WeaveEvidenceRow(
         icon = icon,
@@ -1074,9 +1070,9 @@ private fun NetworkIpCheckRow(check: IpQualityCheck) {
 private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.client.core.diagnostics.CommonEndpoint) {
     val language = LocalWeaveLanguage.current
     val (icon, color, label) = when {
-        result == null -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.onSurfaceVariant, "尚未检测")
+        result == null -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "尚未检测")
         result.failure != null -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "未响应")
-        result.statusCode?.let { it in 300..399 } == true -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "需复核")
+        result.statusCode?.let { it in 300..399 } == true -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "需复核")
         result.state == CommonEndpointState.VERIFIED -> Triple(
             Icons.Rounded.CheckCircle,
             MaterialTheme.colorScheme.secondary,
@@ -1087,7 +1083,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
             MaterialTheme.colorScheme.error,
             if (endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY) "可能受限" else "受限",
         )
-        else -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        else -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
     }
     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), elevation = 0.dp) {

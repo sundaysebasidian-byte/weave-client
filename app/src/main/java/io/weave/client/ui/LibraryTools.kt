@@ -3,8 +3,6 @@ package io.weave.client.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,8 +21,12 @@ internal fun <T> LibraryTools(
 ) {
     var open by remember { mutableStateOf(false) }
     val title = stringResource(R.string.library_filter)
-    IconToggleButton(current != initial, { open = true }, Modifier.testTag(tag)) {
-        Icon(Icons.Rounded.Tune, contentDescription = title)
+    val changed = current != initial
+    IconToggleButton(changed, { open = true }, Modifier.testTag(tag)) {
+        Icon(
+            WeaveIcons.Filter, contentDescription = title, modifier = Modifier.size(WeaveUiTokens.iconSize),
+            tint = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     if (!open) return
     var draft by remember(current) { mutableStateOf(current) }

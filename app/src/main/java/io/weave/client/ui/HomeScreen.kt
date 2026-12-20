@@ -216,7 +216,7 @@ internal fun HomeScreen(
                             if (traffic != null && diameter > 0.dp) {
                                 TrafficButton(
                                     traffic, diameter,
-                                    Modifier.align(Alignment.CenterEnd).padding(end = 20.dp),
+                                    Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
                                 )
                             }
                         }
@@ -349,7 +349,7 @@ private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+            .padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (LocalDensity.current.fontScale <= 1.5f) {
@@ -566,9 +566,9 @@ internal fun LiveMetrics(
         lazy(LazyThreadSafetyMode.NONE) { widest(samples, compact) }
     }
     val narrowWidth = remember(measurer, narrow, samples, density) { widest(samples, narrow) }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.sectionLabelHorizontal)) {
         val gap = 8.dp
-        val dividerWidth = 1.dp
+        val dividerWidth = 0.5.dp
         // Weighted cells can differ by a pixel; keep a small inset for actual font shaping.
         val cellWidth = with(density) { ((maxWidth - gap * 4 - dividerWidth * 2) / 3 - 2.dp).toPx().toInt() }
         val horizontal = cellWidth >= maxOf(labelWidth, narrowWidth)
@@ -579,7 +579,7 @@ internal fun LiveMetrics(
             !horizontal || cellWidth >= compactWidth.value -> compact
             else -> narrow
         }
-        val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.68f)
+        val divider = MaterialTheme.colorScheme.hairline
         if (horizontal) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 labels.forEachIndexed { index, label ->
@@ -639,7 +639,7 @@ internal fun ConnectionCapsule(
         )
     }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
-        // Reserve the two discs, mode icon, separator and padding; scale only the text budget.
+        // Reserve the two discs, mode icon and padding; scale only the text budget.
         val stacked = maxWidth < 184.dp + 134.dp * fontScale
         val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50)
         val shadow = if (scheme.background.luminance() < 0.35f) Color.Black else scheme.primary
@@ -654,7 +654,7 @@ internal fun ConnectionCapsule(
                 .testTag("home-capsule"),
             shape = shape,
             color = scheme.surface,
-            border = androidx.compose.foundation.BorderStroke(0.75.dp, weaveRimBrush()),
+            border = androidx.compose.foundation.BorderStroke(WeaveUiTokens.panelBorderWidth, weaveRimBrush()),
         ) {
             val padding = Modifier.padding(8.dp)
             if (stacked) {
@@ -673,13 +673,7 @@ internal fun ConnectionCapsule(
                 Row(padding, verticalAlignment = Alignment.CenterVertically) {
                     ExitSummary(exit, fixedName, onClick = onChooseExit, modifier = Modifier.weight(1f))
                     modeAction()
-                    Box(
-                        Modifier
-                            .padding(start = 6.dp, end = 4.dp)
-                            .width(0.5.dp)
-                            .height(28.dp)
-                            .background(scheme.outlineVariant),
-                    )
+                    Spacer(Modifier.width(6.dp))
                     primaryAction()
                 }
             }
@@ -748,7 +742,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                 else -> Icon(Icons.Rounded.Route, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (readiness == ExitReadiness.MISSING) {
                 // This is an action, not a provider name. Lay it out against the full weighted
@@ -792,7 +786,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                 )
             }
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(2.dp))
     }
 }
 
@@ -843,13 +837,13 @@ private fun PrimaryAction(
             // A cached top highlight makes the button read as a lit, tactile disc.
             .drawWithCache {
                 val sheen = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.22f),
+                    0f to Color.White.copy(alpha = 0.18f),
                     0.55f to Color.White.copy(alpha = 0f),
                 )
-                val ring = Stroke(1.dp.toPx())
+                val ring = Stroke(0.75.dp.toPx())
                 onDrawBehind {
                     drawRect(sheen)
-                    if (connected) drawCircle(content.copy(alpha = 0.28f), size.minDimension / 2f - ring.width, style = ring)
+                    drawCircle(Color.White.copy(alpha = 0.16f), (size.minDimension - ring.width) / 2f, style = ring)
                 }
             }
             .clickable(
@@ -1028,8 +1022,7 @@ private fun PrivacyCheckEntry(onClick: () -> Unit) {
         modifier = Modifier
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = 1.dp,
+        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
         onClick = onClick,
     ) {
         Row(
@@ -1045,13 +1038,13 @@ private fun PrivacyCheckEntry(onClick: () -> Unit) {
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("网络与隐私检测", fontWeight = FontWeight.SemiBold)
+                Text("网络与隐私检测", style = MaterialTheme.typography.titleMedium)
             }
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f },
+                modifier = Modifier.size(WeaveUiTokens.iconSize).graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
         }
     }

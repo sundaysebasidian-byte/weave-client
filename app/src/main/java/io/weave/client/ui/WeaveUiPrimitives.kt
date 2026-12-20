@@ -13,12 +13,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,9 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.collectAsState
 import io.weave.client.domain.WeaveAppearanceGroup
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
@@ -52,25 +43,7 @@ import io.weave.client.ui.theme.LocalWeavePalette
 internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
     val paper = MaterialTheme.colorScheme.surface
-    val ink = MaterialTheme.colorScheme.primary
-    val accent = MaterialTheme.colorScheme.secondary
     val strength = if (background.luminance() < 0.35f) 0.55f else 0.7f
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val motion = rememberInfiniteTransition(label = "page-atmosphere")
-    val drift = if (resumed) {
-        motion.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(18_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "page-atmosphere-drift",
-        ).value
-    } else {
-        0.5f
-    }
     Spacer(
         modifier = modifier
             .background(background)
@@ -85,30 +58,6 @@ internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
                 onDrawBehind {
                     // An ellipse: a circular gradient squeezed to the page's proportions.
                     scale(1f, ry / rx, pivot = center) { drawCircle(glow, rx, center) }
-                    // Two almost-hidden arcs give every page one living signature. They drift
-                    // slowly behind the content and stay far below contrast thresholds, so the
-                    // weave on Home remains the only connection-specific motion.
-                    val phase = drift
-                    val arcSize = Size(size.width * 1.24f, size.height * 0.72f)
-                    val arcTop = size.height * (0.08f + phase * 0.06f)
-                    drawArc(
-                        color = ink.copy(alpha = if (background.luminance() < 0.35f) 0.08f else 0.045f),
-                        startAngle = 202f + phase * 10f,
-                        sweepAngle = 72f,
-                        useCenter = false,
-                        topLeft = Offset(-size.width * 0.12f, arcTop),
-                        size = arcSize,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-                    )
-                    drawArc(
-                        color = accent.copy(alpha = if (background.luminance() < 0.35f) 0.06f else 0.032f),
-                        startAngle = 18f - phase * 8f,
-                        sweepAngle = 58f,
-                        useCenter = false,
-                        topLeft = Offset(size.width * 0.04f, size.height * (0.12f - phase * 0.04f)),
-                        size = Size(size.width * 1.1f, size.height * 0.64f),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx()),
-                    )
                 }
             },
     )
@@ -127,7 +76,7 @@ internal fun WeaveDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier.padding(horizontal = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+        color = MaterialTheme.colorScheme.hairline,
     )
 }
 
@@ -140,7 +89,7 @@ internal fun WeaveInsetDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        color = MaterialTheme.colorScheme.hairline,
     )
 }
 
@@ -181,8 +130,7 @@ internal fun LiquidGlassPanel(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.35f
     val surface = MaterialTheme.colorScheme.surface
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val background = MaterialTheme.colorScheme.background
     // Brushes are immutable for a palette. Cache the shader description instead of rebuilding
     // its colors and list whenever a LazyColumn composes or reuses a card.
     val glassBrush = remember(
@@ -191,8 +139,7 @@ internal fun LiquidGlassPanel(
         minimalWhiteGreen,
         surface,
         primaryContainer,
-        secondaryContainer,
-        tertiary,
+        background,
     ) {
         if (minimal && dark) {
             // Only the graphite dark palette reaches here. Light falls from above: the top of the
@@ -222,20 +169,19 @@ internal fun LiquidGlassPanel(
             )
         } else {
             Brush.linearGradient(
+                // One light across one sheet of glass: brighter where it enters at the top left,
+                // settling into the canvas at the far corner. Two hues meeting mid-card left a seam.
                 colors = if (dark) {
                     listOf(
-                        surface,
-                        androidx.compose.ui.graphics.lerp(surface, secondaryContainer, 0.14f),
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.18f),
-                        surface,
+                        androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.09f), Color.White, 0.035f),
+                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.03f),
+                        androidx.compose.ui.graphics.lerp(surface, background, 0.24f),
                     )
                 } else {
                     listOf(
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.30f),
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.15f),
-                        androidx.compose.ui.graphics.lerp(surface, secondaryContainer, 0.16f),
-                        androidx.compose.ui.graphics.lerp(surface, tertiary, 0.035f),
+                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.45f),
                         surface,
+                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.065f),
                     )
                 },
             )
@@ -255,6 +201,7 @@ internal fun LiquidGlassPanel(
     } else {
         liquidGlassEdge()
     }
+    val ink = MaterialTheme.colorScheme.primary
     val panelElevation = elevation ?: if (minimal) {
         WeaveUiTokens.panelElevation
     } else {
@@ -268,8 +215,9 @@ internal fun LiquidGlassPanel(
             shape,
             clip = false,
             // On the graphite canvas only a deep, dense shadow still separates a floating panel.
-            ambientColor = if (minimalDark) Color.Black.copy(alpha = 0.9f) else androidx.compose.ui.graphics.DefaultShadowColor,
-            spotColor = if (minimalDark) Color.Black else androidx.compose.ui.graphics.DefaultShadowColor,
+            // Light canvases take their own ink, thinned, so a shadow never greys the paper.
+            ambientColor = if (minimalDark) Color.Black.copy(alpha = 0.35f) else ink.copy(alpha = 0.20f),
+            spotColor = if (minimalDark) Color.Black.copy(alpha = 0.55f) else ink.copy(alpha = 0.28f),
         )
     } else {
         Modifier
@@ -336,3 +284,7 @@ internal fun LiquidGlassPanel(
         content()
     }
 }
+
+/** The outline at just over half its own strength, for lines inside a card. */
+internal val androidx.compose.material3.ColorScheme.hairline: Color
+    get() = outlineVariant.let { it.copy(alpha = it.alpha * 0.6f) }

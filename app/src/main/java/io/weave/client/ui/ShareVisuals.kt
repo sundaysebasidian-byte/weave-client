@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -178,7 +177,7 @@ internal fun GrantTimerChip(remainingMs: Long, rate: String) {
     val urgent = remainingMs in 1..60_000L
     val tint = if (urgent) scheme.error else scheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Timer, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+        Icon(WeaveIcons.Timer, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
         Text(
             stringResource(R.string.share_grant_timer, formatGrantRemaining(remainingMs), rate),

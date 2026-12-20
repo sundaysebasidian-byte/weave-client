@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Pause
@@ -214,23 +213,25 @@ internal fun SubscriptionAutoUpdateDialog(
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                     )
-                    intervals.forEach { option ->
-                        val selected = selectedHours == option
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .heightIn(min = WeaveUiTokens.minTouchTarget)
-                                .selectable(selected, role = Role.RadioButton, onClick = { selectedHours = option })
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Text(
-                                if (option == 0) "关闭" else "$option 小时",
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                lineHeight = 24.sp,
-                            )
+                    Column {
+                        intervals.forEach { option ->
+                            val selected = selectedHours == option
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = WeaveUiTokens.minTouchTarget)
+                                    .selectable(selected, role = Role.RadioButton, onClick = { selectedHours = option })
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(
+                                    if (option == 0) "关闭" else "$option 小时",
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    lineHeight = 24.sp,
+                                )
+                            }
                         }
                     }
                     Row(
@@ -511,12 +512,10 @@ private fun ConnectedSessionScreen(
         secure = true,
         actions = {
             evidenceAction()
-            IconButton(onClick = { paused = !paused }) {
-                Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, localizedContentDescription(if (paused) "继续" else "暂停"))
-            }
-            IconButton(onClick = { confirmCloseAll = true }, enabled = canClose()) {
-                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("断开全部"))
-            }
+            HeaderActionButton(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                localizedContentDescription(if (paused) "继续" else "暂停"), { paused = !paused })
+            HeaderActionButton(Icons.Rounded.DeleteOutline, localizedContentDescription("断开全部"),
+                { confirmCloseAll = true }, enabled = canClose())
         },
     ) {
         DiagnosticControls(reserveRows = true) {
@@ -903,24 +902,20 @@ internal fun LogsScreen(
         secure = true,
         actions = {
             val notice = LocalDialogNotice.current
-            IconButton(onClick = {
+            HeaderActionButton(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                localizedContentDescription(if (running) "暂停" else "继续"), onClick = {
                 collectionEpoch++
                 if (error) error = false else userPaused = !userPaused
-            }) {
-                Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, localizedContentDescription(if (running) "暂停" else "继续"))
-            }
-            IconButton(onClick = {
-                if (shown.isEmpty()) return@IconButton
+            })
+            HeaderActionButton(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"), onClick = {
+                if (shown.isEmpty()) return@HeaderActionButton
                 copy.start(redact = { redactedResults(shown, repeats) { ensureActive() } }) { text ->
                     val status = if (copyRedacted(context, text)) "已复制脱敏日志" else "无法写入剪贴板，请重试"
                     notice.show(localizeWeaveText(status, language))
                 }
-            }, enabled = shown.isNotEmpty() && !copying) {
-                Icon(Icons.Rounded.ContentCopy, localizedContentDescription("复制脱敏日志"))
-            }
-            IconButton(onClick = ::clearRows, enabled = lines.isNotEmpty()) {
-                Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"))
-            }
+            }, enabled = shown.isNotEmpty() && !copying)
+            HeaderActionButton(Icons.Rounded.DeleteOutline, localizedContentDescription("清除"), ::clearRows,
+                enabled = lines.isNotEmpty())
         },
     ) {
         DiagnosticControls(reserveRows = lines.isNotEmpty()) {
@@ -981,7 +976,7 @@ internal fun LogsScreen(
             } else if (lines.isEmpty()) {
                 WeaveStateBlock(
                     title = if (running) "正在等待内核日志…" else "日志已暂停",
-                    icon = Icons.Rounded.Info,
+                    icon = WeaveIcons.Info,
                     loading = shouldCollect,
                 )
             }

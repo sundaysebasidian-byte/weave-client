@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,18 +56,16 @@ internal fun SubscriptionOrbitButton(subscription: Subscription, onClick: () -> 
     val interaction = remember { MutableInteractionSource() }
     val copy = rememberAppOwnedCopy()
     val action = copy("搜索节点或协议") + " · " + subscription.name
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Row(
+    Box(
         Modifier.testTag("subscription-nodes-${subscription.id}")
+            .size(WeaveUiTokens.minTouchTarget)
             .pressScale(interaction, 0.94f)
             .clip(CircleShape)
             .clickable(interaction, androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = action },
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        NodeOrbit(subscription.nodeCount, Modifier.size(52.dp))
-        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f })
+        NodeOrbit(subscription.nodeCount, Modifier.size(46.dp))
     }
 }
 
@@ -78,9 +75,9 @@ private fun NodeOrbit(count: Int, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier.drawWithCache {
         val radius = size.minDimension * 0.41f
-        val halo = Brush.radialGradient(listOf(scheme.secondary.copy(alpha = 0.13f), scheme.secondary.copy(alpha = 0f)))
         val outline = Stroke(0.65.dp.toPx())
-        val beads = count.coerceIn(0, 36)
+        // Three to an orbit is as full as it gets: more beads fused into a string of them.
+        val beads = count.coerceIn(0, 9)
         val positions = List(beads) { i ->
             val orbit = i % 3
             val orbitSize = (beads + 2 - orbit) / 3
@@ -89,10 +86,9 @@ private fun NodeOrbit(count: Int, modifier: Modifier) {
         }
         val colors = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
         onDrawBehind {
-            drawCircle(halo)
             for (i in 0..2) {
                 rotate(-32f + 60f * i) {
-                    drawOval(colors[i].copy(alpha = 0.38f), center - Offset(radius, radius * 0.48f),
+                    drawOval(colors[i].copy(alpha = 0.5f), center - Offset(radius, radius * 0.48f),
                         androidx.compose.ui.geometry.Size(radius * 2, radius * 0.96f), style = outline)
                     for (index in i until beads step 3) {
                         val bead = positions[index]

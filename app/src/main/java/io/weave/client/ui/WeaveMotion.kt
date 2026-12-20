@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -188,9 +189,15 @@ internal fun WeaveToolScreen(
         ),
     ) {
         val view = androidx.compose.ui.platform.LocalView.current
+        val lightCanvas = MaterialTheme.colorScheme.background.luminance() > 0.5f
         androidx.compose.runtime.SideEffect {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
                 window.setWindowAnimations(0)
+                // Its own window, so the clock and battery need the palette's contrast here too.
+                androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = lightCanvas
+                    isAppearanceLightNavigationBars = lightCanvas
+                }
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
         }
@@ -253,7 +260,9 @@ internal fun WeaveToolScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(
+                                horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack, vertical = 10.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HeaderActionButton(
@@ -323,8 +332,8 @@ internal fun Sparkline(
                 fill.close()
             },
         )
-        val gradient = Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent))
-        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val gradient = Brush.verticalGradient(listOf(color.copy(alpha = 0.14f), color.copy(alpha = 0f)))
+        val stroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         onDrawBehind {
             drawPath(fill, gradient)
             drawPath(line, color, style = stroke)

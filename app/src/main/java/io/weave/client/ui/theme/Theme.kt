@@ -272,7 +272,7 @@ private fun materialColors(
 }
 
 /**
- * Seven sizes: 52 status, 36 page title, 26 metric, 22 card total, 15 list, 13 action, and 12 for
+ * Seven sizes: 52 status, 36 page title, 25 metric, 22 card total, 15 list, 13 action, and 12 for
  * captions and labels, the smallest text the app shows. Only the status and page titles use the serif face; everything a user compares or
  * scans stays in the sans face with tabular figures where it holds numbers.
  */
@@ -293,8 +293,8 @@ private val WeaveTypography = Typography(
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 26.sp,
+        fontWeight = FontWeight.Normal,
+        fontSize = 25.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.6).sp,
     ),
@@ -321,7 +321,7 @@ private val WeaveTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 21.sp,
     ),
@@ -339,7 +339,7 @@ private val WeaveTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 18.sp,
     ),
@@ -364,7 +364,7 @@ private val WeaveTypography = Typography(
 )
 
 private val WeaveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
+    extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(26.dp),

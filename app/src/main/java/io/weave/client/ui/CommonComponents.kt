@@ -96,28 +96,49 @@ internal fun HeaderActionButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    /** The page's own main action: the same disc, filled. */
+    emphasized: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
             .size(WeaveUiTokens.headerActionSize)
-            .pressScale(interactionSource, pressedScale = 0.9f),
-        interactionSource = interactionSource,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = CircleShape,
-        // Light catches the top of the rim and fades into the outline below, like the dock.
-        border = androidx.compose.foundation.BorderStroke(1.dp, weaveRimBrush()),
-        shadowElevation = 1.dp,
+            .pressScale(interactionSource, pressedScale = 0.9f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = contentDescription,
-            modifier = Modifier
-                .padding((WeaveUiTokens.headerActionSize - WeaveUiTokens.iconSize) / 2)
-                .size(WeaveUiTokens.iconSize),
-        )
+        Box(
+            Modifier
+                .size(WeaveUiTokens.headerActionDisc)
+                .clip(CircleShape)
+                .background(if (emphasized) scheme.primary else scheme.surface.copy(alpha = 0.82f))
+                // Light catches the top of the rim and fades into the outline below, like the dock.
+                .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    icon,
+                    contentDescription = contentDescription,
+                    tint = (if (emphasized) scheme.onPrimary else scheme.onSurfaceVariant)
+                        .let { if (enabled) it else it.copy(alpha = 0.38f) },
+                    modifier = Modifier.size(WeaveUiTokens.iconSize),
+                )
+            }
+        }
     }
 }
 
@@ -367,6 +388,7 @@ internal fun weaveRimBrush(): androidx.compose.ui.graphics.Brush {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
     val top = Color.White.copy(alpha = if (dark) 0.16f else 0.95f)
-    val bottom = scheme.outlineVariant.copy(alpha = if (dark) 0.7f else 0.62f)
+    // Scale the outline's own strength: art palettes keep it translucent already.
+    val bottom = scheme.outlineVariant.let { it.copy(alpha = it.alpha * if (dark) 0.7f else 0.62f) }
     return remember(top, bottom) { androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom)) }
 }

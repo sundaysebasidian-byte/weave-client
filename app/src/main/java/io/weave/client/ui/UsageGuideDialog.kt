@@ -13,15 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,14 +55,15 @@ internal fun UsageGuideDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.usage_guide), translate = false) },
         text = {
-            LazyColumn(Modifier.testTag("usage-guide"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val scroll = rememberLazyListState()
+            LazyColumn(Modifier.fadeBelow { scroll.canScrollForward }.testTag("usage-guide"), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item(key = "quick-start") { GuideQuickStart() }
                 item(key = "connect") { GuideTopic(Icons.Rounded.PowerSettingsNew, "连接", R.string.guide_connect, onConnect) }
                 item(key = "routes") { GuideTopic(Icons.Rounded.Route, "分流", R.string.guide_routes, onRoutes) }
-                item(key = "privacy") { GuideTopic(Icons.Rounded.Visibility, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
+                item(key = "privacy") { GuideTopic(WeaveIcons.Eye, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
                 item(key = "share") { GuideTopic(Icons.Rounded.Wifi, "Weave Share", R.string.guide_share, onShare) }
-                if (onDns != null) item(key = "dns") { GuideTopic(Icons.Rounded.Dns, "DNS", R.string.guide_dns_setup, onDns) }
-                if (onBackup != null) item(key = "backup") { GuideTopic(Icons.Rounded.Lock, "备份与恢复", R.string.guide_backup, onBackup) }
+                if (onDns != null) item(key = "dns") { GuideTopic(WeaveIcons.Servers, "DNS", R.string.guide_dns_setup, onDns) }
+                if (onBackup != null) item(key = "backup") { GuideTopic(WeaveIcons.Lock, "备份与恢复", R.string.guide_backup, onBackup) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },

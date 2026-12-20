@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -221,7 +220,7 @@ internal fun RoutesScreen(
                         translateSupporting = false,
                         icon = if (stackCounts) null else Icons.Rounded.Route,
                         onClick = onDefaultTarget,
-                        modifier = Modifier.testTag("routes-default-exit"),
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag("routes-default-exit"),
                     )
                 }
             }
@@ -284,8 +283,10 @@ internal fun RoutesScreen(
         fun show(dot: RouteDot) = (focused == null || focused == dot) && (!searching || visible.count(dot) > 0)
         if (show(RouteDot.PROXY)) {
             entranceItem("routes", "proxy-label", 7) {
-                CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = focused == RouteDot.PROXY,
-                    onAdd = { onAddToCategory(null) }, onToggle = { selectedGroup = null })
+                RoutePanelPiece(first = true, last = proxied.isEmpty(), topSpacing = 14.dp) {
+                    CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = focused == RouteDot.PROXY,
+                        onAdd = { onAddToCategory(null) }, onToggle = { selectedGroup = null })
+                }
             }
             itemsIndexed(
                 items = proxied,
@@ -294,7 +295,7 @@ internal fun RoutesScreen(
             ) { index, route ->
                 // The rows of one panel rise together so the panel never splits mid-motion.
                 RoutePanelPiece(
-                    first = index == 0,
+                    first = false,
                     last = index == proxied.lastIndex,
                     modifier = EntranceRowSlots.ROUTES.key(index)?.let { Modifier.weaveEntrance(it, 7) } ?: Modifier,
                 ) {
@@ -398,14 +399,14 @@ private fun RoutesHeader(
 ) {
     LibraryHeader(
         title = "分流",
-        modifier = Modifier.padding(bottom = 12.dp),
+        modifier = Modifier.tuck(top = WeaveUiTokens.largeTitleRise).padding(bottom = 12.dp),
         pill = { PresetPill(routingMode, domesticDirect, onPreset) },
     ) {
         if (onOpenPlans != null) HeaderActionButton(
             icon = Icons.Rounded.Tune, contentDescription = stringResource(R.string.power_plans), onClick = onOpenPlans,
         )
         HeaderActionButton(
-            icon = Icons.Rounded.Visibility,
+            icon = WeaveIcons.Eye,
             contentDescription = localizedContentDescription("路由解释"),
             onClick = onRouteLens,
         )
@@ -447,6 +448,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
                     .heightIn(min = 34.dp)
                     .clip(RoundedCornerShape(17.dp))
                     .background(scheme.primaryContainer)
+                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), RoundedCornerShape(17.dp))
                     .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -456,7 +458,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
                     transitionSpec = { WeaveMotion.statusEnter togetherWith WeaveMotion.statusExit },
                     label = "routes-preset-label",
                 ) { shown ->
-                    Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                    Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
                         color = scheme.onPrimaryContainer, modifier = Modifier.testTag("routes-preset-label"))
                 }
                 Spacer(Modifier.width(4.dp))
@@ -518,10 +520,11 @@ private fun RouteThreads(groups: RouteScreenGroups?, focused: RouteDot?) {
                 val steps = 3 + (share * 7).toInt()
                 for (i in -steps..steps) {
                     val x = i.toFloat() / steps
-                    path.moveTo(centerX - x * spread, 0f)
+                    path.moveTo(centerX - x * spread * if (dot == RouteDot.DIRECT) 0.35f else 1f, 0f)
                     if (dot == RouteDot.DIRECT) {
-                        path.cubicTo(centerX + x * spread * 3f, endY * 0.37f,
-                            centerX - x * spread * 2.25f, endY * 0.73f, endX, endY)
+                        // A spindle: it opens once and closes on its point, like its neighbours.
+                        path.cubicTo(centerX - x * spread * 1.5f, endY * 0.34f,
+                            centerX - x * spread * 1.5f, endY * 0.68f, endX, endY)
                     } else {
                         path.cubicTo(
                             centerX + x * spread * 2, endY * (0.54f + 0.22f * x),
@@ -602,7 +605,7 @@ private fun RouteCounts(
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(dot.label, fontSize = 13.sp, color = scheme.onSurfaceVariant,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    fontWeight = FontWeight.Medium)
             }
         }
         if (stacked) {
@@ -683,6 +686,10 @@ private fun RoutePanelPiece(
     val bottom = if (last) WeaveUiTokens.panelRadius else 0.dp
     val shape = RoundedCornerShape(top, top, bottom, bottom)
     val scheme = MaterialTheme.colorScheme
+    val graphite = isGraphite()
+    val lit = Color.White.copy(alpha = if (graphite) 0.05f else 0.35f)
+    val side = if (graphite) Color.White.copy(alpha = 0.055f) else scheme.outlineVariant
+    val rim = if (graphite) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant
     Column(
         modifier
             .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = topSpacing)
@@ -690,6 +697,9 @@ private fun RoutePanelPiece(
             .clip(shape)
             .background(scheme.surface)
             .drawWithCache {
+                // The same light as a single card: it enters along the first row and the rim catches
+                // it there, then thins down the sides.
+                val topLight = if (first) Brush.verticalGradient(listOf(lit, lit.copy(alpha = 0f))) else null
                 val stroke = WeaveUiTokens.panelBorderWidth.toPx()
                 val half = stroke / 2
                 val left = half
@@ -709,18 +719,19 @@ private fun RoutePanelPiece(
                 val topCap = if (first) cap(half, true) else null
                 val bottomCap = if (last) cap(low, false) else null
                 onDrawWithContent {
+                    topLight?.let { drawRect(it) }
                     drawContent()
                     val start = if (first) half + radius else 0f
                     val end = if (last) low - radius else size.height
-                    drawLine(scheme.outlineVariant, Offset(left, start), Offset(left, end), stroke)
-                    drawLine(scheme.outlineVariant, Offset(right, start), Offset(right, end), stroke)
-                    topCap?.let { drawPath(it, scheme.outlineVariant, style = Stroke(stroke)) }
-                    bottomCap?.let { drawPath(it, scheme.outlineVariant, style = Stroke(stroke)) }
+                    drawLine(side, Offset(left, start), Offset(left, end), stroke)
+                    drawLine(side, Offset(right, start), Offset(right, end), stroke)
+                    topCap?.let { drawPath(it, rim, style = Stroke(stroke)) }
+                    bottomCap?.let { drawPath(it, side, style = Stroke(stroke)) }
                 }
             }
             .padding(top = if (first) 2.dp else 0.dp, bottom = if (last) 2.dp else 0.dp),
     ) {
-        if (!first) WeaveInsetDivider()
+        if (!first) WeaveInsetDivider(Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal))
         content()
     }
 }
@@ -732,7 +743,7 @@ private fun RouteActionRow(icon: ImageVector, label: String, onClick: () -> Unit
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = WeaveUiTokens.rowMinHeight)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = WeaveUiTokens.rowHorizontal),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -762,7 +773,7 @@ private fun CollapsedGroup(
             .combinedClickable(role = Role.Button, onLongClickLabel = localizedContentDescription("添加规则"),
                 onLongClick = onAdd, onClick = if (expandable) onToggle else onAdd)
             .heightIn(min = WeaveUiTokens.rowMinHeight)
-            .padding(horizontal = 14.dp)
+            .padding(start = WeaveUiTokens.rowHorizontal, end = if (expandable) WeaveUiTokens.rowHorizontal else 2.dp)
             .testTag("routes-group-${dot.name.lowercase()}")
             .semantics {
                 if (expandable) {
@@ -801,7 +812,8 @@ private fun CollapsedGroup(
             )
         }
         IconButton(onClick = onAdd) {
-            Icon(Icons.Rounded.Add, localizedContentDescription(label) + " · " + localizedContentDescription("添加规则"))
+            Icon(Icons.Rounded.Add, localizedContentDescription(label) + " · " + localizedContentDescription("添加规则"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(WeaveUiTokens.iconSize))
         }
         if (expandable) {
             Icon(
@@ -844,7 +856,7 @@ private fun AppRouteRow(
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onAdd,
                 onLongClickLabel = localizedContentDescription("添加规则"))
             .heightIn(min = WeaveUiTokens.rowMinHeight)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RouteAppBadge(
@@ -866,7 +878,7 @@ private fun AppRouteRow(
         Row(
             modifier = Modifier
                 .widthIn(max = 160.dp)
-                .height(26.dp)
+                .heightIn(min = 26.dp)
                 .clip(RoundedCornerShape(50))
                 .background(scheme.surfaceVariant.copy(alpha = 0.7f))
                 .padding(start = 7.dp, end = 9.dp),

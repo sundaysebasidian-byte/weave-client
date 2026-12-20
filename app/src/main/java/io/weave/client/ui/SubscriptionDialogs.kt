@@ -60,14 +60,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -476,7 +471,7 @@ internal fun LanTransferDialog(
                         }
                         if (subscriptions.isEmpty()) {
                             item(key = "export-empty", contentType = "lan-transfer-empty") {
-                                WeaveStateBlock(title = "还没有订阅", icon = Icons.Rounded.Dns)
+                                WeaveStateBlock(title = "还没有订阅", icon = WeaveIcons.Servers)
                             }
                         }
                         items(
@@ -661,7 +656,7 @@ internal fun LanTransferDialog(
                     statusText?.let { status ->
                         item(key = "status", contentType = "lan-transfer-notice") {
                             WeaveNotice(
-                                icon = if (statusIsError) Icons.Rounded.Warning else Icons.Rounded.Info,
+                                icon = if (statusIsError) Icons.Rounded.Warning else WeaveIcons.Info,
                                 message = status,
                                 tone = if (statusIsError) WeaveStatusTone.CRITICAL else WeaveStatusTone.NEUTRAL,
                             )
@@ -683,7 +678,7 @@ internal fun LanTransferDialog(
                     item(key = "security-note", contentType = "lan-transfer-note") {
                         Row(verticalAlignment = Alignment.Top) {
                             Icon(
-                                Icons.Rounded.Lock,
+                                WeaveIcons.Lock,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 2.dp).size(14.dp),
@@ -997,6 +992,7 @@ internal fun SubscriptionManagerDialog(
             LazyColumn(
                 state = detailListState,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
+                    .fadeBelow { detailListState.canScrollForward }
                     .testTag("subscription-detail-list"),
             ) {
                 item(key = "details", contentType = "subscription-details") {
@@ -1025,10 +1021,10 @@ internal fun SubscriptionManagerDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
-                            if (onPreviewCheckpoint != null) TextButton(onClick = { editCheckpoint = true }, enabled = !state.running) {
+                            if (onPreviewCheckpoint != null) TextButton(onClick = { editCheckpoint = true }, enabled = !state.running, modifier = Modifier.flushStart()) {
                                 Text("本地恢复点")
                             }
-                            if (subscription.remote) TextButton(onClick = { editCadence = true }, enabled = !state.running) {
+                            if (subscription.remote) TextButton(onClick = { editCadence = true }, enabled = !state.running, modifier = Modifier.flushStart()) {
                                 Text("此订阅的更新周期")
                             }
                             editor?.importCounts?.let { counts ->
@@ -1047,6 +1043,7 @@ internal fun SubscriptionManagerDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             TextButton(
+                                modifier = Modifier.flushStart(),
                                 onClick = { onRename(name.trim()) },
                                 enabled = !state.running && name.isNotBlank() && name.trim() != committedName.trim(),
                             ) {
@@ -1054,7 +1051,7 @@ internal fun SubscriptionManagerDialog(
                             }
                             if (subscription.manualNode) {
                                 onEditManualNode?.let { edit ->
-                                    TextButton(onClick = edit, enabled = !state.running) { Text("编辑连接参数") }
+                                    TextButton(onClick = edit, enabled = !state.running, modifier = Modifier.flushStart()) { Text("编辑连接参数") }
                                 }
                             }
                             if (!subscription.manualNode) {
@@ -1090,9 +1087,9 @@ internal fun SubscriptionManagerDialog(
                                             ) {
                                                 Icon(
                                                     if (revealSourceUrl) {
-                                                        Icons.Rounded.VisibilityOff
+                                                        WeaveIcons.EyeOff
                                                     } else {
-                                                        Icons.Rounded.Visibility
+                                                        WeaveIcons.Eye
                                                     },
                                                     contentDescription = if (revealSourceUrl) {
                                                         localizedContentDescription("隐藏订阅地址")
@@ -1107,11 +1104,13 @@ internal fun SubscriptionManagerDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
+                                    itemVerticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     TextButton(
+                                        modifier = Modifier.flushStart(),
                                         onClick = {
                                             pickerUnavailable = false
                                             try {
@@ -1207,6 +1206,7 @@ internal fun SubscriptionManagerDialog(
                                 },
                                 action = {
                                     TextButton(
+                                        modifier = Modifier.flushStart(),
                                         onClick = onCheckHealth,
                                         enabled = vpnConnected && !health.running && !state.running,
                                     ) {

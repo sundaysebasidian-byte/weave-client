@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import io.weave.client.domain.ProxyNode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,9 +59,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
@@ -207,7 +203,7 @@ internal fun SubscriptionsScreen(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.compactTitleHeight,
             bottom = 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         entranceItem("subscriptions", "header", 0) {
             SubscriptionsHeader(
@@ -240,8 +236,12 @@ internal fun SubscriptionsScreen(
             entranceItem("subscriptions", "summary", 3) {
                 Row(
                     modifier = Modifier
+                        // Larger type wraps this line and needs the room a 48dp row leaves around it.
+                        .then(if (LocalDensity.current.fontScale > 1.15f) Modifier else Modifier.tuck(top = 8.dp, bottom = 12.dp))
+                        .heightIn(min = 48.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = WeaveUiTokens.sectionLabelHorizontal),
+                        // A text button carries 12dp of its own padding.
+                        .padding(start = WeaveUiTokens.sectionLabelHorizontal, end = WeaveUiTokens.sectionLabelHorizontal - 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -250,7 +250,6 @@ internal fun SubscriptionsScreen(
                             "共 $visibleNodes 个节点",
                         ).joinToString(" · ", transform = copy),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .weight(1f)
@@ -326,7 +325,7 @@ internal fun SubscriptionsScreen(
                         modifier = Modifier
                             .padding(horizontal = WeaveUiTokens.screenHorizontal)
                             .fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
                     ) {
                         Column {
                             ImportOptionRow(
@@ -399,40 +398,30 @@ private fun SubscriptionsHeader(
     onAdd: () -> Unit,
     onCreateManual: (() -> Unit)?,
 ) {
-    val scheme = MaterialTheme.colorScheme
     LibraryHeader(
         title = "订阅",
+        modifier = Modifier.tuck(top = WeaveUiTokens.largeTitleRise, bottom = 4.dp),
         pill = { if (onCreateManual != null) ManualNodeButton(onCreateManual) },
     ) {
-        if (onTools != null) IconButton(onClick = onTools, modifier = Modifier.size(WeaveUiTokens.headerActionSize)) {
-            Icon(Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_tools))
-        }
-        if (hasRemote || refreshing) {
-            IconButton(
-                onClick = onRefresh,
-                enabled = !refreshing,
-                modifier = Modifier.size(WeaveUiTokens.headerActionSize).testTag("subscription-refresh-all"),
-            ) {
-                if (refreshing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Rounded.Sync, localizedContentDescription("刷新远程订阅"), tint = scheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (!empty) {
-            Surface(
-                onClick = onAdd,
-                modifier = Modifier.size(WeaveUiTokens.headerActionSize),
-                color = scheme.primary,
-                contentColor = scheme.onPrimary,
-                shape = CircleShape,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, localizedContentDescription("添加订阅"), Modifier.size(WeaveUiTokens.iconSize))
-                }
-            }
-        }
+        if (onTools != null) HeaderActionButton(
+            icon = Icons.Rounded.Tune,
+            contentDescription = androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_tools),
+            onClick = onTools,
+        )
+        if (hasRemote || refreshing) HeaderActionButton(
+            icon = Icons.Rounded.Sync,
+            contentDescription = localizedContentDescription("刷新远程订阅"),
+            onClick = onRefresh,
+            enabled = !refreshing,
+            busy = refreshing,
+            modifier = Modifier.testTag("subscription-refresh-all"),
+        )
+        if (!empty) HeaderActionButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = localizedContentDescription("添加订阅"),
+            onClick = onAdd,
+            emphasized = true,
+        )
     }
 }
 
@@ -504,7 +493,7 @@ private fun AddMethodTile(
         .padding(14.dp)
     val content: @Composable () -> Unit = {
         Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
     if (compact) {
         Row(tile, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -624,7 +613,7 @@ private fun RefreshStatus(
             modifier = modifier,
         )
         reviewNames.isNotEmpty() -> WeaveNotice(
-            icon = Icons.Rounded.Info,
+            icon = WeaveIcons.Info,
             title = refreshState.persistentNotice,
             message = copy("以下订阅需确认更新") + ": " + failedNameList(reviewNames, copy),
             translateMessage = false,
@@ -641,7 +630,7 @@ private fun RefreshStatus(
             onAction = onRetry,
         )
         else -> WeaveNotice(
-            icon = Icons.Rounded.Info,
+            icon = WeaveIcons.Info,
             message = refreshState.message.orEmpty(),
             tone = WeaveStatusTone.NEUTRAL,
             modifier = modifier,
@@ -665,7 +654,7 @@ private fun EmptySubscriptions(
         Column {
             Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp)) {
                 WeaveIconTile(
-                    icon = Icons.Rounded.CloudDownload,
+                    icon = WeaveIcons.CloudDown,
                     container = MaterialTheme.colorScheme.primaryContainer,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -767,7 +756,7 @@ private fun ImportOptionRow(
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            modifier = Modifier.mirrorInRtl(),
+            modifier = Modifier.size(WeaveUiTokens.iconSize).mirrorInRtl(),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -811,23 +800,14 @@ private fun SubscriptionCard(
         shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
         onClick = onClick,
     ) {
-        Column(modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (showSourceIcon) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(if (subscription.enabled) scheme.primaryContainer else scheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            AddMethodIcons.cloud,
-                            contentDescription = null,
-                            tint = if (subscription.enabled) scheme.primary else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    if (subscription.enabled) WeaveIconTile(
+                        AddMethodIcons.cloud, container = scheme.primaryContainer, tint = scheme.onPrimaryContainer,
+                    ) else WeaveIconTile(
+                        AddMethodIcons.cloud, container = scheme.surfaceVariant, tint = scheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.width(12.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -835,7 +815,7 @@ private fun SubscriptionCard(
                     Text(
                         subscription.name,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         translate = false,
@@ -887,9 +867,6 @@ private fun SubscriptionCard(
                         expired -> AttentionChip("已到期", Modifier.padding(top = 6.dp))
                     }
                 }
-                if (onPreview != null) {
-                    SubscriptionOrbitButton(subscription, onPreview)
-                }
                 if (onRefresh != null) {
                     val updateLabel = copy("更新订阅") + " " + subscription.name
                     val busyLabel = copy("正在刷新")
@@ -907,12 +884,13 @@ private fun SubscriptionCard(
                         if (refreshing) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = scheme.onSurfaceVariant)
+                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(WeaveUiTokens.iconSize))
                         }
                     }
-                } else {
-                    Spacer(Modifier.width(8.dp))
                 }
+                // Last, so the orbits stay in one column whether or not a source can refresh.
+                if (onPreview != null) SubscriptionOrbitButton(subscription, onPreview)
             }
             // Usage is shown only when the provider reports it; an empty bar would be noise. A
             // missing total is never presented as unlimited or as "0 B" left: only the bar needs it.
@@ -938,7 +916,7 @@ private fun SubscriptionCard(
                         }
                         MaterialText(
                             androidx.compose.ui.text.buildAnnotatedString {
-                                withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                                withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Medium)) {
                                     append(used)
                                 }
                                 if (total != null) {
@@ -969,7 +947,7 @@ private fun SubscriptionCard(
                             color = if (attention) scheme.tertiary else scheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                             fontSize = 12.sp,
-                            fontWeight = if (attention) FontWeight.SemiBold else null,
+                            fontWeight = if (attention) FontWeight.Medium else null,
                             modifier = Modifier
                                 .padding(start = 12.dp)
                                 .testTag("subscription-expiry-${subscription.id}"),
@@ -988,7 +966,7 @@ private fun SubscriptionCard(
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .fillMaxWidth()
-                            .height(4.dp)
+                            .height(3.dp)
                             .testTag("subscription-quota-${subscription.id}")
                             .progressSemantics(fraction)
                             .clip(CircleShape)
@@ -997,7 +975,7 @@ private fun SubscriptionCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
-                                .height(4.dp)
+                                .height(3.dp)
                                 .clip(CircleShape)
                                 .background(if (expired || fraction >= 0.8f) scheme.tertiary else scheme.primary),
                         )
@@ -1098,14 +1076,14 @@ private fun SubscriptionFindControls(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                LibrarySearchField("搜索订阅名称", "subscription-search", query, onQueryChange, onSearchDone)
+                LibrarySearchField("搜索订阅名称", "subscription-search", query, onQueryChange, onSearchDone, endPadding = WeaveUiTokens.headerActionSlack * 2)
             }
             actions()
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
+            modifier = Modifier.fillMaxWidth().padding(start = WeaveUiTokens.screenHorizontal + 2.dp, end = WeaveUiTokens.screenHorizontal)
                 .horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -1134,7 +1112,7 @@ private fun SubscriptionFindControls(
                 val active = source == filter
                 val interaction = remember { MutableInteractionSource() }
                 val color by androidx.compose.animation.animateColorAsState(
-                    if (active) scheme.secondaryContainer else Color.Transparent, WeaveMotion.quick(), label = "source",
+                    if (active) scheme.secondaryContainer else scheme.secondaryContainer.copy(alpha = 0f), WeaveMotion.quick(), label = "source",
                 )
                 Box(
                     Modifier.heightIn(min = 48.dp).clip(CircleShape)
@@ -1151,7 +1129,7 @@ private fun SubscriptionFindControls(
                 ) {
                     Text(
                         label, fontSize = 13.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                         color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                         modifier = Modifier.background(color, CircleShape).padding(horizontal = 15.dp, vertical = 8.dp),
                     )
@@ -1169,7 +1147,7 @@ private fun NoMatchingSubscriptions(onClear: () -> Unit) {
             .padding(horizontal = WeaveUiTokens.screenHorizontal)
             .fillMaxWidth()
             .testTag("subscription-no-match"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
     ) {
         Column(modifier = Modifier.padding(WeaveUiTokens.cardPadding)) {
             Text(

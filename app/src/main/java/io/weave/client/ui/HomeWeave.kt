@@ -320,7 +320,7 @@ internal fun ModeChip(
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(50))
                     .background(chipColor)
-                    .padding(start = 9.dp, end = 12.dp),
+                    .padding(start = 8.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedContent(

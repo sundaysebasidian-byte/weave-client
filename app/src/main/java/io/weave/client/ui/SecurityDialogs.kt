@@ -31,11 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,7 +108,7 @@ private fun PrivacyObservatoryDialog(
                         onClick = onRunActiveChecks,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Rounded.Visibility, contentDescription = null)
+                        Icon(WeaveIcons.Eye, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("运行 WebRTC 与浏览器身份检测")
                     }
@@ -166,9 +162,9 @@ private fun PrivacyObservatoryDialog(
 private fun ObservatoryRow(observation: PrivacyObservation) {
     val (icon, color, label) = when (observation.state) {
         io.weave.client.core.diagnostics.ObservatoryState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
-        io.weave.client.core.diagnostics.ObservatoryState.CONFIGURED -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
+        io.weave.client.core.diagnostics.ObservatoryState.CONFIGURED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
         io.weave.client.core.diagnostics.ObservatoryState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        io.weave.client.core.diagnostics.ObservatoryState.UNKNOWN -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        io.weave.client.core.diagnostics.ObservatoryState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         io.weave.client.core.diagnostics.ObservatoryState.NOT_TESTED -> Triple(Icons.Rounded.MoreHoriz, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
     WeaveEvidenceRow(
@@ -213,7 +209,7 @@ internal fun RecoveryCenterDialog(
             ) {
                 val evidence = state.localEvidence()
                 WeaveNotice(
-                    icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else Icons.Rounded.Info,
+                    icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else WeaveIcons.Info,
                     message = stringResource(when (evidence) {
                         RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
                         RecoveryEvidence.SAFE -> R.string.local_recovery_safe
@@ -331,7 +327,7 @@ internal fun PolicyPackDialog(
                         enabled = !state.running,
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(WeaveIcons.CloudDown, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("导入 .weave-policy JSON", textAlign = TextAlign.Center)
                     }
@@ -352,7 +348,7 @@ internal fun PolicyPackDialog(
                     item(key = "empty", contentType = "policy-empty") {
                         WeaveStateBlock(
                             title = "尚未导入策略包。策略包必须包含格式、版本、规则和 SHA-256；无签名包会标记为需复核。",
-                            icon = Icons.Rounded.Policy,
+                            icon = WeaveIcons.Policy,
                         )
                     }
                 }
