@@ -61,6 +61,10 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 5. 下载草稿中的 APK 重新核对 SHA-256，再公开（`gh release edit <tag> --draft=false --latest`）。公开后旧版用户会收到应用内更新。
 6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。正式版需同步更新页顶的默认提示和跳转锚点，再运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页（版本号、下载地址和发布页链接都来自 GitHub 发布，不再手改 `index.html`），三个文件一起提交。
 
+### 本地回收
+
+正式签名或长时间验收前后运行 `bash tools/cleanup-local-artifacts.sh`。它只删除本地可重建的 Gradle 输出、临时发布副本、旧模拟器副本和构建日志，不触碰源码、Git、签名托管目录或 GitHub 已发布资产。发布脚本应把它放在结束清理步骤，避免下一轮继承上一轮的 APK、模拟器快照和失败日志。
+
 ## Windows 发布步骤
 
 签名、生成更新源和端到端验证的细节见 [windows/releases/README.md](../windows/releases/README.md)。与渠道有关的要点：

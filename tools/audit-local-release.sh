@@ -7,6 +7,13 @@ set -euo pipefail
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root_dir"
 
+# A release audit runs after the signed artifact has been copied to its custody/output location.
+# Reclaim generated build and temporary workspace state even when a check fails.
+cleanup_script="$root_dir/tools/cleanup-local-artifacts.sh"
+if [[ -x "$cleanup_script" ]]; then
+  trap '"$cleanup_script" >/dev/null 2>&1 || true' EXIT
+fi
+
 failures=0
 pass() { printf 'PASS  %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1" >&2; failures=$((failures + 1)); }
