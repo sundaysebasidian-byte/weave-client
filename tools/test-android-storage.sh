@@ -194,6 +194,7 @@ quality_cases=(
   io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn
   io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting
   io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate
+  io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
   io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel

@@ -7,6 +7,11 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.domain.*
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
+import io.weave.client.core.diagnostics.EvidenceAxis
+import io.weave.client.core.diagnostics.EvidenceRoute
+import io.weave.client.core.diagnostics.TrafficCount
+import io.weave.client.core.diagnostics.TrafficDay
+import io.weave.client.core.diagnostics.TrafficKey
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -67,6 +72,32 @@ class LibraryToolsUiTest {
         compose.onNodeWithText("2026-02-01 → 2026-01-31").assertExists()
         compose.onNodeWithTag("traffic-pin").performClick()
         compose.onNodeWithTag("traffic-delta").assertDoesNotExist()
+    }
+
+    @Test fun trafficCalendarShowsAllMeasuredRoutesForSelectedDay() {
+        val day = java.time.LocalDate.parse("2026-01-15").toEpochDay()
+        fun row(epoch: Long, route: EvidenceRoute, down: Long) =
+            TrafficDay(epoch, TrafficKey(EvidenceAxis.ROUTE, route.name), TrafficCount(down = down))
+        val rows = listOf(
+            row(day, EvidenceRoute.DIRECT, 10), row(day, EvidenceRoute.PROXY, 20),
+            row(day, EvidenceRoute.REJECT, 30), row(day, EvidenceRoute.UNKNOWN, 40),
+            row(day - 1, EvidenceRoute.UNKNOWN, 999), row(day - 1, EvidenceRoute.REJECT, 0),
+        )
+        compose.setContent { WeaveTheme {
+            TrafficCalendar(mapOf(day - 1 to TrafficCount(down = 999), day to TrafficCount(down = 100)), rows)
+        } }
+        fun routeHasText(route: String, text: String) =
+            compose.onNode(hasAnyAncestor(hasTestTag("traffic-day-route-$route")) and hasText(text))
+        for ((route, down) in listOf("DIRECT" to 10, "PROXY" to 20, "REJECT" to 30, "UNKNOWN" to 40)) {
+            routeHasText(route, "↓ $down B  ↑ 0 B").assertExists()
+        }
+        routeHasText("UNKNOWN", "↓ 999 B  ↑ 0 B").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("2026-01-14").performClick()
+        routeHasText("UNKNOWN", "↓ 999 B  ↑ 0 B").assertExists()
+        routeHasText("REJECT", "↓ 0 B  ↑ 0 B").assertExists()
+        routeHasText("DIRECT", "—").assertExists()
+        routeHasText("PROXY", "—").assertExists()
     }
 
     @Test fun compareCapsSelectionAndAllowsReplacement() {

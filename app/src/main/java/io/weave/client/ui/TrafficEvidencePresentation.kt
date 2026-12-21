@@ -4,6 +4,8 @@ import io.weave.client.core.diagnostics.EvidenceAxis
 import io.weave.client.core.diagnostics.TrafficCount
 import io.weave.client.core.diagnostics.TrafficDay
 import io.weave.client.core.diagnostics.TrafficHistory
+import java.time.LocalDate
+import java.time.YearMonth
 
 internal class TrafficEvidencePresentation(
     val totals: Map<Long, TrafficCount>,
@@ -39,3 +41,13 @@ internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount
 internal fun peakDay(totals: Map<Long, TrafficCount>): Long? =
     totals.entries.maxWithOrNull(compareBy<Map.Entry<Long, TrafficCount>> { it.value.volume }.thenBy { it.key })
         ?.takeIf { it.value.volume > 0 }?.key
+
+
+/** Built once per visible period so a month selection does not rescan recorded days. */
+internal fun latestTrafficDayByMonth(days: Iterable<Long>): Map<YearMonth, Long> = buildMap {
+    for (day in days) {
+        val month = YearMonth.from(LocalDate.ofEpochDay(day))
+        val newest = get(month)
+        if (newest == null || day > newest) put(month, day)
+    }
+}

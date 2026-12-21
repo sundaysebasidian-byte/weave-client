@@ -11,9 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.weave.client.R
 import io.weave.client.core.diagnostics.TrafficCount
 import io.weave.client.core.diagnostics.TrafficDay
 import io.weave.client.core.diagnostics.EvidenceRoute
@@ -26,14 +28,15 @@ import kotlin.math.sqrt
 
 @Composable
 internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<TrafficDay>) {
-    val months = remember(totals) { totals.keys.map { YearMonth.from(LocalDate.ofEpochDay(it)) }.distinct().sorted() }
+    val latestByMonth = remember(totals) { latestTrafficDayByMonth(totals.keys) }
+    val months = remember(latestByMonth) { latestByMonth.keys.sorted() }
     var selected by remember(totals) { mutableLongStateOf(totals.keys.max()) }
     val month = YearMonth.from(LocalDate.ofEpochDay(selected))
     val locale = LocalConfiguration.current.locales[0]
     val start = WeekFields.of(locale).firstDayOfWeek
     val inset = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
     val colors = MaterialTheme.colorScheme
-    val maximum = totals.values.maxOf { it.down.toDouble() + it.up }.coerceAtLeast(1.0)
+    val maximum = remember(totals) { totals.values.maxOf { it.down.toDouble() + it.up }.coerceAtLeast(1.0) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val peak = remember(totals) { peakDay(totals) }
         if (peak != null && totals.size > 1) {
@@ -50,7 +53,7 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
         }
         if (months.size > 1) {
             ChoiceChips(months, month, { it.toString() }) { next ->
-                selected = totals.keys.filter { YearMonth.from(LocalDate.ofEpochDay(it)) == next }.max()
+                selected = latestByMonth.getValue(next)
             }
         } else Text(month.toString(), style = MaterialTheme.typography.titleSmall, translate = false)
         Row {
@@ -92,15 +95,26 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
         TrafficEvidenceRow(selected, null, totals.getValue(selected))
         DayComparison(selected, totals)
         val breakdown = routes.filter { it.epochDay == selected }.associate { it.key.name to it.count }
-        val labels = listOf(EvidenceRoute.DIRECT to "直连", EvidenceRoute.PROXY to "代理")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for ((route, label) in labels) {
-                val count = breakdown[route.name]
-                Column(Modifier.weight(1f)) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                    Text(if (count == null) "—" else "↓ ${TrafficFormat.bytes(count.down)}  ↑ ${TrafficFormat.bytes(count.up)}",
-                        style = MaterialTheme.typography.bodySmall, translate = false)
+        val labels = listOf(
+            EvidenceRoute.DIRECT to R.string.net_direct,
+            EvidenceRoute.PROXY to R.string.net_proxy,
+            EvidenceRoute.REJECT to R.string.library_block,
+            EvidenceRoute.UNKNOWN to R.string.library_unknown,
+        ).filter { (route, _) ->
+            route == EvidenceRoute.DIRECT || route == EvidenceRoute.PROXY || route.name in breakdown
+        }
+        // Keep each pair readable on small windows while making every measured route visible.
+        for (pair in labels.chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for ((route, label) in pair) {
+                    val count = breakdown[route.name]
+                    Column(Modifier.weight(1f).testTag("traffic-day-route-${route.name}")) {
+                        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, translate = false)
+                        Text(if (count == null) "—" else "↓ ${TrafficFormat.bytes(count.down)}  ↑ ${TrafficFormat.bytes(count.up)}",
+                            style = MaterialTheme.typography.bodySmall, translate = false)
+                    }
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
