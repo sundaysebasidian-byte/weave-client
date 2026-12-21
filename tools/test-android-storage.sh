@@ -321,6 +321,7 @@ quality_cases=(
   io.weave.client.ui.ProbeHistoryFilterUiTest#returningToOriginalTransportWaitsForNewReceipt
   io.weave.client.ui.QuotaCycleDraftUiTest#cycleDayDraftSurvivesRecreationWithoutChangingSavedDay
   io.weave.client.ui.QuotaCycleDraftUiTest#pendingCycleSaveStaysOwnedAfterRowLeavesAndReenters
+  io.weave.client.ui.GuardResumeStatusUiTest#resumingShowsCheckingRatherThanStaleBatteryExemption
   io.weave.client.data.RoutingPresetsStoreIntegrationTest#twoLocalSlotsPersistAndPriorPresetCanRestoreTheFourActiveFields
   io.weave.client.data.RoutingPresetsStoreIntegrationTest#manualSettingsChangeCannotBeReplacedByAnOlderReview
   io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses
