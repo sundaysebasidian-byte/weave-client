@@ -5,16 +5,26 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,8 +45,12 @@ internal fun useCompactDialogChrome(): Boolean {
     return height < 480 || (height < 640 && LocalDensity.current.fontScale >= 1.5f)
 }
 
+/** Allows an opted-in picker to put its actions inside a cramped viewport. */
+internal val LocalWeaveDialogTightViewport = staticCompositionLocalOf { false }
+
 /** App content only. Keep Material's modal window, focus management, bounded body and wrapping
  * action row; native permission, document and install activities never go through this surface. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WeaveDialog(
     onDismissRequest: () -> Unit,
@@ -47,6 +61,7 @@ internal fun WeaveDialog(
     title: (@Composable () -> Unit)? = null,
     text: @Composable () -> Unit,
     properties: DialogProperties = DialogProperties(),
+    adaptiveViewport: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val graphite = isGraphite()
@@ -57,10 +72,7 @@ internal fun WeaveDialog(
     val touch = remember { WeaveTouch.recent() }
     val origin = remember { floatArrayOf(0f, 0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 420f)) }
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        properties = properties,
-        modifier = modifier
+    val dialogModifier = modifier
             .onGloballyPositioned {
                 val p = it.positionOnScreen()
                 origin[0] = p.x
@@ -81,14 +93,8 @@ internal fun WeaveDialog(
                 if (touch == null) translationY = (1f - p) * 12.dp.toPx()
             }
             .recordWeaveTouches()
-            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), shape),
-        shape = shape,
-        // On graphite a dialog floats one step above the cards behind the scrim.
-        containerColor = if (graphite) Graphite.floating else colors.surface,
-        tonalElevation = 0.dp,
-        titleContentColor = colors.onSurface,
-        textContentColor = colors.onSurfaceVariant,
-        title = if (title == null && icon == null) null else {
+            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), shape)
+    val titleContent: (@Composable () -> Unit)? = if (title == null && icon == null) null else {
             {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
@@ -105,7 +111,57 @@ internal fun WeaveDialog(
                     }
                 }
             }
-        },
+        }
+    val surfaceColor = if (graphite) Graphite.floating else colors.surface
+    if (adaptiveViewport) {
+        // Keep one window and the same body composition as the IME resizes it.
+        BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = dialogModifier, properties = properties) {
+            Surface(shape = shape, color = surfaceColor) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val tight = maxHeight < 176.dp
+                    Column(
+                        Modifier.fillMaxWidth().padding(
+                            horizontal = if (tight) 12.dp else 24.dp,
+                            vertical = if (tight) 4.dp else 24.dp,
+                        ),
+                    ) {
+                        if (!tight && titleContent != null) {
+                            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                                titleContent()
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        Box(Modifier.weight(1f, fill = false)) {
+                            CompositionLocalProvider(
+                                LocalWeaveDialogTightViewport provides tight,
+                                LocalContentColor provides colors.onSurfaceVariant,
+                            ) {
+                                ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
+                            }
+                        }
+                        if (!tight) {
+                            Spacer(Modifier.height(24.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                dismissButton?.invoke()
+                                confirmButton()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties,
+        modifier = dialogModifier,
+        shape = shape,
+        containerColor = surfaceColor,
+        tonalElevation = 0.dp,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
+        title = titleContent,
         text = { ProvideTextStyle(MaterialTheme.typography.bodyMedium, text) },
         dismissButton = dismissButton,
         confirmButton = confirmButton,
