@@ -111,7 +111,7 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
@@ -124,7 +124,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) }}
         with:
           packages: platform-tools
           cmdline-tools-version: '15859902'
@@ -162,6 +162,29 @@ jobs:
           fi
           printf '%s\n' "$check"
           grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
+      - name: Require existing unprivileged KVM access for PR 218
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 &&
+             "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
+             "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/218/merge' &&
+             "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 218 &&
+             "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
+             "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-22-v074' &&
+             "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(id -u)" -ne 0 ]] || exit 1
+          if [[ ! -c /dev/kvm || -L /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'This job UID has no usable /dev/kvm on the standard Linux runner; no guest or APK build attempted.' >&2
+            exit 1
+          fi
+          sdk="$ANDROID_HOME"
+          [[ -x "$sdk/emulator/emulator" ]] || { echo 'Hosted Android Emulator executable is unavailable.' >&2; exit 1; }
+          if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
+            printf '%s\n' "$check" >&2; exit 1
+          fi
+          printf '%s\n' "$check"
+          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
       - name: Exercise emulator preflight classification
         run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
       - name: Verify hosted Android tools and install the selected x86_64 image
@@ -185,6 +208,7 @@ jobs:
       - name: Storage transactions on a disposable Android emulator
         timeout-minutes: 80
         env:
+          WEAVE_PR218_PREFLIGHT: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && '1' || '0' }}
           WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
           WEAVE_EMULATOR_GPU: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'lavapipe' || 'swiftshader' }}
         shell: bash
@@ -249,10 +273,28 @@ jobs:
             emulator_pid=$!
             export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
           }
+          qualify_empty_guest() {
+            local receipt=$1
+            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/$receipt-ui.txt" |
+              tee "$WEAVE_TEST_RESULTS/$receipt-readiness.txt"; then
+              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
+                emulator-5580 "$WEAVE_TEST_RESULTS" || true
+              return 1
+            fi
+          }
+          if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then
+            [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == Linux &&
+               "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
+            start_guest weave-storage
+            qualify_empty_guest guest-prebuild
+          fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
             # Use the verified public stable release for the one scoped PR acceptance.
-            if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
+            if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then
+              stable=weave-next-v0.7.3
+              stable_control_sha=bc138337b9e8edb7d82923f316b445ca3f506491
+            elif [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
               stable=weave-next-v0.5.6
               stable_control_sha=aaf971fe9f8cd1e5f2c85bd0aa53351abb13e824
             else
@@ -278,15 +320,12 @@ jobs:
             export WEAVE_STABLE_DEBUG_REF="$stable@$(git -C "$control" rev-parse HEAD)"
             ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
           fi
-          start_guest weave-storage
+          if [[ "$WEAVE_PR218_PREFLIGHT" != 1 ]]; then
+            start_guest weave-storage
+          fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
-            # Qualify this empty guest before either APK is installed.
-            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui.txt" |
-              tee "$WEAVE_TEST_RESULTS/guest-readiness.txt"; then
-              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
-                emulator-5580 "$WEAVE_TEST_RESULTS" || true
-              exit 1
-            fi
+            # Preserve the original stock pre-install gate after both builds.
+            qualify_empty_guest guest
           fi
           if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
             # Keep startup logs; some emulator builds don’t print their renderer without verbose logging.
