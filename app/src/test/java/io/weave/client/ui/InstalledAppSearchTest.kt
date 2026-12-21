@@ -108,26 +108,31 @@ class InstalledAppSearchTest {
 
     @Test fun concurrentBroadQueriesBuildTheFoldedCatalogOnlyOnce() {
         val apps = List(2048) { i -> InstalledApp("package.$i", "Editor $i", "E", 0) }
-        var reads = 0
+        val reads = java.util.concurrent.atomic.AtomicInteger()
         val counted = object : AbstractList<InstalledApp>() {
             override val size = apps.size
-            override fun get(index: Int) = apps[index].also { reads++ }
+            override fun get(index: Int) = apps[index].also { reads.incrementAndGet() }
         }
         val search = InstalledAppSearch(counted)
         search.matching("seed") {} // first broad query preserves the cold-start path
-        reads = 0
-        val entered = CountDownLatch(1)
+        reads.set(0)
+        val firstBuildEntered = CountDownLatch(1)
+        val secondStarted = CountDownLatch(1)
         val release = CountDownLatch(1)
         val first = Thread {
             search.matching("first") {
-                entered.countDown()
+                firstBuildEntered.countDown()
                 release.await(2, TimeUnit.SECONDS)
             }
         }
         first.start()
-        assertTrue(entered.await(2, TimeUnit.SECONDS))
-        val second = Thread { search.matching("second") {} }
+        assertTrue(firstBuildEntered.await(2, TimeUnit.SECONDS))
+        val second = Thread {
+            secondStarted.countDown()
+            search.matching("second") {}
+        }
         second.start()
+        assertTrue(secondStarted.await(2, TimeUnit.SECONDS))
         release.countDown()
         first.join(2_000)
         second.join(2_000)
@@ -135,7 +140,7 @@ class InstalledAppSearchTest {
         assertFalse(second.isAlive)
         // One index build plus two result filters: a racing duplicate build would add
         // another full catalog pass.
-        assertEquals(apps.size * 3, reads)
+        assertEquals(apps.size * 3, reads.get())
     }
 
     @Test fun backspaceRestoresPreviousMatchesAndCorrectionUsesOnlyThatSubset() {
