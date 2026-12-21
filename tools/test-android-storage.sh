@@ -195,6 +195,7 @@ quality_cases=(
   io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting
   io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate
   io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay
+  io.weave.client.ui.TrafficCalendarLocaleUiTest#trafficWeekLayoutFollowsAppResourcesNotSystemLanguage
   io.weave.client.ui.ManualNodeSaveUiTest#pendingSaveDisablesManualOptionsAndFailureRestoresThem
   io.weave.client.ui.ManualNodeSaveUiTest#pendingShadowsocksSaveDisablesCipherAndFailureRestoresIt
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession

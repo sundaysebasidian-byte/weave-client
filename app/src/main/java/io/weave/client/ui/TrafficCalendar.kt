@@ -9,7 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +32,8 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
     val months = remember(latestByMonth) { latestByMonth.keys.sorted() }
     var selected by remember(totals) { mutableLongStateOf(totals.keys.max()) }
     val month = YearMonth.from(LocalDate.ofEpochDay(selected))
-    val locale = LocalConfiguration.current.locales[0]
+    // MainActivity can localize app resources without replacing the window configuration.
+    val locale = LocalResources.current.configuration.locales[0]
     val start = WeekFields.of(locale).firstDayOfWeek
     val inset = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
     val colors = MaterialTheme.colorScheme
@@ -60,7 +61,8 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
             repeat(7) { offset ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(start.plus(offset.toLong()).getDisplayName(TextStyle.NARROW_STANDALONE, locale),
-                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, translate = false)
+                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, translate = false,
+                        modifier = if (offset == 0) Modifier.testTag("traffic-week-start") else Modifier)
                 }
             }
         }

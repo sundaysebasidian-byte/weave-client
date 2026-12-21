@@ -203,11 +203,16 @@ class SubscriptionLibraryUiTest {
         scrollTo("subscription-card-a")
         tag("subscription-nodes-a").performClick()
         tag("node-preview-count").assertTextContains(en("96 个节点"))
-        tag("node-preview-list").performScrollToIndex(70)
+        val results = tag("node-preview-list")
+        fun resultNamed(name: String) =
+            compose.onNode(hasAnyAncestor(hasTestTag("node-preview-list")) and hasText(name))
+        results.performScrollToIndex(70)
+        resultNamed("Fixture 070").assertIsDisplayed()
         tag("node-preview-search").assertIsDisplayed()
         tag("node-preview-search").performTextReplacement("Fixture 008")
         tag("node-preview-count").assertTextContains(en("1 个节点"))
-        compose.onNodeWithText("Fixture 008").assertIsDisplayed()
+        resultNamed("Fixture 008").assertIsDisplayed()
+        resultNamed("Fixture 070").assertDoesNotExist()
     }
 
     @Test fun reselectingTheLibraryRevealsEverySourceWithoutOpeningACard() {
