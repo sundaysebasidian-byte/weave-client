@@ -138,6 +138,10 @@ internal object TrafficHistoryCodec {
             val f = row.split('|', limit = 7)
             if (f.size != 6) return@mapNotNull null
             val epoch = f[0].toLongOrNull() ?: return@mapNotNull null
+            // Persisted rows are untrusted. LocalDate.ofEpochDay (used by share())
+            // rejects values outside its supported range; validate before history can
+            // reach presentation so a corrupt row cannot crash the share/export path.
+            if (epoch !in LocalDate.MIN.toEpochDay()..LocalDate.MAX.toEpochDay()) return@mapNotNull null
             val axis = EvidenceAxis.entries.firstOrNull { it.name == f[1] } ?: return@mapNotNull null
             // Treat persisted history as untrusted input.  In particular, an old or
             // hand-edited record with an unknown key must not leak into the route/rule

@@ -95,6 +95,18 @@ class LocalEvidenceTest {
         assertEquals(TrafficCount(1, 2, 3), decoded.days.single().count)
     }
 
+    @Test fun decodeRejectsEpochsOutsideLocalDateRangeBeforeShare() {
+        val raw = buildString {
+            append(token).append("|7\n")
+            append("${Long.MAX_VALUE}|ROUTE|DIRECT|1|2|1\n")
+            append("${Long.MIN_VALUE}|ROUTE|DIRECT|3|4|1\n")
+        }
+        val decoded = TrafficHistoryCodec.decode(raw)
+        assertTrue(decoded.days.isEmpty())
+        // Invalid epochs must not make the share/export path throw.
+        assertEquals("Weave foreground sample totals\n", TrafficHistoryCodec.share(decoded))
+    }
+
     @Test fun copiedSummaryIsNumbersAndDatesOnly() {
         val raw = TrafficHistoryCodec.share(TrafficHistory(token, listOf(
             TrafficDay(0,direct,TrafficCount(1,2,3)),
