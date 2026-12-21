@@ -64,6 +64,41 @@ class PowerToolsUiTest {
         compose.runOnIdle { assertEquals(listOf(listOf(1, 2), listOf(2)), requests) }
     }
 
+    @Test fun ruleWorkshopPreservesIndependentDraftsAcrossTabs() {
+        val writes = mutableListOf<List<LocalRouteRule>>()
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val rules = "DOMAIN,list.example.test,DIRECT"
+        val hosts = "0.0.0.0 hosts.example.test"
+        val simulation = "simulation.example.test tcp 443"
+        compose.setContent {
+            WeaveTheme {
+                RuleWorkshop(emptyList(), { _, next, done -> writes += next; done(true) }, {})
+            }
+        }
+        fun select(label: Int) {
+            compose.onNodeWithText(ctx.getString(label)).performScrollTo().performClick()
+        }
+        val entry = compose.onNodeWithTag("power-input")
+        entry.performTextReplacement(rules)
+        select(io.weave.client.R.string.power_hosts)
+        entry.performTextReplacement(hosts)
+        select(io.weave.client.R.string.power_simulate)
+        entry.performTextReplacement(simulation)
+
+        select(io.weave.client.R.string.power_import)
+        entry.assertTextContains(rules)
+        select(io.weave.client.R.string.power_hosts)
+        entry.assertTextContains(hosts)
+        select(io.weave.client.R.string.power_simulate)
+        entry.assertTextContains(simulation)
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+
+        select(io.weave.client.R.string.power_import)
+        compose.onNodeWithTag("power-apply").performClick()
+        compose.runOnIdle { assertEquals(listOf("list.example.test"), writes.single().map { it.value }) }
+    }
+
     @Test fun invalidBatchCannotCommitAndValidRulesRequireApply() {
         var saved = emptyList<LocalRouteRule>()
         compose.setContent {

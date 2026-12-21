@@ -83,7 +83,12 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
         if (draft != rows) edits = (edits + listOf(rows)).takeLast(40)
     }
     var page by remember { mutableStateOf(RulePage.LIST) }
-    var input by remember(page) { mutableStateOf("") }
+    // These are independent unsaved documents, not one value owned by whichever tab is visible.
+    // Keep them in this dialog only; neither switching tabs nor entering text applies a rule.
+    val inputDrafts = remember { mutableStateMapOf<RulePage, String>() }
+    val inputPage = page
+    val input = inputDrafts[inputPage].orEmpty()
+    val updateInput: (String) -> Unit = { inputDrafts[inputPage] = it }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val simulation = page == RulePage.TEST
@@ -113,7 +118,7 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
     ) {
         if (simulation) {
             item {
-                DocumentInput(input, "example.org tcp 443\n192.0.2.1 udp 53") { input = it }
+                DocumentInput(input, "example.org tcp 443\n192.0.2.1 udp 53", updateInput)
                 Text(stringResource(R.string.power_simulate), translate = false)
             }
             if (cases == null) item { LinearProgressIndicator() }
@@ -175,7 +180,7 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
             }
             return@PowerSheet
         }
-        item { DocumentInput(input, if (page == RulePage.HOSTS) "0.0.0.0 ads.example.org" else "DOMAIN-SUFFIX,example.org,DIRECT") { input = it } }
+        item { DocumentInput(input, if (page == RulePage.HOSTS) "0.0.0.0 ads.example.org" else "DOMAIN-SUFFIX,example.org,DIRECT", updateInput) }
         if (batch == null) item { LinearProgressIndicator() }
         else {
             item {

@@ -17,6 +17,38 @@ class AppPlansTest {
         assertThrows(IllegalArgumentException::class.java) { decodePlan(encodePlan(listOf(a, a)), emptyList()) }
     }
 
+    @Test fun fixedExitsRetainOrderAndIdentityEvenWhenProvidersShareNodeIds() {
+        val subscriptions = listOf(Subscription("sub1", "One", 1), Subscription("sub2", "Two", 2))
+        val nodes = listOf(
+            ProxyNode("shared", "First", "", "sub2", "HTTP", null),
+            ProxyNode("missing", "Unavailable", "", "removed", "HTTP", null),
+            ProxyNode("shared", "Second", "", "sub1", "HTTP", null),
+            ProxyNode("next", "Last", "", "sub2", "HTTP", null),
+        )
+        val direct = RouteTarget(RouteKind.DIRECT, "Direct")
+        val exits = mutableListOf(direct)
+        exits.appendAppPlanFixedExits(subscriptions + subscriptions.first(), nodes)
+        assertEquals(listOf(
+            direct,
+            RouteTarget(RouteKind.FIXED, "First", "sub2", "shared"),
+            RouteTarget(RouteKind.FIXED, "Second", "sub1", "shared"),
+            RouteTarget(RouteKind.FIXED, "Last", "sub2", "next"),
+        ), exits)
+    }
+
+    @Test fun emptyAndSingleProviderSelectionsStayScoped() {
+        val nodes = listOf(
+            ProxyNode("a", "Local", "", "live", "HTTP", null),
+            ProxyNode("b", "Unavailable", "", "other", "HTTP", null),
+        )
+        val exits = mutableListOf<RouteTarget>()
+        exits.appendAppPlanFixedExits(emptyList(), nodes)
+        exits.appendAppPlanFixedExits(listOf(Subscription("live", "Live", 1)), emptyList())
+        assertTrue(exits.isEmpty())
+        exits.appendAppPlanFixedExits(listOf(Subscription("live", "Live", 1)), nodes)
+        assertEquals(listOf(RouteTarget(RouteKind.FIXED, "Local", "live", "a")), exits)
+    }
+
     @Test fun onlyReviewedChangesAreAppliedInPlace() {
         val direct = a.copy(target = RouteTarget(RouteKind.DIRECT, "direct"))
         assertEquals(listOf(direct, b), plannedRoutes(listOf(a, b), mapOf(a.packageName to direct)))

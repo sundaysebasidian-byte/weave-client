@@ -189,6 +189,7 @@ quality_cases=(
   'io.weave.client.ui.PowerToolsUiTest#groupSpansSubscriptionsOnlyAfterReview'
   'io.weave.client.ui.PowerToolsUiTest#failedSubscriptionRetriesWithoutReplayingSuccess'
   'io.weave.client.ui.PowerToolsUiTest#invalidBatchCannotCommitAndValidRulesRequireApply'
+  'io.weave.client.ui.PowerToolsUiTest#ruleWorkshopPreservesIndependentDraftsAcrossTabs'
   io.weave.client.ui.LibraryToolsUiTest#confirmMatchingOnly
   io.weave.client.ui.LibraryToolsUiTest#compareCapsSelectionAndAllowsReplacement
   io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn
