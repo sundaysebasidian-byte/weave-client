@@ -13,7 +13,21 @@ class ResolverJournalTest {
     private fun result(profile: DnsProfile = preset) =
         DnsProbeResult(profile, transport,"secret.fixture.test",null,false,"private text",measured=true,answered=0,attempts=3)
 
-    @Test fun recordOnlyCompletedRealPresetComparisons() {
+    @Test fun decodeDropsImpossiblePersistedProbeCounts() {
+        val valid = "${Long.MAX_VALUE}|${preset.name}|${transport.name}|1|2"
+        val malformed = listOf(
+            "0|${preset.name}|${transport.name}|1|2",
+            "-1|${preset.name}|${transport.name}|1|2",
+            "2|${preset.name}|${transport.name}|-1|2",
+            "3|${preset.name}|${transport.name}|4|3",
+            "4|${preset.name}|${transport.name}|1|0",
+            "5|CUSTOM|${transport.name}|1|2",
+        ).joinToString("\n")
+        val decoded = ResolverJournal.decode("$valid\n$malformed")
+        assertEquals(listOf(ResolverTally(Long.MAX_VALUE, preset, transport, 1, 2)), decoded)
+    }
+
+@Test fun recordOnlyCompletedRealPresetComparisons() {
         val state = DnsProbeState(results=mapOf(preset to result(),DnsProfile.CUSTOM to result(DnsProfile.CUSTOM)),completedAtMs=at)
         assertTrue(ResolverJournal.from(state.copy(running=true)).isEmpty())
         assertTrue(ResolverJournal.from(state.copy(completedAtMs=null)).isEmpty())
