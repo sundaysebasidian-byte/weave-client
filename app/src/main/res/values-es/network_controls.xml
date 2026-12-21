@@ -27,6 +27,7 @@
     <string name="net_real">Devolver la IP real</string>
     <string name="net_error">Revisa los datos o vuelve a abrir para actualizar.</string>
     <string name="net_reconnect">Guardado. Vuelve a conectarte para aplicar los cambios.</string>
+    <string name="net_saved_newer_draft">Se guardaron los ajustes que tenías al pulsar Guardar. Los cambios posteriores siguen sin guardar.</string>
     <string name="net_scene_detail">Se aplica durante la conexión y conserva los ajustes básicos.</string>
     <string name="net_rule_detail">Solo en modo de reglas. Tiene prioridad el dominio coincidente más largo. Los bloqueos de apps siguen activos.</string>
     <string name="net_reselect">Cambiar</string>

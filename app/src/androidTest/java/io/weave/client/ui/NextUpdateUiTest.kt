@@ -217,7 +217,7 @@ class NextUpdateUiTest {
                 }
             }
             compose.waitUntil(8_000) {
-                compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             compose.onNodeWithTag("app-update-download").performClick()
             compose.waitUntil(8_000) { downloads.get() == 1 }
@@ -227,7 +227,7 @@ class NextUpdateUiTest {
             compose.onNodeWithText("Cancel").assertIsEnabled().performClick()
             compose.waitUntil(8_000) {
                 cancelledDownloads.get() == 1 &&
-                    compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("app-update-download").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             assertEquals(0, handoffs.get())
             compose.onNodeWithTag("app-update-progress").assertDoesNotExist()

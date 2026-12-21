@@ -27,6 +27,7 @@
     <string name="net_real">असली IP लौटाएँ</string>
     <string name="net_error">जानकारी जाँचें या रीफ़्रेश करने के लिए फिर खोलें।</string>
     <string name="net_reconnect">सेव हो गया। बदलाव लागू करने के लिए फिर कनेक्ट करें।</string>
+    <string name="net_saved_newer_draft">सेव बटन दबाते समय की सेटिंग सहेज दी गई हैं। उसके बाद के बदलाव अभी नहीं सहेजे गए हैं।</string>
     <string name="net_scene_detail">सिर्फ़ कनेक्शन के दौरान लागू होता है। मूल सेटिंग बनी रहती हैं।</string>
     <string name="net_rule_detail">सिर्फ़ नियम मोड में। सबसे लंबे मेल वाले डोमेन को प्राथमिकता मिलती है। ऐप्लिकेशन पर लगी रोक बनी रहती है।</string>
     <string name="net_reselect">बदलें</string>

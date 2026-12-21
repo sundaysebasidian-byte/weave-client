@@ -127,6 +127,55 @@ class SubscriptionDetailScrollTest {
         compose.runOnIdle { assertEquals(listOf("New name"), renamed) }
     }
 
+    @Test fun savingNameKeepsUnsubmittedSourceUrlUntilSourceOrProviderChanges() {
+        val fixture = "fixture"
+        val original = "https://original.example.test/config"
+        val draft = "https://draft.example.test/config"
+        val replacement = "https://replacement.example.test/config"
+        val provider = mutableStateOf(Subscription(fixture, "Original", 0))
+        val editor = EditableSubscription(fixture, "Original", SubscriptionSourceKind.REMOTE, original)
+        val state = mutableStateOf(SubscriptionEditorState(editor = editor))
+        val previews = mutableListOf<String>()
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(provider.value, emptyList(), state.value, SubscriptionHealthState(), false,
+                {}, {}, { submitted ->
+                    state.value = state.value.copy(editor = state.value.editor!!.copy(name = submitted),
+                        revision = state.value.revision + 1)
+                }, { _, url -> previews += url }, { _, _ -> }, 0, false, {})
+        } }
+        val list = compose.onNodeWithTag("subscription-detail-list")
+        list.performScrollToNode(hasText("HTTPS 订阅地址"))
+        compose.onNodeWithText("HTTPS 订阅地址").performTextReplacement(draft)
+        list.performScrollToNode(hasText("订阅名称"))
+        compose.onNodeWithText("订阅名称").performTextReplacement("Renamed")
+        list.performScrollToNode(hasText("保存名称"))
+        compose.onNodeWithText("保存名称").performClick()
+
+        fun preview() {
+            list.performScrollToNode(hasText("更新远程订阅"))
+            compose.onNodeWithText("更新远程订阅").performClick()
+        }
+        preview()
+        compose.runOnIdle { assertEquals(listOf(draft), previews) }
+        compose.runOnIdle {
+            state.value = state.value.copy(editor = state.value.editor!!.copy(sourceUrl = replacement),
+                revision = state.value.revision + 1)
+        }
+        preview()
+        compose.runOnIdle { assertEquals(listOf(draft, replacement), previews) }
+
+        list.performScrollToNode(hasText("HTTPS 订阅地址"))
+        compose.onNodeWithText("HTTPS 订阅地址").performTextReplacement("https://discard.example.test/config")
+        compose.runOnIdle {
+            provider.value = Subscription("second", "Second", 0)
+            // Identical committed address; switching the provider must still discard its draft.
+            state.value = SubscriptionEditorState(editor = EditableSubscription(
+                "second", "Second", SubscriptionSourceKind.REMOTE, replacement))
+        }
+        preview()
+        compose.runOnIdle { assertEquals(listOf(draft, replacement, replacement), previews) }
+    }
+
     @Test fun fullDetailsAndLongNodeListShareOneScrollViewport() {
         val nodes = (1..200).map {
             ProxyNode("id-$it", "fixture-${it.toString().padStart(3, '0')}", "", "fixture", "http", null)

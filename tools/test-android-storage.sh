@@ -252,6 +252,7 @@ quality_cases=(
   io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchStaysVisibleWhenDeepInTheCatalog
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
+  io.weave.client.ui.SubscriptionDetailScrollTest#savingNameKeepsUnsubmittedSourceUrlUntilSourceOrProviderChanges
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
   io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode
   io.weave.client.ui.ConnectionAuditUiTest#deepExitSearchReturnsToTheFieldWithoutLosingTheQuery
@@ -267,6 +268,9 @@ quality_cases=(
   io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches
   io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps
   io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges
+  io.weave.client.ui.NetworkProfilesUiTest#savingEarlierSettingsKeepsNewerDraftAndRequiresAnotherTap
+  io.weave.client.ui.NetworkProfilesUiTest#failedOrRetiredProfileSaveCannotCloseNewEditor
+  io.weave.client.ui.NetworkProfilesUiTest#reloadFailureKeepsLaterEditsSaveableAgainstPersistedRevision
   io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes
   io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage

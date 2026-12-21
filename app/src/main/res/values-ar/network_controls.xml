@@ -27,6 +27,7 @@
     <string name="net_real">إرجاع عنوان IP الحقيقي</string>
     <string name="net_error">راجع المدخلات أو أعد فتح الصفحة لتحديثها.</string>
     <string name="net_reconnect">تم الحفظ. أعد الاتصال لتطبيق التغييرات.</string>
+    <string name="net_saved_newer_draft">تم حفظ الإعدادات كما كانت عند الضغط على حفظ. لم تُحفظ التعديلات اللاحقة بعد.</string>
     <string name="net_scene_detail">يسري أثناء الاتصال وتبقى إعداداتك الأساسية كما هي.</string>
     <string name="net_rule_detail">في وضع القواعد فقط. الأولوية لأطول نطاق مطابق. يظل حظر التطبيقات ساريًا.</string>
     <string name="net_reselect">تغيير</string>

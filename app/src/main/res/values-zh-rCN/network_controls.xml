@@ -27,6 +27,7 @@
     <string name="net_real">返回真实 IP</string>
     <string name="net_error">请检查输入，或重新打开获取最新配置。</string>
     <string name="net_reconnect">已保存，请重新连接使其生效。</string>
+    <string name="net_saved_newer_draft">已保存点击保存时的设置。之后的改动尚未保存。</string>
     <string name="net_scene_detail">仅连接期间生效，原设置保持不变。</string>
     <string name="net_rule_detail">仅规则模式生效。优先匹配最长域名，保留应用阻止规则。</string>
     <string name="net_reselect">重选</string>
