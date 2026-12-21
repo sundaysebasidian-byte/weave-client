@@ -120,7 +120,7 @@ internal fun NetworkProfilesEditor(
         } catch (_: Exception) { failure = R.string.net_error }
     }
     val validUrl = remember(url) { NetworkProfiles.validHealthUrl(url.trim()) }
-    val changed = snapshot?.profiles?.let { it != draft.copy(healthUrl = url.trim()) } == true
+    val changed = snapshot?.profiles?.let { !validUrl || it != draft.copy(healthUrl = url.trim()) } == true
     fun save() {
         val expected = snapshot ?: return
         val options = choices ?: return
@@ -152,7 +152,9 @@ internal fun NetworkProfilesEditor(
                 snapshot = persisted
                 // healthUrl is edited separately; rebase only its saved value in the draft.
                 draft = draft.copy(healthUrl = persisted.profiles.healthUrl)
-                val newerEdits = draft.copy(healthUrl = url.trim()) != persisted.profiles
+                val currentAddress = url.trim()
+                val newerEdits = !NetworkProfiles.validHealthUrl(currentAddress) ||
+                    draft.copy(healthUrl = currentAddress) != persisted.profiles
                 savedEarlierVersion = newerEdits
                 // Reload status belongs to the last persisted revision, not the unsaved draft.
                 needsReconnect = receipt.needsReconnect

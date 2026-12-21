@@ -315,9 +315,17 @@ class NetworkProfilesUiTest {
 
         compose.onNodeWithText(context.getString(R.string.net_cell)).performClick()
         scene.assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("network-page-3").performClick().assertIsSelected()
+        val field = compose.onNode(hasSetTextAction() and hasText(context.getString(R.string.net_url)))
+        val validAddress = "https://example.org/probe"
+        val invalidAddress = validAddress.padEnd(257, 'x')
+        field.performTextReplacement(invalidAddress)
         compose.runOnIdle { backend.requests.single().succeed("revision-one", needsReconnect = true) }
         compose.onNodeWithTag("profile-save-earlier-receipt").assertExists()
         compose.onNodeWithText(context.getString(R.string.net_reconnect)).assertExists()
+        field.assertTextContains(invalidAddress)
+        save.assertIsNotEnabled()
+        field.performTextReplacement(validAddress)
         save.assertIsEnabled()
         compose.runOnIdle {
             assertEquals(listOf(setOf(LinkClass.WIFI)), backend.requests.map { it.next.scenes.keys })
@@ -331,6 +339,7 @@ class NetworkProfilesUiTest {
             assertEquals(2, backend.requests.size)
             val later = backend.requests.last()
             assertEquals(setOf(LinkClass.WIFI, LinkClass.CELLULAR), later.next.scenes.keys)
+            assertEquals(validAddress, later.next.healthUrl)
             assertEquals("revision-one", later.expected.revision)
             later.succeed("revision-two")
         }
