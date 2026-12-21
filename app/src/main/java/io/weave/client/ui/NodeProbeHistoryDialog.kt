@@ -31,33 +31,46 @@ import io.weave.client.domain.ProxyNode
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class ProbeHistoryView(val retention: Int, val rows: List<ProbeHistory.Daily>)
+internal data class ProbeHistoryView(val retention: Int, val rows: List<ProbeHistory.Daily>)
+private data class ProbeReadRequest(val filter: ProbeTransport, val generation: Int, val checkTime: Long?)
+private data class FilteredProbeHistory(val request: ProbeReadRequest, val view: ProbeHistoryView)
 private enum class HistoryRemoval { CLEAR, DISABLE }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, checkTime: Long?, close: () -> Unit) {
+internal fun NodeProbeHistoryDialog(
+    subscriptionId: String, node: ProxyNode, checkTime: Long?,
+    readHistory: (suspend (ProbeTransport) -> ProbeHistoryView)? = null,
+    close: () -> Unit,
+) {
     val archive = AndroidProbeHistory.archive(LocalContext.current)
     val scope = rememberCoroutineScope()
-    var view by remember(subscriptionId, node.id) { mutableStateOf<ProbeHistoryView?>(null) }
-    var failed by remember(subscriptionId, node.id) { mutableStateOf(false) }
+    var view by remember(subscriptionId, node.id) { mutableStateOf<FilteredProbeHistory?>(null) }
+    var writeFailed by remember(subscriptionId, node.id) { mutableStateOf(false) }
+    var failedRead by remember(subscriptionId, node.id) { mutableStateOf<ProbeReadRequest?>(null) }
     var busy by remember(subscriptionId, node.id) { mutableStateOf(false) }
     var refresh by remember(subscriptionId, node.id) { mutableStateOf(0) }
     var removal by remember(subscriptionId, node.id) { mutableStateOf<HistoryRemoval?>(null) }
-    var link by remember { mutableStateOf(ProbeTransport.ALL) }
-    LaunchedEffect(subscriptionId, node.id, checkTime, refresh, link) {
+    var link by remember(subscriptionId, node.id) { mutableStateOf(ProbeTransport.ALL) }
+    val filter = link
+    val request = ProbeReadRequest(filter, refresh, checkTime)
+    val failed = writeFailed || failedRead == request
+    LaunchedEffect(subscriptionId, node.id, request) {
         val snapshot = try {
-            withContext(Dispatchers.IO) {
+            readHistory?.invoke(filter) ?: withContext(Dispatchers.IO) {
                 ProbeHistoryView(archive.consent()?.days ?: 0, archive.daily(
-                    AndroidProbeHistory.today(), System.currentTimeMillis(), subscriptionId, node.id, link,
+                    AndroidProbeHistory.today(), System.currentTimeMillis(), subscriptionId, node.id, filter,
                 ).orEmpty())
             }
         } catch (_: IOException) { null }
-        view = snapshot
-        failed = snapshot == null
+        currentCoroutineContext().ensureActive()
+        if (snapshot != null) view = FilteredProbeHistory(request, snapshot)
+        failedRead = request.takeIf { snapshot == null }
     }
     fun update(action: () -> Unit) {
         if (busy) return
@@ -66,12 +79,12 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
             try {
                 withContext(Dispatchers.IO) { action() }
                 view = null
-                failed = false
+                writeFailed = false
                 refresh++
             } catch (_: IOException) {
                 // A failed clear may have already revoked consent. Never keep showing old rows.
                 view = null
-                failed = true
+                writeFailed = true
             } finally { busy = false }
         }
     }
@@ -110,11 +123,12 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()).testTag("node-probe-history"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val current = view
+                    val receipt = view
+                    val current = receipt?.view
                     when {
                         failed -> {
                             Text(stringResource(R.string.probe_history_error), translate = false)
-                            TextButton(onClick = { failed = false; refresh++ }) { Text("重试") }
+                            TextButton(onClick = { writeFailed = false; refresh++ }) { Text("重试") }
                         }
                         current == null || busy -> CircularProgressIndicator()
                         else -> {
@@ -149,18 +163,31 @@ internal fun NodeProbeHistoryDialog(subscriptionId: String, node: ProxyNode, che
                                         ProbeTransport.WIFI -> R.string.net_wifi
                                         ProbeTransport.MOBILE -> R.string.net_cell
                                     })
-                                }) { link = it }
-                                ProbeSparkline(current.rows, AndroidProbeHistory.today())
-                                for (entry in current.rows) {
-                                    Column(Modifier.testTag("probe-day-${entry.day}")) {
-                                        Text(LocalDate.ofEpochDay(entry.day).toString(), translate = false,
-                                            style = MaterialTheme.typography.labelMedium)
-                                        Text(stringResource(R.string.probe_history_counts, entry.runs, entry.successes,
-                                            entry.attempts, entry.median?.toString() ?: "—"), translate = false,
-                                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                                }) {
+                                    if (link != it) {
+                                        link = it
+                                        // Capture a new generation with the tap, even if the
+                                        // user returns to a previously selected transport.
+                                        refresh++
                                     }
                                 }
-                                if (current.rows.isEmpty()) Text(stringResource(R.string.probe_history_empty), translate = false)
+                                // The receipt belongs to its read filter; retain the controls while
+                                // loading, but never show the previous chart under the new selection.
+                                if (receipt?.request != request) {
+                                    CircularProgressIndicator(Modifier.testTag("probe-history-reading-filter"))
+                                } else {
+                                    ProbeSparkline(current.rows, AndroidProbeHistory.today())
+                                    for (entry in current.rows) {
+                                        Column(Modifier.testTag("probe-day-${entry.day}")) {
+                                            Text(LocalDate.ofEpochDay(entry.day).toString(), translate = false,
+                                                style = MaterialTheme.typography.labelMedium)
+                                            Text(stringResource(R.string.probe_history_counts, entry.runs, entry.successes,
+                                                entry.attempts, entry.median?.toString() ?: "—"), translate = false,
+                                                style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                                        }
+                                    }
+                                    if (current.rows.isEmpty()) Text(stringResource(R.string.probe_history_empty), translate = false)
+                                }
                                 TextButton(onClick = { removal = HistoryRemoval.CLEAR }, modifier = Modifier.testTag("probe-clear")) {
                                     Text(stringResource(R.string.probe_history_clear), translate = false)
                                 }

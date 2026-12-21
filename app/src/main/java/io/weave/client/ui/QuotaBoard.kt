@@ -7,12 +7,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,20 +27,45 @@ import io.weave.client.subscription.QuotaCycle
 import io.weave.client.subscription.SubscriptionSecretStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 
+private val quotaDraftSaver = mapSaver<SnapshotStateMap<String, String>>(
+    save = { it.toMap() },
+    restore = { state -> mutableStateMapOf<String, String>().apply {
+        for ((id, value) in state) if (value is String) put(id, value)
+    } },
+)
+
 @Composable
-internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (String) -> Unit, close: () -> Unit) {
+internal fun QuotaBoard(
+    subscriptions: List<Subscription>, refresh: suspend (String) -> Unit,
+    readCycleDay: (suspend (String) -> Int)? = null,
+    writeCycleDay: (suspend (String, Int) -> Unit)? = null,
+    close: () -> Unit,
+) {
     val app = LocalContext.current.applicationContext
     val store = remember(app) { SubscriptionSecretStore(app) }
     val sources = subscriptions.filter { it.remote || it.quota != null }
     val scope = rememberCoroutineScope()
     val notices = remember { mutableStateMapOf<String, Int>() }
+    // The save job outlives any particular LazyColumn row composition.
+    val savedDays = remember { mutableStateMapOf<String, Int>() }
+    val drafts = rememberSaveable(saver = quotaDraftSaver) { mutableStateMapOf<String, String>() }
+    val sourceIds = remember(sources) { sources.mapTo(mutableSetOf()) { it.id } }
+    val currentSourceIds by rememberUpdatedState(sourceIds)
+    LaunchedEffect(sourceIds) {
+        savedDays.keys.retainAll(sourceIds)
+        drafts.keys.retainAll(sourceIds)
+        notices.keys.retainAll(sourceIds)
+    }
     var busy by remember { mutableStateOf<String?>(null) }
     WeaveToolScreen(stringResource(R.string.net_quotas), onDismiss = close, secure = true) {
-        LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(modifier = Modifier.testTag("quota-board-list"), contentPadding = PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text(stringResource(if (sources.isEmpty()) R.string.net_no_plan else R.string.net_source_data),
                 style = MaterialTheme.typography.bodySmall, translate = false) }
             val enabled = sources.filter { it.remote && it.enabled }
@@ -62,16 +91,19 @@ internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (Str
             }
             items(sources, key = { it.id }) { sub ->
                 val id = sub.id
-                var saved by remember(id) { mutableStateOf<Int?>(null) }
-                var day by remember(id) { mutableStateOf("") }
+                val saved = savedDays[id]
+                val day = drafts[id] ?: saved?.takeIf { it > 0 }?.toString().orEmpty()
                 LaunchedEffect(id) {
+                    if (savedDays[id] != null) return@LaunchedEffect
                     try {
-                        val stored = withContext(Dispatchers.IO) { store.cycleDay(id) }
-                        saved = stored
-                        day = stored.takeIf { it > 0 }?.toString().orEmpty()
+                        val stored = readCycleDay?.invoke(id) ?: withContext(Dispatchers.IO) { store.cycleDay(id) }
+                        currentCoroutineContext().ensureActive()
+                        if (id in currentSourceIds) savedDays[id] = stored
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) { notices[id] = R.string.net_error }
+                    } catch (_: Exception) {
+                        if (id in currentSourceIds) notices[id] = R.string.net_error
+                    }
                 }
                 fun perform(error: Int, block: suspend () -> Unit) {
                     if (busy != null) return
@@ -80,11 +112,11 @@ internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (Str
                     scope.launch {
                         try {
                             block()
-                            notices[id] = R.string.net_updated
+                            if (id in currentSourceIds) notices[id] = R.string.net_updated
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            notices[id] = error
+                            if (id in currentSourceIds) notices[id] = error
                         } finally { busy = null }
                     }
                 }
@@ -109,15 +141,20 @@ internal fun QuotaBoard(subscriptions: List<Subscription>, refresh: suspend (Str
                             Text(label, translate = false)
                         }
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            OutlinedTextField(day, { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) day = it },
-                                Modifier.weight(1f), label = { Text(stringResource(R.string.net_reset_day), translate = false) },
+                            OutlinedTextField(day, { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) drafts[id] = it },
+                                Modifier.weight(1f).testTag("quota-cycle-day-$id"), label = { Text(stringResource(R.string.net_reset_day), translate = false) },
                                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 enabled = saved != null && busy == null, placeholder = { Text("1 – 31", translate = false) })
                             val value = if (day.isBlank()) 0 else day.toIntOrNull() ?: -1
-                            TextButton(enabled = busy == null && value in 0..31 && saved != null && saved != value,
+                            TextButton(modifier = Modifier.testTag("quota-cycle-save-$id"),
+                                enabled = busy == null && value in 0..31 && saved != null && saved != value,
                                 onClick = { perform(R.string.net_error) {
-                                    withContext(Dispatchers.IO) { store.setCycleDay(id, value) }
-                                    saved = value
+                                    if (writeCycleDay != null) writeCycleDay(id, value)
+                                    else withContext(Dispatchers.IO) { store.setCycleDay(id, value) }
+                                    if (id in currentSourceIds) {
+                                        savedDays[id] = value
+                                        drafts.remove(id)
+                                    }
                                 } }) { Text(stringResource(R.string.net_save), translate = false) }
                         }
                         if (sub.remote) TextButton(enabled = busy == null, onClick = {
