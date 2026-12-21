@@ -69,27 +69,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -113,9 +102,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -275,7 +261,7 @@ internal fun SettingsScreen(
                     preferences.weavePalette != WeavePalette.MINIMAL_SYSTEM
                 ) {
                     ToggleEntry(
-                        Icons.Rounded.AutoAwesome, WeavePalette.MINIMAL_SYSTEM.label, null,
+                        WeaveIcons.Sparkle, WeavePalette.MINIMAL_SYSTEM.label, null,
                         checked = false,
                         onCheckedChange = { onPaletteSelected(WeavePalette.MINIMAL_SYSTEM) },
                     )
@@ -291,7 +277,7 @@ internal fun SettingsScreen(
             matchGroupTitle = false,
             entries = listOf(
                 LinkEntry(
-                    Icons.Rounded.Dns,
+                    WeaveIcons.Servers,
                     "DNS",
                     preferences.dnsProfile.label,
                     illustration = SettingsIllustration.DNS,
@@ -344,14 +330,14 @@ internal fun SettingsScreen(
             ),
             entries = listOf(
                 LinkEntry(
-                    Icons.Rounded.Visibility,
+                    WeaveIcons.Eye,
                     "网络与隐私检测",
                     null,
                     keywords = listOf("WebRTC", "IP", "DNS", "leak", "speed", "privacy", "browser"),
                     onClick = onOpenPrivacyObservatory,
                 ),
                 LinkEntry(
-                    Icons.Rounded.Bolt,
+                    WeaveIcons.Bolt,
                     guardTitle,
                     if (preferences.reconnectAfterBoot) "重启解锁后尝试重连" else null,
                     keywords = listOf(
@@ -360,7 +346,7 @@ internal fun SettingsScreen(
                     ),
                 ) { showAlwaysOn = true },
                 LinkEntry(
-                    Icons.Rounded.Security,
+                    WeaveIcons.Shield,
                     "安全与隐私",
                     null,
                     keywords = listOf("Keystore", "AES", "telemetry", "privacy", "security"),
@@ -385,8 +371,8 @@ internal fun SettingsScreen(
             title = "数据管理",
             icon = SettingsCategoryIcons.data,
             entries = listOf(
-                LinkEntry(Icons.Rounded.CloudDownload, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
-                LinkEntry(Icons.Rounded.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
+                LinkEntry(WeaveIcons.CloudDown, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
+                LinkEntry(WeaveIcons.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
             ),
         )
@@ -409,11 +395,11 @@ internal fun SettingsScreen(
             entries = listOf(
                 LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label, keywords = listOf("IPv4", "IPv6", "dual-stack", "TUN")) { showIpv6Mode = true },
                 LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope")) { showStrategyScope = true },
-                LinkEntry(Icons.Rounded.Dns, "引导 DNS", preferences.bootstrapDns.label, keywords = listOf("bootstrap", "DNS", "DoH", "DoT")) {
+                LinkEntry(WeaveIcons.Servers, "引导 DNS", preferences.bootstrapDns.label, keywords = listOf("bootstrap", "DNS", "DoH", "DoT")) {
                     showBootstrapDns = true
                 },
                 ToggleEntry(
-                    Icons.Rounded.Apps, "直连应用绕过 VPN", "选为直连的应用不进入隧道；Always-on 阻断时可能无法联网",
+                    WeaveIcons.Apps, "直连应用绕过 VPN", "选为直连的应用不进入隧道；Always-on 阻断时可能无法联网",
                     preferences.bypassDirectApps, onBypassDirectAppsChanged,
                     keywords = listOf("bypass", "split", "direct", "VPN"),
                 ),
@@ -450,9 +436,9 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Language, sceneTitle, null,
                     keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
                 LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
-                LinkEntry(Icons.Rounded.CloudDownload, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
+                LinkEntry(WeaveIcons.CloudDown, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
                 LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
-                LinkEntry(Icons.Rounded.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
+                LinkEntry(WeaveIcons.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
             ),
         )
     }
@@ -466,9 +452,9 @@ internal fun SettingsScreen(
             summary = catDiagnosticsSummary,
             entries = listOf(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
-                LinkEntry(Icons.Rounded.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
-                LinkEntry(Icons.Rounded.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
-                LinkEntry(Icons.Rounded.Settings, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
+                LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
+                LinkEntry(WeaveIcons.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
+                LinkEntry(WeaveIcons.Gear, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
             ),
         )
     }
@@ -479,10 +465,10 @@ internal fun SettingsScreen(
             icon = SettingsCategoryIcons.help,
             activeTitles = listOfNotNull("减弱引导动画".takeIf { quickStartReducedMotion }),
             entries = listOf(
-                LinkEntry(Icons.Rounded.AutoAwesome, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
+                LinkEntry(WeaveIcons.Sparkle, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
                 // Sits beside the guide it changes rather than on the main page.
-                ToggleEntry(Icons.Rounded.AutoAwesome, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
-                LinkEntry(Icons.Rounded.Info, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
+                ToggleEntry(WeaveIcons.Sparkle, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
+                LinkEntry(WeaveIcons.Info, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
             ),
         )
     }
@@ -491,17 +477,17 @@ internal fun SettingsScreen(
             key = "about",
             title = "关于",
             entries = listOf(
-                LinkEntry(Icons.Rounded.CloudDownload, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
+                LinkEntry(WeaveIcons.CloudDown, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
                 LinkEntry(
-                    Icons.Rounded.Policy,
+                    WeaveIcons.Policy,
                     "开源许可与第三方组件",
                     "Weave ${BuildConfig.VERSION_NAME}",
                     translateSubtitle = false,
                     keywords = openSourceDetailsSearchAliases,
                 ) { showOpenSourceDetails = true },
-                LinkEntry(Icons.Rounded.Security, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
+                LinkEntry(WeaveIcons.Shield, "VPN 数据路径说明", null, keywords = listOf("VPN", "disclosure", "privacy"), onClick = onShowVpnDisclosure),
                 LinkEntry(
-                    Icons.Rounded.Star, "GitHub", githubDescription, translateSubtitle = false,
+                    Icons.Rounded.StarBorder, "GitHub", githubDescription, translateSubtitle = false,
                     keywords = listOf("GitHub", "source", "repo"), allowImeOpen = false,
                 ) {
                     try {
@@ -1137,7 +1123,7 @@ private fun ColumnScope.SettingEntries(
                 forceShowSubtitle = forceShowToggleSubtitles, rowHeight = rowHeight,
             )
             is ThemeEntry -> LinkSetting(
-                Icons.Rounded.AutoAwesome, entry.title, entry.subtitle, translateSubtitle = false,
+                WeaveIcons.Sparkle, entry.title, entry.subtitle, translateSubtitle = false,
                 onClick = { beforeAction?.invoke(); onOpenAppearance() },
             )
         }
@@ -1199,31 +1185,14 @@ private fun SettingsGroup(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .drawWithCache {
-                val rule = scheme.outlineVariant.copy(alpha = 0.42f)
-                val rail = scheme.primary.copy(alpha = 0.18f)
-                onDrawBehind {
-                    drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 0.5.dp.toPx())
-                    drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 0.5.dp.toPx())
-                    drawLine(rail, Offset(0f, 0f), Offset(0f, size.height), 1.5.dp.toPx())
-                }
-            }
-            .padding(start = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (title != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WeaveSectionHeading(title)
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (title != null) WeaveSectionHeading(title)
+        LiquidGlassPanel(
+            modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).fillMaxWidth(),
+            shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
+        ) {
+            Column(content = content)
         }
-        Column(content = content)
     }
 }
 
@@ -1244,7 +1213,7 @@ private fun SettingsCategoryStrip(
     var scrubbing by remember { mutableStateOf(false) }
     val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
         Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
+            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape)
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("settings-tabs")
             .then(if (pinned) Modifier.background(scheme.background) else Modifier),
@@ -1278,8 +1247,8 @@ private fun SettingsCategoryStrip(
                     .size(step, WeaveUiTokens.minTouchTarget),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(39.dp).shadow(1.5.dp, CircleShape)
-                    .background(scheme.surface, CircleShape).border(0.75.dp, weaveRimBrush(), CircleShape))
+                Box(Modifier.size(39.dp).background(scheme.surface, CircleShape)
+                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape))
             }
             Row(Modifier.selectableGroup()) {
                 categories.forEachIndexed { index, category ->
@@ -1330,53 +1299,32 @@ private fun SettingsCategoryStrip(
 private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences, tileHeight: Dp) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
-    val graphite = isGraphite()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
         val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
         val compact = maxWidth < 330.dp || tileHeight < 68.dp
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             entries.chunked(columns).forEach { group ->
                 Row(
                     Modifier.height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    group.forEachIndexed { index, entry ->
-                        val interaction = remember { MutableInteractionSource() }
-                        val accent = when (entry.illustration) {
-                            SettingsIllustration.STRATEGY -> scheme.secondary
-                            SettingsIllustration.UPDATE -> scheme.tertiary
-                            else -> scheme.primary
-                        }
+                    group.forEach { entry ->
+                        LiquidGlassPanel(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = RoundedCornerShape(WeaveUiTokens.iconTileRadius + 8.dp),
+                            onClick = entry.onClick,
+                        ) {
                         Row(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .heightIn(min = tileHeight)
-                                .pressScale(interaction, pressedScale = 0.96f)
-                                .drawWithCache {
-                                    val rule = accent.copy(alpha = 0.48f)
-                                    val wash = accent.copy(alpha = if (graphite) 0.05f else 0.035f)
-                                    onDrawBehind {
-                                        drawRect(wash)
-                                        drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 1.5.dp.toPx())
-                                        if (index > 0) {
-                                            drawLine(
-                                                scheme.outlineVariant.copy(alpha = 0.55f),
-                                                Offset(-9.dp.toPx(), 10.dp.toPx()),
-                                                Offset(-9.dp.toPx(), size.height - 10.dp.toPx()),
-                                                0.5.dp.toPx(),
-                                            )
-                                        }
-                                    }
-                                }
-                                .clickable(interaction, androidx.compose.foundation.LocalIndication.current,
-                                    role = Role.Button, onClick = entry.onClick)
-                                .padding(start = if (compact) 10.dp else 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = tileHeight)
+                                .padding(start = if (compact) 12.dp else 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(entry.title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                                Text(entry.title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
                                 entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp) }
                             }
-                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 48.dp) }
+                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 46.dp) }
+                        }
                         }
                     }
                 }
@@ -1392,9 +1340,9 @@ private val SettingsRowIconGap = 14.dp
 @Composable
 private fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + inset),
+        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + inset, end = WeaveUiTokens.rowHorizontal),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.hairline,
     )
 }
 

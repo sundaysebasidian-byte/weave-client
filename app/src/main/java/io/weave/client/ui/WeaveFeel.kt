@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.asPaddingValues
@@ -275,8 +279,8 @@ internal fun WeaveSwitch(
             checkedIconColor = scheme.primary,
             checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = if (graphite) Graphite.thumbOff else scheme.outline.copy(alpha = 0.9f),
-            uncheckedTrackColor = if (graphite) Graphite.sunken else scheme.surfaceVariant,
-            uncheckedBorderColor = if (graphite) Color.White.copy(alpha = 0.07f) else scheme.outline.copy(alpha = 0.28f),
+            uncheckedTrackColor = if (graphite) scheme.onSurface.copy(alpha = 0.10f) else scheme.surfaceVariant,
+            uncheckedBorderColor = Color.Transparent,
         ),
     )
 }
@@ -377,8 +381,8 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
         .asPaddingValues().calculateTopPadding()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val progress = remember(state, density) {
-        val start = with(density) { 36.dp.toPx() }
-        val range = with(density) { 44.dp.toPx() }
+        val start = with(density) { 6.dp.toPx() }
+        val range = with(density) { 36.dp.toPx() }
         androidx.compose.runtime.derivedStateOf {
             if (state.firstVisibleItemIndex > 0) 1f
             else ((state.firstVisibleItemScrollOffset - start) / range).coerceIn(0f, 1f)
@@ -408,7 +412,7 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             constraints = androidx.compose.ui.unit.Constraints(maxWidth = (size.width - 112.dp.toPx()).toInt().coerceAtLeast(1)),
         )
-        val glass = Brush.verticalGradient(0f to surface.copy(alpha = 0.95f), 1f to surface.copy(alpha = 0.82f), endY = barHeight)
+        val glass = Brush.verticalGradient(0f to surface, 1f to surface.copy(alpha = 0.97f), endY = barHeight)
         val lift = 6.dp.toPx()
         onDrawWithContent {
             clipRect(top = topInset.toPx()) { this@onDrawWithContent.drawContent() }
@@ -425,3 +429,40 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
         }
     }
 }
+
+/** Softens the lower edge of a list inside a dialog while there is more of it below. */
+internal fun Modifier.fadeBelow(more: () -> Boolean): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (more()) {
+                val reach = 24.dp.toPx().coerceAtMost(size.height)
+                drawRect(
+                    Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - reach, size.height),
+                    topLeft = Offset(0f, size.height - reach),
+                    size = Size(size.width, reach),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+        }
+
+/** Lets a row's press highlight reach past the text column, so its icon lines up with the title. */
+internal fun Modifier.bleed(horizontal: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val reach = horizontal.roundToPx()
+    val width = constraints.maxWidth + reach * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-reach, 0) }
+}
+
+/** Cancels a text button's own inset, so its label starts on the column edge. */
+internal fun Modifier.flushStart(): Modifier = offset(x = (-12).dp)
+
+/** Trims empty space an item reserves around itself; what it draws may reach into the trimmed part. */
+internal fun Modifier.tuck(top: androidx.compose.ui.unit.Dp = 0.dp, bottom: androidx.compose.ui.unit.Dp = 0.dp): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val above = top.roundToPx()
+        layout(placeable.width, (placeable.height - above - bottom.roundToPx()).coerceAtLeast(0)) {
+            placeable.place(0, -above)
+        }
+    }

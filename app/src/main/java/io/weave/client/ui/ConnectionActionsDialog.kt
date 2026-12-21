@@ -5,14 +5,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.rounded.Timer
 import io.weave.client.R
 import io.weave.client.core.ipc.CoreClient
 import kotlinx.coroutines.launch
@@ -36,13 +34,13 @@ internal fun ConnectionActionsDialog(
         text = {
             // Each row opens the same real feature as before; enabled rules are unchanged.
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                Modifier.bleed(8.dp).heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 WeaveActionRow(Icons.Rounded.Route, "更换出口", onChooseExit,
                     enabled = state != ConnectionState.CONNECTING,
                     modifier = Modifier.testTag("connection-actions-exit"))
-                WeaveActionRow(Icons.Rounded.Security, "网络与隐私检测", onDiagnostics,
+                WeaveActionRow(WeaveIcons.Shield, "网络与隐私检测", onDiagnostics,
                     modifier = Modifier.testTag("connection-actions-diagnostics"))
                 WeaveActionRow(Icons.Rounded.SyncAlt, "实时连接", onConnections,
                     enabled = state == ConnectionState.CONNECTED,
@@ -50,7 +48,7 @@ internal fun ConnectionActionsDialog(
                     modifier = Modifier.testTag("connection-actions-records"))
                 WeaveActionRow(Icons.Rounded.Tune, "内核日志", onLogs)
                 if (state == ConnectionState.CONNECTED) {
-                    WeaveActionRow(Icons.Rounded.Timer, stringResource(R.string.power_timer), { timer = true })
+                    WeaveActionRow(WeaveIcons.Timer, stringResource(R.string.power_timer), { timer = true })
                 }
                 WeaveActionRow(Icons.Rounded.RestartAlt, "恢复中心", onRecovery)
             }

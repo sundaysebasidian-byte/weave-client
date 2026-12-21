@@ -53,7 +53,7 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
     }
     Box(Modifier.size(diameter).drawWithCache {
         val glow = Brush.radialGradient(
-            listOf(ink.copy(alpha = 0.22f), ink.copy(alpha = 0.07f), ink.copy(alpha = 0f)),
+            listOf(ink.copy(alpha = 0.12f), ink.copy(alpha = 0.04f), ink.copy(alpha = 0f)),
             center = Offset(size.width * 0.55f, size.height * 0.53f), radius = size.minDimension * 0.49f,
         )
         val radius = size.minDimension * 0.365f

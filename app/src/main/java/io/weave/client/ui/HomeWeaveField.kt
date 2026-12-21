@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -48,6 +49,7 @@ private val WeaveEasing = CubicBezierEasing(0.45f, 0.05f, 0.3f, 1f)
 private const val WEAVE_MS = 1700
 private const val TAU = (2 * PI).toFloat()
 private const val POINTS = 161
+private const val GLINT_WASHES = 24
 /** The most of the line, around its middle, that the loop is tied in. */
 private const val LOOP_WINDOW = 0.3f
 
@@ -260,6 +262,50 @@ internal fun WeaveStrands(
                     return body
                 }
 
+                // The glint is the stroke itself, swelling over [half] either side of [centre]. Nested
+                // washes of one shape build up its light, so it has no segments and no seams.
+                fun DrawScope.drawGlint(centre: Float, half: Float, total: Float, drawn: Int, strength: Float) {
+                    var below = 0f
+                    for (wash in 0 until GLINT_WASHES) {
+                        val reach = 1f - (wash + 0.5f) / GLINT_WASHES
+                        val light = cos(PI.toFloat() / 2f * reach).let { it * it }
+                        val from = (centre - half * reach).coerceAtLeast(0f)
+                        val to = (centre + half * reach).coerceAtMost(total)
+                        val alpha = 1f - (1f - light) / (1f - below)
+                        below = light
+                        if (to <= from) continue
+                        body.rewind()
+                        var count = 0
+                        fun edge(i: Int, f: Float) {
+                            val x = stroke.x[i] + (stroke.x[i + 1] - stroke.x[i]) * f
+                            val y = stroke.y[i] + (stroke.y[i + 1] - stroke.y[i]) * f
+                            val along = stroke.length[i] + (stroke.length[i + 1] - stroke.length[i]) * f
+                            // Normals follow the neighbouring points, so the edge bends with the line.
+                            val a = maxOf(0, if (f > 0f) i else i - 1)
+                            val b = i + 1
+                            var nx = -(stroke.y[b] - stroke.y[a])
+                            var ny = stroke.x[b] - stroke.x[a]
+                            val m = sqrt(nx * nx + ny * ny).takeIf { it > 0f } ?: 1f
+                            nx /= m
+                            ny /= m
+                            val fade = cos(PI.toFloat() / 2f * (abs(along - centre) / half).coerceAtMost(1f))
+                            val r = stroke.width[i] * (0.5f + 0.25f * fade) + glintExtra / 2f * fade
+                            if (count == 0) body.moveTo(x + nx * r, y + ny * r) else body.lineTo(x + nx * r, y + ny * r)
+                            rx[count] = x - nx * r
+                            ry[count] = y - ny * r
+                            count++
+                        }
+                        var i = 0
+                        while (i < drawn - 2 && stroke.length[i + 1] <= from) i++
+                        edge(i, stroke.fractionAt(i, from))
+                        while (i < drawn - 2 && stroke.length[i + 1] < to) edge(++i, 0f)
+                        edge(i, stroke.fractionAt(i, to))
+                        for (k in count - 1 downTo 0) body.lineTo(rx[k], ry[k])
+                        body.close()
+                        drawPath(body, glint, alpha = strength * alpha)
+                    }
+                }
+
                 onDrawBehind {
                     val t = clock.floatValue
                     val ten = tension.value
@@ -301,36 +347,33 @@ internal fun WeaveStrands(
 
                     drawPath(outline(0, drawn - 1, 0f, drawn), ink)
 
+                    val g = glow.value
+                    val position = (t * 0.12f) % 1.5f - 0.25f
+                    val total = if (g > 0.01f && !writing && position in -0.09f..1.09f) stroke.measure(drawn) else 0f
+                    val centre = position * total
+                    // On its first pass the glint goes under the crossing, on its second over it.
+                    val under = total > 0f && centre < stroke.length[(POINTS - 1) / 2]
+                    if (under) drawGlint(centre, total * 0.09f, total, drawn, g)
+
                     // Where the loop crosses itself the second pass goes over the first.
                     val crossing = if (ten > 0.5f && fr == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
                     if (crossing != null) {
                         val j = (((0.5f - window / 2f) + window * (1f - crossing)) * (POINTS - 1)).roundToInt()
                         if (j + 4 < drawn) {
-                            drawPath(outline(j - 4, j + 4, gap, drawn), ground)
+                            // The gap stays close to the crossing and the line overlaps its ends, so
+                            // neither the ground colour nor a joint shows along the stroke.
+                            drawPath(outline(j - 2, j + 2, gap, drawn), ground)
                             drawPath(outline(j - 4, j + 4, 0f, drawn), ink)
                         }
                     }
-
-                    val g = glow.value
-                    if (g > 0.01f && !writing) {
-                        val position = (t * 0.12f) % 1.5f - 0.25f
-                        if (position < -0.09f || position > 1.09f) return@onDrawBehind
-                        val total = stroke.measure(drawn)
-                        if (total <= 0f) return@onDrawBehind
-                        val centre = position * total
-                        val half = total * 0.09f
-                        for (i in 1 until drawn) {
-                            val d = abs(stroke.length[i] - centre)
-                            if (d > half) continue
-                            val fade = cos(PI.toFloat() / 2f * d / half)
-                            drawLine(
-                                glint.copy(alpha = g * fade * fade),
-                                Offset(stroke.x[i - 1], stroke.y[i - 1]), Offset(stroke.x[i], stroke.y[i]),
-                                strokeWidth = stroke.width[i] * 1.5f + glintExtra,
-                            )
-                        }
-                    }
+                    if (total > 0f && !under) drawGlint(centre, total * 0.09f, total, drawn, g)
                 }
             },
     )
+}
+
+/** How far [along] lies between sample [i] and the next one. */
+private fun OneStroke.fractionAt(i: Int, along: Float): Float {
+    val span = length[i + 1] - length[i]
+    return if (span > 0f) ((along - length[i]) / span).coerceIn(0f, 1f) else 0f
 }

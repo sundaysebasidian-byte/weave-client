@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +101,7 @@ internal fun BrowserPrivacyLabDialog(
 
     WeaveDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Security, contentDescription = null) },
+        icon = { Icon(WeaveIcons.Shield, contentDescription = null) },
         title = { Text(localized("浏览器隐私实验室")) },
         text = {
             LazyColumn(

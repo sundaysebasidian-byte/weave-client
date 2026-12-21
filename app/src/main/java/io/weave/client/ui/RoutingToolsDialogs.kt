@@ -35,11 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -218,7 +215,7 @@ internal fun LocalRouteRulesDialog(
                     item {
                         WeaveStateBlock(
                             title = stringResource(R.string.rules_empty_help),
-                            icon = Icons.Rounded.Policy,
+                            icon = WeaveIcons.Policy,
                         )
                     }
                 }
@@ -463,7 +460,7 @@ internal fun RouteLensDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
                             .testTag("route-lens-run"),
                     ) {
-                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(WeaveIcons.Eye, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("解释这条连接", textAlign = TextAlign.Center)
                     }
@@ -523,7 +520,7 @@ private fun LensCheckRow(check: io.weave.client.core.diagnostics.RouteLensCheck)
     val (icon, color, label) = when (check.state) {
         LensState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
         LensState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        LensState.UNKNOWN -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        LensState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         LensState.NOT_TESTED -> Triple(Icons.Rounded.MoreHoriz, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
     WeaveEvidenceRow(

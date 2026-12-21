@@ -104,7 +104,7 @@ class WeaveBackup(
         BackupCodec.encryptTo(destination, exportEntries(), passphrase, formatVersion = 2)
     }
 
-    private fun exportEntries(): Map<String, String> = ProfileStorage.access(context) {
+    internal fun exportEntries(): Map<String, String> = ProfileStorage.access(context) {
         val subscriptions = repository.exportAllForBackup()
         mapOf(
             MANIFEST to JSONObject()

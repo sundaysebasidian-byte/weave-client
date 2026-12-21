@@ -222,6 +222,7 @@ internal fun WeaveNavigationDock(
 ) = Box(
     Modifier
         .fillMaxWidth()
+        .dockFade(MaterialTheme.colorScheme.background)
         .wrapContentWidth(Alignment.CenterHorizontally)
         .widthIn(max = WeaveUiTokens.dockMaxWidth)
         .fillMaxWidth(),
@@ -242,9 +243,9 @@ internal fun WeaveNavigationDock(
     } else {
         androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
     }
-    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.16f else if (dark) 0.12f else 0.8f)
+    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.13f else if (dark) 0.12f else 0.8f)
     val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
-    val indicatorShadow = if (graphite) Color.Black.copy(alpha = 0.55f) else scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)
+    val indicatorShadow = if (graphite) Color.Transparent else scheme.primary.copy(alpha = 0.08f)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var scrub by remember { mutableStateOf<Float?>(null) }
     LiquidGlassPanel(
@@ -276,12 +277,12 @@ internal fun WeaveNavigationDock(
                     val pad = DockPadding.toPx()
                     val gap = DockGap.toPx()
                     val itemWidth = if (count == 0) 0f else (size.width - pad * 2 - gap * (count - 1)) / count
-                    val radius = androidx.compose.ui.geometry.CornerRadius(21.dp.toPx())
+                    val radius = androidx.compose.ui.geometry.CornerRadius((27.dp - DockPadding).toPx())
                     val pillHeight = size.height - pad * 2
                     // The pill's light is the same at every position, so its brushes are built per size only.
                     val fill = Brush.verticalGradient(0f to indicatorTop, 1f to indicatorFill, startY = pad, endY = pad + pillHeight)
                     val rim = Brush.verticalGradient(0f to indicatorRimTop, 0.5f to indicatorRimBottom.copy(alpha = 0f), 1f to indicatorRimBottom, startY = pad, endY = pad + pillHeight)
-                    val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+                    val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx())
                     val shadowDrop = 1.5.dp.toPx()
                     onDrawBehind {
                         if (count == 0) return@onDrawBehind
@@ -314,12 +315,12 @@ internal fun WeaveNavigationDock(
                     label = "dock-content",
                 )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    if (lit) 1.1f else 1f,
+                    if (lit) 1.06f else 1f,
                     animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 520f),
                     label = "dock-icon",
                 )
                 val iconLift by androidx.compose.animation.core.animateFloatAsState(
-                    if (lit) -1.5f else 0f,
+                    if (lit) -1f else 0f,
                     animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 520f),
                     label = "dock-lift",
                 )
@@ -356,7 +357,7 @@ internal fun WeaveNavigationDock(
                                 translationY = iconLift * density
                             },
                     )
-                    Spacer(Modifier.height(1.dp))
+                    Spacer(Modifier.height(2.dp))
                     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val full = labels[index]
                         // Measure the heavier selected state so choosing a tab never changes its name.
@@ -391,9 +392,21 @@ internal fun WeaveNavigationDock(
     }
 }
 
+/** Lists dissolve just above the dock instead of being cut along its top edge. */
+private fun Modifier.dockFade(ground: Color): Modifier = drawWithCache {
+    val reach = 14.dp.toPx()
+    val fade = Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground), startY = -reach, endY = 0f)
+    onDrawBehind {
+        drawRect(
+            fade, androidx.compose.ui.geometry.Offset(0f, -reach),
+            androidx.compose.ui.geometry.Size(size.width, reach),
+        )
+    }
+}
+
 private val DockPadding = 5.dp
 private val DockGap = 3.dp
-private val DockHorizontalMargin = 18.dp
+private val DockHorizontalMargin = 20.dp
 
 /**
  * Localized text shim for the existing Compose surface. Stable UI labels are translated here;

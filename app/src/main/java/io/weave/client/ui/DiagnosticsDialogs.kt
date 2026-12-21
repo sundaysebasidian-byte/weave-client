@@ -37,9 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -94,7 +92,7 @@ internal fun VpnDisclosureDialog(
     }
     WeaveDialog(
         onDismissRequest = onDismiss,
-        icon = if (compact) null else { { Icon(Icons.Rounded.Security, contentDescription = null) } },
+        icon = if (compact) null else { { Icon(WeaveIcons.Shield, contentDescription = null) } },
         title = if (compact) null else { { Text("VPN 数据路径说明") } },
         text = {
             Column(
@@ -372,7 +370,7 @@ private fun IpQualityCheckRow(check: IpQualityCheck) {
     val (icon, color, label) = when (check.state) {
         IpQualityState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
         IpQualityState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        IpQualityState.UNKNOWN -> Triple(Icons.Rounded.Info, MaterialTheme.colorScheme.tertiary, "未知")
+        IpQualityState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         IpQualityState.NOT_TESTED -> Triple(Icons.Rounded.MoreHoriz, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {

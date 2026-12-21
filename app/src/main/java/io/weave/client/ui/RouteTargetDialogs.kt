@@ -49,12 +49,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
@@ -521,7 +519,7 @@ private fun ConditionalTargetDialog(
             options = sections.map(ExitSection::label),
             selectedIndex = sections.indexOf(section),
             onSelect = { selectedSection = sections[it] },
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 16.dp),
         )
     }
     val directOption: @Composable () -> Unit = {
@@ -592,7 +590,7 @@ private fun ConditionalTargetDialog(
                         if (compact && sections.size > 1) item { sectionTabs() }
                         when (section) {
                             ExitSection.SUBSCRIPTIONS -> {
-                                item { TargetSectionLabel("选择订阅") }
+                                item { TargetSectionLabel("选择订阅", inset = 14.dp) }
                                 if (subscriptions.none { it.hasRuntimePayload }) {
                                     item { Text(if (proxyOnly) "还没有订阅" else "没有可用订阅，请先导入或选择直连") }
                                     if (!proxyOnly) item { directOption() }
@@ -603,7 +601,7 @@ private fun ConditionalTargetDialog(
                                     contentType = { "target-subscription" },
                                 ) { subscription ->
                                     TargetOptionRow(
-                                        icon = Icons.Rounded.Dns,
+                                        icon = WeaveIcons.Servers,
                                         title = subscription.name,
                                         subtitle = if (subscription.hasRuntimePayload) "${subscription.nodeCount} 个节点"
                                         else "订阅内容不存在，请重新导入",
@@ -615,7 +613,7 @@ private fun ConditionalTargetDialog(
                                 }
                             }
                             ExitSection.GROUPS -> {
-                                item { TargetSectionLabel("自定义策略组") }
+                                item { TargetSectionLabel("自定义策略组", inset = 14.dp) }
                                 items(
                                     items = customGroups,
                                     key = { "group.${it.id}" },
@@ -722,10 +720,10 @@ private fun ConditionalTargetDialog(
                                 )
                             }
                         }
-                        if (!filtering) item { TargetSectionLabel("出口") }
+                        if (!filtering) item { TargetSectionLabel("出口", inset = 14.dp) }
                         if (!filtering && !selectedSubscription.manualNode) item {
                             TargetOptionRow(
-                                icon = Icons.Rounded.AutoAwesome,
+                                icon = WeaveIcons.Sparkle,
                                 title = "自动选择",
                                 subtitle = "从 ${selectedSubscription.nodeCount} 个节点中自动选择",
                                 selected = selectedTarget?.kind == RouteKind.AUTO &&
@@ -1100,14 +1098,14 @@ private fun TargetDialogFooter(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun TargetSectionLabel(text: String) {
+internal fun TargetSectionLabel(text: String, inset: androidx.compose.ui.unit.Dp = 0.dp) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = inset, top = 14.dp, bottom = 6.dp),
     )
 }
 

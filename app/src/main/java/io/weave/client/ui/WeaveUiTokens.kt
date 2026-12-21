@@ -11,9 +11,11 @@ internal object WeaveUiTokens {
     val screenHorizontal: Dp = 20.dp
     val screenTop: Dp = 16.dp
     val compactTitleHeight: Dp = 50.dp
+    /** How far a list page's large title rises into that space, to sit level with the other tabs. */
+    val largeTitleRise: Dp = 35.dp
     val screenBottom: Dp = 22.dp
     val sectionGap: Dp = 16.dp
-    val panelRadius: Dp = 26.dp
+    val panelRadius: Dp = 24.dp
     val compactPanelRadius: Dp = 16.dp
     val navigationRadius: Dp = 27.dp
     val navigationHeight: Dp = 64.dp
@@ -24,11 +26,15 @@ internal object WeaveUiTokens {
     val dockMaxWidth: Dp = 560.dp
     // Header actions are tappable on their own, so they meet the 48dp accessibility minimum.
     val headerActionSize: Dp = 48.dp
+    /** The visible disc inside that target. */
+    val headerActionDisc: Dp = 42.dp
+    /** How far the target reaches past the disc; taken off a margin so the disc itself lines up. */
+    val headerActionSlack: Dp = (headerActionSize - headerActionDisc) / 2
     // Shallow hardware shadows for panels; only the hero/dock float higher. No backdrop blur,
     // animated shaders or moving light sources are added to the scrolling list.
     val panelElevation: Dp = 1.5.dp
     val heroElevation: Dp = 4.dp
-    val navigationElevation: Dp = 3.dp
+    val navigationElevation: Dp = 8.dp
     val panelBorderWidth: Dp = 0.5.dp
 
     /** Material minimum for anything a finger can hit, including rows with a nested switch. */
@@ -45,6 +51,7 @@ internal object WeaveUiTokens {
     val actionHeight: Dp = 52.dp
     val actionRadius: Dp = 16.dp
     val cardPadding: Dp = 18.dp
+    /** Text that stands free on the page sits a little inside the rounded cards around it. */
     val sectionLabelHorizontal: Dp = 24.dp
     val itemGap: Dp = 10.dp
     val evidenceTileRadius: Dp = 12.dp
@@ -52,7 +59,7 @@ internal object WeaveUiTokens {
 
     /** The connection capsule pinned above the navigation dock on Home. */
     val capsuleHeight: Dp = 64.dp
-    val capsuleHorizontal: Dp = 16.dp
+    val capsuleHorizontal: Dp = 20.dp
     val capsuleButton: Dp = 48.dp
     /** Height of the woven status line under the headline. */
     val weaveMinHeight: Dp = 168.dp

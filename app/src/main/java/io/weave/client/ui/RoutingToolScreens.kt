@@ -26,10 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Policy
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Speed
@@ -40,7 +36,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -131,12 +126,10 @@ internal fun RuleSetsScreen(
         subtitle = "仅为明确开启的签名集合自动刷新",
         onDismiss = onDismiss,
         actions = {
-            IconButton(onClick = onRefreshAll, enabled = !state.running && state.sets.isNotEmpty()) {
-                Icon(Icons.Rounded.Refresh, localizedContentDescription("全部刷新"))
-            }
-            IconButton(onClick = { creating = true }, enabled = !state.running) {
-                Icon(Icons.Rounded.Add, localizedContentDescription("添加规则集"))
-            }
+            HeaderActionButton(Icons.Rounded.Refresh, localizedContentDescription("全部刷新"), onRefreshAll,
+                enabled = !state.running && state.sets.isNotEmpty())
+            HeaderActionButton(Icons.Rounded.Add, localizedContentDescription("添加规则集"), { creating = true },
+                enabled = !state.running)
         },
     ) {
         if (state.running) {
@@ -501,13 +494,12 @@ internal fun CustomGroupsScreen(
         subtitle = "跨订阅组合节点；设置入口节点后成为链式代理",
         onDismiss = onDismiss,
         actions = {
-            IconButton(
+            HeaderActionButton(
+                Icons.Rounded.Add, localizedContentDescription("新建策略组"),
                 onClick = { profileEpoch?.let { session = GroupEditorSession(it, null) } },
                 enabled = nodes.isNotEmpty() && profileEpoch != null,
                 modifier = Modifier.testTag("add-custom-group"),
-            ) {
-                Icon(Icons.Rounded.Add, localizedContentDescription("新建策略组"))
-            }
+            )
         },
     ) {
         val listState = rememberLazyListState()
@@ -688,9 +680,8 @@ private fun CustomGroupEditor(
         onDismiss = { if (!saving) onDismiss() },
         actions = {
             if (onDelete != null) {
-                IconButton(onClick = { confirmingDelete = true }, enabled = !saving) {
-                    Icon(Icons.Rounded.DeleteOutline, localizedContentDescription("删除"))
-                }
+                HeaderActionButton(Icons.Rounded.DeleteOutline, localizedContentDescription("删除"),
+                    { confirmingDelete = true }, enabled = !saving)
             }
             TextButton(
                 enabled = !saving && (strategy != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained) &&
@@ -1056,7 +1047,7 @@ internal fun BackupScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            WeaveToolSection(title = "备份密码", icon = Icons.Rounded.Lock) {
+            WeaveToolSection(title = "备份密码", icon = WeaveIcons.Lock) {
                     OutlinedTextField(
                         value = passphrase,
                         enabled = !busy,
@@ -1170,12 +1161,12 @@ internal fun BackupScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                         WeaveIconFactGrid(
                             facts = listOf(
-                                WeaveIconFact(Icons.Rounded.Dns, copy("${preview.subscriptions} 个订阅"), preview.subscriptions > 0),
-                                WeaveIconFact(Icons.Rounded.Apps, copy("${preview.routes} 条应用分流"), preview.routes > 0),
+                                WeaveIconFact(WeaveIcons.Servers, copy("${preview.subscriptions} 个订阅"), preview.subscriptions > 0),
+                                WeaveIconFact(WeaveIcons.Apps, copy("${preview.routes} 条应用分流"), preview.routes > 0),
                                 WeaveIconFact(Icons.Rounded.Tune, copy("${preview.localRules} 条本地规则"), preview.localRules > 0),
-                                WeaveIconFact(Icons.Rounded.CloudDownload, copy("${preview.ruleSets} 个规则集"), preview.ruleSets > 0),
+                                WeaveIconFact(WeaveIcons.CloudDown, copy("${preview.ruleSets} 个规则集"), preview.ruleSets > 0),
                                 WeaveIconFact(Icons.Rounded.Route, copy("${preview.groups} 个策略组"), preview.groups > 0),
-                                WeaveIconFact(Icons.Rounded.Policy, copy("${preview.policyPacks} 个策略包"), preview.policyPacks > 0),
+                                WeaveIconFact(WeaveIcons.Policy, copy("${preview.policyPacks} 个策略包"), preview.policyPacks > 0),
                             ),
                             modifier = Modifier.padding(vertical = 6.dp).testTag("backup-preview-facts"),
                         )

@@ -61,6 +61,7 @@ internal fun LibrarySearchField(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     horizontalPadding: Dp = WeaveUiTokens.screenHorizontal,
+    endPadding: Dp = horizontalPadding,
 ) {
     val scheme = MaterialTheme.colorScheme
     val placeholder = rememberAppOwnedCopy()(label)
@@ -99,7 +100,7 @@ internal fun LibrarySearchField(
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
         modifier = Modifier
-            .padding(horizontal = horizontalPadding)
+            .padding(start = horizontalPadding, end = endPadding)
             .fillMaxWidth()
             .onFocusChanged {
                 focused = it.isFocused
@@ -172,7 +173,7 @@ internal fun LibraryHeader(
     actions: @Composable () -> Unit,
 ) {
     Layout(
-        modifier = modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal),
+        modifier = modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack),
         content = {
             Text(
                 title,
@@ -181,7 +182,7 @@ internal fun LibraryHeader(
                 modifier = Modifier.semantics { heading() },
             )
             Box { pill() }
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) { actions() }
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) { actions() }
         },
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)

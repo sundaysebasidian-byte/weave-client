@@ -40,8 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -356,7 +354,7 @@ private fun ImportBody(state: GuideState, onImportSource: (SubscriptionSourceKin
 @Composable
 private fun NodeBody(state: GuideState) {
     StepHeading(QuickStartStep.NODE, "选择一个节点", "选一条代理线路，之后随时可以更换。")
-    GuideNotice(icon = if (state.hasProxyTarget) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+    GuideNotice(icon = if (state.hasProxyTarget) Icons.Rounded.CheckCircle else WeaveIcons.Info,
         title = if (state.hasProxyTarget) "已选好节点" else "还没有选择节点",
         tone = if (state.hasProxyTarget) NoticeTone.Positive else NoticeTone.Neutral, live = true)
     Spacer(Modifier.height(WeaveUiTokens.sectionGap))
@@ -388,7 +386,7 @@ private fun ConnectBody(state: GuideState) {
             Spacer(Modifier.height(WeaveUiTokens.sectionGap))
         }
         state.connecting -> {
-            GuideNotice(icon = Icons.Rounded.Info, title = "正在连接…", tone = NoticeTone.Neutral, live = true)
+            GuideNotice(icon = WeaveIcons.Info, title = "正在连接…", tone = NoticeTone.Neutral, live = true)
             Spacer(Modifier.height(WeaveUiTokens.sectionGap))
         }
         state.connectionError -> {
@@ -402,7 +400,7 @@ private fun ConnectBody(state: GuideState) {
             Spacer(Modifier.height(WeaveUiTokens.sectionGap))
         }
     }
-    GuideNotice(icon = Icons.Rounded.Lock, title = "权限在使用时确认",
+    GuideNotice(icon = WeaveIcons.Lock, title = "权限在使用时确认",
         detail = "VPN 用于连接；相机仅扫码；通知可稍后设置。", tone = NoticeTone.Neutral)
 }
 

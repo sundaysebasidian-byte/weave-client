@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,9 +21,7 @@ internal fun PlanDashboard(rows: List<Subscription>, onOpen: (String) -> Unit) {
     if (plans.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.library_plans)
-    IconButton(onClick = { open = true }, modifier = Modifier.testTag("plan-usage")) {
-        Icon(Icons.Rounded.PieChart, label)
-    }
+    HeaderActionButton(WeaveIcons.Pie, label, { open = true }, Modifier.testTag("plan-usage"))
     if (!open) return
     WeaveDialog(
         onDismissRequest = { open = false },
@@ -61,9 +58,7 @@ internal fun RefreshMatching(rows: List<Subscription>, refresh: (Set<String>) ->
     if (ids.isEmpty()) return
     var confirm by remember(ids) { mutableStateOf(false) }
     val label = stringResource(R.string.library_refresh, ids.size)
-    IconButton(onClick = { confirm = true }, modifier = Modifier.testTag("plan-refresh")) {
-        Icon(Icons.Rounded.Refresh, label)
-    }
+    HeaderActionButton(Icons.Rounded.Refresh, label, { confirm = true }, Modifier.testTag("plan-refresh"))
     if (!confirm) return
     WeaveDialog(
         onDismissRequest = { confirm = false },
