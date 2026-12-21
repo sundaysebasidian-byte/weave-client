@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -107,11 +108,11 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                         label = { Text("服务器域名或 IPv4") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                     OutlinedTextField(port, { port = it.take(6) }, Modifier.fillMaxWidth(), enabled = !saving,
                         label = { Text("端口") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    if (protocol.supportsTls) ControlSwitch("TLS", tls) { if (!saving) tls = it }
+                    if (protocol.supportsTls) ControlSwitch("TLS", tls, enabled = !saving) { if (!saving) tls = it }
                     if (tls) OutlinedTextField(sni, { sni = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
                         label = { Text("SNI", translate = false) }, singleLine = true)
                     if (protocol.usesId || protocol == ManualProtocol.TROJAN) {
-                        ChoiceChips(listOf("tcp", "ws", "grpc"), transport, { it.uppercase() }) {
+                        ChoiceChips(listOf("tcp", "ws", "grpc"), transport, { it.uppercase() }, enabled = !saving) {
                             if (!saving && transport != it) {
                                 transport = it
                                 path = if (it == "ws") "/" else ""
@@ -131,10 +132,10 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                                 true -> "UDP ✓"
                                 false -> "UDP ×"
                             }
-                        }) { if (!saving) udp = it }
+                        }, enabled = !saving) { if (!saving) udp = it }
                     }
                     if (protocol == ManualProtocol.SHADOWSOCKS) {
-                        ChoiceChips(ManualNodeDraft.ciphers, cipher, { it }) { if (!saving) cipher = it }
+                        ChoiceChips(ManualNodeDraft.ciphers, cipher, { it }, enabled = !saving) { if (!saving) cipher = it }
                     }
                     if (id != null && !credentialsChanged) {
                         TextButton(onClick = { credentialsChanged = true }, enabled = !saving) { Text("替换或移除认证") }
@@ -153,6 +154,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
         },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("manual-node-save"),
                 enabled = ready && !saving && name.isNotBlank() && host.isNotBlank() && port.isNotBlank(),
                 onClick = {
                     val previous = expected

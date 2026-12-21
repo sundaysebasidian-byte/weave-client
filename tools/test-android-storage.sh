@@ -195,6 +195,8 @@ quality_cases=(
   io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting
   io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate
   io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay
+  io.weave.client.ui.ManualNodeSaveUiTest#pendingSaveDisablesManualOptionsAndFailureRestoresThem
+  io.weave.client.ui.ManualNodeSaveUiTest#pendingShadowsocksSaveDisablesCipherAndFailureRestoresIt
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
   io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel
@@ -245,6 +247,7 @@ quality_cases=(
   io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction
   io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch
   io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames
+  io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchStaysVisibleWhenDeepInTheCatalog
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults

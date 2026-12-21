@@ -195,6 +195,21 @@ class SubscriptionLibraryUiTest {
         compose.onNodeWithText(us.name).assertIsDisplayed()
     }
 
+    @Test fun nodePreviewSearchStaysVisibleWhenDeepInTheCatalog() {
+        nodes.value = List(96) { index ->
+            ProxyNode("fixture-$index", "Fixture %03d".format(java.util.Locale.ROOT, index), "", "a", "http", null)
+        }
+        start()
+        scrollTo("subscription-card-a")
+        tag("subscription-nodes-a").performClick()
+        tag("node-preview-count").assertTextContains(en("96 个节点"))
+        tag("node-preview-list").performScrollToIndex(70)
+        tag("node-preview-search").assertIsDisplayed()
+        tag("node-preview-search").performTextReplacement("Fixture 008")
+        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        compose.onNodeWithText("Fixture 008").assertIsDisplayed()
+    }
+
     @Test fun reselectingTheLibraryRevealsEverySourceWithoutOpeningACard() {
         start()
         find("subscription-filter-LOCAL").performClick()

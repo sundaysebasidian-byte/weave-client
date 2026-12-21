@@ -176,11 +176,11 @@ internal fun NetworkRow(
 }
 
 @Composable
-internal fun ControlSwitch(title: String, active: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, role = Role.Switch, onValueChange = change),
+internal fun ControlSwitch(title: String, active: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, enabled = enabled, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), translate = false)
-        Switch(checked = active, onCheckedChange = null)
+        Switch(checked = active, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -213,9 +213,12 @@ private fun <T> ScenePicker(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> ChoiceChips(choices: List<T>, current: T, label: @Composable (T) -> String, select: (T) -> Unit) {
+internal fun <T> ChoiceChips(
+    choices: List<T>, current: T, label: @Composable (T) -> String,
+    enabled: Boolean = true, select: (T) -> Unit,
+) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (value in choices) FilterChip(current == value, { select(value) }, label = { Text(label(value), translate = false) })
+        for (value in choices) FilterChip(current == value, { select(value) }, label = { Text(label(value), translate = false) }, enabled = enabled)
     }
 }
 

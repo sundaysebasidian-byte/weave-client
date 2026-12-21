@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -21,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,31 +133,37 @@ internal fun SubscriptionNodesPreview(subscription: Subscription, nodes: List<Pr
         }),
         text = {
             val focus = LocalFocusManager.current
-            LazyColumn(Modifier.fillMaxWidth().testTag("node-preview-list")) {
-                item {
-                    LibrarySearchField(
-                        "搜索节点或协议", "node-preview-search", query,
-                        onQueryChange = { query = boundedSearchInput(it, 120) },
-                        onSearch = { focus.clearFocus() }, horizontalPadding = 0.dp,
-                    )
-                }
-                when {
-                    matches == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    matches.isEmpty() -> item { Text("没有匹配的节点", Modifier.padding(vertical = 18.dp)) }
-                    else -> itemsIndexed(matches) { index, node ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 13.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(Modifier.size(6.dp).background(scheme.secondary, CircleShape))
-                            val label = if (nameHints != null && node.id in nameHints) pickerDisplayName(node, nameHints)
-                                else node.name
-                            Text(label, modifier = Modifier.weight(1f), color = scheme.onSurface,
-                                fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
-                            Text(node.protocol, color = scheme.onSurfaceVariant, fontSize = 12.sp, translate = false)
+            val listState = rememberLazyListState()
+            LaunchedEffect(query) { listState.scrollToItem(0) }
+            Column(Modifier.fillMaxWidth()) {
+                // Keep the only query field reachable, regardless of the results scroll position.
+                LibrarySearchField(
+                    "搜索节点或协议", "node-preview-search", query,
+                    onQueryChange = { query = boundedSearchInput(it, 120) },
+                    onSearch = { focus.clearFocus() }, horizontalPadding = 0.dp,
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).testTag("node-preview-list"),
+                    state = listState,
+                ) {
+                    when {
+                        matches == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        matches.isEmpty() -> item { Text("没有匹配的节点", Modifier.padding(vertical = 18.dp)) }
+                        else -> itemsIndexed(matches) { index, node ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 13.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(Modifier.size(6.dp).background(scheme.secondary, CircleShape))
+                                val label = if (nameHints != null && node.id in nameHints) pickerDisplayName(node, nameHints)
+                                    else node.name
+                                Text(label, modifier = Modifier.weight(1f), color = scheme.onSurface,
+                                    fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
+                                Text(node.protocol, color = scheme.onSurfaceVariant, fontSize = 12.sp, translate = false)
+                            }
+                            if (index < matches.lastIndex) WeaveDivider()
                         }
-                        if (index < matches.lastIndex) WeaveDivider()
                     }
                 }
             }

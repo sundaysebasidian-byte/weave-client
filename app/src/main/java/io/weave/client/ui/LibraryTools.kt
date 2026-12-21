@@ -52,7 +52,7 @@ internal fun <T> LibraryTools(
 @Composable
 internal fun <T> ToolChoices(title: Int, choices: List<T>, current: T, label: (T) -> Int, select: (T) -> Unit) {
     Text(stringResource(title), style = MaterialTheme.typography.labelLarge, translate = false)
-    ChoiceChips(choices, current, { stringResource(label(it)) }, select)
+    ChoiceChips(choices, current, { stringResource(label(it)) }, select = select)
 }
 
 @Composable
