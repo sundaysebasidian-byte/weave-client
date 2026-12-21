@@ -83,7 +83,7 @@ class LocalEvidenceTest {
 
     @Test fun decodeRejectsUnknownKeysAndNegativeCountersBeforePresentation() {
         val raw = buildString {
-            append(token).append("|7\n")
+            append(token.token).append("|7\n")
             append("100|ROUTE|DIRECT|1|2|3\n")
             append("100|ROUTE|NOT_A_ROUTE|9|9|9\n")
             append("100|RULE|DOMAIN|-1|0|1\n")
@@ -97,7 +97,7 @@ class LocalEvidenceTest {
 
     @Test fun decodeRejectsEpochsOutsideLocalDateRangeBeforeShare() {
         val raw = buildString {
-            append(token).append("|7\n")
+            append(token.token).append("|7\n")
             append("${Long.MAX_VALUE}|ROUTE|DIRECT|1|2|1\n")
             append("${Long.MIN_VALUE}|ROUTE|DIRECT|3|4|1\n")
         }

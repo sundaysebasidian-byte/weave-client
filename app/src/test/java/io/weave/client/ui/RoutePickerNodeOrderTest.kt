@@ -160,7 +160,8 @@ class RoutePickerNodeOrderTest {
         for (term in listOf("Tok", "Toky", "Tokyo", "Tokyo-1", "To", "TOK", "Beta", "不存在", "不存在1", "")) {
             val query = picker.Search(term)
             if (term == "Toky") assertEquals(200, query.size)
-            if (term == "To" || term == "TOK" || term == "Beta") assertEquals(rows.size, query.size)
+            if (term == "To" || term == "Beta") assertEquals(rows.size, query.size)
+            if (term == "TOK") assertEquals(200, query.size)
             val expected = rows.filter { it.name.contains(term, true) || it.protocol.contains(term, true) }
             assertEquals(expected, query.run {})
         }
@@ -172,17 +173,16 @@ class RoutePickerNodeOrderTest {
 
     @Test fun changingAsciiCaseWhileExtendingASelectiveQueryReusesTheNarrowedCatalog() {
         val source = List(4096) { i -> node("id-$i", if (i < 4) "Tokyo-$i" else "London-$i") }
-        var reads = 0
-        val counted = object : AbstractList<ProxyNode>() {
-            override val size = source.size
-            override fun get(index: Int) = source[index].also { reads++ }
+        var scanned = 0
+        val picker = RankedPickerNodes(Any(), source) { input, term, check ->
+            scanned += input.size
+            filterNamedPickerRows(input, term, checkActive = check)
         }
-        val picker = RankedPickerNodes(Any(), counted)
         val initial = picker.Search("tok").run {}
         assertEquals(4, initial.size)
-        reads = 0
+        scanned = 0
         assertEquals(initial, picker.Search("TOKY").run {})
-        assertEquals("Case-only prefix edits must scan only the narrowed result", 4, reads)
+        assertEquals("Case-only prefix edits must scan only the narrowed result", 4, scanned)
     }
 
     @Test fun cancellationWideQueriesAndSplitSurrogatesDoNotSeedPrefixReuse() {
