@@ -170,6 +170,21 @@ class RoutePickerNodeOrderTest {
         assertEquals(picker.Search("Tokyo").run {}.reversed(), newOrder.Search("Tokyo").run {})
     }
 
+    @Test fun changingAsciiCaseWhileExtendingASelectiveQueryReusesTheNarrowedCatalog() {
+        val source = List(4096) { i -> node("id-$i", if (i < 4) "Tokyo-$i" else "London-$i") }
+        var reads = 0
+        val counted = object : AbstractList<ProxyNode>() {
+            override val size = source.size
+            override fun get(index: Int) = source[index].also { reads++ }
+        }
+        val picker = RankedPickerNodes(Any(), counted)
+        val initial = picker.Search("tok").run {}
+        assertEquals(4, initial.size)
+        reads = 0
+        assertEquals(initial, picker.Search("TOKY").run {})
+        assertEquals("Case-only prefix edits must scan only the narrowed result", 4, reads)
+    }
+
     @Test fun cancellationWideQueriesAndSplitSurrogatesDoNotSeedPrefixReuse() {
         val rows = List(1024) { node("$it", if (it == 0) "𐐀 Special" else "Common") }
         val picker = RankedPickerNodes(Any(), rows)
