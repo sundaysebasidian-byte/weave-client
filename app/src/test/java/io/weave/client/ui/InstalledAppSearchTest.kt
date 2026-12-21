@@ -2,6 +2,8 @@ package io.weave.client.ui
 
 import io.weave.client.apps.InstalledApp
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -100,6 +102,38 @@ class InstalledAppSearchTest {
         assertEquals(listOf(apps[1801]), search.matching("EdITor 1801") {})
         assertEquals(0, reads)
         assertEquals(matchingInstalledApps(apps, "EDITOR 18") {}, search.matching("EDITOR 18") {})
+    }
+
+    @Test fun concurrentBroadQueriesBuildTheFoldedCatalogOnlyOnce() {
+        val apps = List(2048) { i -> InstalledApp("package.$i", "Editor $i", "E", 0) }
+        var reads = 0
+        val counted = object : AbstractList<InstalledApp>() {
+            override val size = apps.size
+            override fun get(index: Int) = apps[index].also { reads++ }
+        }
+        val search = InstalledAppSearch(counted)
+        search.matching("seed") {} // first broad query preserves the cold-start path
+        reads = 0
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val first = Thread {
+            search.matching("first") {
+                entered.countDown()
+                release.await(2, TimeUnit.SECONDS)
+            }
+        }
+        first.start()
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        val second = Thread { search.matching("second") {} }
+        second.start()
+        release.countDown()
+        first.join(2_000)
+        second.join(2_000)
+        assertFalse(first.isAlive)
+        assertFalse(second.isAlive)
+        // One index build plus two result filters: a racing duplicate build would add
+        // another full catalog pass.
+        assertEquals(apps.size * 3, reads)
     }
 
     @Test fun backspaceRestoresPreviousMatchesAndCorrectionUsesOnlyThatSubset() {
