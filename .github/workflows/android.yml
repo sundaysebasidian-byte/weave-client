@@ -181,6 +181,10 @@ jobs:
           fi
           printf '%s\n' "$check"
           awk '$0 == "accel:" { step = 1; next } step == 1 && $0 == "0" { step = 2; next } step == 2 && /^Hypervisor[.]Framework OS X Version [0-9]/ { ok = 1 } { step = 0 } END { exit !ok }' <<<"$check"
+          # Confirm that the installed emulator exposes the AOSP CPU override.
+          core_help=$("$sdk/emulator/emulator" -help 2>&1)
+          grep -Eq '^[[:space:]]*-cores[[:space:]]' <<<"$core_help" ||
+            { echo 'Installed emulator does not advertise -cores; no guest launched.' >&2; exit 1; }
       - name: Exercise emulator preflight classification
         run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
       - name: Verify hosted Android tools and install the selected x86_64 image
@@ -261,8 +265,10 @@ jobs:
           start_guest() {
             local name=$1
             log="$WEAVE_TEST_RESULTS/$name-emulator.log"
+            set --
+            if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then set -- -cores 2; fi
             printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
-            "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
+            "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on "$@" \
               -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
               -gpu "$WEAVE_EMULATOR_GPU" -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
               > "$log" 2>&1 &
@@ -282,7 +288,23 @@ jobs:
             [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == macOS &&
                "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
             start_guest weave-storage
-            qualify_empty_guest guest-prebuild
+            # Preserve either failure, but collect the actual CPU topology even if stock UI fails.
+            guest_ui_status=0
+            qualify_empty_guest guest-prebuild || guest_ui_status=$?
+            python3 - "$ANDROID_HOME/platform-tools/adb" <<'PY' | tee "$WEAVE_TEST_RESULTS/guest-prebuild-cpu-online.txt"
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              [sys.argv[1], "-P", "5041", "-s", "emulator-5580", "shell",
+               "cat", "/sys/devices/system/cpu/online"],
+              capture_output=True, text=True, timeout=8, check=True,
+          )
+          print(result.stdout.strip())
+          if result.stdout.strip() != "0-1":
+              raise SystemExit("Expected exactly two online guest CPUs; no APK build attempted.")
+          PY
+            (( guest_ui_status == 0 ))
           fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
