@@ -179,6 +179,7 @@ public sealed partial class MainWindow : Window
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized) return;
+        ClearQualityReport();
         NodeComboBox.ItemsSource = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
         NodeComboBox.SelectedItem = null;
         _missingFixedNodeId = null;
@@ -432,6 +433,7 @@ public sealed partial class MainWindow : Window
         if (!ReferenceEquals(_observedBundle, _model.ActiveConnection) || _observedRevision != _model.NetworkRevision ||
             _observedConnected != _model.IsConnected)
         {
+            ClearQualityReport();
             _probeCancellation?.Cancel();
             _activePrivacyDialog?.Hide();
             if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
@@ -765,6 +767,7 @@ public sealed partial class MainWindow : Window
     {
         if (_shuttingDown || _shutdownComplete) return;
         _shuttingDown = true;
+        Knot.StopRenderingForShutdown();
         SavePreferences();
         _closed = true;
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;

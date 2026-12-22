@@ -73,7 +73,7 @@ public sealed partial class UiText
     public string QRImage => L.T("二维码图片");
     public string CameraScan => L.T("摄像头扫描");
     public string PasteConfiguration => L.T("粘贴配置内容");
-    public string ClashMihomoYAMLBase64 => L.T("或粘贴 Clash/Mihomo YAML / Base64");
+    public string ClashMihomoYAMLBase64 => L.T("或粘贴 Clash/Mihomo 配置或单节点链接（Shadowsocks、Trojan、SOCKS5）");
     public string ImportText => L.T("导入粘贴内容");
     public string YourLibrary => L.T("已导入订阅");
     public string SelectASubscriptionToViewItsNodes => L.T("选择订阅查看节点；可多选导出。导出的配置含连接凭据，请只分享给可信任的人。");

@@ -560,53 +560,105 @@ public sealed partial class MainWindow
         UpdateDashboard();
     }
 
+    private long _qualityEpoch;
+    private IReadOnlyList<NodeQualityRow>? _qualityRows;
+
+    private void ClearQualityReport()
+    {
+        ++_qualityEpoch;
+        _qualityRows = null;
+        NodeQualityReportButton.IsEnabled = false;
+    }
+
+    private async void ShowNodeQualityReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_qualityRows is not { } rows) return;
+        string label(string zh, string en) => L.Language == "en" ? en : zh;
+        string ms(int? value) => value is int n ? $"{n} ms" : "—";
+        string number(int? value) => value?.ToString() ?? "—";
+        var heading = label("节点质量排行", "Node quality ranking");
+        var report = new ListView { ItemsSource = rows.Select((row, i) =>
+            $"{i + 1}. {row.Name} ({row.Protocol})\n" +
+            $"{label("中位数", "Median")} {ms(row.MedianLatencyMs)} · P95 {ms(row.P95LatencyMs)} · " +
+            $"{label("抖动", "Jitter")} {ms(row.JitterMs)} · {label("失败率", "Loss")} {row.FailedProbePercent}% · " +
+            $"{label("稳定性", "Stability")} {number(row.StabilityScore)}").ToArray(),
+            SelectionMode = ListViewSelectionMode.None, MaxHeight = 380 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(report, heading);
+        await new ContentDialog { Title = heading, Content = report, CloseButtonText = label("关闭", "Close"),
+            XamlRoot = Content.XamlRoot }.ShowAsync();
+    }
+
     private async void TestNodes_Click(object sender, RoutedEventArgs e)
     {
         if (_probeCancellation is { } running) { running.Cancel(); return; }
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
-        { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
+        { MessageText.Text = L.T("请先连接，再测试当前订阅的节点"); return; }
         if (!bundle.ProviderNodeCounts.ContainsKey("provider-" + record.Id))
-        { MessageText.Text = L.T("此订阅不在当前会话中。请先选择它并重新连接，再测试节点；直连模式不加载订阅。"); return; }
+        { MessageText.Text = L.T("此订阅不在当前会话中。请重新连接，再测试节点。"); return; }
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             _probeCancellation = cancellation;
-            var revision = _model.NetworkRevision;
+            var stamp = new NodeQualityRunStamp(++_qualityEpoch, _model.NetworkRevision);
+            bool current() => _qualityEpoch == stamp.RequestGeneration &&
+                ReferenceEquals(record, SubscriptionComboBox.SelectedItem) &&
+                EvidenceStillCurrent(bundle, stamp.NetworkRevision);
             try
             {
-                // Snapshot on the UI thread; the probes run on workers, three at a time.
                 var nodes = record.Nodes.ToArray();
                 if (!ReferenceEquals(_shownNodes.FirstOrDefault(), nodes.FirstOrDefault())) ShowNodes(nodes);
                 var prefix = MihomoConfigBuilder.NodePrefix(record.Id);
                 var byName = nodes.ToLookup(node => prefix + node.RawName, StringComparer.Ordinal);
-                var total = byName.Count;
-                var done = 0;
-                NodeTestText.Text = L.F($"测速中 {done} / {total}");
-                await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
-                    async (name, token) =>
-                    {
-                        try { return await _model.ProbeNodeAsync(bundle, name, token); }
-                        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
-                        { token.ThrowIfCancellationRequested(); return null; }
-                    }, cancellation.Token, 3,
-                    (name, delay) => DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (_closed || !EvidenceStillCurrent(bundle, revision)) return;
-                        foreach (var node in byName[name]) _history.Record(node.Id, delay);
-                        done++;
-                        NodeTestText.Text = L.F($"测速中 {done} / {total}");
-                        ScheduleProbeRefresh();
-                    }));
-                cancellation.Token.ThrowIfCancellationRequested();
-                if (!EvidenceStillCurrent(bundle, revision)) return;
+                if (byName.Count == 0) return;
+                var rounds = new List<IReadOnlyDictionary<string, int?>>(NodeQualityMatrix.RoundsPerNode);
+                for (int round = 0; round < NodeQualityMatrix.RoundsPerNode; round++)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (!current()) return;
+                    var results = await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
+                        (name, token) => ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, name, token),
+                        cancellation.Token, 3);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (!current()) return;
+                    rounds.Add(results);
+                    // Retain the existing latency history, keyed by the local node ID.
+                    foreach (var entry in results)
+                        foreach (var node in byName[entry.Key]) _history.Record(node.Id, entry.Value);
+                    NodeTestText.Text = $"{round + 1} / {NodeQualityMatrix.RoundsPerNode}";
+                    ScheduleProbeRefresh();
+                }
                 _probeRefreshTimer?.Stop();
                 FlushProbeRefresh();
-                var answered = nodes.Count(node => _history.Latest(node.Id).Last.HasValue);
-                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {answered} 个。点击节点可选为默认出口，重新连接后生效。");
+                var observations = byName.Select(group => new NodeQualityProbe(group.Key,
+                    group.First().DisplayName, group.First().Protocol,
+                    rounds.Select(round => round[group.Key]).ToArray())).ToArray();
+                // One controller identity cannot substantiate two catalog rows.
+                var rows = NodeQualityMatrix.BuildCompleted(nodes.Select(node => prefix + node.RawName).ToArray(),
+                    observations, stamp, new NodeQualityRunStamp(_qualityEpoch, _model.NetworkRevision), cancellation.Token);
+                if (!current() || cancellation.IsCancellationRequested) return;
+                if (rows is null)
+                {
+                    NodeTestText.Text = L.Language == "en"
+                        ? "Could not rank this run. The last complete report is unchanged."
+                        : "本轮无法生成排行，上一份完整报告不变。";
+                    return;
+                }
+                _qualityRows = rows;
+                NodeQualityReportButton.IsEnabled = true;
+                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => _history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
             }
             finally { _probeCancellation = null; }
         });
+    }
+
+    private static async Task<int?> ReadQualityDelayAsync(
+        Func<ConnectionEndpoint, string, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
+        string name, CancellationToken token)
+    {
+        try { return await probe(bundle, name, token); }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
+        { token.ThrowIfCancellationRequested(); return null; }
     }
 
     // ---------------------------------------------------------------- subscriptions

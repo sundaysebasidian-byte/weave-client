@@ -36,11 +36,13 @@ public sealed class KnotView : UserControl
     private double _progress = 1;
     private DispatcherQueueTimer? _timer;
     private Storyboard? _fade;
+    private Storyboard? _ignite;
     private sealed record Frame(int Pixels, KnotPalette Palette, KnotState State, double Progress, int Generation);
     private Frame? _pendingFrame;
     private Task? _renderTask;
     private int _renderGeneration;
-    private bool _unloaded;
+    private bool _unloaded = true;
+    private bool _sealedForClose;
     private XamlRoot? _observedRoot;
     private double _rasterScale;
 
@@ -60,24 +62,48 @@ public sealed class KnotView : UserControl
         AutomationProperties.SetAccessibilityView(this, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         Loaded += (_, _) =>
         {
+            if (_sealedForClose) return;
             _unloaded = false;
             _observedRoot = XamlRoot;
             if (_observedRoot is not null) _observedRoot.Changed += RasterScaleChanged;
             _rasterScale = XamlRoot?.RasterizationScale ?? 1;
             if (_palette != default) Render();
         };
-        Unloaded += (_, _) =>
-        {
-            _unloaded = true; StopWeaving(); _pendingFrame = null; _renderGeneration++;
-            if (_observedRoot is not null) _observedRoot.Changed -= RasterScaleChanged;
-            _observedRoot = null;
-        };
+        Unloaded += (_, _) => SuspendRendering();
         SizeChanged += (_, _) => { PlaceSun(); Render(); };
+    }
+
+    // Permanent close is fenced before asynchronous window teardown. Unloaded alone
+    // can arrive after the compositor has started closing the bitmap's apartment.
+    internal void StopRenderingForShutdown()
+    {
+        if (_sealedForClose) return;
+        _sealedForClose = true;
+        SuspendRendering();
+    }
+
+    private void SuspendRendering()
+    {
+        if (_unloaded) return;
+        _unloaded = true;
+        ++_renderGeneration;
+        _pendingFrame = null;
+        StopWeaving();
+        var fade = _fade;
+        _fade = null;
+        fade?.Stop();
+        var ignite = _ignite;
+        _ignite = null;
+        ignite?.Stop();
+        if (_observedRoot is not null) _observedRoot.Changed -= RasterScaleChanged;
+        _observedRoot = null;
+        _frontBitmap = null;
     }
 
     /// <summary>Draws the knot in a fixed state immediately (first frame, theme change).</summary>
     public void Apply(KnotPalette palette, KnotState state, double progress = 1)
     {
+        if (_sealedForClose) return;
         StopWeaving();
         _fade?.Stop();
         _renderGeneration++;
@@ -91,6 +117,7 @@ public sealed class KnotView : UserControl
     /// <summary>Connecting: the ribbon weaves itself in and holds a little back until the link is confirmed.</summary>
     public void BeginWeaving(KnotPalette palette)
     {
+        if (_sealedForClose) return;
         _palette = palette;
         if (!PageMotion.AnimationsAllowed) { Apply(palette, KnotState.Connecting, 0.7); return; }
         Snapshot();
@@ -111,6 +138,7 @@ public sealed class KnotView : UserControl
     /// <summary>Connected: finishes the weave from wherever it is, then lights the sun.</summary>
     public void CompleteWeave(KnotPalette palette)
     {
+        if (_sealedForClose) return;
         _palette = palette;
         if (!PageMotion.AnimationsAllowed) { Apply(palette, KnotState.Connected); return; }
         var start = _state == KnotState.Connecting ? Math.Clamp(_progress, 0, 1) : 0;
@@ -138,6 +166,7 @@ public sealed class KnotView : UserControl
     /// <summary>Disconnected or failed: the lit knot dims back to the frosted ghost.</summary>
     public void FadeTo(KnotPalette palette, KnotState state)
     {
+        if (_sealedForClose) return;
         StopWeaving();
         _palette = palette;
         if (!PageMotion.AnimationsAllowed) { Apply(palette, state); return; }
@@ -165,6 +194,7 @@ public sealed class KnotView : UserControl
 
     private void RunTimer(Func<TimeSpan, bool> frame)
     {
+        if (_unloaded) return;
         StopWeaving();
         var started = DateTimeOffset.UtcNow;
         var timer = DispatcherQueue.CreateTimer();
@@ -245,6 +275,8 @@ public sealed class KnotView : UserControl
         Key(_ripple, "Opacity", (0, 0), (120, 0.8), (900, 0));
         Key(_rippleScale, "ScaleX", (0, 0.6), (900, 2.8));
         Key(_rippleScale, "ScaleY", (0, 0.6), (900, 2.8));
+        _ignite?.Stop();
+        _ignite = story;
         story.Begin();
     }
 
@@ -280,7 +312,8 @@ public sealed class KnotView : UserControl
 
     private void RasterScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
-        if (Math.Abs(sender.RasterizationScale - _rasterScale) < 0.001) return;
+        if (_unloaded || !ReferenceEquals(sender, _observedRoot) ||
+            Math.Abs(sender.RasterizationScale - _rasterScale) < 0.001) return;
         _rasterScale = sender.RasterizationScale;
         Render();
     }

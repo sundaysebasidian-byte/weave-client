@@ -29,6 +29,13 @@ public sealed class SubscriptionImporter : IDisposable
 
     public SubscriptionRecord ImportText(string name, string source, string payload)
     {
+        if (source.StartsWith("clipboard:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(payload) &&
+            LocalNodeUri.TryParse(payload, out var local))
+        {
+            var record = MakeRecord(name, source, local);
+            ProxyProviderSecurity.Validate(record);
+            return record;
+        }
         var root = ClashPayloadParser.Read(Normalize(payload));
         var nodes = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
