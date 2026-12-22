@@ -111,7 +111,7 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18')) && 'ubuntu-24.04' || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && 'macos-26-intel' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
@@ -124,7 +124,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) }}
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18')) }}
         with:
           packages: platform-tools
           cmdline-tools-version: '15859902'
@@ -162,29 +162,25 @@ jobs:
           fi
           printf '%s\n' "$check"
           grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
-      - name: Require existing unprivileged KVM access for PR 218
+      - name: Require Intel Hypervisor Framework for PR 218
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074' }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 &&
+          [[ "$RUNNER_OS" == macOS && "$(uname -m)" == x86_64 &&
              "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
              "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/218/merge' &&
              "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 218 &&
              "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
              "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-22-v074' &&
              "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(id -u)" -ne 0 ]] || exit 1
-          if [[ ! -c /dev/kvm || -L /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo 'This job UID has no usable /dev/kvm on the standard Linux runner; no guest or APK build attempted.' >&2
-            exit 1
-          fi
-          sdk="$ANDROID_HOME"
-          [[ -x "$sdk/emulator/emulator" ]] || { echo 'Hosted Android Emulator executable is unavailable.' >&2; exit 1; }
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$sdk" && -x "$sdk/emulator/emulator" ]] || exit 1
           if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
             printf '%s\n' "$check" >&2; exit 1
           fi
           printf '%s\n' "$check"
-          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
+          awk '$0 == "accel:" { step = 1; next } step == 1 && $0 == "0" { step = 2; next } step == 2 && /^Hypervisor[.]Framework OS X Version [0-9]/ { ok = 1 } { step = 0 } END { exit !ok }' <<<"$check"
       - name: Exercise emulator preflight classification
         run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
       - name: Verify hosted Android tools and install the selected x86_64 image
@@ -283,7 +279,7 @@ jobs:
             fi
           }
           if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then
-            [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == Linux &&
+            [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == macOS &&
                "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
             start_guest weave-storage
             qualify_empty_guest guest-prebuild
