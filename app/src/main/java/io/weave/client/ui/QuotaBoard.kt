@@ -48,7 +48,8 @@ internal fun QuotaBoard(
     close: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext
-    val store = remember(app) { SubscriptionSecretStore(app) }
+    // Opening the store reads and decrypts, so leave that to the first background access.
+    val store by remember(app) { lazy { SubscriptionSecretStore(app) } }
     val sources = subscriptions.filter { it.remote || it.quota != null }
     val scope = rememberCoroutineScope()
     val notices = remember { mutableStateMapOf<String, Int>() }

@@ -139,6 +139,19 @@ internal fun Modifier.pressScale(interactionSource: InteractionSource, pressedSc
 /** Tabular figures keep changing throughput numbers from jittering sideways. */
 internal val TabularNumbers = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
 
+/**
+ * Full-screen tools are separate windows, so the page under them stays resumed and would keep
+ * drawing its continuous motion where nobody can see it.
+ */
+internal object CoveredPage {
+    private val screens = androidx.compose.runtime.mutableIntStateOf(0)
+    val covered: Boolean get() = screens.intValue > 0
+
+    fun cover() { screens.intValue++ }
+
+    fun uncover() { screens.intValue = (screens.intValue - 1).coerceAtLeast(0) }
+}
+
 private val ScreenOpenSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
 
 /**
@@ -166,6 +179,15 @@ internal fun WeaveToolScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val dismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
     androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, ScreenOpenSpring) }
+    // Only a settled screen hides the page below; opening, closing and a back gesture show it.
+    val settled = androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf { appear.value == 1f && back.value == 0f && !closing }
+    }
+    val covering = settled.value
+    androidx.compose.runtime.DisposableEffect(covering) {
+        if (covering) CoveredPage.cover()
+        onDispose { if (covering) CoveredPage.uncover() }
+    }
     val close: () -> Unit = {
         if (!closing) {
             closing = true

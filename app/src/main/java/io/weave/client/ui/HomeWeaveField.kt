@@ -85,8 +85,8 @@ internal fun homeMotionAllowed(): Boolean =
  * the stroke half written and lets its end drop.
  *
  * Continuous motion runs on infinite-animation frames, which stop with the page and are skipped
- * entirely when the system turns animations off. Everything moving is read in the draw phase, and
- * a frame reuses the same arrays and paths.
+ * entirely when the system turns animations off or a full-screen tool covers the page. Everything
+ * moving is read in the draw phase, and a frame reuses the same arrays and paths.
  */
 @Composable
 internal fun WeaveStrands(
@@ -152,8 +152,9 @@ internal fun WeaveStrands(
     val currentStage by rememberUpdatedState(stage)
     val motion = homeMotionAllowed()
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(motion, frayed, lifecycleOwner) {
-        if (!motion) return@LaunchedEffect
+    val covered = CoveredPage.covered
+    LaunchedEffect(motion, frayed, covered, lifecycleOwner) {
+        if (!motion || covered) return@LaunchedEffect
         // A failed attempt only needs frames until its stroke has come to rest.
         val limit = if (frayed) 1.8f else Float.MAX_VALUE
         var elapsed = 0f

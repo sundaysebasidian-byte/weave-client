@@ -182,14 +182,20 @@ internal object ClashYamlCodec {
                 addImplicitResolver(Tag.NULL, EMPTY, null)
             }
         }
-        return Yaml(SafeConstructor(loader), Representer(dumper), dumper, loader, resolver).apply {
+        // Subscription converters protect all-digit secrets as `!<str> 123456`.
+        val constructor = object : SafeConstructor(loader) {
+            init { yamlConstructors[Tag("str")] = ConstructYamlStr() }
+        }
+        return Yaml(constructor, Representer(dumper), dumper, loader, resolver).apply {
             // Android has no java.beans package. This codec handles maps/lists/scalars only;
             // force the Android-compatible accessor path even in an obfuscated build.
             setBeanAccess(BeanAccess.FIELD)
         }
     }
 
-    fun read(document: String): Map<String, Any?> {
+    fun read(document: String): Map<String, Any?> = CanonicalClashYaml.read(document) ?: readGeneral(document)
+
+    internal fun readGeneral(document: String): Map<String, Any?> {
         try {
             val raw = yaml().load<Any?>(document)
             val visiting = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
@@ -288,5 +294,9 @@ internal object ClashYamlCodec {
         return list.map { it as? Map<String, Any?> ?: throw SubscriptionImportException("节点字段格式无效") }
     }
 
-    fun write(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String = yaml(onAnchor).dump(value)
+    /** [onAnchor] fires only from the general writer, which is the one that can emit anchors. */
+    fun write(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String =
+        CanonicalClashYaml.write(value) ?: writeGeneral(value, onAnchor)
+
+    internal fun writeGeneral(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String = yaml(onAnchor).dump(value)
 }

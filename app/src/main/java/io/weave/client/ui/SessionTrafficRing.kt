@@ -277,9 +277,10 @@ private fun TrafficRing(
     focus: Direction? = null,
 ) {
     val empty = share == null
+    val drawnShare = visibleRingShare(share)
     val progress = key(empty, motion) {
-        if (motion) animateFloatAsState(share ?: 0f, tween(480), label = "download-share")
-        else rememberUpdatedState(share ?: 0f)
+        if (motion) animateFloatAsState(drawnShare, tween(480), label = "download-share")
+        else rememberUpdatedState(drawnShare)
     }
     val targetDownAlpha = if (focus == Direction.UP) 0.16f else 1f
     val targetUpAlpha = if (focus == Direction.DOWN) 0.16f else 1f
@@ -353,6 +354,16 @@ private fun TrafficRing(
         }
     }
 }
+
+/**
+ * Every traffic sample moves the exact share a little, and each move restarted a 480 ms outline
+ * rebuild for a change nobody can see. The largest ring is under 600 dp around, so a step of this
+ * size stays below one dp. Labels keep the exact share.
+ */
+internal fun visibleRingShare(share: Float?): Float =
+    (kotlin.math.round((share ?: 0f) * RING_STEPS) / RING_STEPS).coerceIn(0f, 1f)
+
+private const val RING_STEPS = 1000f
 
 private fun smootherStep(x: Float): Float {
     val t = x.coerceIn(0f, 1f)

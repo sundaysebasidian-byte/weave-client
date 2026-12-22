@@ -26,7 +26,7 @@ internal class SubscriptionPreparation(private val resolver: ClashProviderResolv
         currentCoroutineContext().ensureActive()
         val document = ClashSubscriptionDocument.unwrap(input)
         parser.rejectHtml(document)
-        val root = ClashSubscriptionDocument.readRoot(document)
+        val root = ClashSubscriptionDocument.readRoot(document) { ClashYamlCodec.read(ClashRuleBlock.skip(it)) }
         if (source == null && root?.containsKey("proxy-providers") == true) {
             throw SubscriptionImportException("离线订阅文件不能下载节点集合")
         }
