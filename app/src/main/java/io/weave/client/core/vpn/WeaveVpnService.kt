@@ -248,6 +248,9 @@ class WeaveVpnService : VpnService() {
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     expireDisconnect()
+                    // Coroutine delays stop while the device sleeps. A timed rule or quiet period that
+                    // ended overnight must not stay installed until enough awake time has passed.
+                    reconsiderProfile()
                     WeaveStatusWidget.interactive(true)
                     startTrafficNotification()
                 }

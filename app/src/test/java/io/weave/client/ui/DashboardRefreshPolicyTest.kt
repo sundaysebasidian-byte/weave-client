@@ -62,6 +62,12 @@ class DashboardRefreshPolicyTest {
         assertEquals(42, queries)
     }
 
+    @Test fun aRouteWithoutASingleNodeFallsBackToTheSavedChoice() {
+        val balanced = DashboardState().withRuntime(EngineRuntimeSnapshot("", "Mihomo", null, 10, 20, 0))
+        assertEquals(null, balanced.activeNode)
+        assertEquals(20L, balanced.downloadBytesPerSecond)
+    }
+
     @Test fun `unchanged samples retain the identical dashboard and node`() {
         val state = DashboardState().withRuntime(idle)
         repeat(100) {

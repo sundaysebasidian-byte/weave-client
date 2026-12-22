@@ -39,17 +39,21 @@ internal fun VpnRuntimeSnapshot.dashboardTrafficRevision(): Long? =
 
 /** Retain identical state/node instances so idle samples do not redraw glass surfaces. */
 internal fun DashboardState.withRuntime(runtime: EngineRuntimeSnapshot): DashboardState {
-    val node = activeNode?.takeIf {
-        it.name == runtime.nodeName && it.protocol == runtime.protocol && it.latencyMs == runtime.latencyMs
-    } ?: ProxyNode(
-        id = "runtime",
-        name = runtime.nodeName,
-        region = "",
-        subscriptionId = "",
-        protocol = runtime.protocol,
-        latencyMs = runtime.latencyMs,
-        selected = true,
-    )
+    val node = when {
+        // No single node carries the route: let the summary name the saved choice instead.
+        runtime.nodeName.isBlank() -> null
+        activeNode?.name == runtime.nodeName && activeNode.protocol == runtime.protocol &&
+            activeNode.latencyMs == runtime.latencyMs -> activeNode
+        else -> ProxyNode(
+            id = "runtime",
+            name = runtime.nodeName,
+            region = "",
+            subscriptionId = "",
+            protocol = runtime.protocol,
+            latencyMs = runtime.latencyMs,
+            selected = true,
+        )
+    }
     if (node === activeNode && uploadBytesPerSecond == runtime.uploadBytesPerSecond &&
         downloadBytesPerSecond == runtime.downloadBytesPerSecond &&
         sessionTraffic == runtime.sessionTraffic &&

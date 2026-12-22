@@ -13,6 +13,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NextApkTransferTest {
+    @Test
+    fun slowLinksMayFinishTheArchiveButStalledOnesStillFail() {
+        // The largest accepted APK over 1 Mbps, well beyond the limit for the redirect request.
+        val slowest = NextRelease.MAX_BYTES * 8 / 1_000_000 * 1_000
+        assertTrue(NextApkTransfer.archiveNetwork.callTimeoutMillis > slowest)
+        assertEquals(30_000, NextApkTransfer.archiveNetwork.readTimeoutMillis)
+        assertEquals(90_000, NextApkTransfer.network.callTimeoutMillis)
+        assertFalse(NextApkTransfer.archiveNetwork.followRedirects)
+    }
+
     private val rc5Asset =
         "/github-production-release-asset/1335945585/ecac8716-a65e-41d3-843f-e4caf7607afe"
 

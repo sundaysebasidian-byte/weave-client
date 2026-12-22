@@ -24,7 +24,7 @@ import okhttp3.Response
 import org.xmlpull.v1.XmlPullParser
 
 internal class DavFolder(address: String, user: String, password: String) {
-    private val directory = SubscriptionUrlPolicy().validate(address).also {
+    private val directory = SubscriptionUrlPolicy().validate(address).normalize().also {
         require(it.rawQuery == null && it.rawPath.endsWith('/') && it.toASCIIString().length <= 2048)
     }
     private val authorization = if (user.isBlank() && password.isEmpty()) null else {
@@ -44,7 +44,7 @@ internal class DavFolder(address: String, user: String, password: String) {
     fun filename(href: String): String? {
         val file = try { directory.resolve(href) } catch (_: IllegalArgumentException) { return null }
         val name = file.rawPath?.substringAfterLast('/') ?: return null
-        return name.takeIf { VERSION.matches(it) && directory.resolve(it) == file }
+        return name.takeIf { VERSION.matches(it) && DavSyncPolicy.isInside(directory, it, file) }
     }
 
     companion object {

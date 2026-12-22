@@ -41,7 +41,8 @@ class SubscriptionUrlPolicy(
             throw SubscriptionImportException("默认不允许访问本机或私有网络订阅")
         }
 
-        return uri.normalize()
+        // Do not normalize: that collapses a `//` which belongs to the path of proxied and signed URLs.
+        return uri
     }
 
     /** Returns the same validated address objects that the transport must connect to. */
