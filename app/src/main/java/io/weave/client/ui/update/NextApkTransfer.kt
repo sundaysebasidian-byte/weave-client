@@ -44,9 +44,18 @@ internal object NextApkTransfer {
     private val assetPath = Regex(
         "/github-production-release-asset(?:-2e65be)?/1335945585/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
     )
-    private val network by lazy {
+    internal val network by lazy {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(90, TimeUnit.SECONDS).build()
+    }
+
+    /**
+     * The call timeout covers the whole body, so 90 s would fail every attempt on a link that needs
+     * longer for the APK. A stalled transfer still ends at the read timeout, and leaving cancels it.
+     */
+    internal val archiveNetwork by lazy {
+        network.newBuilder().callTimeout(30, TimeUnit.MINUTES)
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
     fun installedOfficialBuild(context: Context): Int? {
@@ -104,7 +113,7 @@ internal object NextApkTransfer {
                 if (!allowedAssetRedirect(location)) throw NextApkFailure()
                 location
             }
-            request(downloadUrl) { response ->
+            request(downloadUrl, archiveNetwork) { response ->
                 if (response.code != 200 || response.header("Content-Encoding")?.lowercase()
                     ?.let { it != "identity" } == true
                 ) throw NextApkFailure()
@@ -189,9 +198,13 @@ internal object NextApkTransfer {
             url.username.isEmpty() && url.password.isEmpty() && url.fragment == null &&
             assetPath.matches(url.encodedPath)
 
-    private suspend fun <T> request(url: HttpUrl, read: suspend (okhttp3.Response) -> T): T =
+    private suspend fun <T> request(
+        url: HttpUrl,
+        client: OkHttpClient = network,
+        read: suspend (okhttp3.Response) -> T,
+    ): T =
         coroutineScope {
-            val call = network.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity")
+            val call = client.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity")
                 .header("User-Agent", "Weave-Release-Check").build())
             val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {

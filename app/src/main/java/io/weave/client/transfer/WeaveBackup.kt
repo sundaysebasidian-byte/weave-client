@@ -245,8 +245,7 @@ class WeaveBackup(
                     routes.save(next)
                 }
                 if (scope == Scope.LOCAL_RULES || merging) {
-                    val next = if (!merging) content.localRules else mergeBySelector(localRules.snapshot(), content.localRules,
-                        preferBackup, { it.type to it.value }) { old, incoming -> incoming.copy(id = old.id) }
+                    val next = if (!merging) content.localRules else mergeLocalRules(localRules.snapshot(), content.localRules, preferBackup)
                     require(next.size <= LocalRouteRuleValidator.MAX_RULES && next.distinctBy { it.id }.size == next.size)
                     require(next.all { rule -> rule.groupId == null || existing.any { it.id == rule.groupId } })
                     localRules.save(next)

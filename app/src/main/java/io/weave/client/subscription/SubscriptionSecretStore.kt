@@ -1040,11 +1040,15 @@ class SubscriptionSecretStore(
         val startup = startupIndexes.get()
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().forEach { id ->
             val envelope = snapshot.getString(key(id, "node_metadata_encrypted"), null)
+            val current = snapshot.getInt(key(id, "node_index_version"), 0) == NODE_INDEX_VERSION
+            val receipt = envelope?.takeIf { current }?.let { IndexReceipt.of(it, snapshot.getInt(key(id, "nodes"), 0)) }
+            // Every screen, job and service opens its own store. Nothing changed in an index that
+            // another one in this process already opened; startup still wants the decoded rows.
+            if (startup == null && receipt != null && checkedIndexes[id] == receipt) return@forEach
             val previous = readNodeMetadata(id, snapshot, encrypted = envelope)
-            if (snapshot.getInt(key(id, "node_index_version"), 0) == NODE_INDEX_VERSION &&
-                previous.size == snapshot.getInt(key(id, "nodes"), 0) && previous.isNotEmpty()
-            ) {
+            if (current && previous.size == snapshot.getInt(key(id, "nodes"), 0) && previous.isNotEmpty()) {
                 if (envelope != null) startup?.remember(this, id, envelope, previous)
+                if (receipt != null) checkedIndexes[id] = receipt
                 return@forEach
             }
             runCatching {
@@ -1126,6 +1130,7 @@ class SubscriptionSecretStore(
         val STORE_LOCK = Any()
         // Guarded by STORE_LOCK.
         var lockDepth = 0
+        val checkedIndexes = HashMap<String, IndexReceipt>()
         val TRANSFER_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
         const val LOCK_FILE = "subscriptions.lock"
         val GENERATION = Regex("[a-f0-9]{32}")
@@ -1158,6 +1163,16 @@ class SubscriptionSecretStore(
             "local_node_tags",
             "local_tag_revision",
         ) + CHECKPOINT_SLOTS.flatMap { slot -> listOf("${slot}_generation", "${slot}_nodes", "${slot}_info") }
+    }
+}
+
+/**
+ * Identifies one authenticated envelope without keeping it: the head holds its random nonce and the
+ * tail its authentication tag.
+ */
+internal data class IndexReceipt(val length: Int, val head: String, val tail: String, val nodes: Int) {
+    companion object {
+        fun of(envelope: String, nodes: Int) = IndexReceipt(envelope.length, envelope.take(64), envelope.takeLast(64), nodes)
     }
 }
 

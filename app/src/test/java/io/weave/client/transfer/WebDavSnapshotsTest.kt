@@ -27,6 +27,19 @@ class WebDavSnapshotsTest {
         assertFalse(folder.toString().contains("fixture-only"))
     }
 
+    @Test fun directoriesWithEncodedNamesStillListTheirVersions() {
+        val name = DavFolder.nextVersion()
+        for ((typed, listed) in listOf("备份" to "%E5%A4%87%E4%BB%BD", "a@b.com" to "a%40b.com", "it's" to "it%27s", "%e5%a4%87" to "%E5%A4%87")) {
+            val folder = DavFolder("https://example.org/dav/$typed/", "", "")
+            assertEquals(typed, name, folder.filename("/dav/$listed/$name"))
+            assertEquals(typed, name, folder.filename("https://EXAMPLE.org:443/dav/$listed/$name"))
+            assertNull(typed, folder.filename("/dav/other/$name"))
+            assertNull(typed, folder.filename("https://example.org:8443/dav/$listed/$name"))
+        }
+        // An encoded separator is part of a name, not another directory level.
+        assertNull(DavFolder("https://example.org/a/b/", "", "").filename("/a%2Fb/$name"))
+    }
+
     @Test fun conditionalCreationAndBoundedReadNeverFollowRedirectsOrRetryAConflict() = runBlocking {
         val payload = byteArrayOf(5, 8, 13)
         var calls = 0

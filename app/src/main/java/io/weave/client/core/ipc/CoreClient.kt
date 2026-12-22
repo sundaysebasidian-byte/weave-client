@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.EngineRuntimeSnapshot
+import io.weave.client.core.engine.NodeHealthBudget
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.ipc.CoreIpc.lockdown
 import io.weave.client.core.vpn.ConnectionGuard
@@ -40,8 +41,6 @@ object CoreClient {
     private const val LOG_TAG = "WeaveCoreClient"
     private const val CONNECT_TIMEOUT_MS = 3_000L
     private const val QUERY_TIMEOUT_MS = 5_000L
-    // Three rounds with an 8 s per-round native timeout plus polling.
-    private const val HEALTH_TIMEOUT_MS = 45_000L
 
     private data class Messengers(val service: Messenger, val reply: Messenger)
     private val binding = CoreReplyBinding<Messengers>()
@@ -191,7 +190,7 @@ object CoreClient {
         val response = request(
             CoreIpc.MSG_RUN_HEALTH_CHECK,
             subscriptionBundle(subscriptionId),
-            HEALTH_TIMEOUT_MS,
+            NodeHealthBudget.CLIENT_TIMEOUT_MS,
         ) ?: return Result.failure(IllegalStateException("节点检测失败，已保留上次结果"))
         return response.mapCatching { bundle ->
             CoreIpc.decodeHealth(bundle) ?: error("测速完成后无法读取节点状态")

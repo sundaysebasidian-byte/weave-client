@@ -68,11 +68,11 @@ object RuleSetParser {
 
     fun parse(body: String, behavior: RuleSetBehavior): List<String> {
         val trimmed = body.trimStart('\uFEFF')
-        val hasYamlPayload = trimmed.contains("payload") &&
+        fun hasYamlPayload() = trimmed.contains("payload") &&
             trimmed.lineSequence().map(String::trimStart)
                 .filterNot { it.startsWith('#') || it.startsWith("//") }
                 .any { line -> line.contains("payload") && YAML_PAYLOAD.containsMatchIn(line) }
-        val raw = if (hasYamlPayload) {
+        val raw = PlainRulePayload.read(trimmed) ?: if (hasYamlPayload()) {
             val root = runCatching { ClashYamlCodec.read(trimmed) }
                 .getOrElse { throw RuleSetException("规则集 YAML 格式无效") }
             (root["payload"] as? List<*>)?.map { it?.toString().orEmpty() }
@@ -269,16 +269,28 @@ object RuleSetCompiler {
     fun providerName(set: RemoteRuleSet) = "weave_rs_${set.id.filter(Char::isLetterOrDigit).take(32)}"
 
     /** `rule-providers:` block with inline payloads, or empty when nothing is enabled. */
-    fun providers(sets: List<Pair<RemoteRuleSet, List<String>>>, quote: (String) -> String): String = buildString {
+    fun providers(sets: List<Pair<RemoteRuleSet, List<String>>>, quote: (String) -> String): String {
         val active = sets.filter { it.first.enabled && it.second.isNotEmpty() }
-        if (active.isEmpty()) return@buildString
+        if (active.isEmpty()) return ""
+        // Sized once: growing towards several megabytes copies the text over and over.
+        return StringBuilder(active.sumOf { (_, entries) -> 200 + entries.sumOf { it.length + 11 } })
+            .apply { appendProviders(active, quote) }.toString()
+    }
+
+    private fun StringBuilder.appendProviders(active: List<Pair<RemoteRuleSet, List<String>>>, quote: (String) -> String) {
         appendLine("rule-providers:")
         active.forEach { (set, entries) ->
             appendLine("  ${quote(providerName(set))}:")
             appendLine("    type: inline")
             appendLine("    behavior: ${set.behavior.mihomo}")
             appendLine("    payload:")
-            entries.forEach { appendLine("      - ${quote(it)}") }
+            entries.forEach { entry ->
+                append("      - ")
+                // Validated entries are plain ASCII, so quoting them needs no escape and no copy.
+                if (entry.all { it in ' '..'~' && it != '"' && it != '\\' }) append('"').append(entry).append('"')
+                else append(quote(entry))
+                append('\n')
+            }
         }
     }
 

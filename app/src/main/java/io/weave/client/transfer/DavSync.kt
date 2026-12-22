@@ -88,14 +88,23 @@ internal class DavSync(context: Context) {
                 current()
                 val versions = remote.list(folder)
                 val own = prefs.getStringSet("own", emptySet()).orEmpty()
-                val latest = versions.firstOrNull { it !in own }
-                if (latest != null && latest != prefs.getString("incoming", null)) {
+                var unreadable = prefs.getString("unreadable", null)?.takeIf { it in versions }
+                val latest = DavSyncPolicy.nextIncoming(versions, own, prefs.getString("incoming", null), unreadable)
+                if (latest != null) {
                     current()
                     val data = remote.download(folder, latest)
                     current()
                     // Authenticate the file before it can replace a previously staged version.
-                    backup.preview(BackupCodec.decrypt(data, password))
-                    synchronized(lock) {
+                    val opened = try {
+                        backup.preview(BackupCodec.decrypt(data, password))
+                        true
+                    } catch (_: IllegalArgumentException) {
+                        // Written with another password or by a newer version. It must neither stop
+                        // this device's own backups nor be downloaded again in every window.
+                        false
+                    }
+                    if (!opened) unreadable = latest
+                    if (opened) synchronized(lock) {
                         current()
                         val output = staged.startWrite()
                         try {
@@ -116,12 +125,14 @@ internal class DavSync(context: Context) {
                 } else null
                 synchronized(lock) {
                     current()
+                    val uploaded = if (published == null) own else own.intersect(versions.toSet()) + published
                     save {
-                        putBoolean("failed", false)
+                        putBoolean("failed", DavSyncPolicy.needsAttention(unreadable, uploaded))
+                        putString("unreadable", unreadable)
                         putLong("last", System.currentTimeMillis())
                         if (published != null) {
                             putString("sent", digest)
-                            putStringSet("own", own.intersect(versions.toSet()) + published)
+                            putStringSet("own", uploaded)
                         }
                     }
                 }

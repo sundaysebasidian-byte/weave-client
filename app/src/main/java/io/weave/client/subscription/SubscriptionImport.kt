@@ -3,7 +3,6 @@ package io.weave.client.subscription
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-import java.util.Base64
 
 enum class SubscriptionFormat {
     URI_LIST,
@@ -313,27 +312,40 @@ class SubscriptionPayloadParser {
         if (scheme == "ssr") return parseShadowsocksR(value)
         val name = decodePart(rawFragment).ifBlank { "$scheme 节点" }
         if (scheme == "ss") return parseShadowsocks(value, name)
-        val host = uri.host?.removeSurrounding("[", "]") ?: uri.rawAuthority?.substringAfterLast('@')?.substringBefore(':')
-            ?.takeIf(String::isNotBlank)
+        val authority = uri.rawAuthority.orEmpty()
+        // java.net.URI reports no user-info, host or port at all for underscore host names and for
+        // Hysteria2 port hopping, although the authority itself is complete.
+        val userInfo = uri.rawUserInfo ?: authority.substringBeforeLast('@', "").takeIf { uri.host == null }
+        val endpoint = authority.substringAfterLast('@')
+        val hopping = if (scheme in HYSTERIA2_SCHEMES) endpoint.substringAfterLast(':').takeIf(PORT_HOPPING::matches) else null
+        val host = uri.host?.removeSurrounding("[", "]") ?: endpoint.substringBefore(':')
+            .takeIf(String::isNotBlank)
             ?: throw SubscriptionImportException("节点缺少服务器地址")
-        val port = (if (uri.port == -1 && uri.host != null && !uri.rawAuthority.endsWith(':') && scheme in setOf("hy2", "hysteria2")) 443 else uri.port).takeIf { it in 1..65535 }
+        val port = when {
+            uri.port != -1 -> uri.port
+            hopping != null -> hopping.takeWhile(Char::isDigit).toIntOrNull()
+            scheme in HYSTERIA2_SCHEMES && ':' !in endpoint.substringAfterLast(']') -> 443
+            uri.host == null -> splitHostPort(endpoint).second
+            else -> null
+        }?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("$name 缺少端口")
         val query = queryMap(uri.rawQuery)
         return when (scheme) {
             "vless" -> ProxySpec(name, "vless").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val uuid = decodePart(uri.rawUserInfo).substringBefore(':')
+                val uuid = decodePart(userInfo).substringBefore(':')
                 if (uuid.isBlank()) throw SubscriptionImportException("$name 缺少 UUID")
                 fields["uuid"] = YamlScalar(uuid)
                 addCommonTls(query)
                 addTransport(query)
+                query["encryption"]?.takeUnless { it.isBlank() || it == "none" }?.let { fields["encryption"] = YamlScalar(it) }
                 query["flow"]?.let { fields["flow"] = YamlScalar(it) }
             }
             "trojan" -> ProxySpec(name, "trojan").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val password = decodePart(uri.rawUserInfo)
+                val password = decodePart(userInfo)
                 if (password.isBlank()) throw SubscriptionImportException("$name 缺少密码")
                 fields["password"] = YamlScalar(password)
                 addCommonTls(query)
@@ -342,45 +354,42 @@ class SubscriptionPayloadParser {
             "hysteria", "hysteria2", "hy2" -> ProxySpec(name, if (scheme == "hysteria") "hysteria" else "hysteria2").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                fields["password"] = YamlScalar(if (scheme == "hysteria") decodePart(uri.rawUserInfo).substringAfter(':') else decodePart(uri.rawUserInfo))
+                fields["password"] = YamlScalar(if (scheme == "hysteria") decodePart(userInfo).substringAfter(':') else decodePart(userInfo))
                 query["sni"]?.let { fields["sni"] = YamlScalar(it) }
-                query["insecure"]?.let {
-                    fields["skip-cert-verify"] = YamlScalar(
-                        (it == "1" || it.equals("true", true)).toString(),
-                        quoted = false,
-                    )
-                }
+                addInsecure(query)
                 query["obfs"]?.let { fields["obfs"] = YamlScalar(it) }
                 query["obfs-password"]?.let { fields["obfs-password"] = YamlScalar(it) }
+                if (scheme != "hysteria") {
+                    (hopping ?: query["mport"]?.takeIf(PORT_HOPPING::matches))?.let { fields["ports"] = YamlScalar(it) }
+                }
             }
             "tuic" -> ProxySpec(name, "tuic").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val credentials = uri.rawUserInfo.orEmpty().split(':', limit = 2).map { decodePart(it) }
+                val credentials = userInfo.orEmpty().split(':', limit = 2).map { decodePart(it) }
                 if (credentials.size != 2 || credentials.any(String::isBlank)) throw SubscriptionImportException("TUIC 节点缺少 UUID 或密码")
                 fields["uuid"] = YamlScalar(credentials[0])
                 fields["password"] = YamlScalar(credentials[1])
                 query["sni"]?.let { fields["sni"] = YamlScalar(it) }
                 query["congestion_control"]?.let { fields["congestion-controller"] = YamlScalar(it) }
                 query["udp_relay_mode"]?.let { fields["udp-relay-mode"] = YamlScalar(it) }
-                query["insecure"]?.let {
-                    fields["skip-cert-verify"] = YamlScalar(
-                        (it == "1" || it.equals("true", true)).toString(),
-                        quoted = false,
-                    )
-                }
+                addInsecure(query)
             }
             "socks", "socks5", "http" -> ProxySpec(name, if (scheme == "http") "http" else "socks5").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val credentials = uri.rawUserInfo.orEmpty().split(':', limit = 2).map { decodePart(it) }
+                // `socks://` links commonly carry Base64(user:password) as a single component.
+                val login = userInfo.orEmpty().let { raw ->
+                    raw.takeIf { ':' !in it }?.let(::decodeBase64Component)?.takeIf { ':' in it && it.none(Char::isISOControl) } ?: raw
+                }
+                val credentials = login.split(':', limit = 2).map { if (login == userInfo) decodePart(it) else it }
                 credentials.firstOrNull()?.takeIf(String::isNotBlank)?.let { fields["username"] = YamlScalar(it) }
                 credentials.getOrNull(1)?.takeIf(String::isNotBlank)?.let { fields["password"] = YamlScalar(it) }
             }
             "anytls" -> ProxySpec(name, "anytls").apply {
                 fields["server"] = YamlScalar(host)
                 fields["port"] = YamlScalar(port.toString(), quoted = false)
-                val password = decodePart(uri.rawUserInfo)
+                val password = decodePart(userInfo)
                 if (password.isBlank()) throw SubscriptionImportException("AnyTLS 节点缺少密码")
                 fields["password"] = YamlScalar(password)
                 addCommonTls(query)
@@ -413,6 +422,7 @@ class SubscriptionPayloadParser {
                 fields["tls"] = YamlScalar(it.equals("tls", true).toString(), quoted = false)
             }
             jsonString(json, "sni")?.takeIf(String::isNotBlank)?.let { fields[serverNameKey] = YamlScalar(it) }
+            if (jsonBoolean(json, "allowInsecure") == true || jsonInt(json, "allowInsecure") == 1) allowInsecure()
             jsonString(json, "net")?.takeIf(String::isNotBlank)?.lowercase()?.let { network ->
                 fields["network"] = YamlScalar(network)
                 if (network == "ws") {
@@ -469,7 +479,8 @@ class SubscriptionPayloadParser {
     }
 
     private fun decodeBase64Component(encoded: String): String? = runCatching {
-        decodeSubscriptionEnvelope(encoded)
+        // Some generators percent-encode the padding of an otherwise ordinary Base64 component.
+        decodeSubscriptionEnvelope(decodePart(encoded))
     }.getOrNull()
 
     private fun parseShadowsocksR(value: String): ProxySpec {
@@ -482,21 +493,19 @@ class SubscriptionPayloadParser {
             ?: throw SubscriptionImportException("SSR 节点缺少服务器地址")
         val port = parts[1].toIntOrNull()?.takeIf { it in 1..65535 }
             ?: throw SubscriptionImportException("SSR 节点缺少端口")
+        // The format Base64-encodes every query value; keep a plain value written by a lax generator.
         val query = queryMap(decoded.substringAfter("/?", ""))
-        val name = query["remarks"] ?: "ssr 节点"
+            .mapValues { (_, value) -> decodeBase64Component(value.replace(' ', '+')) ?: value }
+        val name = query["remarks"]?.takeIf(String::isNotBlank) ?: "ssr 节点"
         return ProxySpec(name, "ssr").apply {
             fields["server"] = YamlScalar(host)
             fields["port"] = YamlScalar(port.toString(), quoted = false)
             fields["protocol"] = YamlScalar(parts[2])
             fields["cipher"] = YamlScalar(parts[3])
             fields["obfs"] = YamlScalar(parts[4])
-            fields["password"] = YamlScalar(
-                runCatching {
-                    Base64.getUrlDecoder().decode(padBase64(parts[5])).toString(Charsets.UTF_8)
-                }.getOrDefault(parts[5]),
-            )
-            query["protoparam"]?.let { fields["protocol-param"] = YamlScalar(it) }
-            query["obfsparam"]?.let { fields["obfs-param"] = YamlScalar(it) }
+            fields["password"] = YamlScalar(decodeBase64Component(parts[5]) ?: parts[5])
+            query["protoparam"]?.takeIf(String::isNotBlank)?.let { fields["protocol-param"] = YamlScalar(it) }
+            query["obfsparam"]?.takeIf(String::isNotBlank)?.let { fields["obfs-param"] = YamlScalar(it) }
         }
     }
 
@@ -602,9 +611,7 @@ class SubscriptionPayloadParser {
                 val tls = jsonObject(stream, "tlsSettings")
                 jsonString(tls, "serverName")?.let { fields[serverNameKey] = YamlScalar(it) }
                 jsonString(tls, "fingerprint")?.let { fields["client-fingerprint"] = YamlScalar(it) }
-                if (jsonBoolean(tls, "allowInsecure") == true) {
-                    fields["skip-cert-verify"] = YamlScalar("true", quoted = false)
-                }
+                if (jsonBoolean(tls, "allowInsecure") == true) allowInsecure()
                 if (security == "reality") {
                     val reality = jsonObject(stream, "realitySettings")
                     jsonString(reality, "serverName")?.let { fields[serverNameKey] = YamlScalar(it) }
@@ -682,7 +689,10 @@ class SubscriptionPayloadParser {
             if (jsonBoolean(tls, "enabled") == true) {
                 fields["tls"] = YamlScalar("true", quoted = false)
                 jsonString(tls, "server_name")?.takeIf(String::isNotBlank)?.let { fields[serverNameKey] = YamlScalar(it) }
-                if (jsonBoolean(tls, "insecure") == true) fields["skip-cert-verify"] = YamlScalar("true", quoted = false)
+                if (jsonBoolean(tls, "insecure") == true) allowInsecure()
+                jsonObject(tls, "utls")?.takeUnless { jsonBoolean(it, "enabled") == false }?.let { utls ->
+                    fields["client-fingerprint"] = YamlScalar(jsonString(utls, "fingerprint")?.takeIf(String::isNotBlank) ?: DEFAULT_FINGERPRINT)
+                }
                 jsonObject(tls, "reality")?.takeUnless { jsonBoolean(it, "enabled") == false }?.let { reality ->
                     val realityOpts = nested.getOrPut("reality-opts") { linkedMapOf() }
                     jsonString(reality, "public_key")?.takeIf(String::isNotBlank)?.let {
@@ -728,12 +738,20 @@ class SubscriptionPayloadParser {
             else -> "servername"
         }
 
+    private fun ProxySpec.allowInsecure() { fields["skip-cert-verify"] = YamlScalar("true", quoted = false) }
+
+    private fun ProxySpec.addInsecure(query: Map<String, String>) {
+        val flag = INSECURE_KEYS.firstNotNullOfOrNull(query::get) ?: return
+        if (flag == "1" || flag.equals("true", true)) allowInsecure()
+    }
+
     private fun ProxySpec.addCommonTls(query: Map<String, String>) {
+        addInsecure(query)
         query["security"]?.takeIf { it == "tls" || it == "reality" }?.let {
             fields["tls"] = YamlScalar("true", quoted = false)
         }
         query["sni"]?.let { fields[serverNameKey] = YamlScalar(it) }
-        query["fp"]?.let { fields["client-fingerprint"] = YamlScalar(it) }
+        query["fp"]?.takeIf(String::isNotBlank)?.let { fields["client-fingerprint"] = YamlScalar(it) }
         query["pbk"]?.let { nested.getOrPut("reality-opts") { linkedMapOf() }["public-key"] = YamlScalar(it) }
         query["sid"]?.let { nested.getOrPut("reality-opts") { linkedMapOf() }["short-id"] = YamlScalar(it) }
     }
@@ -756,6 +774,11 @@ class SubscriptionPayloadParser {
     private fun renderClash(specs: List<ProxySpec>): String = buildString {
         appendLine("proxies:")
         specs.forEach { spec ->
+            // The core relays UDP only for nodes that ask for it. Without this flag calls, games and
+            // QUIC are refused, or leave directly instead of through the node.
+            if (spec.type in UDP_OPT_IN_TYPES) spec.fields["udp"] = YamlScalar("true", quoted = false)
+            // REALITY handshakes are impossible without a uTLS fingerprint.
+            if ("reality-opts" in spec.nested) spec.fields.getOrPut("client-fingerprint") { YamlScalar(DEFAULT_FINGERPRINT) }
             appendLine("  - name: ${yamlQuote(spec.name)}")
             appendLine("    type: ${spec.type}")
             spec.fields.forEach { (key, value) ->
@@ -822,10 +845,12 @@ class SubscriptionPayloadParser {
         return scheme.takeIf { it in SUPPORTED_URI_SCHEMES }
     }
 
-    private fun padBase64(value: String): String =
-        value + "=".repeat((4 - value.length % 4) % 4)
-
     private companion object {
+        const val DEFAULT_FINGERPRINT = "chrome"
+        val HYSTERIA2_SCHEMES = setOf("hy2", "hysteria2")
+        val PORT_HOPPING = Regex("[0-9]{1,5}(?:-[0-9]{1,5}|(?:-[0-9]{1,5})?(?:,[0-9]{1,5}(?:-[0-9]{1,5})?)+)")
+        val INSECURE_KEYS = listOf("allowInsecure", "allow_insecure", "insecure", "skip-cert-verify")
+        val UDP_OPT_IN_TYPES = setOf("ss", "ssr", "vmess", "vless", "trojan", "anytls")
         val SUPPORTED_URI_SCHEMES = setOf(
             "ss",
             "ssr",

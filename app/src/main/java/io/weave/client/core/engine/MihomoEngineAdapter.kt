@@ -16,9 +16,14 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -370,43 +375,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         return "$name type=$type members=${members.size} selected=$selectedKind shape=$shape"
     }
 
-    private fun proxyMetadata(group: JSONObject?, selectedName: String): JSONObject? {
-        if (group == null) return null
-        for (arrayKey in listOf("proxies", "all")) {
-            val values = group.optJSONArray(arrayKey) ?: continue
-            for (index in 0 until values.length()) {
-                val value = values.opt(index) as? JSONObject ?: continue
-                if (!value.optBoolean("isGroup") && value.optString("name") == selectedName) {
-                    return value
-                }
-            }
-        }
-        return null
-    }
-
-    private data class LiveExit(val name: String, val protocol: String, val delay: Int?)
-
-    private fun readLiveExit(): LiveExit? {
-        val defaultGroup = queryGroupJson(DEFAULT_GROUP)
-            ?: return null
-        val defaultSelection = defaultGroup.optString("now")
-        if (defaultSelection.isBlank()) return null
-
-        val nestedGroup = queryGroupJson(defaultSelection)
-        val selectedName = nestedGroup?.optString("now")
-            ?.takeIf(String::isNotBlank)
-            ?: defaultSelection
-        val selectedMetadata = proxyMetadata(nestedGroup, selectedName)
-        return LiveExit(
-            name = selectedName.replaceFirst(NODE_PREFIX, ""),
-            protocol = selectedMetadata?.optString("type")
-                ?.takeIf(String::isNotBlank)
-                ?: "Mihomo",
-            delay = LatencySamplePolicy.sanitize(
-                selectedMetadata?.optInt("delay", 0),
-            ),
-        )
-    }
+    private fun readLiveExit(): LiveExit? = LiveExitReader.read(NativeBridge::queryGroup)
 
     fun queryRuntime(includeSessionTotal: Boolean): EngineRuntimeSnapshot? = runCatching {
         val owner = VpnRuntimeState.snapshot.value
@@ -470,43 +439,56 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
 
     suspend fun healthCheckSubscription(
         subscriptionId: String,
-    ): Result<List<NodeHealthSnapshot>> {
-        val job = currentCoroutineContext()[Job]
-        ACTIVE_HEALTH_CHECK.set(job)
-        return try {
-            val group = automaticGroup(subscriptionId)
-            val rounds = buildList {
-                repeat(HEALTH_ROUNDS) { round ->
-                    val roundResult = lifecycleMutex.withLock {
-                        check(NativeBridge.queryGroup(group) != null) {
-                            "该订阅未被当前运行配置加载，请先把它设为默认出口或应用出口"
-                        }
-                        withTimeout(HEALTH_OPERATION_TIMEOUT_MS) {
-                            NativeBridge.healthCheck(group).getOrThrow()
-                        }
-                        checkNotNull(awaitSettledSubscriptionHealthUnlocked(subscriptionId)) {
-                            "测速完成后无法读取节点状态"
-                        }
-                    }
-                    add(roundResult)
-                    if (round < HEALTH_ROUNDS - 1) {
-                        // Release lifecycleMutex between rounds so disconnect/reload can run
-                        // immediately instead of waiting behind multi-round backoff.
-                        delay(HEALTH_ROUND_GAP_MS)
-                    }
-                }
+    ): Result<List<NodeHealthSnapshot>> = try {
+        coroutineScope {
+            // A child job: preempting it must end this test, not the caller that reports the result.
+            val check = async(start = CoroutineStart.LAZY) { measureSubscription(subscriptionId) }
+            // Testing another subscription replaces the test in progress instead of queueing behind it.
+            ACTIVE_HEALTH_CHECK.getAndSet(check)?.cancel()
+            try {
+                Result.success(check.await())
+            } finally {
+                ACTIVE_HEALTH_CHECK.compareAndSet(check, null)
             }
+        }
+    } catch (timeout: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(IllegalStateException("节点检测失败，已保留上次结果", timeout))
+    } catch (cancelled: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        // Disconnect, reload or a network handover took the core back.
+        Result.failure(IllegalStateException("网络已变化，请重新测速", cancelled))
+    } catch (error: Throwable) {
+        Result.failure(error)
+    }
+
+    private suspend fun measureSubscription(subscriptionId: String): List<NodeHealthSnapshot> {
+        val group = automaticGroup(subscriptionId)
+        val rounds = ArrayList<List<NodeHealthSnapshot>>(NodeHealthBudget.MAX_ROUNDS)
+        val started = SystemClock.elapsedRealtime()
+        while (true) {
+            val roundStarted = SystemClock.elapsedRealtime()
             // A controller/readback failure is not evidence of network loss. Do not silently
             // discard that round and present a shorter, deceptively healthy sample series.
-            Result.success(NodeHealthAggregator.aggregate(rounds))
-        } catch (cancelled: CancellationException) {
-            if (!currentCoroutineContext().isActive) throw cancelled
-            Result.failure(cancelled)
-        } catch (error: Throwable) {
-            Result.failure(error)
-        } finally {
-            ACTIVE_HEALTH_CHECK.compareAndSet(job, null)
+            rounds += lifecycleMutex.withLock {
+                val loaded = checkNotNull(queryGroupJson(group)) {
+                    "该订阅未被当前运行配置加载，请先把它设为默认出口或应用出口"
+                }
+                val nodes = (loaded.optJSONArray("proxies") ?: loaded.optJSONArray("all"))?.length() ?: 0
+                withTimeout(NodeHealthBudget.roundTimeoutMs(nodes)) {
+                    NativeBridge.healthCheck(group).getOrThrow()
+                }
+                checkNotNull(awaitSettledSubscriptionHealthUnlocked(subscriptionId)) {
+                    "测速完成后无法读取节点状态"
+                }
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (!NodeHealthBudget.shouldRepeat(rounds.size, now - started, now - roundStarted)) break
+            // Release lifecycleMutex between rounds so disconnect/reload can run
+            // immediately instead of waiting behind multi-round backoff.
+            delay(NodeHealthBudget.ROUND_GAP_MS)
         }
+        return NodeHealthAggregator.aggregate(rounds)
     }
 
     /**
@@ -527,8 +509,12 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
     }
 
     /** Retire DNS transports tied to the old radio without dropping unrelated TCP flows. */
-    internal suspend fun resetDnsAfterHandover(current: () -> Boolean) = lifecycleMutex.withLock {
-        if (state.value == ConnectionState.CONNECTED && current()) NativeBridge.resetDnsTransports()
+    internal suspend fun resetDnsAfterHandover(current: () -> Boolean) {
+        // Delays measured across two networks are meaningless, and the reset must not wait for them.
+        if (current()) ACTIVE_HEALTH_CHECK.getAndSet(null)?.cancel()
+        lifecycleMutex.withLock {
+            if (state.value == ConnectionState.CONNECTED && current()) NativeBridge.resetDnsTransports()
+        }
     }
 
     internal suspend fun trimMemory() = lifecycleMutex.withLock {
@@ -543,7 +529,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
 
     private suspend fun stopNative(preserveValidation: Boolean) {
         // Preempt any in-flight multi-round health check so disconnect/onRevoke/onDestroy
-        // cannot starve behind up to 25 s of probing and exceed TEARDOWN_TIMEOUT_MS.
+        // cannot starve behind minutes of probing and exceed TEARDOWN_TIMEOUT_MS.
         ACTIVE_HEALTH_CHECK.getAndSet(null)?.cancel()
         lifecycleMutex.withLock {
             if (NativeBridge.isLoaded) {
@@ -563,14 +549,9 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
     private companion object {
         const val CORE_UNAVAILABLE = "Mihomo 原生库无法加载或初始化"
         const val LOG_TAG = "WeaveEngine"
-        const val DEFAULT_GROUP = "DEFAULT"
-        const val HEALTH_ROUNDS = 3
-        const val HEALTH_ROUND_GAP_MS = 250L
         const val HEALTH_RESULT_POLL_ATTEMPTS = 4
         const val HEALTH_RESULT_POLL_GAP_MS = 50L
         const val CONFIG_OPERATION_TIMEOUT_MS = 15_000L
-        const val HEALTH_OPERATION_TIMEOUT_MS = 8_000L
-        val NODE_PREFIX = Regex("""^weave:[^:]+:""")
         val ATTRIBUTION_QUERIES = AtomicLong()
         val ATTRIBUTION_MATCHES = AtomicLong()
         val CORE_LIFECYCLE_MUTEX = Mutex()

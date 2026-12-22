@@ -159,7 +159,8 @@ internal fun warningLabels(plan: Subscription, now: Long): List<Int> = buildList
 @Composable
 private fun AlertCenter(sources: List<Subscription>, epoch: String?, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val store = remember { SubscriptionSecretStore(context) }
+    // Opening the store reads and decrypts, so leave that to the first background access.
+    val store by remember { lazy { SubscriptionSecretStore(context) } }
     val plans = remember(sources) { sources.filter { it.remote && it.enabled } }
     var before by remember { mutableStateOf<Map<String, SubscriptionSecretStore.SourceAlerts>?>(null) }
     var chosen by remember { mutableStateOf(emptySet<String>()) }

@@ -17,6 +17,14 @@ class SubscriptionUrlPolicyTest {
     }
 
     @Test
+    fun `an address inside the path keeps both slashes`() {
+        listOf(
+            "https://mirror.example/https://raw.example/user/repo/main/sub.yaml",
+            "https://example.com/a//b/../c?url=https://x.example/y",
+        ).forEach { assertEquals(it, policy.validate(it).toString()) }
+    }
+
+    @Test
     fun `rejects downgrade credentials and local network`() {
         listOf(
             "http://example.com/sub",

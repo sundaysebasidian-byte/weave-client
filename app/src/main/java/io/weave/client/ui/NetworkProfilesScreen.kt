@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -66,12 +67,14 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
             }
         }, commit = { expected, config, options ->
             withContext(Dispatchers.IO) {
-                for (name in config.appRules.map { it.app }.distinct()) {
-                    val uid = app.packageManager.getPackageUid(name, 0)
-                    if (name in options.blocked || app.packageManager.getPackagesForUid(uid)?.singleOrNull() != name) {
-                        throw AppIdentityConflict()
+                val identified = ruleOwnersIdentified(config.appRules.map { it.app }, options.blocked) { name ->
+                    try {
+                        app.packageManager.getPackagesForUid(app.packageManager.getPackageUid(name, 0)).orEmpty().toList()
+                    } catch (_: PackageManager.NameNotFoundException) {
+                        null
                     }
                 }
+                if (!identified) throw AppIdentityConflict()
                 currentCoroutineContext().ensureActive()
                 val persisted = store.saveWithReceipt(expected, config)
                 // The user already committed this exact draft. Request the existing in-service

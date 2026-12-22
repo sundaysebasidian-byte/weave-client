@@ -1322,7 +1322,11 @@ class AppViewModel internal constructor(
             (mutableEditorState.value.subscriptionId == subscriptionId || routeHealthSelection?.second == subscriptionId)
 
     private fun startSubscriptionHealthCheck(subscriptionId: String) {
-        if (subscriptionHealthJob?.isActive == true) return
+        if (subscriptionHealthJob?.isActive == true) {
+            if (activeHealthSubscriptionId == subscriptionId) return
+            // The latest request wins; the engine retires the replaced test as well.
+            subscriptionHealthJob?.cancel()
+        }
         passiveHealthReadGeneration++
         val revision = VpnRuntimeState.snapshot.value.revision
         if (!VpnRuntimeState.acceptsEvidence(revision)) {

@@ -1,8 +1,10 @@
 package io.weave.client.transfer
 
+import io.weave.client.routing.LocalRouteRule
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.UUID
 
 /** Preserve local ordering. New keys follow in backup order. Ambiguous selectors require explicit replacement. */
 internal fun <K, T : Any> mergeBySelector(
@@ -20,6 +22,19 @@ internal fun <K, T : Any> mergeBySelector(
         else if (preferIncoming) rows[id] = replace(old, item)
     }
     return rows.values.toList()
+}
+
+/**
+ * Rules are matched by what they select, but keep an id through edits. A rule whose value was edited
+ * after the backup therefore comes back as a second rule, which needs an id of its own.
+ */
+internal fun mergeLocalRules(
+    local: List<LocalRouteRule>, incoming: List<LocalRouteRule>, preferIncoming: Boolean,
+): List<LocalRouteRule> {
+    val used = hashSetOf<String>()
+    // Existing rows come first, so only appended rules can be given a new id.
+    return mergeBySelector(local, incoming, preferIncoming, { it.type to it.value }) { old, new -> new.copy(id = old.id) }
+        .map { rule -> if (used.add(rule.id)) rule else rule.copy(id = UUID.randomUUID().toString().also(used::add)) }
 }
 
 internal fun contentDigest(entries: Map<String, String>): String {

@@ -40,8 +40,10 @@ internal data class LogView(
     fun project(rows: List<VisibleLogLine>, redacted: Boolean): List<VisibleLogLine> {
         val term = query.trim()
         if (level == null && term.isEmpty()) return rows
+        // Runs on every arriving batch over all retained lines, not only when the query changes.
+        val needle = if (term.isEmpty()) null else CaseFoldNeedle(term)
         return rows.filter {
-            (level == null || level == it.line.level) && (term.isEmpty() || it.message(redacted).contains(term, ignoreCase = true))
+            (level == null || level == it.line.level) && (needle == null || needle.foundIn(it.message(redacted)))
         }
     }
 }
