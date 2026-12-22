@@ -54,12 +54,27 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 ## Android 发布步骤
 
-1. 在 PR 中更新 `versionName` / `versionCode`，CI（含模拟器，约 50 分钟）全部通过后合并到 main。
+1. 在 PR 中更新 `versionName` / `versionCode`。[发布门槛](#发布门槛)全部满足后合并到 main。
 2. 在持有生产签名密钥的电脑上，从 main 上该合并提交打标签 `weave-next-vX.Y.Z` 并推送。
 3. 构建、签名，并运行 `bash tools/audit-local-release.sh`。生成对应源码包和第三方声明包。
 4. 用 `gh release create <tag> --draft --verify-tag --title "Weave Next for Android vX.Y.Z"` 建草稿，上传 APK、`…-ARM64-Corresponding-Source.zip`、`…-ARM64-Notices.zip`，按模板写说明。
 5. 下载草稿中的 APK 重新核对 SHA-256，再公开（`gh release edit <tag> --draft=false --latest`）。公开后旧版用户会收到应用内更新。
 6. 在 `gh-pages` 分支的 `quality-log.html` 顶部新增一条 `data-tab="android"` 的条目（见下文）。正式版需同步更新页顶的默认提示和跳转锚点，再运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页（版本号、下载地址和发布页链接都来自 GitHub 发布，不再手改 `index.html`），三个文件一起提交。
+
+### 发布门槛
+
+合并和公开前必须全部通过：
+
+- GitHub 上的 `linux-build`、`audit` 和 `dependency-review`。
+- 本机 `weave-ui` 模拟器上的完整设备测试，用要发布的应用代码运行。先卸载模拟器里已有的 Weave，再构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`，然后运行：
+
+  ```bash
+  WEAVE_ISOLATED_EMULATOR=1 WEAVE_TEST_ADB_PORT=5037 bash tools/test-android-storage.sh emulator-5554
+  ```
+
+  把通过项数、系统版本和提交号写进 PR。测试之后应用代码有改动就重跑，只改文档不用。
+
+GitHub 的 `storage-on-disposable-emulator` 不阻塞合并和发布，只作事后复查。发布后查看 main 上该次运行的结果；失败时先看日志，确认是运行环境问题还是应用缺陷，应用缺陷按修复版处理。如果合并前它已经失败，先查清原因再发布。
 
 ### 本地回收
 
@@ -67,7 +82,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 
 本机 UI 验收只使用名为 `weave-ui` 的 Android 36 ARM64 AVD。启动时使用 `bash tools/run-weave-ui-emulator.sh`，它固定采用软件渲染并以前台进程运行，结束测试即 `Ctrl-C`，不会留下多个后台模拟器。当前配置为 1536 MB RAM 和 2 GB 数据盘，避免宿主机为多套 2 GB/6 GB guest 同时分配内存。
 
-日常改动使用 `bash tools/fast-android-ui-check.sh`。它在模拟器在线时用一次 Gradle 调用复用 Daemon、configuration cache 和构建缓存，只编译受影响任务，随后运行单测和 17 个关键 UI 用例。正式发布仍运行完整 CI 和发布审计，不用快速检查替代正式门槛。
+日常改动使用 `bash tools/fast-android-ui-check.sh`。它在模拟器在线时用一次 Gradle 调用复用 Daemon、configuration cache 和构建缓存，只编译受影响任务，随后运行单测和 17 个关键 UI 用例。快速检查不能替代[发布门槛](#发布门槛)里的完整设备测试和发布审计。
 
 ## Windows 发布步骤
 
