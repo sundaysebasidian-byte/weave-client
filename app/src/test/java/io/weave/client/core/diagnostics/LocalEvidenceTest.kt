@@ -81,6 +81,32 @@ class LocalEvidenceTest {
         assertNull(TrafficHistoryCodec.encode(TrafficHistory(null,kept.days)))
     }
 
+    @Test fun decodeRejectsUnknownKeysAndNegativeCountersBeforePresentation() {
+        val raw = buildString {
+            append(token.token).append("|7\n")
+            append("100|ROUTE|DIRECT|1|2|3\n")
+            append("100|ROUTE|NOT_A_ROUTE|9|9|9\n")
+            append("100|RULE|DOMAIN|-1|0|1\n")
+            append("100|RULE|DOMAIN|0|0|-1\n")
+        }
+        val decoded = TrafficHistoryCodec.decode(raw)
+        assertEquals(1, decoded.days.size)
+        assertEquals(direct, decoded.days.single().key)
+        assertEquals(TrafficCount(1, 2, 3), decoded.days.single().count)
+    }
+
+    @Test fun decodeRejectsEpochsOutsideLocalDateRangeBeforeShare() {
+        val raw = buildString {
+            append(token.token).append("|7\n")
+            append("${Long.MAX_VALUE}|ROUTE|DIRECT|1|2|1\n")
+            append("${Long.MIN_VALUE}|ROUTE|DIRECT|3|4|1\n")
+        }
+        val decoded = TrafficHistoryCodec.decode(raw)
+        assertTrue(decoded.days.isEmpty())
+        // Invalid epochs must not make the share/export path throw.
+        assertEquals("Weave foreground sample totals\n", TrafficHistoryCodec.share(decoded))
+    }
+
     @Test fun copiedSummaryIsNumbersAndDatesOnly() {
         val raw = TrafficHistoryCodec.share(TrafficHistory(token, listOf(
             TrafficDay(0,direct,TrafficCount(1,2,3)),

@@ -49,6 +49,7 @@ internal fun ConnectionGuardDialog(
     onBoot: (Boolean) -> Unit,
     onVpn: () -> Unit,
     onClose: () -> Unit,
+    readDevice: (suspend () -> GuardDevice)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -60,7 +61,10 @@ internal fun ConnectionGuardDialog(
     val guide = remember { backgroundGuide(Build.MANUFACTURER, Build.BRAND) }
     LaunchedEffect(lifecycle, runtime.state, runtime.pathStatus, runtime.systemAlwaysOn) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            device = withContext(Dispatchers.IO) { GuardDevice.read(context.applicationContext) }
+            // The system settings may have changed while Weave was in the background.
+            // Keep the historical interruption, but do not present the previous live checks as current.
+            device = device.copy(restricted = null, idleExempt = null)
+            device = readDevice?.invoke() ?: withContext(Dispatchers.IO) { GuardDevice.read(context.applicationContext) }
             lockdown = SystemVpnProtection.lockdownEnabled()
         }
     }
@@ -121,7 +125,7 @@ internal fun ConnectionGuardDialog(
                     true -> R.string.guard_exempt
                     false -> R.string.guard_managed
                     null -> R.string.guard_check
-                }) { settings(true) }
+                }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
                         .testTag("guard-boot").toggleable(boot, role = Role.Switch, onValueChange = onBoot),
@@ -175,9 +179,11 @@ internal fun ConnectionGuardDialog(
 }
 
 @Composable
-private fun GuardRow(title: Int, value: Int, alert: Boolean = false, onClick: () -> Unit) {
+private fun GuardRow(
+    title: Int, value: Int, alert: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
+    Row(modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
         .clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(title), Modifier.weight(1f).padding(end = 8.dp), color = colors.onSurface)

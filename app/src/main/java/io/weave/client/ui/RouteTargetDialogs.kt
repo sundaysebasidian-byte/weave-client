@@ -536,6 +536,7 @@ private fun ConditionalTargetDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnBackPress = subscriptionId == null, decorFitsSystemWindows = false),
         modifier = Modifier.safeDrawingPadding(),
+        adaptiveViewport = true,
         title = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -576,259 +577,283 @@ private fun ConditionalTargetDialog(
             }
         },
         text = {
+            val tight = LocalWeaveDialogTightViewport.current
             BackHandler(enabled = subscriptionId != null, onBack = returnToOverview)
-            key(subscriptionId, section) {
-                LazyColumn(
-                    state = if (subscriptionId == null) overviewScroll else detailScroll,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .testTag("exit-picker-list"),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (selectedSubscription == null) {
-                        if (compact && sections.size > 1) item { sectionTabs() }
-                        when (section) {
-                            ExitSection.SUBSCRIPTIONS -> {
-                                item { TargetSectionLabel("选择订阅", inset = 14.dp) }
-                                if (subscriptions.none { it.hasRuntimePayload }) {
-                                    item { Text(if (proxyOnly) "还没有订阅" else "没有可用订阅，请先导入或选择直连") }
-                                    if (!proxyOnly) item { directOption() }
-                                }
-                                items(
-                                    items = subscriptions,
-                                    key = { "subscription.${it.id}" },
-                                    contentType = { "target-subscription" },
-                                ) { subscription ->
-                                    TargetOptionRow(
-                                        icon = WeaveIcons.Servers,
-                                        title = subscription.name,
-                                        subtitle = if (subscription.hasRuntimePayload) "${subscription.nodeCount} 个节点"
-                                        else "订阅内容不存在，请重新导入",
-                                        selected = selectedTarget?.subscriptionId == subscription.id,
-                                        translateTitle = false,
-                                        enabled = subscription.hasRuntimePayload,
-                                        onClick = { selectedSubscriptionId = subscription.id },
-                                    )
-                                }
-                            }
-                            ExitSection.GROUPS -> {
-                                item { TargetSectionLabel("自定义策略组", inset = 14.dp) }
-                                items(
-                                    items = customGroups,
-                                    key = { "group.${it.id}" },
-                                    contentType = { "target-group" },
-                                ) { group ->
-                                    val language = LocalWeaveLanguage.current
-                                    TargetOptionRow(
-                                        icon = Icons.Rounded.Route,
-                                        title = group.name,
-                                        subtitle = listOfNotNull(
-                                            group.strategy.label,
-                                            if (group.advanced) androidx.compose.ui.res.stringResource(
-                                                if (group.memberFilter == null) io.weave.client.R.string.advanced_group_nested else io.weave.client.R.string.advanced_group_filter)
-                                            else "${group.members.size} 个节点",
-                                            "链式".takeIf { group.entry != null },
-                                        ).joinToString(" · ") { localizeWeaveText(it, language) },
-                                        selected = selectedTarget?.kind == RouteKind.GROUP && selectedTarget.groupId == group.id,
-                                        translateTitle = false,
-                                        onClick = {
-                                            onSelect(RouteTarget(RouteKind.GROUP, group.name, groupId = group.id))
-                                        },
-                                    )
-                                }
-                            }
-                            ExitSection.LOCAL -> {
-                                item { directOption() }
-                                if (allowBlock) {
-                                    item {
+            Row(Modifier.fillMaxWidth()) {
+                key(subscriptionId, section) {
+                    LazyColumn(
+                        state = if (subscriptionId == null) overviewScroll else detailScroll,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(max = 460.dp)
+                            .testTag("exit-picker-list"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (selectedSubscription == null) {
+                            if (compact && sections.size > 1) item { sectionTabs() }
+                            when (section) {
+                                ExitSection.SUBSCRIPTIONS -> {
+                                    item { TargetSectionLabel("选择订阅", inset = 14.dp) }
+                                    if (subscriptions.none { it.hasRuntimePayload }) {
+                                        item { Text(if (proxyOnly) "还没有订阅" else "没有可用订阅，请先导入或选择直连") }
+                                        if (!proxyOnly) item { directOption() }
+                                    }
+                                    items(
+                                        items = subscriptions,
+                                        key = { "subscription.${it.id}" },
+                                        contentType = { "target-subscription" },
+                                    ) { subscription ->
                                         TargetOptionRow(
-                                            icon = Icons.Rounded.Block,
-                                            title = "阻止联网",
-                                            subtitle = "拒绝这个应用的连接",
-                                            selected = selectedTarget?.kind == RouteKind.BLOCK,
+                                            icon = WeaveIcons.Servers,
+                                            title = subscription.name,
+                                            subtitle = if (subscription.hasRuntimePayload) "${subscription.nodeCount} 个节点"
+                                            else "订阅内容不存在，请重新导入",
+                                            selected = selectedTarget?.subscriptionId == subscription.id,
+                                            translateTitle = false,
+                                            enabled = subscription.hasRuntimePayload,
+                                            onClick = { selectedSubscriptionId = subscription.id },
+                                        )
+                                    }
+                                }
+                                ExitSection.GROUPS -> {
+                                    item { TargetSectionLabel("自定义策略组", inset = 14.dp) }
+                                    items(
+                                        items = customGroups,
+                                        key = { "group.${it.id}" },
+                                        contentType = { "target-group" },
+                                    ) { group ->
+                                        val language = LocalWeaveLanguage.current
+                                        TargetOptionRow(
+                                            icon = Icons.Rounded.Route,
+                                            title = group.name,
+                                            subtitle = listOfNotNull(
+                                                group.strategy.label,
+                                                if (group.advanced) androidx.compose.ui.res.stringResource(
+                                                    if (group.memberFilter == null) io.weave.client.R.string.advanced_group_nested else io.weave.client.R.string.advanced_group_filter)
+                                                else "${group.members.size} 个节点",
+                                                "链式".takeIf { group.entry != null },
+                                            ).joinToString(" · ") { localizeWeaveText(it, language) },
+                                            selected = selectedTarget?.kind == RouteKind.GROUP && selectedTarget.groupId == group.id,
+                                            translateTitle = false,
                                             onClick = {
-                                                onSelect(RouteTarget(RouteKind.BLOCK, "阻止联网"))
+                                                onSelect(RouteTarget(RouteKind.GROUP, group.name, groupId = group.id))
                                             },
                                         )
                                     }
                                 }
-                            }
-                        }
-                    } else {
-                        // Long provider names belong to the scrollable content, not fixed chrome.
-                        item {
-                            MaterialText(
-                                selectedSubscription.name,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                            selectedTarget?.takeIf { it.subscriptionId == selectedSubscription.id }
-                                ?.selectedPickerLabel(nameHints.orEmpty())?.let { selectedLabel ->
-                                    val current = localizedContentDescription("当前选择")
-                                    MaterialText(
-                                        "$current: $selectedLabel",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("picker-current-exit").padding(bottom = 8.dp),
-                                    )
-                                }
-                        }
-                        item {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                val keyboard = LocalSoftwareKeyboardController.current
-                                val focus = remember { FocusRequester() }
-                                if (focusSearch) {
-                                    LaunchedEffect(focus) {
-                                        focus.requestFocus()
-                                        keyboard?.show()
-                                        focusSearch = false
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = nodeSearch,
-                                    onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
-                                    label = { Text("搜索节点或协议") },
-                                    trailingIcon = if (nodeSearch.isEmpty()) null else {
-                                        {
-                                            IconButton(onClick = { nodeSearch = "" }) {
-                                                Icon(Icons.Rounded.Close, localizedContentDescription("清除搜索"))
-                                            }
-                                        }
-                                    },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                                )
-                                FilterChip(
-                                    selected = favoritesOnly,
-                                    onClick = { favoritesOnly = !favoritesOnly },
-                                    label = { Text("只看收藏") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (favoritesOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                        }
-                        if (!filtering) item { TargetSectionLabel("出口", inset = 14.dp) }
-                        if (!filtering && !selectedSubscription.manualNode) item {
-                            TargetOptionRow(
-                                icon = WeaveIcons.Sparkle,
-                                title = "自动选择",
-                                subtitle = "从 ${selectedSubscription.nodeCount} 个节点中自动选择",
-                                selected = selectedTarget?.kind == RouteKind.AUTO &&
-                                    selectedTarget.subscriptionId == selectedSubscription.id,
-                                onClick = {
-                                    onSelect(
-                                        RouteTarget(
-                                            kind = RouteKind.AUTO,
-                                            label = "自动选择",
-                                            subscriptionId = selectedSubscription.id,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-                        item {
-                            AdaptiveHeadingAction(
-                                heading = { headingModifier ->
-                                    Text(
-                                        "手动选择节点",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        letterSpacing = 0.8.sp,
-                                        modifier = headingModifier,
-                                    )
-                                },
-                                action = {
-                                    TextButton(
-                                        onClick = { onCheckHealth(selectedSubscription.id) },
-                                        enabled = vpnConnected && selectedHealth?.running != true,
-                                    ) {
-                                        if (selectedHealth?.running == true) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(15.dp),
-                                                strokeWidth = 2.dp,
+                                ExitSection.LOCAL -> {
+                                    item { directOption() }
+                                    if (allowBlock) {
+                                        item {
+                                            TargetOptionRow(
+                                                icon = Icons.Rounded.Block,
+                                                title = "阻止联网",
+                                                subtitle = "拒绝这个应用的连接",
+                                                selected = selectedTarget?.kind == RouteKind.BLOCK,
+                                                onClick = {
+                                                    onSelect(RouteTarget(RouteKind.BLOCK, "阻止联网"))
+                                                },
                                             )
-                                            Spacer(Modifier.width(6.dp))
                                         }
-                                        Text(
-                                            when {
-                                                selectedHealth?.running == true -> "测速中"
-                                                !vpnConnected -> "连接后测速"
-                                                else -> "测速并排序"
-                                            },
+                                    }
+                                }
+                            }
+                        } else {
+                            // Long provider names belong to the scrollable content, not fixed chrome.
+                            item {
+                                MaterialText(
+                                    selectedSubscription.name,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
+                                selectedTarget?.takeIf { it.subscriptionId == selectedSubscription.id }
+                                    ?.selectedPickerLabel(nameHints.orEmpty())?.let { selectedLabel ->
+                                        val current = localizedContentDescription("当前选择")
+                                        MaterialText(
+                                            "$current: $selectedLabel",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("picker-current-exit").padding(bottom = 8.dp),
                                         )
                                     }
-                                },
-                            )
-                        }
-                        if (selectedHealth?.error != null || selectedHealth?.checkedAtMillis != null) {
+                            }
                             item {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    selectedHealth?.error?.let { error ->
-                                        Text(
-                                            error,
-                                            color = MaterialTheme.colorScheme.error,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            lineHeight = 16.sp,
-                                        )
+                                    val keyboard = LocalSoftwareKeyboardController.current
+                                    val focus = remember { FocusRequester() }
+                                    if (focusSearch) {
+                                        LaunchedEffect(focus) {
+                                            focus.requestFocus()
+                                            keyboard?.show()
+                                            focusSearch = false
+                                        }
                                     }
-                                    selectedHealth?.checkedAtMillis?.let { time ->
-                                        val language = LocalWeaveLanguage.current
-                                        Text(
-                                            localizeWeaveText("检测时间", language) + " · " +
-                                                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
-                                            translate = false, style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    OutlinedTextField(
+                                        value = nodeSearch,
+                                        onValueChange = { nodeSearch = boundedSearchInput(it, 100) },
+                                        label = { Text("搜索节点或协议") },
+                                        trailingIcon = if (nodeSearch.isEmpty()) null else {
+                                            {
+                                                IconButton(onClick = { nodeSearch = "" }) {
+                                                    Icon(Icons.Rounded.Close, localizedContentDescription("清除搜索"))
+                                                }
+                                            }
+                                        },
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                                    )
+                                    FilterChip(
+                                        selected = favoritesOnly,
+                                        onClick = { favoritesOnly = !favoritesOnly },
+                                        label = { Text("只看收藏") },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (favoritesOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                            if (!filtering) item { TargetSectionLabel("出口", inset = 14.dp) }
+                            if (!filtering && !selectedSubscription.manualNode) item {
+                                TargetOptionRow(
+                                    icon = WeaveIcons.Sparkle,
+                                    title = "自动选择",
+                                    subtitle = "从 ${selectedSubscription.nodeCount} 个节点中自动选择",
+                                    selected = selectedTarget?.kind == RouteKind.AUTO &&
+                                        selectedTarget.subscriptionId == selectedSubscription.id,
+                                    onClick = {
+                                        onSelect(
+                                            RouteTarget(
+                                                kind = RouteKind.AUTO,
+                                                label = "自动选择",
+                                                subscriptionId = selectedSubscription.id,
+                                            ),
                                         )
+                                    },
+                                )
+                            }
+                            item {
+                                AdaptiveHeadingAction(
+                                    heading = { headingModifier ->
+                                        Text(
+                                            "手动选择节点",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            letterSpacing = 0.8.sp,
+                                            modifier = headingModifier,
+                                        )
+                                    },
+                                    action = {
+                                        TextButton(
+                                            onClick = { onCheckHealth(selectedSubscription.id) },
+                                            enabled = vpnConnected && selectedHealth?.running != true,
+                                        ) {
+                                            if (selectedHealth?.running == true) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(15.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text(
+                                                when {
+                                                    selectedHealth?.running == true -> "测速中"
+                                                    !vpnConnected -> "连接后测速"
+                                                    else -> "测速并排序"
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            if (selectedHealth?.error != null || selectedHealth?.checkedAtMillis != null) {
+                                item {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        selectedHealth?.error?.let { error ->
+                                            Text(
+                                                error,
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                lineHeight = 16.sp,
+                                            )
+                                        }
+                                        selectedHealth?.checkedAtMillis?.let { time ->
+                                            val language = LocalWeaveLanguage.current
+                                            Text(
+                                                localizeWeaveText("检测时间", language) + " · " +
+                                                    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
+                                                translate = false, style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            if (orderedNodes == null || nameHints == null) {
+                                item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
+                            } else if (orderedNodes.isEmpty() && filtering) {
+                                item { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
+                            }
+                            items(
+                                items = if (nameHints == null) emptyList() else orderedNodes.orEmpty(),
+                                key = { "node.${it.id}" },
+                                contentType = { "target-node" },
+                            ) { node ->
+                                SelectableNodeOptionRow(
+                                    favorite = "${node.subscriptionId}/${node.id}" in favorites,
+                                    onFavorite = { onFavorite(node) },
+                                    node = node,
+                                    displayName = pickerDisplayName(node, nameHints.orEmpty()),
+                                    health = healthByName[node.name],
+                                    checked = selectedHealth?.checkedAtMillis != null,
+                                    selected = selectedTarget?.kind == RouteKind.FIXED &&
+                                        selectedTarget.subscriptionId == selectedSubscription.id &&
+                                        selectedTarget.nodeId == node.id,
+                                    onClick = {
+                                        onSelect(
+                                            RouteTarget(
+                                                kind = RouteKind.FIXED,
+                                                label = NodeDisplayName.core(node.name),
+                                                subscriptionId = selectedSubscription.id,
+                                                nodeId = node.id,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
                         }
-                        if (orderedNodes == null || nameHints == null) {
-                            item { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
-                        } else if (orderedNodes.isEmpty() && filtering) {
-                            item { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
+                        if (tight) item(key = "compact-picker-actions") {
+                            TargetDialogFooter {
+                                if (selectedSubscription != null) {
+                                    TextButton(onClick = returnToOverview) { Text("更换订阅") }
+                                }
+                                if (onDelete != null) {
+                                    TextButton(onClick = onDelete) {
+                                        Text("删除规则", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                TextButton(onClick = onDismiss) { Text("取消") }
+                            }
                         }
-                        items(
-                            items = if (nameHints == null) emptyList() else orderedNodes.orEmpty(),
-                            key = { "node.${it.id}" },
-                            contentType = { "target-node" },
-                        ) { node ->
-                            SelectableNodeOptionRow(
-                                favorite = "${node.subscriptionId}/${node.id}" in favorites,
-                                onFavorite = { onFavorite(node) },
-                                node = node,
-                                displayName = pickerDisplayName(node, nameHints.orEmpty()),
-                                health = healthByName[node.name],
-                                checked = selectedHealth?.checkedAtMillis != null,
-                                selected = selectedTarget?.kind == RouteKind.FIXED &&
-                                    selectedTarget.subscriptionId == selectedSubscription.id &&
-                                    selectedTarget.nodeId == node.id,
-                                onClick = {
-                                    onSelect(
-                                        RouteTarget(
-                                            kind = RouteKind.FIXED,
-                                            label = NodeDisplayName.core(node.name),
-                                            subscriptionId = selectedSubscription.id,
-                                            nodeId = node.id,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
+                    }
+                }
+                if (tight && subscriptionId != null && showSearchShortcut) {
+                    IconButton(onClick = {
+                        focusSearch = true
+                        detailScroll.requestScrollToItem(1)
+                    }) {
+                        Icon(Icons.Rounded.Search, localizedContentDescription("搜索节点或协议"))
                     }
                 }
             }

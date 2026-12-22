@@ -27,6 +27,7 @@
     <string name="net_real">Возвращать реальный IP</string>
     <string name="net_error">Проверьте данные или откройте страницу заново.</string>
     <string name="net_reconnect">Сохранено. Для применения подключитесь заново.</string>
+    <string name="net_saved_newer_draft">Сохранены настройки на момент нажатия кнопки сохранения. Последующие изменения ещё не сохранены.</string>
     <string name="net_scene_detail">Действует при подключении. Базовые настройки сохраняются.</string>
     <string name="net_rule_detail">Только в режиме правил. Приоритет у самого длинного совпадения домена. Блокировки приложений сохраняются.</string>
     <string name="net_reselect">Изменить</string>

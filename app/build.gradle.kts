@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 166
-        versionName = "0.7.3"
+        versionCode = 167
+        versionName = "0.7.4"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())

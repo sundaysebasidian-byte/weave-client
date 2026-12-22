@@ -873,10 +873,11 @@ internal fun SubscriptionManagerDialog(
     var editCheckpoint by remember(subscription.id) { mutableStateOf(false) }
     var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
     var name by remember(subscription.id, committedName) { mutableStateOf(committedName) }
-    var sourceUrl by remember(subscription.id, state.revision, editor?.sourceUrl) {
-        mutableStateOf(editor?.sourceUrl.orEmpty())
-    }
-    var revealSourceUrl by remember(subscription.id) { mutableStateOf(false) }
+    // Renaming or refreshing details can advance the editor revision without touching the source.
+    // Keep the draft only while this provider and its committed source are still the same.
+    val committedUrl = editor?.sourceUrl.orEmpty()
+    var sourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(committedUrl) }
+    var revealSourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(false) }
     var nodeQuery by rememberSaveable(subscription.id) { mutableStateOf("") }
     var confirmingDelete by remember(subscription.id) { mutableStateOf(false) }
     val healthByName = remember(health.nodes) {

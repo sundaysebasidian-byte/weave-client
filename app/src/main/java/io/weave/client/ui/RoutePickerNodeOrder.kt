@@ -29,7 +29,12 @@ internal class RankedPickerNodes(
         // A trailing high surrogate may turn into a different character on the next edit.
         // Complete flags and other supplementary characters are safe prefix boundaries.
         private val reusable = rows.size > 512 && term.isNotEmpty() && !term.last().isHighSurrogate()
-        private val hit = if (reusable) recent.filter { term.startsWith(it.term) }.maxByOrNull { it.term.length } else null
+        // Filtering is case-insensitive; keep the same semantics when deciding whether
+        // an edited query can reuse its narrower result.  Without this, changing the
+        // case while extending a query (e.g. `tok` -> `TOKY`) needlessly rescanned the
+        // full catalog and defeated the prefix cache.
+        private val hit = if (reusable) recent.filter { term.startsWith(it.term, ignoreCase = true) }
+            .maxByOrNull { it.term.length } else null
         private val input = hit?.rows ?: rows
         val size: Int get() = input.size
         val cached: List<ProxyNode>? get() = hit?.takeIf { it.term == term }?.rows

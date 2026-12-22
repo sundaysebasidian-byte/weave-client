@@ -85,11 +85,16 @@ internal class NetworkProfileStore(context: Context) {
         Snapshot(data, epoch, saved)
     }
 
-    fun save(expected: Snapshot, next: NetworkProfiles) = ProfileStorage.withCurrentEpoch(app, expected.epoch) {
+    fun save(expected: Snapshot, next: NetworkProfiles) {
+        saveWithReceipt(expected, next)
+    }
+
+    fun saveWithReceipt(expected: Snapshot, next: NetworkProfiles): Snapshot = ProfileStorage.withCurrentEpoch(app, expected.epoch) {
         check(prefs.getString(KEY, null) == expected.revision)
         val content = NetworkProfileCodec.encode(next).put("epoch", expected.epoch)
         val encrypted = box.encrypt(content.toString().encodeToByteArray(), aad)
         check(prefs.edit().putString(KEY, encrypted).commit())
+        Snapshot(next, expected.epoch, encrypted)
     }
 
     private companion object {

@@ -75,6 +75,20 @@ internal fun <T : Any> PickValue(title: Int, options: List<T>, current: T?, name
     }
 }
 
+/** Keep catalog order without a full provider search and a filtered node list on the UI thread. */
+internal fun MutableList<RouteTarget>.appendAppPlanFixedExits(
+    runtimeSubscriptions: List<Subscription>, nodes: List<ProxyNode>,
+) {
+    if (runtimeSubscriptions.isEmpty() || nodes.isEmpty()) return
+    val subscriptionIds = if (runtimeSubscriptions.size == 1) setOf(runtimeSubscriptions.single().id)
+        else runtimeSubscriptions.mapTo(hashSetOf(), Subscription::id)
+    for (node in nodes) {
+        if (node.subscriptionId in subscriptionIds) {
+            add(RouteTarget(RouteKind.FIXED, node.name, subscriptionId = node.subscriptionId, nodeId = node.id))
+        }
+    }
+}
+
 @Composable
 internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
     val context = LocalContext.current
@@ -86,9 +100,7 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
             add(RouteTarget(RouteKind.DIRECT, "直连"))
             add(RouteTarget(RouteKind.BLOCK, "阻止联网"))
             subscriptions.forEach { add(RouteTarget(RouteKind.AUTO, it.name, subscriptionId = it.id)) }
-            viewModel.nodes.value.filter { n -> subscriptions.any { it.id == n.subscriptionId } }.forEach {
-                add(RouteTarget(RouteKind.FIXED, it.name, subscriptionId = it.subscriptionId, nodeId = it.id))
-            }
+            appendAppPlanFixedExits(subscriptions, viewModel.nodes.value)
             liveGroupNames(viewModel.customGroups.value, subscriptions, viewModel.nodes.value).forEach { (id, name) ->
                 add(RouteTarget(RouteKind.GROUP, name, groupId = id))
             }

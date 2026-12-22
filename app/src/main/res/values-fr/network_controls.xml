@@ -27,6 +27,7 @@
     <string name="net_real">Renvoyer l’IP réelle</string>
     <string name="net_error">Vérifiez la saisie ou rouvrez la page pour actualiser.</string>
     <string name="net_reconnect">Enregistré. Reconnectez-vous pour appliquer.</string>
+    <string name="net_saved_newer_draft">Les réglages présents au moment de l’enregistrement ont été sauvegardés. Les modifications ultérieures ne le sont pas.</string>
     <string name="net_scene_detail">Ce profil s’applique pendant la connexion. Les réglages de base sont conservés.</string>
     <string name="net_rule_detail">Mode règles uniquement. La correspondance de domaine la plus longue prime. Les blocages d’applis restent actifs.</string>
     <string name="net_reselect">Changer</string>

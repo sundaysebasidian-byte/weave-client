@@ -21,6 +21,7 @@ internal fun matchingInstalledApps(
 internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
     @Volatile private var folded: Array<String?>? = null
     @Volatile private var hasSearched = false
+    private val foldedLock = Any()
 
     // Keep the previous selective prefix when refining a search, so backspace can widen it again.
     private class Hit(val term: String, val rows: List<InstalledApp>)
@@ -60,14 +61,20 @@ internal class InstalledAppSearch(private val apps: List<InstalledApp>) {
             return matchingInstalledApps(apps, term, checkActive)
         }
         // Completed arrays are immutable. A cancelled build publishes nothing and takes no lock.
-        val keys = folded ?: arrayOfNulls<String>(apps.size * 2).also { result ->
-            apps.forEachIndexed { i, app ->
-                if (i % 128 == 0) checkActive()
-                result[i * 2] = app.label.foldAsciiOrNull()
-                result[i * 2 + 1] = app.packageName.foldAsciiOrNull()
+        // Several query workers can arrive here after the first broad search. Publish one
+        // completed index under a short lock instead of allowing concurrent workers to build
+        // the same O(n) folded catalog twice. Cancellation still releases the lock and leaves
+        // no partial index visible.
+        val keys = folded ?: synchronized(foldedLock) {
+            folded ?: arrayOfNulls<String>(apps.size * 2).also { result ->
+                apps.forEachIndexed { i, app ->
+                    if (i % 128 == 0) checkActive()
+                    result[i * 2] = app.label.foldAsciiOrNull()
+                    result[i * 2 + 1] = app.packageName.foldAsciiOrNull()
+                }
+                checkActive()
+                folded = result
             }
-            checkActive()
-            folded = result
         }
         // Unicode labels cannot be lowercased ahead of time; fold the ASCII query once instead.
         val fallback = CaseFoldNeedle(term)

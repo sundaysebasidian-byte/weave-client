@@ -27,6 +27,7 @@
     <string name="net_real">実際の IP を返す</string>
     <string name="net_error">入力を確認するか、開き直して更新してください。</string>
     <string name="net_reconnect">保存しました。再接続すると反映されます。</string>
+    <string name="net_saved_newer_draft">保存を押した時点の設定を保存しました。それ以降の変更はまだ保存されていません。</string>
     <string name="net_scene_detail">接続中のみ有効です。基本設定は変わりません。</string>
     <string name="net_rule_detail">ルールモードのみ。最長一致のドメインを優先し、アプリのブロック設定は維持します。</string>
     <string name="net_reselect">変更</string>

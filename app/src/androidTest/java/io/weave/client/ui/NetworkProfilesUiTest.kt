@@ -12,17 +12,28 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
 import io.weave.client.apps.InstalledApp
+import io.weave.client.data.NetworkProfileStore
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.WeavePalette
 import io.weave.client.routing.NetworkProfiles
+import io.weave.client.routing.LinkClass
 import io.weave.client.ui.theme.WeaveTheme
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -286,6 +297,188 @@ class NetworkProfilesUiTest {
             pressKey(androidx.compose.ui.input.key.Key.DirectionCenter)
         }
         compose.runOnIdle { org.junit.Assert.assertEquals(Destination.ROUTES, picked) }
+    }
+
+    @Test fun savingEarlierSettingsKeepsNewerDraftAndRequiresAnotherTap() = withProfileCommits { backend ->
+        var closed = 0
+        compose.setContent { WeaveTheme {
+            NetworkProfilesEditor(NetworkPreferences(), backend::load, backend::save) { closed++ }
+        } }
+        awaitProfiles()
+        val scene = compose.onNodeWithText(context.getString(R.string.net_scene_active))
+        val save = compose.onNodeWithTag("profile-save")
+        scene.performClick()
+        val tap = requireNotNull(save.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { tap(); tap() } // Two original callbacks before recomposition.
+        save.assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(1, backend.requests.size) }
+
+        compose.onNodeWithText(context.getString(R.string.net_cell)).performClick()
+        scene.assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("network-page-3").performClick().assertIsSelected()
+        val field = compose.onNode(hasSetTextAction() and hasText(context.getString(R.string.net_url)))
+        val validAddress = "https://example.org/probe"
+        val invalidAddress = validAddress.padEnd(257, 'x')
+        field.performTextReplacement(invalidAddress)
+        compose.runOnIdle { backend.requests.single().succeed("revision-one", needsReconnect = true) }
+        compose.onNodeWithTag("profile-save-earlier-receipt").assertExists()
+        compose.onNodeWithText(context.getString(R.string.net_reconnect)).assertExists()
+        field.assertTextContains(invalidAddress)
+        save.assertIsNotEnabled()
+        field.performTextReplacement(validAddress)
+        save.assertIsEnabled()
+        compose.runOnIdle {
+            assertEquals(listOf(setOf(LinkClass.WIFI)), backend.requests.map { it.next.scenes.keys })
+            assertEquals(0, closed)
+        }
+
+        save.performClick()
+        compose.onNodeWithTag("profile-save-earlier-receipt").assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.net_reconnect)).assertExists()
+        compose.runOnIdle {
+            assertEquals(2, backend.requests.size)
+            val later = backend.requests.last()
+            assertEquals(setOf(LinkClass.WIFI, LinkClass.CELLULAR), later.next.scenes.keys)
+            assertEquals(validAddress, later.next.healthUrl)
+            assertEquals("revision-one", later.expected.revision)
+            later.succeed("revision-two")
+        }
+        compose.runOnIdle { assertEquals(1, closed) }
+    }
+
+    @Test fun failedOrRetiredProfileSaveCannotCloseNewEditor() = withProfileCommits { backend ->
+        val editor = mutableIntStateOf(0)
+        val closed = mutableListOf<Int>()
+        compose.setContent { WeaveTheme {
+            val owner = editor.intValue
+            key(owner) {
+                NetworkProfilesEditor(NetworkPreferences(), backend::load, backend::save) { closed += owner }
+            }
+        } }
+        awaitProfiles()
+        val scene = compose.onNodeWithText(context.getString(R.string.net_scene_active))
+        val save = compose.onNodeWithTag("profile-save")
+        scene.performClick()
+        save.performClick()
+        compose.runOnIdle { backend.requests.single().response.completeExceptionally(IOException("fixture")) }
+        compose.onNodeWithText(context.getString(R.string.net_error)).assertExists()
+        compose.onNodeWithTag("profile-save-earlier-receipt").assertDoesNotExist()
+        scene.assertIsOn()
+        save.assertIsEnabled()
+        compose.runOnIdle { assertTrue(closed.isEmpty()) }
+
+        save.performClick()
+        compose.runOnIdle { editor.intValue = 1 } // A recreated editor, before the accepted callback returns.
+        awaitProfiles()
+        scene.assertIsOff()
+        save.assertIsNotEnabled()
+        compose.runOnIdle { backend.requests.last().succeed("retired-revision") }
+        compose.waitUntil(5000) { backend.completed.get() == 1 }
+        compose.runOnIdle {
+            assertEquals(2, backend.requests.size)
+            assertTrue(closed.isEmpty())
+        }
+        scene.assertIsOff()
+        save.assertIsNotEnabled()
+        compose.onNodeWithTag("profile-save-earlier-receipt").assertDoesNotExist()
+    }
+
+    @Test fun reloadFailureKeepsLaterEditsSaveableAgainstPersistedRevision() = withProfileCommits { backend ->
+        var closed = 0
+        compose.setContent { WeaveTheme {
+            NetworkProfilesEditor(NetworkPreferences(), backend::load, backend::save) { closed++ }
+        } }
+        awaitProfiles()
+        val scene = compose.onNodeWithText(context.getString(R.string.net_scene_active))
+        val save = compose.onNodeWithTag("profile-save")
+        val reconnect = compose.onNodeWithText(context.getString(R.string.net_reconnect))
+        val writeError = compose.onNodeWithText(context.getString(R.string.net_error))
+        scene.performClick()
+        val tap = requireNotNull(save.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        save.performClick()
+        compose.runOnIdle { backend.requests.single().succeed("revision-one", needsReconnect = true) }
+
+        // Exactly the last draft was persisted. Reconnect is not a second storage write.
+        reconnect.assertExists()
+        compose.onNodeWithTag("profile-save-earlier-receipt").assertDoesNotExist()
+        save.assertIsNotEnabled()
+        compose.runOnIdle {
+            tap()
+            assertEquals(1, backend.requests.size)
+            assertEquals(0, closed)
+        }
+
+        compose.onNodeWithText(context.getString(R.string.net_cell)).performClick()
+        scene.assertIsOff().performClick().assertIsOn()
+        reconnect.assertExists()
+        save.assertIsEnabled().performClick() // r2 incorrectly left Save disabled here.
+        compose.runOnIdle {
+            val later = backend.requests[1]
+            assertEquals("revision-one", later.expected.revision)
+            assertEquals(setOf(LinkClass.WIFI, LinkClass.CELLULAR), later.next.scenes.keys)
+            later.response.completeExceptionally(IOException("fixture"))
+        }
+        reconnect.assertExists()
+        writeError.assertExists()
+        scene.assertIsOn()
+        save.assertIsEnabled().performClick()
+        writeError.assertDoesNotExist()
+        reconnect.assertExists()
+        compose.runOnIdle {
+            assertEquals(3, backend.requests.size)
+            val retry = backend.requests.last()
+            assertEquals("revision-one", retry.expected.revision)
+            assertEquals(backend.requests[1].next, retry.next)
+            retry.succeed("revision-two")
+        }
+        reconnect.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, closed) }
+    }
+
+    private fun withProfileCommits(block: (DeferredProfileCommits) -> Unit) {
+        val backend = DeferredProfileCommits()
+        try {
+            block(backend)
+        } finally {
+            backend.releasePending()
+        }
+    }
+
+    private fun awaitProfiles() {
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("network-pages").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private class DeferredProfileCommits {
+        private val original = NetworkProfileStore.Snapshot(NetworkProfiles(), "fixture-epoch", "start")
+        private val choices = NetworkChoices(emptyList(), emptyList(), emptySet(), false)
+        val requests = CopyOnWriteArrayList<Request>()
+        val completed = java.util.concurrent.atomic.AtomicInteger()
+
+        suspend fun load() = original to choices
+
+        suspend fun save(
+            expected: NetworkProfileStore.Snapshot, next: NetworkProfiles, options: NetworkChoices,
+        ): NetworkProfileSaveReceipt {
+            assertEquals(choices, options)
+            val request = Request(expected, next)
+            requests += request
+            return withContext(NonCancellable) {
+                withTimeout(10_000L) { request.response.await().also { completed.incrementAndGet() } }
+            }
+        }
+
+        fun releasePending() {
+            requests.forEach { it.response.cancel() }
+        }
+
+        data class Request(val expected: NetworkProfileStore.Snapshot, val next: NetworkProfiles) {
+            val response = CompletableDeferred<NetworkProfileSaveReceipt>()
+            fun succeed(revision: String, needsReconnect: Boolean = false) = response.complete(
+                NetworkProfileSaveReceipt(NetworkProfileStore.Snapshot(next, expected.epoch, revision), needsReconnect),
+            )
+        }
     }
 
     @Test fun horizontalGestureAndTapShareOneUnsavedDraft() {

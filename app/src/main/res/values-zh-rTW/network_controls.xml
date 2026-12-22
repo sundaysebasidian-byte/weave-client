@@ -27,6 +27,7 @@
     <string name="net_real">傳回真實 IP</string>
     <string name="net_error">請檢查輸入，或重新開啟取得最新設定。</string>
     <string name="net_reconnect">已儲存，請重新連線使其生效。</string>
+    <string name="net_saved_newer_draft">已儲存點按儲存時的設定。之後的變更尚未儲存。</string>
     <string name="net_scene_detail">僅連線期間生效，原設定保持不變。</string>
     <string name="net_rule_detail">僅規則模式生效。優先比對最長網域，保留應用阻止規則。</string>
     <string name="net_reselect">重選</string>

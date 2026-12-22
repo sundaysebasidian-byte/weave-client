@@ -21,6 +21,24 @@ class ConnectionTraceRouteIndexTest {
         assertEquals("App c", indexed[4]?.appName)
     }
 
+    @Test fun singleOverrideSkipsUnrelatedPackagesAndPreservesLastOwner() {
+        val selected = route("selected")
+        val visited = mutableListOf<Int>()
+        val resolver: (Int) -> Array<String>? = { uid ->
+            visited += uid
+            when (uid) {
+                2, 7 -> arrayOf("test.other.$uid", selected.packageName)
+                8 -> arrayOf("test.unmatched")
+                else -> null
+            }
+        }
+        val result = indexConnectionTraceRoutes(listOf(selected), linkedSetOf(2, 7, 8, 11), resolver)
+        assertEquals(listOf(2, 7, 8, 11), visited)
+        assertEquals(setOf(7), result.keys)
+        assertSame(selected, result[7])
+        assertEquals(emptyMap<Int, AppRoute>(), indexConnectionTraceRoutes(listOf(selected), setOf(11), resolver))
+    }
+
     @Test fun lookupsAreBoundedByDisplayedOwners() {
         val routes = List(2000) { route(it.toString()) }
         val visits = mutableListOf<Int>()

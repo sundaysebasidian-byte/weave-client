@@ -27,6 +27,7 @@
     <string name="net_real">Return real IP</string>
     <string name="net_error">Check your input or reopen to refresh.</string>
     <string name="net_reconnect">Saved. Reconnect to apply.</string>
+    <string name="net_saved_newer_draft">Saved the settings from when you tapped Save. Later edits are still unsaved.</string>
     <string name="net_scene_detail">Applies while connected. Leaves your base settings intact.</string>
     <string name="net_rule_detail">Rule mode only. The longest domain match wins. Explicit app blocks still apply.</string>
     <string name="net_reselect">Change</string>

@@ -189,11 +189,16 @@ quality_cases=(
   'io.weave.client.ui.PowerToolsUiTest#groupSpansSubscriptionsOnlyAfterReview'
   'io.weave.client.ui.PowerToolsUiTest#failedSubscriptionRetriesWithoutReplayingSuccess'
   'io.weave.client.ui.PowerToolsUiTest#invalidBatchCannotCommitAndValidRulesRequireApply'
+  'io.weave.client.ui.PowerToolsUiTest#ruleWorkshopPreservesIndependentDraftsAcrossTabs'
   io.weave.client.ui.LibraryToolsUiTest#confirmMatchingOnly
   io.weave.client.ui.LibraryToolsUiTest#compareCapsSelectionAndAllowsReplacement
   io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn
   io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting
   io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate
+  io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay
+  io.weave.client.ui.TrafficCalendarLocaleUiTest#trafficWeekLayoutFollowsAppResourcesNotSystemLanguage
+  io.weave.client.ui.ManualNodeSaveUiTest#pendingSaveDisablesManualOptionsAndFailureRestoresThem
+  io.weave.client.ui.ManualNodeSaveUiTest#pendingShadowsocksSaveDisablesCipherAndFailureRestoresIt
   io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession
   io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope
   io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel
@@ -244,8 +249,10 @@ quality_cases=(
   io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction
   io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch
   io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames
+  io.weave.client.ui.SubscriptionLibraryUiTest#nodePreviewSearchStaysVisibleWhenDeepInTheCatalog
   io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList
   io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames
+  io.weave.client.ui.SubscriptionDetailScrollTest#savingNameKeepsUnsubmittedSourceUrlUntilSourceOrProviderChanges
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
   io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode
   io.weave.client.ui.ConnectionAuditUiTest#deepExitSearchReturnsToTheFieldWithoutLosingTheQuery
@@ -261,6 +268,9 @@ quality_cases=(
   io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches
   io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps
   io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges
+  io.weave.client.ui.NetworkProfilesUiTest#savingEarlierSettingsKeepsNewerDraftAndRequiresAnotherTap
+  io.weave.client.ui.NetworkProfilesUiTest#failedOrRetiredProfileSaveCannotCloseNewEditor
+  io.weave.client.ui.NetworkProfilesUiTest#reloadFailureKeepsLaterEditsSaveableAgainstPersistedRevision
   io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes
   io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
@@ -312,6 +322,11 @@ quality_cases=(
   io.weave.client.ui.CustomGroupLargeSearchUiTest#liveFilterPreviewsOnlyCurrentMatchesBeforeAllowingSave
   io.weave.client.core.engine.DynamicGroupConfigTest#savedNestedGroupFollowsProviderRefreshAndFailsClosedWhenLastMatchDisappears
   io.weave.client.ui.ProbeHistoryJourneyTest#manualHistoryStartsOffAndClearsWithoutAcceptingLateWrites
+  io.weave.client.ui.ProbeHistoryFilterUiTest#pendingTransportReadDoesNotShowRowsFromPreviousFilter
+  io.weave.client.ui.ProbeHistoryFilterUiTest#returningToOriginalTransportWaitsForNewReceipt
+  io.weave.client.ui.QuotaCycleDraftUiTest#cycleDayDraftSurvivesRecreationWithoutChangingSavedDay
+  io.weave.client.ui.QuotaCycleDraftUiTest#pendingCycleSaveStaysOwnedAfterRowLeavesAndReenters
+  io.weave.client.ui.GuardResumeStatusUiTest#resumingShowsCheckingRatherThanStaleBatteryExemption
   io.weave.client.data.RoutingPresetsStoreIntegrationTest#twoLocalSlotsPersistAndPriorPresetCanRestoreTheFourActiveFields
   io.weave.client.data.RoutingPresetsStoreIntegrationTest#manualSettingsChangeCannotBeReplacedByAnOlderReview
   io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses

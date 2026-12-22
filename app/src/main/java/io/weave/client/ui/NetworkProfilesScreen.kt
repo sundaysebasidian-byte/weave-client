@@ -36,6 +36,8 @@ import io.weave.client.domain.*
 import io.weave.client.routing.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,22 +46,17 @@ internal data class NetworkChoices(
     val blocked: Set<String>, val trusted: Boolean,
 )
 
+internal data class NetworkProfileSaveReceipt(
+    val snapshot: NetworkProfileStore.Snapshot, val needsReconnect: Boolean = false,
+)
+
 @Composable
 internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val store = remember(app) { NetworkProfileStore(app) }
-    var snapshot by remember { mutableStateOf<NetworkProfileStore.Snapshot?>(null) }
-    var choices by remember { mutableStateOf<NetworkChoices?>(null) }
-    var draft by remember { mutableStateOf(NetworkProfiles()) }
-    var url by remember { mutableStateOf("") }
-    var failure by remember { mutableIntStateOf(0) }
-    var saving by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
-    val pager = rememberPagerState { 4 }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(app) {
-        try {
-            val (loaded, options) = withContext(Dispatchers.IO) {
+    key(app) {
+        NetworkProfilesEditor(base, load = {
+            withContext(Dispatchers.IO) {
                 store.read() to NetworkChoices(
                     InstalledAppRepository(app).listLaunchableApps().filterNot { it.packageName == app.packageName },
                     CustomProxyGroupStore(app).list(),
@@ -67,6 +64,53 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
                     TrustedLanStore(app).policy().wifi != null,
                 )
             }
+        }, commit = { expected, config, options ->
+            withContext(Dispatchers.IO) {
+                for (name in config.appRules.map { it.app }.distinct()) {
+                    val uid = app.packageManager.getPackageUid(name, 0)
+                    if (name in options.blocked || app.packageManager.getPackagesForUid(uid)?.singleOrNull() != name) {
+                        throw AppIdentityConflict()
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                val persisted = store.saveWithReceipt(expected, config)
+                // The user already committed this exact draft. Request the existing in-service
+                // reload even if the editor leaves while the storage call is returning to Main.
+                val needsReconnect = try {
+                    WeaveVpnService.reloadAfterSave(app)
+                    false
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    true
+                }
+                NetworkProfileSaveReceipt(persisted, needsReconnect)
+            }
+        }, close = close)
+    }
+}
+
+@Composable
+internal fun NetworkProfilesEditor(
+    base: NetworkPreferences,
+    load: suspend () -> Pair<NetworkProfileStore.Snapshot, NetworkChoices>,
+    commit: suspend (NetworkProfileStore.Snapshot, NetworkProfiles, NetworkChoices) -> NetworkProfileSaveReceipt,
+    close: () -> Unit,
+) {
+    var snapshot by remember { mutableStateOf<NetworkProfileStore.Snapshot?>(null) }
+    var choices by remember { mutableStateOf<NetworkChoices?>(null) }
+    var draft by remember { mutableStateOf(NetworkProfiles()) }
+    var url by remember { mutableStateOf("") }
+    var failure by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    var needsReconnect by remember { mutableStateOf(false) }
+    var savedEarlierVersion by remember { mutableStateOf(false) }
+    val pager = rememberPagerState { 4 }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        try {
+            val (loaded, options) = load()
+            currentCoroutineContext().ensureActive()
             choices = options
             snapshot = loaded
             draft = loaded.profiles.copy(appRules = loaded.profiles.appRules.filter { it.until == 0L || it.until > System.currentTimeMillis() })
@@ -76,47 +120,65 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
         } catch (_: Exception) { failure = R.string.net_error }
     }
     val validUrl = remember(url) { NetworkProfiles.validHealthUrl(url.trim()) }
+    val changed = snapshot?.profiles?.let { !validUrl || it != draft.copy(healthUrl = url.trim()) } == true
     fun save() {
         val expected = snapshot ?: return
-        if (saving || saved || !validUrl) return
+        val options = choices ?: return
+        val address = url.trim()
+        if (saving || !NetworkProfiles.validHealthUrl(address)) return
+        val next = draft.copy(healthUrl = address)
+        if (next == expected.profiles) return
         saving = true
         failure = 0
-        val next = draft
-        val address = url.trim()
+        savedEarlierVersion = false
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val config = next.copy(healthUrl = address)
-                    for (name in config.appRules.map { it.app }.distinct()) {
-                        val uid = app.packageManager.getPackageUid(name, 0)
-                        if (name in requireNotNull(choices).blocked || app.packageManager.getPackagesForUid(uid)?.singleOrNull() != name) {
-                            throw AppIdentityConflict()
-                        }
-                    }
-                    store.save(expected, config)
+                val receipt = try {
+                    commit(expected, next, options)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: AppIdentityConflict) {
+                    currentCoroutineContext().ensureActive()
+                    failure = R.string.net_conflict
+                    return@launch
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    failure = R.string.net_error
+                    return@launch
                 }
-                saved = true
-                WeaveVpnService.reloadAfterSave(app)
-                close()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: AppIdentityConflict) {
-                failure = R.string.net_conflict
-            } catch (_: Exception) {
-                failure = if (saved) R.string.net_reconnect else R.string.net_error
+                // A retired screen must not apply a confirmation to, or close, a new editor.
+                currentCoroutineContext().ensureActive()
+                val persisted = receipt.snapshot
+                snapshot = persisted
+                // healthUrl is edited separately; rebase only its saved value in the draft.
+                draft = draft.copy(healthUrl = persisted.profiles.healthUrl)
+                val currentAddress = url.trim()
+                val newerEdits = !NetworkProfiles.validHealthUrl(currentAddress) ||
+                    draft.copy(healthUrl = currentAddress) != persisted.profiles
+                savedEarlierVersion = newerEdits
+                // Reload status belongs to the last persisted revision, not the unsaved draft.
+                needsReconnect = receipt.needsReconnect
+                if (!needsReconnect && !newerEdits) close()
             } finally { saving = false }
         }
     }
     WeaveToolScreen(stringResource(R.string.network_profiles), onDismiss = { if (!saving) close() }, secure = true,
         actions = {
-            TextButton(onClick = ::save, enabled = snapshot != null && !saving && !saved && validUrl &&
-                (snapshot?.profiles != draft || url.trim() != draft.healthUrl), modifier = Modifier.testTag("profile-save")) {
+            TextButton(onClick = ::save, enabled = !saving && validUrl && changed,
+                modifier = Modifier.testTag("profile-save")) {
                 Text(stringResource(R.string.net_save), translate = false)
             }
         },
     ) {
         if (failure != 0) Text(stringResource(failure), Modifier.padding(horizontal = 20.dp),
             color = MaterialTheme.colorScheme.error, translate = false)
+        if (needsReconnect) Text(stringResource(R.string.net_reconnect), Modifier.padding(horizontal = 20.dp),
+            color = MaterialTheme.colorScheme.error, translate = false)
+        if (savedEarlierVersion && changed) {
+            Text(stringResource(R.string.net_saved_newer_draft),
+                Modifier.padding(horizontal = 20.dp).testTag("profile-save-earlier-receipt"),
+                style = MaterialTheme.typography.bodySmall, translate = false)
+        }
         val options = choices ?: return@WeaveToolScreen
         val labels = listOf(stringResource(R.string.net_scene), stringResource(R.string.net_apps), "DNS", stringResource(R.string.net_probes))
         PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
@@ -176,11 +238,11 @@ internal fun NetworkRow(
 }
 
 @Composable
-internal fun ControlSwitch(title: String, active: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, role = Role.Switch, onValueChange = change),
+internal fun ControlSwitch(title: String, active: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, enabled = enabled, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), translate = false)
-        Switch(checked = active, onCheckedChange = null)
+        Switch(checked = active, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -213,9 +275,12 @@ private fun <T> ScenePicker(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> ChoiceChips(choices: List<T>, current: T, label: @Composable (T) -> String, select: (T) -> Unit) {
+internal fun <T> ChoiceChips(
+    choices: List<T>, current: T, label: @Composable (T) -> String,
+    enabled: Boolean = true, select: (T) -> Unit,
+) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (value in choices) FilterChip(current == value, { select(value) }, label = { Text(label(value), translate = false) })
+        for (value in choices) FilterChip(current == value, { select(value) }, label = { Text(label(value), translate = false) }, enabled = enabled)
     }
 }
 

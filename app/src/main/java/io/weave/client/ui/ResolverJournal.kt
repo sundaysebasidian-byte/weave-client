@@ -41,11 +41,16 @@ internal object ResolverJournal {
         return text.lineSequence().mapNotNull { row ->
             val columns = row.split('|', limit = 6)
             if (columns.size != 5) return@mapNotNull null
-            val at = columns[0].toLongOrNull() ?: return@mapNotNull null
-            val preset = DnsProfile.entries.firstOrNull { it.name == columns[1] } ?: return@mapNotNull null
+            val at = columns[0].toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            val preset = DnsProfile.entries.firstOrNull { it.name == columns[1] }
+                ?.takeUnless { it == DnsProfile.CUSTOM } ?: return@mapNotNull null
             val transport = DnsTransport.entries.firstOrNull { it.name == columns[2] } ?: return@mapNotNull null
-            ResolverTally(at, preset, transport, columns[3].toIntOrNull() ?: return@mapNotNull null,
-                columns[4].toIntOrNull() ?: return@mapNotNull null)
+            val answers = columns[3].toIntOrNull() ?: return@mapNotNull null
+            val tries = columns[4].toIntOrNull() ?: return@mapNotNull null
+            // Keep malformed persisted rows out of every caller, not only update(),
+            // so a future read path cannot display impossible probe counts.
+            if (tries !in 1..3 || answers !in 0..tries) return@mapNotNull null
+            ResolverTally(at, preset, transport, answers, tries)
         }.toList()
     }
 

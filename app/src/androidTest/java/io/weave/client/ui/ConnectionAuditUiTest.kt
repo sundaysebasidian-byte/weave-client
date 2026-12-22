@@ -16,9 +16,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.weave.client.WeaveLocales
@@ -130,16 +132,34 @@ class ConnectionAuditUiTest {
             }
         }
         compose.onNodeWithText(provider.name).performClick()
+        val list = compose.onNodeWithTag("exit-picker-list")
         val field = compose.onNode(hasSetTextAction())
-        field.performTextReplacement("us · tokyo-01")
-        compose.onNodeWithText("US · Tokyo-01").assertIsDisplayed()
+        val usLabel = "US · Tokyo-01"
+        fun assertQuery(expected: String) {
+            field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(expected)))
+        }
+        fun search(query: String) {
+            list.performScrollToNode(hasSetTextAction())
+            field.performTextReplacement(query)
+            assertQuery(query)
+            val resultIndex = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+            assertTrue(resultIndex("node.us") >= 0)
+            assertEquals(-1, resultIndex("node.jp"))
+            // Finish the real IME Search action before measuring the scrollable result.
+            field.performImeAction()
+            list.performScrollToNode(hasText(usLabel))
+            compose.onNodeWithText(usLabel).assertIsDisplayed()
+        }
+        search("us · tokyo-01")
         compose.onNodeWithText("JP · Tokyo-01").assertDoesNotExist()
         compose.onNodeWithText("自动选择").assertDoesNotExist()
+        list.performScrollToNode(hasSetTextAction())
         compose.onNodeWithContentDescription("清除搜索").performClick()
-        field.assertTextContains("")
+        assertQuery("")
+        list.performScrollToNode(hasText("只看收藏"))
         compose.onNodeWithText("只看收藏").performClick()
-        field.performTextReplacement("US")
-        compose.onNodeWithText("US · Tokyo-01").assertIsDisplayed().performClick()
+        search("US")
+        compose.onNodeWithText(usLabel).assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(RouteTarget(RouteKind.FIXED, "Tokyo-01", provider.id, "us"), chosen.single())
         }
@@ -158,13 +178,21 @@ class ConnectionAuditUiTest {
         compose.onNodeWithText(provider.name).performClick()
         val field = compose.onNode(hasSetTextAction())
         field.performTextReplacement("Station")
-        field.performImeAction()
+        field.assertIsFocused().assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Station")),
+        )
+        // Scroll the broad list without explicitly dismissing its keyboard.
         val action = compose.onNodeWithContentDescription("搜索节点或协议")
         action.assertDoesNotExist()
         compose.onNodeWithTag("exit-picker-list").performScrollToIndex(130)
         action.assertIsDisplayed().performClick()
         field.assertIsDisplayed().assertIsFocused().assertTextContains("Station")
         field.performTextReplacement("station 179")
+        field.assertIsFocused().assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("station 179")),
+        )
+        // A short dialog may require an actual scroll while the keyboard remains open.
+        compose.onNodeWithTag("exit-picker-list").performScrollToNode(hasText("Station 179"))
         compose.onNodeWithText("Station 179").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("n179", chosen.single().nodeId) }
     }

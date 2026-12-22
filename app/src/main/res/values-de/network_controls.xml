@@ -27,6 +27,7 @@
     <string name="net_real">Echte IP zurückgeben</string>
     <string name="net_error">Eingabe prüfen oder zum Aktualisieren erneut öffnen.</string>
     <string name="net_reconnect">Gespeichert. Zum Anwenden neu verbinden.</string>
+    <string name="net_saved_newer_draft">Die Einstellungen zum Zeitpunkt des Speicherns wurden gespeichert. Spätere Änderungen sind noch nicht gespeichert.</string>
     <string name="net_scene_detail">Gilt während der Verbindung. Die Grundeinstellungen bleiben erhalten.</string>
     <string name="net_rule_detail">Nur im Regelmodus. Die längste passende Domain hat Vorrang. App-Sperren bleiben aktiv.</string>
     <string name="net_reselect">Ändern</string>
