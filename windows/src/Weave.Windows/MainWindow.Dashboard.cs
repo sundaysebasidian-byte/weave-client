@@ -593,9 +593,9 @@ public sealed partial class MainWindow
         if (_probeCancellation is { } running) { running.Cancel(); return; }
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
-        { MessageText.Text = L.T("请先连接，再测试当前订阅的节点"); return; }
+        { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
         if (!bundle.ProviderNodeCounts.ContainsKey("provider-" + record.Id))
-        { MessageText.Text = L.T("此订阅不在当前会话中。请重新连接，再测试节点。"); return; }
+        { MessageText.Text = L.T("此订阅不在当前会话中。请先选择它并重新连接，再测试节点；直连模式不加载订阅。"); return; }
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
