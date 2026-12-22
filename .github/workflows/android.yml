@@ -111,7 +111,7 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18')) && 'ubuntu-24.04' || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && 'macos-26-intel' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
@@ -123,85 +123,33 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) }}
-        with:
-          packages: platform-tools
-          cmdline-tools-version: '15859902'
-      - name: Qualify hardware acceleration for temporary PR 196 runner
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          [[ -n "$sdk" && -d "$sdk" ]] || exit 1
-          if [[ ! -x "$sdk/emulator/emulator" ]]; then
-            sdkmanager --sdk_root="$sdk" emulator
-          fi
-          [[ -x "$sdk/emulator/emulator" ]] || exit 1
-          [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' && "$GITHUB_EVENT_NAME" == pull_request &&
-             "$GITHUB_REF" == 'refs/pull/196/merge' &&
-             "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
-             "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-18' &&
-             "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 196 &&
-             "$(id -u)" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
-          [[ "$(stat -c '%a %U %G' /dev/kvm)" == '660 root kvm' ]] || exit 1
-          command -v setfacl >/dev/null && command -v getfacl >/dev/null || exit 1
-          uid="$(id -u)"
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            # Keep the existing rw ACL mask implied by 0660. Never grant group/other access.
-            ! getfacl -cpn /dev/kvm | grep -q "^user:$uid:" || exit 1
-            sudo -n setfacl -n -m "u:$uid:rw" /dev/kvm
-            printf '%s\n' "$uid" > "$RUNNER_TEMP/weave-pr196-kvm-uid"
-          fi
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo 'Job UID cannot open KVM for read/write' >&2; exit 1
-          fi
-          if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
-            printf '%s\n' "$check" >&2; exit 1
-          fi
-          printf '%s\n' "$check"
-          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
-      - name: Qualify scoped temporary KVM access for PR 218
+      - name: Require Intel Hypervisor Framework for PR 218
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074' }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted && "$(uname -m)" == x86_64 &&
+          [[ "$RUNNER_OS" == macOS && "$(uname -m)" == x86_64 &&
              "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
              "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/218/merge' &&
-             "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 218 &&
              "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
              "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-22-v074' &&
-             "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          uid="$(id -u)"
-          [[ "$uid" =~ ^[1-9][0-9]*$ && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
-          mode="$(/usr/bin/stat -c '%a %U %G' /dev/kvm)"
-          [[ "$mode" == '660 root kvm' ]] || exit 1
-          minimal=$'user::rw-\ngroup::rw-\nother::---'
-          extended="$(printf 'user::rw-\nuser:%s:rw-\ngroup::rw-\nmask::rw-\nother::---' "$uid")"
+             "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(id -u)" -ne 0 ]] || exit 1
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          [[ -n "$sdk" && -d "$sdk" ]] || exit 1
-          if [[ ! -x "$sdk/emulator/emulator" ]]; then sdkmanager --sdk_root="$sdk" emulator; fi
-          [[ -x "$sdk/emulator/emulator" ]] || exit 1
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            actual="$(/usr/bin/getfacl -cpn /dev/kvm)"
-            [[ "$actual" == "$minimal" ]] || { echo 'Unexpected pre-existing KVM ACL; no grant.' >&2; exit 1; }
-            receipt="$RUNNER_TEMP/weave-pr218-kvm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-            fingerprint="$(/usr/bin/stat -c '%d:%i:%t:%T' /dev/kvm)"
-            (umask 077; set -o noclobber; printf '%s %s\n' "$uid" "$fingerprint" > "$receipt")
-            /usr/bin/sudo -n /usr/bin/setfacl -n -m "u:$uid:rw" /dev/kvm
-            actual="$(/usr/bin/getfacl -cpn /dev/kvm)"
-            [[ "$actual" == "$extended" ]] || { echo 'KVM grant readback did not match exact scope.' >&2; exit 1; }
-            echo 'Verified KVM access added to this job UID only.'
-          else
-            echo 'Job UID already had KVM access; no permission change.'
+          [[ -n "$sdk" && -x "$sdk/emulator/emulator" ]] || exit 1
+          if ! check=$("$sdk/emulator/emulator" -accel-check 2>&1); then
+            printf '%s\n' "$check" >&2; exit 1
           fi
-          [[ -r /dev/kvm && -w /dev/kvm ]] || exit 1
-          check=$("$sdk/emulator/emulator" -accel-check 2>&1)
           printf '%s\n' "$check"
-          grep -Eqi '^KVM.*(is installed and usable|is usable)' <<<"$check"
+          awk '$0 == "accel:" { step = 1; next } step == 1 && $0 == "0" { step = 2; next } step == 2 && /^Hypervisor[.]Framework OS X Version [0-9]/ { ok = 1 } { step = 0 } END { exit !ok }' <<<"$check"
+          renderer_help=$("$sdk/emulator/emulator" -help-gpu 2>&1) ||
+            { echo 'Hosted macOS renderer capability help unavailable.' >&2; exit 1; }
+          grep -Eqi '(^|[^[:alnum:]_])lavapipe([^[:alnum:]_]|$)' <<<"$renderer_help" ||
+            { echo 'Hosted macOS emulator does not advertise Lavapipe.' >&2; exit 1; }
+          lava_library="$(find "$sdk/emulator/lib64" -type f \( -iname '*lvp*.dylib' -o -iname '*lavapipe*.dylib' \) -print -quit)" ||
+            { echo 'Hosted macOS emulator renderer library lookup failed.' >&2; exit 1; }
+          [[ -n "$lava_library" ]] && file "$lava_library" | grep -Eq 'Mach-O.*x86_64' ||
+            { echo 'No installed Darwin x86_64 Lavapipe dylib; no guest launched.' >&2; exit 1; }
       - name: Exercise emulator preflight classification
         run: python3 -m unittest discover -s tools -p test_wait_android_ready.py
       - name: Verify hosted Android tools and install the selected x86_64 image
@@ -227,7 +175,7 @@ jobs:
         env:
           WEAVE_PR218_PREFLIGHT: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && '1' || '0' }}
           WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
-          WEAVE_EMULATOR_GPU: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074')) && 'lavapipe' || 'swiftshader' }}
+          WEAVE_EMULATOR_GPU: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') && 'lavapipe' || 'swiftshader' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -271,7 +219,8 @@ jobs:
             exit 1
           fi
           if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
-            [[ "${RUNNER_OS:-}" == Linux && "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
+            [[ "$WEAVE_PR218_PREFLIGHT" == 1 && "${RUNNER_OS:-}" == macOS &&
+               "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
             # Read SDK metadata without starting QEMU; readiness is tested on the real guest below.
             {
               grep -E '^Pkg\.Revision[[:space:]]*=' "$ANDROID_HOME/emulator/source.properties"
@@ -300,10 +249,30 @@ jobs:
             fi
           }
           if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then
-            [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == Linux &&
+            [[ "$WEAVE_UX_CONTROL" == 1 && "$RUNNER_OS" == macOS &&
                "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' ]] || exit 1
             start_guest weave-storage
             qualify_empty_guest guest-prebuild
+            # A requested backend or a loaded ICD alone does not prove the selected device.
+            grep -Ei '^(INFO|DEBUG)[[:space:]]*\|.*ICD set to' "$log" |
+              tee "$WEAVE_TEST_RESULTS/guest-prebuild-renderer-icd.txt" ||
+              { echo 'The effective Vulkan ICD was not reported.' >&2; exit 1; }
+            grep -Ei '^(INFO|DEBUG)[[:space:]]*\|.*Selecting Vulkan device:' "$log" |
+              tee "$WEAVE_TEST_RESULTS/guest-prebuild-renderer-device.txt" ||
+              { echo 'The effective Vulkan device was not reported.' >&2; exit 1; }
+            awk '
+              { line=tolower($0) }
+              line ~ /icd set to/ {
+                if (line ~ /icd set to [^[:alnum:]_]*lavapipe([^[:alnum:]_]|$)/) icd=1
+                else bad=1
+              }
+              line ~ /selecting vulkan device:/ {
+                if (line ~ /selecting vulkan device:[[:space:]]*llvmpipe([^[:alnum:]_]|$)/) device=1
+                else bad=1
+              }
+              END { exit !(icd && device && !bad) }
+            ' "$WEAVE_TEST_RESULTS/guest-prebuild-renderer-icd.txt" "$WEAVE_TEST_RESULTS/guest-prebuild-renderer-device.txt" ||
+              { echo 'Lavapipe ICD and selected llvmpipe device must both be proved without contradiction.' >&2; exit 1; }
           fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
@@ -311,9 +280,6 @@ jobs:
             if [[ "$WEAVE_PR218_PREFLIGHT" == 1 ]]; then
               stable=weave-next-v0.7.3
               stable_control_sha=bc138337b9e8edb7d82923f316b445ca3f506491
-            elif [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
-              stable=weave-next-v0.5.6
-              stable_control_sha=aaf971fe9f8cd1e5f2c85bd0aa53351abb13e824
             else
               stable="$(curl --fail --silent --show-error --retry 2 "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=30" |
                 jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^weave-next-v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name // empty')"
@@ -344,13 +310,6 @@ jobs:
             # Preserve the original stock pre-install gate after both builds.
             qualify_empty_guest guest
           fi
-          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
-            # Keep startup logs; some emulator builds don’t print their renderer without verbose logging.
-            grep -iE 'lavapipe|llvmpipe|gpu emulation|graphics backend|gfxstream' "$log" \
-              > "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt" || true
-            timeout 10s "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 shell dumpsys SurfaceFlinger |
-              grep -iE 'GLES:|VkPhysicalDevice|llvmpipe|lavapipe' > "$WEAVE_TEST_RESULTS/guest-renderer.txt" || true
-          fi
           bash tools/test-android-storage.sh emulator-5580
           # Includes saved reload, restore, and focused subscription read regressions.
           expected_storage_tests=154
@@ -369,52 +328,6 @@ jobs:
               exit !(started == expected && passed == expected && unsuccessful == 0)
             }
           ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
-      - name: Revoke this job UID's temporary KVM permission
-        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          receipt="$RUNNER_TEMP/weave-pr196-kvm-uid"
-          if [[ -f "$receipt" ]]; then
-            read -r uid < "$receipt"
-            [[ "$uid" == "$(id -u)" && "$uid" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
-            sudo -n setfacl -n -x "u:$uid" /dev/kvm
-            if getfacl -cpn /dev/kvm | grep -q "^user:$uid:"; then exit 1; fi
-          fi
-      - name: Revoke scoped temporary KVM access for PR 218
-        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.number == 218 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-22-v074') }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          receipt="$RUNNER_TEMP/weave-pr218-kvm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          [[ -e "$receipt" || -L "$receipt" ]] || exit 0
-          [[ -f "$receipt" && -O "$receipt" && ! -L "$receipt" && "$(/usr/bin/stat -c '%a' "$receipt")" == 600 ]] || exit 1
-          [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted && "$(uname -m)" == x86_64 &&
-             "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
-             "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/218/merge' &&
-             "$GITHUB_RUN_ATTEMPT" == 1 &&
-             "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 218 &&
-             "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
-             "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-22-v074' &&
-             "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          uid="$(id -u)"
-          [[ "$uid" =~ ^[1-9][0-9]*$ && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
-          minimal=$'user::rw-\ngroup::rw-\nother::---'
-          extended="$(printf 'user::rw-\nuser:%s:rw-\ngroup::rw-\nmask::rw-\nother::---' "$uid")"
-          read -r recorded_uid fingerprint extra < "$receipt"
-          [[ "$recorded_uid" == "$uid" && -z "$extra" &&
-             "$fingerprint" == "$(/usr/bin/stat -c '%d:%i:%t:%T' /dev/kvm)" ]] || exit 1
-          actual="$(/usr/bin/getfacl -cpn /dev/kvm)"
-          if [[ "$actual" == "$extended" ]]; then
-            # Restore the exact known pre-grant ACL including absence of a mask.
-            /usr/bin/sudo -n /usr/bin/setfacl --set 'u::rw-,g::rw-,o::---' /dev/kvm
-          elif grep -q "^user:$uid:" <<<"$actual"; then
-            # Unexpected ACL drift: revoke only our recorded entry; restoration proof will fail.
-            /usr/bin/sudo -n /usr/bin/setfacl -n -x "u:$uid" /dev/kvm
-          fi
-          [[ "$(/usr/bin/getfacl -cpn /dev/kvm)" == "$minimal" ]] || exit 1
-          [[ "$(/usr/bin/stat -c '%a %U %G' /dev/kvm)" == '660 root kvm' ]] || exit 1
-          echo 'Verified pre-grant KVM ACL restored.'
       - name: Preserve device test evidence
         if: always()
         uses: actions/upload-artifact@v4
