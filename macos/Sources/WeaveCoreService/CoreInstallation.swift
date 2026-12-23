@@ -53,7 +53,7 @@ package enum CoreInstallation {
             return String(values[0].dropFirst(key.count + 1))
         }
         guard try locked("mihomo.darwin-arm64.sha256") == manifest.sourceCoreSHA256,
-              try locked("mihomo.commit") == manifest.coreCommit else { throw InstallationError.invalidManifest }
+              try locked("mihomo.darwin-arm64.commit") == manifest.coreCommit else { throw InstallationError.invalidManifest }
         let core = resources.appendingPathComponent("mihomo")
         try validateSignature(core, requirement: coreRequirement)
         let descriptor = open(core.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)

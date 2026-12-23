@@ -7,7 +7,10 @@
 #include <string.h>
 
 #define TAG "WeaveCore"
-#define CORE_REVISION "e26714a"
+
+#ifndef CORE_REVISION
+#error "CORE_REVISION comes from core-lock.properties"
+#endif
 
 typedef const char *c_string;
 

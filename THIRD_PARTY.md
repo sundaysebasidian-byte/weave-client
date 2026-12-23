@@ -9,9 +9,9 @@ Design and architecture references:
 
 | Project | Role | License / note |
 |---|---|---|
-| [Clash Meta for Android](https://github.com/MetaCubeX/ClashMetaForAndroid) | Android compatibility and Mihomo integration reference; candidate source pinned at `82b73a4bca24f1606e4b443bc9574cf1758c9693` | GPL-3.0 |
+| [Clash Meta for Android](https://github.com/MetaCubeX/ClashMetaForAndroid) | Android compatibility and Mihomo integration reference; candidate source pinned at `7d82b6ca8f35d16db7b19dcf5d6aded4e5f89088` | GPL-3.0 |
 | [Karing](https://github.com/KaringX/karing) | Multi-subscription and rule-management product reference | GPL-3.0-or-later plus naming restriction in its license file |
-| [Mihomo](https://github.com/MetaCubeX/mihomo) | Vendored native core built from submodule `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` | GPL-3.0; RC4 notices preserve the RC107 ARM64 linked-module SBOM and license collection |
+| [Mihomo](https://github.com/MetaCubeX/mihomo) | Vendored native core built from submodule `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0` | GPL-3.0; RC4 notices preserve the RC107 ARM64 linked-module SBOM and license collection |
 | [MetaCubeX meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | Immutable lite GeoIP/GeoSite data bundled for optional China-direct routing; exact assets and hashes are in `geodata-lock.properties` | Generated data; retain upstream source attribution and audit each pinned release |
 | [sing-box](https://github.com/SagerNet/sing-box) | Candidate second engine and Android package-name routing reference | Verify exact pinned revision before integration |
 | [AndroidX](https://github.com/androidx/androidx) | Android UI and lifecycle libraries | Apache-2.0 |

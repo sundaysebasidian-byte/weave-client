@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 167
-        versionName = "0.7.4"
+        versionCode = 168
+        versionName = "0.8.0"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("String", "BUNDLED_CMFA_VERSION", "\"$cmfaVersion\"")
@@ -46,6 +46,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=none"
+                arguments += "-DWEAVE_CORE_REVISION=${mihomoCommit.take(7)}"
                 if (rustSubscriptionArchives != null) {
                     arguments += "-DWEAVE_RUST_SUBSCRIPTION_ARCHIVES=${rootProject.file(rustSubscriptionArchives).absolutePath}"
                 }

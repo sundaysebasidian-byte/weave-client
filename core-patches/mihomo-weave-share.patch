@@ -1,5 +1,5 @@
 diff --git a/component/auth/auth.go b/component/auth/auth.go
-index 11078a0..618a0e8 100644
+index 11078a06..618a0e8b 100644
 --- a/component/auth/auth.go
 +++ b/component/auth/auth.go
 @@ -1,5 +1,7 @@
@@ -20,7 +20,7 @@ index 11078a0..618a0e8 100644
  
  func (au *inMemoryAuthenticator) Users() []string { return au.usernames }
 diff --git a/config/config.go b/config/config.go
-index 8959dda..0f9a2f9 100644
+index a993c153..997a277b 100644
 --- a/config/config.go
 +++ b/config/config.go
 @@ -155,6 +155,7 @@ type DNS struct {
@@ -31,7 +31,7 @@ index 8959dda..0f9a2f9 100644
  	FallbackLazyQuery     bool
  	Listen                string
  	ListenRoutingMark     int
-@@ -229,6 +230,7 @@ type RawDNS struct {
+@@ -230,6 +231,7 @@ type RawDNS struct {
  	NameServer                   []string                            `yaml:"nameserver" json:"nameserver"`
  	Fallback                     []string                            `yaml:"fallback" json:"fallback"`
  	FallbackFilter               RawFallbackFilter                   `yaml:"fallback-filter" json:"fallback-filter"`
@@ -39,7 +39,7 @@ index 8959dda..0f9a2f9 100644
  	FallbackLazyQuery            bool                                `yaml:"fallback-lazy-query" json:"fallback-lazy-query"`
  	Listen                       string                              `yaml:"listen" json:"listen"`
  	ListenRoutingMark            int                                 `yaml:"listen-routing-mark" json:"listen-routing-mark"`
-@@ -1597,6 +1599,7 @@ func parseDNS(rawCfg *RawConfig, ruleProviders map[string]P.RuleProvider) (*DNS,
+@@ -1616,6 +1618,7 @@ func parseDNS(rawCfg *RawConfig, ruleProviders map[string]P.RuleProvider) (*DNS,
  			}
  		}
  		dnsCfg.FallbackLazyQuery = cfg.FallbackLazyQuery
@@ -48,7 +48,7 @@ index 8959dda..0f9a2f9 100644
  
  	return dnsCfg, nil
 diff --git a/dns/resolver.go b/dns/resolver.go
-index 3f9ac40..3b93b34 100644
+index eb3f3569..aff34f9f 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
 @@ -37,6 +37,7 @@ type result struct {
@@ -81,15 +81,15 @@ index 3f9ac40..3b93b34 100644
  
  	if r.fallback == nil { // directly return if no fallback servers are available
  		res := <-msgCh
-@@ -398,6 +403,7 @@ func (r *Resolver) ClearCache() {
- 
- func (r *Resolver) ResetConnection() {
- 	if r != nil {
+@@ -402,6 +407,7 @@ func (r *Resolver) ResetConnection() {
+ 		// answered. Forget them before resetting the clients, which can block (DoH waits for clientMu),
+ 		// so new requests start a fresh lookup right away instead of joining the old ones.
+ 		r.group.Reset()
 +		r.adaptive.reset()
  		for _, c := range r.main {
  			c.ResetConnection()
  		}
-@@ -452,6 +458,7 @@ type Config struct {
+@@ -486,6 +492,7 @@ type Config struct {
  	FallbackIPFilter     []C.IpMatcher
  	FallbackDomainFilter []C.DomainMatcher
  	FallbackLazyQuery    bool
@@ -97,7 +97,7 @@ index 3f9ac40..3b93b34 100644
  	Policy               []Policy
  	ProxyServerPolicy    []Policy
  	CacheAlgorithm       string
-@@ -596,6 +603,20 @@ func NewResolver(config Config) (rs Resolvers) {
+@@ -640,6 +647,20 @@ func NewResolver(config Config) (rs Resolvers) {
  		r.fallbackLazyQuery = config.FallbackLazyQuery
  	}
  
@@ -119,10 +119,10 @@ index 3f9ac40..3b93b34 100644
  }
  
 diff --git a/dns/util.go b/dns/util.go
-index fef9396..531f3d7 100644
+index 0a0c6e48..3fb3b5e2 100644
 --- a/dns/util.go
 +++ b/dns/util.go
-@@ -369,30 +369,83 @@ func msgToLogString(msg *D.Msg) string {
+@@ -412,30 +412,83 @@ func msgToLogString(msg *D.Msg) string {
  	}
  }
  
@@ -216,7 +216,7 @@ index fef9396..531f3d7 100644
  
 diff --git a/dns/weave_adaptive.go b/dns/weave_adaptive.go
 new file mode 100644
-index 0000000..8572310
+index 00000000..85723101
 --- /dev/null
 +++ b/dns/weave_adaptive.go
 @@ -0,0 +1,108 @@
@@ -330,7 +330,7 @@ index 0000000..8572310
 +}
 diff --git a/dns/weave_adaptive_test.go b/dns/weave_adaptive_test.go
 new file mode 100644
-index 0000000..b924a1b
+index 00000000..b924a1b1
 --- /dev/null
 +++ b/dns/weave_adaptive_test.go
 @@ -0,0 +1,87 @@
@@ -423,7 +423,7 @@ index 0000000..b924a1b
 +}
 diff --git a/dns/weave_probe.go b/dns/weave_probe.go
 new file mode 100644
-index 0000000..948e82f
+index 00000000..948e82f4
 --- /dev/null
 +++ b/dns/weave_probe.go
 @@ -0,0 +1,153 @@
@@ -582,7 +582,7 @@ index 0000000..948e82f
 +func (r *Resolver) ResetAdaptiveQuality() { r.adaptive.reset() }
 diff --git a/dns/weave_probe_test.go b/dns/weave_probe_test.go
 new file mode 100644
-index 0000000..6bd09d7
+index 00000000..6bd09d73
 --- /dev/null
 +++ b/dns/weave_probe_test.go
 @@ -0,0 +1,137 @@
@@ -724,7 +724,7 @@ index 0000000..6bd09d7
 +	return stream.Close()
 +}
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
-index d3b5eb8..8529401 100644
+index 9c32b499..a5f98398 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
 @@ -255,6 +255,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
@@ -736,7 +736,7 @@ index d3b5eb8..8529401 100644
  		Policy:               c.NameServerPolicy,
  		ProxyServer:          c.ProxyServerNameserver,
 diff --git a/hub/route/connections.go b/hub/route/connections.go
-index ddfa6c5..0dd927a 100644
+index ddfa6c58..0dd927a3 100644
 --- a/hub/route/connections.go
 +++ b/hub/route/connections.go
 @@ -3,9 +3,13 @@ package route
@@ -837,7 +837,7 @@ index ddfa6c5..0dd927a 100644
  	if !(r.Header.Get("Upgrade") == "websocket") {
  		snapshot := statistic.DefaultManager.Snapshot()
 diff --git a/hub/route/dns.go b/hub/route/dns.go
-index 5a805a1..e73771c 100644
+index 5a805a18..e73771c4 100644
 --- a/hub/route/dns.go
 +++ b/hub/route/dns.go
 @@ -3,8 +3,13 @@ package route
@@ -942,7 +942,7 @@ index 5a805a1..e73771c 100644
  		render.Status(r, http.StatusInternalServerError)
 diff --git a/hub/route/share_connections_test.go b/hub/route/share_connections_test.go
 new file mode 100644
-index 0000000..e0a944d
+index 00000000..e0a944d4
 --- /dev/null
 +++ b/hub/route/share_connections_test.go
 @@ -0,0 +1,81 @@
@@ -1029,7 +1029,7 @@ index 0000000..e0a944d
 +}
 diff --git a/internal/weaveshare/clock_android.go b/internal/weaveshare/clock_android.go
 new file mode 100644
-index 0000000..c3942bb
+index 00000000..c3942bb7
 --- /dev/null
 +++ b/internal/weaveshare/clock_android.go
 @@ -0,0 +1,9 @@
@@ -1044,7 +1044,7 @@ index 0000000..c3942bb
 +}
 diff --git a/internal/weaveshare/clock_other.go b/internal/weaveshare/clock_other.go
 new file mode 100644
-index 0000000..328467c
+index 00000000..328467c1
 --- /dev/null
 +++ b/internal/weaveshare/clock_other.go
 @@ -0,0 +1,9 @@
@@ -1059,7 +1059,7 @@ index 0000000..328467c
 +}
 diff --git a/internal/weaveshare/policy.go b/internal/weaveshare/policy.go
 new file mode 100644
-index 0000000..606d7ee
+index 00000000..606d7ee7
 --- /dev/null
 +++ b/internal/weaveshare/policy.go
 @@ -0,0 +1,272 @@
@@ -1337,7 +1337,7 @@ index 0000000..606d7ee
 +}
 diff --git a/internal/weaveshare/rate_bench_test.go b/internal/weaveshare/rate_bench_test.go
 new file mode 100644
-index 0000000..3536c8a
+index 00000000..3536c8ab
 --- /dev/null
 +++ b/internal/weaveshare/rate_bench_test.go
 @@ -0,0 +1,33 @@
@@ -1376,7 +1376,7 @@ index 0000000..3536c8a
 +}
 diff --git a/internal/weaveshare/trusted.go b/internal/weaveshare/trusted.go
 new file mode 100644
-index 0000000..648a3dc
+index 00000000..648a3dc8
 --- /dev/null
 +++ b/internal/weaveshare/trusted.go
 @@ -0,0 +1,48 @@
@@ -1430,7 +1430,7 @@ index 0000000..648a3dc
 +}
 diff --git a/internal/weaveshare/trusted_test.go b/internal/weaveshare/trusted_test.go
 new file mode 100644
-index 0000000..fdd0f78
+index 00000000..fdd0f784
 --- /dev/null
 +++ b/internal/weaveshare/trusted_test.go
 @@ -0,0 +1,33 @@
@@ -1468,7 +1468,7 @@ index 0000000..fdd0f78
 +	}
 +}
 diff --git a/listener/http/proxy.go b/listener/http/proxy.go
-index 4cc03f4..354524c 100644
+index 4cc03f49..354524cb 100644
 --- a/listener/http/proxy.go
 +++ b/listener/http/proxy.go
 @@ -43,7 +43,6 @@ func HandleConn(c net.Conn, tunnel C.Tunnel, store auth.AuthStore, additions ...
@@ -1496,7 +1496,7 @@ index 4cc03f4..354524c 100644
  				// Manual writing to support CONNECT for http 1.0 (workaround for uplay client)
  				if _, err = fmt.Fprintf(conn, "HTTP/%d.%d %03d %s\r\n\r\n", request.ProtoMajor, request.ProtoMinor, http.StatusOK, "Connection established"); err != nil {
 diff --git a/listener/inbound/mixed.go b/listener/inbound/mixed.go
-index 4508774..082c692 100644
+index 45087749..082c6926 100644
 --- a/listener/inbound/mixed.go
 +++ b/listener/inbound/mixed.go
 @@ -109,6 +109,8 @@ func (m *Mixed) Close() error {
@@ -1509,7 +1509,7 @@ index 4508774..082c692 100644
  		return errors.Join(errs...)
  	}
 diff --git a/listener/listener.go b/listener/listener.go
-index 3a0a8aa..5cabfd6 100644
+index 3a0a8aad..5cabfd68 100644
 --- a/listener/listener.go
 +++ b/listener/listener.go
 @@ -9,6 +9,7 @@ import (
@@ -1617,7 +1617,7 @@ index 3a0a8aa..5cabfd6 100644
  	ports := &Ports{}
 diff --git a/listener/weave_trusted_test.go b/listener/weave_trusted_test.go
 new file mode 100644
-index 0000000..a326608
+index 00000000..a326608c
 --- /dev/null
 +++ b/listener/weave_trusted_test.go
 @@ -0,0 +1,63 @@
@@ -1685,7 +1685,7 @@ index 0000000..a326608
 +	}
 +}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 86dbc14..62ba001 100644
+index 9821fe56..a2256c67 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -1696,7 +1696,7 @@ index 86dbc14..62ba001 100644
  	"net"
  	"net/netip"
  	"path/filepath"
-@@ -510,6 +511,18 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -517,6 +518,18 @@ func handleTCPConn(connCtx C.ConnContext) {
  	}(connCtx.Conn())
  
  	metadata := connCtx.Metadata()
@@ -1715,7 +1715,7 @@ index 86dbc14..62ba001 100644
  	if !metadata.Valid() {
  		log.Warnln("[Metadata] not valid: %#v", metadata)
  		return
-@@ -595,7 +608,7 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -602,7 +615,7 @@ func handleTCPConn(connCtx C.ConnContext) {
  			peekMutex.Lock()
  			defer peekMutex.Unlock()
  			peekBytes, _ = conn.Peek(conn.Buffered())
@@ -1724,7 +1724,7 @@ index 86dbc14..62ba001 100644
  			if err != nil {
  				return
  			}
-@@ -621,7 +634,7 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -628,7 +641,7 @@ func handleTCPConn(connCtx C.ConnContext) {
  	peekMutex.Lock()
  	defer peekMutex.Unlock()
  	_ = conn.SetReadDeadline(time.Time{}) // reset

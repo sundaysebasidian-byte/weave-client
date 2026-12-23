@@ -12,6 +12,11 @@ set_target_properties(
 
 add_library(bridge SHARED weave_bridge.c)
 
+if(NOT WEAVE_CORE_REVISION)
+    message(FATAL_ERROR "WEAVE_CORE_REVISION is not set")
+endif()
+target_compile_definitions(bridge PRIVATE "CORE_REVISION=\"${WEAVE_CORE_REVISION}\"")
+
 target_compile_options(
     bridge
     PRIVATE

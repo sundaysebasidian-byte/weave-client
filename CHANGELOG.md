@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.0) | 2026-12-23 | 订阅里的坏节点不再影响其余节点导入和连接；支持更多订阅格式和分享链接；修复断开后马上重连、测速时离开应用的问题；内核升级到 mihomo v1.19.35。 |
 | [v0.7.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.7.4) | 2026-12-22 | 精修卡片、线条与图标；保留规则、订阅和网络配置的编辑内容；改进连接守护状态和出口搜索。 |
 | [v0.7.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.7.3) | 2026-12-20 | 设置页改为细线分组，快捷入口与主题预览更轻、更清晰，深色页面下的主题文字对比度修复。 |
 | [v0.7.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.7.2) | 2026-12-19 | 页面进入后台时暂停装饰性背景动效，回到前台后恢复，减少无效动画工作。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#v0-7-2-notes) |
