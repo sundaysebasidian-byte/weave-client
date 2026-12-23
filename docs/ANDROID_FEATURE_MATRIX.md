@@ -3,7 +3,7 @@
 这份矩阵用于约束 Android 客户端不出现“写了入口但运行时没接通”的能力。`已实现`表示 UI、
 持久化、配置编译和现有 CMFA/Mihomo 数据面已经形成闭环；`后续`不会在当前界面伪装成可用。
 
-| 能力 | 0.8.1 状态 | 实现边界 |
+| 能力 | 0.8.2 状态 | 实现边界 |
 |---|---|---|
 | Clash YAML 协议节点 | 已实现 | Mihomo provider 可承载 VLESS/Reality、VMess、Trojan、Hysteria/Hysteria2、TUIC、WireGuard、Shadowsocks/SSR、SOCKS5、HTTP、AnyTLS 与 OpenVPN；实际字段兼容性由锁定的内核版本决定 |
 | URI / Base64 / sing-box / Xray JSON / SIP008 / WireGuard | 已实现 | 导入、二维码、粘贴文本和文件统一转换为本地 Clash provider；写错或不支持的节点会跳过，并列出数量、名称和原因，全部不可用时拒绝导入；内核拒绝的节点在连接时排除，指向它的分流会被阻断 |
