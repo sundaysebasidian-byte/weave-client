@@ -1,6 +1,6 @@
 # 客户端能力差距
 
-基线：Android 0.8.3（2026-12-23）。对照公开的 Mihomo 能力、v2rayNG 说明和 Karing 官方功能列表，
+基线：Android 0.8.4（2026-12-24）。对照公开的 Mihomo 能力、v2rayNG 说明和 Karing 官方功能列表，
 只记录在代码里核对过的能力。每项能力的实现边界见 [Android 能力矩阵](ANDROID_FEATURE_MATRIX.md)。
 
 | 能力 | Weave 当前状态 | 仍有的差距 | 优先级 |
