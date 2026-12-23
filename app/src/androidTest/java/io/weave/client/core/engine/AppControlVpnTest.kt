@@ -67,6 +67,9 @@ class AppControlVpnTest {
         var fixtureId: String? = null
         try {
             wake()
+            shell("cmd netpolicy set metered-network $WIFI undefined")
+            shell("svc wifi enable")
+            withTimeout(20_000) { while (!onFreeWifi()) delay(250) }
             controls.reset()
             controls.saveUsage(emptyMap())
             val payload = "proxies: [{name: 'Control fixture', type: http, server: 127.0.0.1, port: ${upstream.localPort}}]"
@@ -119,8 +122,20 @@ class AppControlVpnTest {
             assertTrue(fetch(OTHER_BYTES) > 0)
 
             capture()
+
+            // Last, because the emulator reconnects its Wi-Fi to change this flag, a real handover.
+            controls.put(AppControl(limited, metered = true))
+            assertNotNull(CoreClient.controls(changed = true))
+            await("allowed on free Wi-Fi") { !it.blocked }
+            assertTrue(fetch(OTHER_BYTES) > 0)
+            shell("cmd netpolicy set metered-network $WIFI true")
+            await("blocked on metered Wi-Fi") { it.blocked }
+            assertEquals(0, fetch(OTHER_BYTES))
+            shell("cmd netpolicy set metered-network $WIFI undefined")
+            await("allowed again") { !it.blocked }
         } finally {
             wake()
+            shell("cmd netpolicy set metered-network $WIFI undefined")
             runCatching { api.stopCapture() }
             PacketCapture.file(context).delete()
             if (VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) disconnect()
@@ -206,6 +221,13 @@ class AppControlVpnTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }
 
+    private fun onFreeWifi(): Boolean {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val now = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return now.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
+            now.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
     private fun wake() {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
@@ -252,6 +274,7 @@ class AppControlVpnTest {
     private companion object {
         const val THEIRS = "198.51.100.23"
         const val OWN = "198.51.100.24"
+        const val WIFI = "AndroidWifi"
         const val OTHER_BYTES = 1_000
     }
 }
