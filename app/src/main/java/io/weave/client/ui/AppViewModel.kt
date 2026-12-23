@@ -1386,7 +1386,7 @@ class AppViewModel internal constructor(
                 val needsProbeLoad = error.message?.contains("未被当前运行配置加载") == true
                 val reloadDispatched = if (needsProbeLoad) {
                     runCatching {
-                        WeaveVpnService.reload(getApplication(), probeSubscriptionId = subscriptionId)
+                        WeaveVpnService.reload(getApplication(), probeSubscriptionIds = setOf(subscriptionId))
                     }.isSuccess
                 } else {
                     false

@@ -54,6 +54,13 @@ Weave Next 的 Android ARM64 官方构建默认在打开应用时查询仓库在
 - DNS 查询把输入的域名交给当前内核解析。点选连续观察后，前台每隔 10 秒查询一次，最多 12 次，结果只保留在当前页面的内存中。用量刷新按所选订阅发送 HTTPS HEAD 请求，批量刷新只处理已启用的远程订阅。对比服务时，最多通过 3 个候选节点请求选定网站。UDP 指标只统计目标节点已有双向流量的活动连接，不向游戏服务器发送测试流量。
 - WebDAV 默认关闭。手动传输时，Weave 向你指定的 HTTPS 服务请求版本列表或传输加密备份，不保存凭据。单独开启自动同步后，Weave 使用 Android Keystore 在本机加密保存 WebDAV 凭据和备份密码，约每 6 小时在非计费网络上上传变更，并下载、验证和暂存其他设备的最新加密版本。调度时间由系统决定。收到的备份由你预览并确认后才会应用。关闭同步会移除本机保存的凭据及暂存版本。服务方能看到登录信息、文件名、大小、时间和 IP。请分别设置密码。备份可包含网络场景、测试地址、永久应用例外及域名策略，不含受信任 Wi-Fi 标识、临时例外、同步凭据或测速历史。
 - 「一键排查」只在你点按「开始排查」时运行：按当前规则解析并连接你输入的域名或 IP，443 端口会进行 TLS 握手，80 端口会发送一次 HTTP `HEAD` 请求；走代理节点时，还会经该节点访问 `www.gstatic.com/generate_204`。结果只保留在内存中。
+- 「网络测量」只在你点按「开始测试」时运行，取消或关闭页面即停止。结果只在页面打开期间保留在内存中。各端点能看到所选线路的出口 IP，直连时就是你的真实公网 IP。
+  - 线路对比：每条线路向 `www.gstatic.com` 或你输入的网站发送 10 次 HTTPS `HEAD` 请求。
+  - 上传和下载测速：使用 `speed.cloudflare.com` 或你自己的服务器，每个方向最多 10、50 或 200 MB。上传的是临时生成的数据，不含你的任何内容。
+  - UDP、QUIC 和 NAT：访问 `stun.cloudflare.com` 和 `stun.l.google.com`，填写自己的 STUN 服务器后只访问它；另与 `www.cloudflare.com` 进行一次 QUIC 握手。STUN 服务器能看到并返回公网地址和端口。
+  - TLS 证书检查：与你输入的网站握手，不请求网页。
+  - 路由跟踪和 MTU：从本地网络直接向你选择的网站或节点服务器发送 ping，不经过代理。目标和沿途路由器能看到你的真实 IP。
+  - 你填写的测速和 STUN 地址保存在本机。
 - 公共 HTTPS IP 质量端点（`api4.ipify.org`、`api6.ipify.org`、`ipwho.is`、`www.cloudflare.com/cdn-cgi/trace`、`cp.cloudflare.com/generate_204` 和 `www.gstatic.com/generate_204`），仅在用户点击“IP 质量检测”时访问。这些端点可以看到各自请求使用的出口（可能直连），并可能返回 IP、地区、ASN 和安全标签等元数据。Weave 将报告保存在内存中，不发送到 Weave 服务。
 - 常用网站可达性端点（`x.com`、`www.tiktok.com`、`www.youtube.com`、`www.google.com/generate_204`、`chatgpt.com`、`claude.ai`、`www.netflix.com`、`www.facebook.com` 和 `www.disneyplus.com`），在 VPN 已连接、用户运行完整的“网络与隐私检测”时访问。Weave 发送带字节范围的小型 HTTPS `GET` 请求，只记录状态和往返时间，不读取或保留页面内容。网站仍能看到该请求的出口；401／403／429 表示服务已响应，但可能仍需登录、地区访问权限或解除限流。
 - 在节点推荐中手动验证服务时，会经候选节点向 `chatgpt.com` 或 `claude.ai` 发起一次 HTTPS 检测，不发送账号或登录信息。

@@ -553,6 +553,7 @@ fun WeaveApp(
     var showConnections by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var showRecords by remember { mutableStateOf(false) }
+    var showMeasure by remember { mutableStateOf(false) }
     var recordsStartWithDiagnosis by remember { mutableStateOf(false) }
     val openRecords = { diagnose: Boolean -> recordsStartWithDiagnosis = diagnose; showRecords = true }
     var showRuleSets by remember { mutableStateOf(false) }
@@ -765,7 +766,7 @@ fun WeaveApp(
     val dashboardObscured = importDraft.visible || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
-        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showRuleSets ||
+        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showMeasure || showRuleSets ||
         showCustomGroups || showBackup || externalImport != null || quickStart.visible || showAppUpdates
     // Back from another tab returns to Home before it leaves the app. Overlays register their own
     // handlers later and keep priority while they are open.
@@ -1086,6 +1087,7 @@ fun WeaveApp(
                     onOpenConnections = { showConnections = true },
                     onOpenLogs = { showLogs = true },
                     onOpenRecords = openRecords,
+                    onOpenMeasure = { showMeasure = true },
                     onOpenRuleSets = {
                         rulesViewModel.loadRuleSets()
                         showRuleSets = true
@@ -1760,6 +1762,12 @@ fun WeaveApp(
         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
         val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
         NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+    }
+
+    if (showMeasure) {
+        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+        MeasureScreen(subscriptions, nodes) { showMeasure = false }
     }
 
     if (showLogs) {

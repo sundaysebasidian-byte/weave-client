@@ -53,7 +53,8 @@ internal data class RecordedQuery(
 internal enum class FailureReason(val code: String) {
     TIMEOUT("timeout"), REFUSED("refused"), DNS("dns"), UNREACHABLE("unreachable"),
     RESET("reset"), CERTIFICATE("certificate"), TLS("tls"),
-    NXDOMAIN("nxdomain"), SERVFAIL("servfail"), OTHER("other");
+    NXDOMAIN("nxdomain"), SERVFAIL("servfail"),
+    STATUS("status"), LINE("line"), REJECTED("rejected"), UNSUPPORTED("unsupported"), OTHER("other");
 
     companion object {
         fun of(code: String): FailureReason? = if (code.isEmpty()) null else entries.find { it.code == code } ?: OTHER
@@ -158,7 +159,7 @@ internal data class RuleUsage(val total: Int, val usedTotal: Int, val used: List
     }
 }
 
-private inline fun <T> JSONArray?.rows(limit: Int, read: (JSONObject) -> T): List<T> {
+internal inline fun <T> JSONArray?.rows(limit: Int, read: (JSONObject) -> T): List<T> {
     if (this == null) return emptyList()
     val out = ArrayList<T>(minOf(length(), limit))
     for (index in 0 until minOf(length(), limit)) optJSONObject(index)?.let { out.add(read(it)) }
