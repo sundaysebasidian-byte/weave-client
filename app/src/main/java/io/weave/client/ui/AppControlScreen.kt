@@ -1,0 +1,328 @@
+package io.weave.client.ui
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.R
+import io.weave.client.apps.InstalledApp
+import io.weave.client.core.control.AppAlerts
+import io.weave.client.core.control.AppControl
+import io.weave.client.core.control.AppControlBook
+import io.weave.client.core.control.AppControlRuntime
+import io.weave.client.core.control.LimitPeriod
+import io.weave.client.core.control.LiveControl
+import io.weave.client.core.control.LiveControls
+import io.weave.client.core.ipc.CoreClient
+import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.data.AppControlStore
+import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.TrafficFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal enum class ControlTool(val title: Int, val icon: ImageVector, val keywords: List<String>) {
+    APPS(R.string.ctl_title, Icons.Rounded.Block, listOf("firewall", "block", "metered", "limit", "quota", "data")),
+    REPORT(R.string.rpt_title, Icons.Rounded.Assessment, listOf("report", "weekly", "monthly", "stability", "alert")),
+    CAPTURE(R.string.cap_title, Icons.Rounded.FiberManualRecord, listOf("PCAP", "Wireshark", "packets")),
+}
+
+/** Other packages with the same system ID are limited together; null means the app cannot be limited. */
+internal typealias UidMates = List<String>
+
+internal interface AppControlSource {
+    /** Throws when the saved limits cannot be read. */
+    suspend fun book(): AppControlBook
+    suspend fun put(control: AppControl)
+    suspend fun remove(packageName: String)
+    suspend fun reset()
+    suspend fun setNodeAlerts(on: Boolean)
+    /** Null while no VPN session runs or the service does not answer. */
+    suspend fun live(changed: Boolean): LiveControls?
+    suspend fun mates(packageName: String): UidMates?
+}
+
+internal class StoredAppControls(private val context: Context) : AppControlSource {
+    private val store = AppControlStore(context)
+    override suspend fun book() = withContext(Dispatchers.IO) { store.book() }
+    override suspend fun put(control: AppControl) = withContext(Dispatchers.IO) { store.put(control) }
+    override suspend fun remove(packageName: String) = withContext(Dispatchers.IO) { store.remove(packageName) }
+    override suspend fun reset() = withContext(Dispatchers.IO) { store.reset() }
+    override suspend fun setNodeAlerts(on: Boolean) = withContext(Dispatchers.IO) { store.setNodeAlerts(on) }
+    override suspend fun live(changed: Boolean) = CoreClient.controls(changed)
+    override suspend fun mates(packageName: String): UidMates? = withContext(Dispatchers.IO) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val uid = context.packageManager.getPackageUid(packageName, 0)
+            if (!AppControlRuntime.canControl(uid)) null
+            else context.packageManager.getPackagesForUid(uid).orEmpty().filter { it != packageName }
+        }.getOrNull()
+    }
+}
+
+@Composable
+internal fun AppControlScreen(apps: List<InstalledApp>, appsStatus: InstalledAppsStatus, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+    AppControlScreen(remember(app) { StoredAppControls(app) }, apps, appsStatus,
+        runtime.state == ConnectionState.CONNECTED, onDismiss)
+}
+
+private data class ControlEdit(val control: AppControl, val mates: UidMates, val existing: Boolean)
+
+@Composable
+internal fun AppControlScreen(
+    source: AppControlSource, apps: List<InstalledApp>, appsStatus: InstalledAppsStatus, connected: Boolean, onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val visible = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    var book by remember { mutableStateOf<AppControlBook?>(null) }
+    var unreadable by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf<LiveControls?>(null) }
+    var asked by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
+    var picking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ControlEdit?>(null) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val labels = remember(apps) { apps.associate { it.packageName to it.label } }
+    fun label(name: String) = labels[name] ?: name
+
+    LaunchedEffect(visible, connected, reload) {
+        if (!visible) return@LaunchedEffect
+        try {
+            book = source.book()
+            unreadable = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            unreadable = true
+        }
+        while (connected) {
+            live = source.live(changed = false)
+            asked = true
+            delay(3_000)
+        }
+        live = null
+        asked = false
+    }
+    fun change(action: suspend () -> Unit) {
+        scope.launch {
+            failed = false
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            }
+            if (connected) live = source.live(changed = true)
+            reload++
+        }
+    }
+    fun edit(name: String) {
+        scope.launch {
+            val mates = source.mates(name)
+            val old = book?.apps?.find { it.packageName == name }
+            // An uninstalled app keeps its row, so it can still be removed.
+            if (mates == null && old == null) refused = name
+            else editing = ControlEdit(old ?: AppControl(name), mates.orEmpty(), old != null)
+        }
+    }
+
+    WeaveToolScreen(title = stringResource(R.string.ctl_title), onDismiss = onDismiss, secure = true) {
+        val current = book
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                unreadable -> WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_unreadable), WeaveStatusTone.CRITICAL,
+                    translateMessage = false, actionLabel = stringResource(R.string.ctl_reset), onAction = { change(source::reset) },
+                    modifier = Modifier.testTag("control-unreadable"))
+                current == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> {
+                    val limited = current.apps
+                    if (failed) WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_save_failed), WeaveStatusTone.CRITICAL,
+                        translateMessage = false)
+                    if (limited.isNotEmpty() && !connected) WeaveNotice(WeaveIcons.Info, stringResource(R.string.ctl_off),
+                        WeaveStatusTone.NEUTRAL, translateMessage = false, modifier = Modifier.testTag("control-off"))
+                    if (limited.isNotEmpty() && connected && asked && live?.enforced != true) WeaveNotice(Icons.Rounded.Warning,
+                        stringResource(R.string.ctl_not_enforced), WeaveStatusTone.CRITICAL, translateMessage = false,
+                        modifier = Modifier.testTag("control-not-enforced"))
+                    if (limited.any { it.limitBytes > 0 }) AlertsOffNotice(visible)
+                    if (limited.isEmpty()) WeaveStateBlock(title = stringResource(R.string.ctl_empty), translate = false)
+                    for (control in limited) ControlRow(label(control.packageName), control, live?.apps?.get(control.packageName)) {
+                        edit(control.packageName)
+                    }
+                    Button(onClick = { picking = true }, enabled = limited.size < AppControlStore.MAX_APPS,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("control-add")) {
+                        Text(stringResource(R.string.ctl_add), translate = false)
+                    }
+                    Text(stringResource(R.string.ctl_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, translate = false)
+                }
+            }
+        }
+    }
+    if (picking) AppPickerDialog(apps = apps, status = appsStatus, onDismiss = { picking = false }, onSelect = { picking = false; edit(it) })
+    refused?.let { name ->
+        WeaveDialog(onDismissRequest = { refused = null }, title = { Text(label(name), translate = false) },
+            confirmButton = { TextButton(onClick = { refused = null }) { Text("关闭") } },
+            text = { Text(stringResource(R.string.ctl_system), translate = false) })
+    }
+    editing?.let { edit ->
+        ControlDialog(label(edit.control.packageName), edit, ::label, onDismiss = { editing = null },
+            onRemove = { editing = null; change { source.remove(edit.control.packageName) } },
+            onSave = { control -> editing = null; change { source.put(control) } })
+    }
+}
+
+/** Reminders are useless while Android hides them; [visible] re-checks after a trip to Settings. */
+@Composable
+internal fun AlertsOffNotice(visible: Boolean) {
+    val context = LocalContext.current
+    val hidden = remember(visible) {
+        val manager = NotificationManagerCompat.from(context)
+        !manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(AppAlerts.CHANNEL)?.importance == android.app.NotificationManager.IMPORTANCE_NONE
+    }
+    if (hidden) WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_alerts_off), WeaveStatusTone.CAUTION, translateMessage = false,
+        actionLabel = stringResource(R.string.ctl_alerts_open), onAction = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        })
+}
+
+@Composable
+private fun ControlRow(label: String, control: AppControl, live: LiveControl?, onClick: () -> Unit) {
+    LiquidGlassPanel(shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("control-${control.packageName}")) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)
+                if (live?.blocked == true) Text(stringResource(R.string.ctl_blocked), color = weaveToneColor(WeaveStatusTone.CAUTION),
+                    fontSize = 12.sp, fontWeight = FontWeight.Medium, translate = false)
+            }
+            if (control.damaged) Text(stringResource(R.string.ctl_damaged), color = weaveToneColor(WeaveStatusTone.CRITICAL),
+                style = MaterialTheme.typography.bodySmall, translate = false)
+            if (control.offScreen) Line(stringResource(R.string.ctl_offscreen))
+            if (control.metered) Line(stringResource(R.string.ctl_metered))
+            if (control.limitBytes > 0) {
+                val limit = TrafficFormat.bytes(control.limitBytes)
+                val period = stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month)
+                Line("$period · " + (live?.let { stringResource(R.string.ctl_used, TrafficFormat.bytes(it.used), limit) } ?: limit))
+                if (live != null) LinearProgressIndicator({ (live.used.toFloat() / control.limitBytes).coerceIn(0f, 1f) },
+                    Modifier.fillMaxWidth())
+            }
+            if (live != null && live.refused > 0) Line(stringResource(R.string.ctl_refused, live.refused.toString()))
+        }
+    }
+}
+
+@Composable
+private fun Line(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
+
+private const val MEGABYTE = 1L shl 20
+
+/** Blank means no limit; null means the text is not a usable number. */
+internal fun parseLimit(text: String): Long? {
+    if (text.isBlank()) return 0
+    return text.trim().toLongOrNull()?.takeIf { it in 1..AppControl.MAX_LIMIT / MEGABYTE }?.times(MEGABYTE)
+}
+
+@Composable
+private fun ControlDialog(
+    label: String, edit: ControlEdit, name: (String) -> String, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
+) {
+    val old = edit.control
+    var offScreen by remember(edit) { mutableStateOf(old.offScreen) }
+    var metered by remember(edit) { mutableStateOf(old.metered) }
+    var limit by remember(edit) { mutableStateOf(if (old.limitBytes > 0) maxOf(1, old.limitBytes / MEGABYTE).toString() else "") }
+    var period by remember(edit) { mutableStateOf(old.period) }
+    var stop by remember(edit) { mutableStateOf(old.stopAtLimit) }
+    val bytes = parseLimit(limit)
+    val next = AppControl(old.packageName, offScreen, metered, bytes ?: 0, period, stop)
+    WeaveDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(label, translate = false) },
+        confirmButton = {
+            TextButton(onClick = { onSave(next) }, enabled = bytes != null && next.active, modifier = Modifier.testTag("control-save")) { Text("保存") }
+        },
+        dismissButton = {
+            if (edit.existing) TextButton(onClick = onRemove, modifier = Modifier.testTag("control-remove")) {
+                Text(stringResource(R.string.ctl_remove), translate = false)
+            } else TextButton(onClick = onDismiss) { Text("取消") }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.testTag("control-offscreen")) { ControlSwitch(stringResource(R.string.ctl_offscreen), offScreen) { offScreen = it } }
+                Column(Modifier.testTag("control-metered")) { ControlSwitch(stringResource(R.string.ctl_metered), metered) { metered = it } }
+                OutlinedTextField(
+                    value = limit, onValueChange = { limit = it.take(12) }, singleLine = true, isError = bytes == null,
+                    label = { Text(stringResource(R.string.ctl_limit), translate = false) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("control-limit"),
+                )
+                if (limit.isNotBlank()) {
+                    ChoiceChips(LimitPeriod.entries, period, {
+                        stringResource(if (it == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month)
+                    }) { period = it }
+                    Column(Modifier.testTag("control-stop")) { ControlSwitch(stringResource(R.string.ctl_stop), stop) { stop = it } }
+                }
+                if (edit.mates.isNotEmpty()) Text(stringResource(R.string.ctl_shared, edit.mates.joinToString { name(it) }),
+                    style = MaterialTheme.typography.bodySmall, translate = false)
+            }
+        },
+    )
+}

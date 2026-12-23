@@ -16,3 +16,8 @@ internal fun profileLink(cellular: Boolean, wifi: Boolean, unmetered: Boolean): 
     !unmetered -> LinkClass.METERED
     else -> LinkClass.WIFI
 }
+
+/** Cellular can be unlimited and Wi-Fi can be billed, so this follows Android's own flag only. */
+internal fun NetworkCapabilities.isMetered(): Boolean =
+    !hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+        !(android.os.Build.VERSION.SDK_INT >= 30 && hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))

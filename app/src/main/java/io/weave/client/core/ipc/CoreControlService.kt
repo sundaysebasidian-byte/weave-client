@@ -141,6 +141,9 @@ class CoreControlService : Service() {
                     Bundle().apply { putString("token", token); putLong("deadline", at) }
                 }
             }
+            CoreIpc.MSG_CONTROLS -> reply(replyTo, requestId) {
+                CoreIpc.encodeControls(io.weave.client.core.vpn.WeaveVpnService.controls(data.getBoolean("changed")))
+            }
             CoreIpc.MSG_CONFIRM_REACHABLE -> VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
             // A queued command from a detached window must not affect the next binding.
             CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) {

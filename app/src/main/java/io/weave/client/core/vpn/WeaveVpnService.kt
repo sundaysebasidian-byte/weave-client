@@ -23,6 +23,8 @@ import androidx.core.content.ContextCompat
 import io.weave.client.MainActivity
 import io.weave.client.R
 import io.weave.client.core.bridge.NativeBridge
+import io.weave.client.core.control.AppControlRuntime
+import io.weave.client.core.control.LiveControls
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.engine.MihomoEngineAdapter
@@ -83,7 +85,7 @@ class WeaveVpnService : VpnService() {
     private val connectivityManager by lazy {
         getSystemService(ConnectivityManager::class.java)
     }
-    private val underlyingNetworkMonitor by lazy {
+    private val underlyingNetworkMonitor: UnderlyingNetworkMonitor by lazy {
         UnderlyingNetworkMonitor(
             connectivityManager = connectivityManager,
             onNetworkChanged = ::onUnderlyingNetworksChanged,
@@ -96,12 +98,32 @@ class WeaveVpnService : VpnService() {
                         engine.state.value == ConnectionState.ERROR)
                 ) scheduleOutboundRecovery()
             },
-            onProfileChanged = ::reconsiderProfile,
+            onProfileChanged = {
+                reconsiderProfile()
+                controls.refresh()
+            },
             onPathChanged = { network ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) checkBackgroundPath(network, changed = true)
             },
         )
     }
+    private val controls: AppControlRuntime by lazy {
+        AppControlRuntime(this, serviceScope, network = {
+            underlyingNetworkMonitor.currentNetworks().firstOrNull()?.let { network ->
+                network.networkHandle to (connectivityManager.getNetworkCapabilities(network)?.isMetered() ?: true)
+            }
+        })
+    }
+
+    /** Limits change without a reconnect, unless the app now has to come back into the tunnel. */
+    private suspend fun controlsChanged() {
+        controls.reload()
+        val outside = lastSuccessfulRuntime?.bypassPackages.orEmpty()
+        if (outside.isEmpty()) return
+        val limited = controls.controlledUids()
+        if (installedAppMappings(outside).any { (uid, _) -> uid in limited }) requestRuntimeReload()
+    }
+
     private val networkProfiles by lazy { NetworkProfileStore(this) }
     @Volatile private var sceneWifi: TrustedWifiId? = null
     private var profileChange: Job? = null
@@ -569,6 +591,7 @@ class WeaveVpnService : VpnService() {
         val previous = teardown
         teardown = TEARDOWN_SCOPE.launch {
             previous?.join()
+            controls.stop()
             withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) {
                 engine.stop()
             } ?: Log.w(LOG_TAG, "Runtime teardown timed out")
@@ -697,6 +720,7 @@ class WeaveVpnService : VpnService() {
             return
         }
         preferredUnderlyingNetwork = preferred
+        controls.refresh()
         offlineRecord?.cancel()
         if (preferred == null && VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
             val generation = commandGeneration
@@ -1222,7 +1246,9 @@ class WeaveVpnService : VpnService() {
         for ((uid, name) in installedApps) if (name in exceptions) {
             check(packageManager.getPackagesForUid(uid)?.singleOrNull() == name)
         }
-        val installedPackages = installedApps.mapTo(mutableSetOf()) { it.second }
+        // An app outside the tunnel cannot be limited or counted.
+        val limited = controls.controlledUids()
+        val installedPackages = installedApps.filter { it.first !in limited }.mapTo(mutableSetOf()) { it.second }
         return@access PreparedRuntime(
             mode = mode,
             profiles = profiles, activeProfile = active,
@@ -1298,6 +1324,7 @@ class WeaveVpnService : VpnService() {
             throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, "订阅已删除")
         }
         check(shareGrantsStillAuthorized(prepared)) { "Sharing authorization changed before activation" }
+        controls.prepare()
         val descriptor = establishTun(prepared, replacement?.mayEstablish) ?: return false
         // establish() has switched the route. Only the duplicate passes to the native core.
         val tunFd = tunRoute.takeOver(descriptor, retireCore = {
@@ -1600,6 +1627,7 @@ class WeaveVpnService : VpnService() {
     }.getOrNull()
 
     private suspend fun stopSession() {
+        controls.stop()
         try {
             engine.stop()
         } finally {
@@ -1676,6 +1704,13 @@ class WeaveVpnService : VpnService() {
 
         internal fun disconnectTimer(token: String?, minutes: Int): Pair<String, Long> =
             checkNotNull(timerOwner?.get()).timer(token, minutes)
+
+        /** Null while no session runs; the saved settings then apply to the next one. */
+        internal suspend fun controls(changed: Boolean): LiveControls? {
+            val service = timerOwner?.get()?.takeIf { it.lastSuccessfulRuntime != null && !it.shutdownRequested } ?: return null
+            if (changed) service.controlsChanged()
+            return service.controls.live()
+        }
 
         const val ACTION_START = "io.weave.client.action.START"
         const val ACTION_STOP = "io.weave.client.action.STOP"

@@ -21,19 +21,19 @@ internal class ProbeHistory(private val dir: File) {
     private val settings = File(dir, "consent")
 
     @Synchronized fun consent(): Consent? {
-        // The writer emits a canonical lower-case UUID, one space and a single day digit.
+        // The writer emits a canonical lower-case UUID, one space and the retained days.
         // A partial settings file must not grant access to old observations.
-        if (!settings.isFile || settings.length() != 38L) return null
+        if (!settings.isFile || settings.length() !in 38L..39L) return null
         val raw = settings.readText()
-        if (raw.length != 38 || raw[36] != ' ') return null
+        if (raw.length !in 38..39 || raw[36] != ' ') return null
         val token = raw.substring(0, 36)
         if (runCatching { UUID.fromString(token) }.getOrNull()?.toString() != token) return null
-        val days = when (raw[37]) { '1' -> 1; '7' -> 7; else -> return null }
+        val days = when (raw.substring(37)) { "1" -> 1; "7" -> 7; "$MONTH" -> MONTH; else -> return null }
         return Consent(token, days)
     }
 
     @Synchronized fun configure(days: Int, today: Long) {
-        require(days == 0 || days == 1 || days == 7)
+        require(days == 0 || days == 1 || days == 7 || days == MONTH)
         val old = consent()
         if (days == 0 || old == null) {
             // Revoke first, including when cleanup fails. A new opt-in never adopts old files.
@@ -120,6 +120,35 @@ internal class ProbeHistory(private val dir: File) {
         }
     }
 
+    /**
+     * Stability of [nodes] over the last [days] days. The equally long period before it is compared
+     * only where the user keeps that much. Null while nothing is kept.
+     */
+    @Synchronized fun report(today: Long, now: Long, days: Int, nodes: List<ProxyNode>): NodeReport? {
+        val cfg = consent() ?: return null
+        prune(today, cfg.days)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val names = HashMap<String, ProxyNode>()
+        for (node in nodes) names[key(node.subscriptionId, node.id, digest)] = node
+        val current = HashMap<String, NodeReport.Tally>()
+        val before = HashMap<String, NodeReport.Tally>()
+        val measured = HashSet<Long>()
+        val comparable = cfg.days >= days * 2
+        for (age in 0 until minOf(cfg.days, if (comparable) days * 2 else days)) {
+            val day = today - age
+            val into = if (age < days) current else before
+            read(File(dir, "day-$day")) { row ->
+                if (row.time <= now && row.key in names) {
+                    into.getOrPut(row.key) { NodeReport.Tally() }.add(day, row.attempts, row.successes, row.median)
+                    if (age < days) measured += day
+                }
+            }
+        }
+        return NodeReport(days, minOf(days, cfg.days), measured.size, NodeReport.rank(
+            current.map { (key, tally) -> tally.row(names.getValue(key), before[key]) },
+        ))
+    }
+
     private fun key(subscription: String, node: String, digest: MessageDigest = MessageDigest.getInstance("SHA-256")) =
         digest.digest("${subscription.length}:$subscription$node".toByteArray(Charsets.UTF_8)).lowerHex(16)
 
@@ -178,7 +207,9 @@ internal class ProbeHistory(private val dir: File) {
         Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private companion object {
+    companion object {
+        /** Enough for a full monthly report on any day. */
+        const val MONTH = 31
         private const val MAX_ROWS = 8_192
         private const val KEY_LENGTH = 32
     }

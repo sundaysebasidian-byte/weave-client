@@ -1,0 +1,47 @@
+package io.weave.client.core.control
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class NodeAlertPolicyTest {
+    private val now = 1_800_000_000_000L
+    private fun failing(name: String, at: Long = now, failed: Long = 5, hosts: Int = 3, span: Long = 60_000) =
+        NodeFailure(name, failed, hosts, at - span, at, 0)
+
+    @Test fun oneSiteAFewFailuresOrAnOldFailureAreNotEnough() {
+        listOf(failing("n", failed = 4), failing("n", hosts = 2), failing("n", span = 59_999),
+            failing("n", at = now - 120_001), failing("DIRECT", hosts = 1)).forEach {
+            assertNull(NodeAlertPolicy().decide(listOf(it), now).alert)
+        }
+        assertEquals("n", NodeAlertPolicy().decide(listOf(failing("n")), now).alert?.name)
+    }
+
+    @Test fun aBrokenNetworkBlamesNoNode() {
+        val rows = listOf(NodeFailure("DIRECT", 3, 2, now - 5_000, now, 0), failing("n"))
+        assertNull(NodeAlertPolicy().decide(rows, now).alert)
+    }
+
+    @Test fun alertsAreSpacedAndANodeIsNotRepeated() {
+        val policy = NodeAlertPolicy()
+        fun at(time: Long) = policy.decide(listOf(failing("a", time), failing("b", time)), time).alert?.name
+        assertEquals("a", at(now))
+        assertNull(at(now + 1))
+        assertEquals("b", at(now + NodeAlertPolicy.BETWEEN_MS))
+        assertNull(at(now + 2 * NodeAlertPolicy.BETWEEN_MS))
+        assertEquals("a", at(now + NodeAlertPolicy.PER_NODE_MS))
+    }
+
+    @Test fun recoveryIsReportedOnceAndOnlyForShownNodes() {
+        val policy = NodeAlertPolicy()
+        policy.decide(listOf(failing("a"), failing("b", failed = 1)), now)
+        assertEquals(setOf("a"), policy.decide(emptyList(), now + 1).recovered)
+        assertTrue(policy.decide(emptyList(), now + 2).recovered.isEmpty())
+    }
+
+    @Test fun aClockSetBackDoesNotSilenceAlerts() {
+        val policy = NodeAlertPolicy()
+        policy.decide(listOf(failing("a")), now)
+        val earlier = now - 86_400_000
+        assertEquals("a", policy.decide(listOf(failing("a", earlier)), earlier).alert?.name)
+    }
+}

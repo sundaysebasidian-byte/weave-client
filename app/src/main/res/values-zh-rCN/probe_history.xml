@@ -1,7 +1,7 @@
 <resources>
   <string name="probe_history_node">查看%1$s的测速历史</string>
   <string name="probe_history_empty">保留期内没有这个节点的手动测速记录。</string>
-  <string name="probe_history_scope">最近最多 7 个本地日，仅列有实测的日期。延迟取各轮中位数的中位数。</string>
+  <string name="probe_history_scope">最近最多 31 个本地日，仅列有实测的日期。延迟取各轮中位数的中位数。</string>
   <string name="probe_history_counts">%1$d 轮 · 探测成功 %2$d/%3$d · %4$s ms</string>
   <string name="probe_history_off">关闭记录</string>
   <string name="probe_history_day">保留 1 天</string>

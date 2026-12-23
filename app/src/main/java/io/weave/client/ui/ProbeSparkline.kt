@@ -19,12 +19,14 @@ internal fun ProbeSparkline(rows: List<ProbeHistory.Daily>, today: Long) {
     val error = MaterialTheme.colorScheme.error
     Canvas(Modifier.fillMaxWidth().height(76.dp)) {
         val high = rows.maxOf { it.median ?: 0 }.coerceAtLeast(1)
-        val gap = size.width / 7
+        // A month only where there is more than a week to show.
+        val span = if (rows.any { it.day <= today - 7 }) ProbeHistory.MONTH else 7
+        val gap = size.width / span
         var previous: Offset? = null
-        for (index in 0..6) {
+        for (index in 0 until span) {
             val x = (index + 0.5f) * gap
             drawLine(ink.copy(alpha = 0.10f), Offset(x, size.height * .08f), Offset(x, size.height * .92f), 1.dp.toPx())
-            val row = rows.firstOrNull { it.day == today - 6 + index }
+            val row = rows.firstOrNull { it.day == today - span + 1 + index }
             val ms = row?.median
             if (ms == null) {
                 if (row != null) drawCircle(error, 3.dp.toPx(), Offset(x, size.height * .92f))
@@ -40,7 +42,7 @@ internal fun ProbeSparkline(rows: List<ProbeHistory.Daily>, today: Long) {
                 }
                 drawPath(segment, ink, style = Stroke(1.5.dp.toPx()))
             }
-            drawCircle(ink.copy(alpha = 0.13f), 7.dp.toPx(), point)
+            drawCircle(ink.copy(alpha = 0.13f), minOf(7.dp.toPx(), gap / 2), point)
             drawCircle(ink, 3.dp.toPx(), point)
             previous = point
         }

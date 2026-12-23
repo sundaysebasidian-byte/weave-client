@@ -336,6 +336,7 @@ internal fun reasonText(reason: FailureReason): String = when (reason) {
     FailureReason.STATUS -> stringResource(R.string.mt_status)
     FailureReason.LINE -> stringResource(R.string.mt_line_missing)
     FailureReason.REJECTED -> stringResource(R.string.diag_v_rule)
+    FailureReason.CONTROL -> stringResource(R.string.rec_control)
     FailureReason.UNSUPPORTED -> stringResource(R.string.mt_unsupported)
     FailureReason.OTHER -> stringResource(R.string.rec_other)
 }
@@ -388,7 +389,8 @@ private fun RequestRow(row: RecordedRequest, app: String, onClick: () -> Unit) {
     }
     val state = when {
         row.outcome == RecordedRequest.Outcome.FAILED -> reasonText(row.reason ?: FailureReason.OTHER)
-        row.outcome == RecordedRequest.Outcome.REJECTED -> stringResource(R.string.rec_rejected)
+        row.outcome == RecordedRequest.Outcome.REJECTED ->
+            stringResource(if (row.reason == FailureReason.CONTROL) R.string.rec_control else R.string.rec_rejected)
         row.unanswered -> stringResource(R.string.rec_unanswered)
         else -> stringResource(R.string.rec_closed)
     }

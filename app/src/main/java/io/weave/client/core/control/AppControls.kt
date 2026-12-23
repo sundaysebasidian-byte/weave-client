@@ -1,0 +1,167 @@
+package io.weave.client.core.control
+
+import androidx.compose.runtime.Immutable
+import java.time.LocalDate
+
+internal enum class LimitPeriod(val code: Char) {
+    DAY('D'), MONTH('M');
+
+    fun key(today: LocalDate): String =
+        if (this == DAY) today.toString() else "${today.year}-${today.monthValue.toString().padStart(2, '0')}"
+}
+
+/** What the user decided for one app. Everything here is enforced inside Weave's tunnel only. */
+@Immutable
+internal data class AppControl(
+    val packageName: String,
+    val offScreen: Boolean = false,
+    val metered: Boolean = false,
+    val limitBytes: Long = 0,
+    val period: LimitPeriod = LimitPeriod.MONTH,
+    /** False only reminds. */
+    val stopAtLimit: Boolean = true,
+    /** The saved row could not be read. It refuses as much as it can until the user looks at it. */
+    val damaged: Boolean = false,
+) {
+    val active: Boolean get() = offScreen || metered || limitBytes > 0
+
+    fun encode(): String = listOf(
+        "1", (if (offScreen) "S" else "") + (if (metered) "M" else ""),
+        limitBytes.toString(), period.code.toString(), if (stopAtLimit) "stop" else "remind",
+    ).joinToString(";")
+
+    companion object {
+        const val MAX_LIMIT = 1L shl 50
+
+        fun decode(packageName: String, raw: Any?): AppControl {
+            val broken = AppControl(packageName, offScreen = true, metered = true, damaged = true)
+            val parts = (raw as? String)?.split(';') ?: return broken
+            if (parts.size != 5 || parts[0] != "1") return broken
+            val flags = parts[1]
+            val limit = parts[2].toLongOrNull()?.takeIf { it in 0..MAX_LIMIT } ?: return broken
+            val period = LimitPeriod.entries.firstOrNull { it.code.toString() == parts[3] } ?: return broken
+            val stop = when (parts[4]) { "stop" -> true; "remind" -> false; else -> return broken }
+            if (flags !in setOf("", "S", "M", "SM")) return broken
+            return AppControl(packageName, 'S' in flags, 'M' in flags, limit, period, stop).takeIf { it.active } ?: broken
+        }
+    }
+}
+
+@Immutable
+internal data class AppControlBook(val apps: List<AppControl> = emptyList(), val nodeAlerts: Boolean = false)
+
+internal data class DeviceState(val offScreen: Boolean, val metered: Boolean)
+
+/** One app as the core knows it. */
+internal data class CoreAppPolicy(
+    val uid: Int, val block: Boolean, val meter: Boolean = false, val offset: Long = 0, val limit: Long = 0,
+)
+
+internal data class LimitAlert(val packageName: String, val percent: Int, val used: Long, val limit: Long, val stopped: Boolean)
+
+/** Usage in one period, as saved on disk. */
+internal data class SavedUsage(val period: String, val used: Long, val alerted: Int) {
+    fun encode() = "$period;$used;$alerted"
+
+    companion object {
+        fun decode(raw: Any?): SavedUsage? {
+            val parts = (raw as? String)?.split(';')?.takeIf { it.size == 3 } ?: return null
+            val used = parts[1].toLongOrNull()?.takeIf { it >= 0 } ?: return null
+            val alerted = parts[2].toIntOrNull()?.takeIf { it in 0..100 } ?: return null
+            return SavedUsage(parts[0], used, alerted)
+        }
+    }
+}
+
+/**
+ * Turns the core's byte counters into usage per period.
+ *
+ * The core counts per UID from the start of the process and never goes back, so only differences
+ * between two readings are added. Apps that share a UID share its counter.
+ */
+internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
+    private class Row(var period: String, var used: Long, var alerted: Int) {
+        var counted: Long? = null
+        var uid = 0
+    }
+
+    private val rows = HashMap<String, Row>()
+    private val restored = HashMap(saved)
+
+    fun saved(): Map<String, SavedUsage> = restored + rows.mapValues { (_, row) -> SavedUsage(row.period, row.used, row.alerted) }
+    fun used(packageName: String): Long = rows[packageName]?.used ?: 0
+
+    /** False while the counter that an app starts from is still unknown. */
+    fun ready(apps: Map<AppControl, Int>): Boolean =
+        apps.keys.all { it.limitBytes == 0L || rows[it.packageName]?.counted != null }
+
+    /**
+     * Adds what was counted since the last reading and returns the reminders that became due.
+     * [listed] also holds limited apps that have no UID right now, as during an update.
+     */
+    fun observe(
+        apps: Map<AppControl, Int>, counted: Map<Int, Long>, today: LocalDate, listed: Collection<AppControl> = apps.keys,
+    ): List<LimitAlert> {
+        val limited = apps.filterKeys { it.limitBytes > 0 }
+        val kept = listed.filter { it.limitBytes > 0 }.mapTo(hashSetOf()) { it.packageName }
+        rows.keys.retainAll(kept)
+        restored.keys.retainAll(kept)
+        return limited.mapNotNull { (app, uid) ->
+            val period = app.period.key(today)
+            val row = rows.getOrPut(app.packageName) {
+                val old = restored.remove(app.packageName)
+                Row(old?.period ?: period, old?.used ?: 0, old?.alerted ?: 0)
+            }
+            if (row.uid != uid) {
+                row.uid = uid
+                row.counted = null
+            }
+            counted[uid]?.let { now ->
+                row.counted?.let { before -> if (now > before) row.used += now - before }
+                row.counted = now
+            }
+            if (row.period != period) {
+                row.period = period
+                row.used = 0
+                row.alerted = 0
+            }
+            val reached = when {
+                row.used >= app.limitBytes -> 100
+                row.used >= app.limitBytes / 5 * 4 -> 80
+                else -> 0
+            }
+            if (reached <= row.alerted) {
+                // A raised limit makes the same reminder useful again.
+                row.alerted = reached
+                return@mapNotNull null
+            }
+            row.alerted = reached
+            LimitAlert(app.packageName, reached, row.used, app.limitBytes, reached == 100 && app.stopAtLimit)
+        }
+    }
+
+    /** Apps with one UID cannot be told apart, so the strictest of their settings holds for all. */
+    fun policy(apps: Map<AppControl, Int>, state: DeviceState): List<CoreAppPolicy> =
+        apps.entries.groupBy({ it.value }, { it.key }).map { (uid, group) ->
+            val metered = group.filter { it.limitBytes > 0 }
+            val stopping = metered.filter { it.stopAtLimit && rows[it.packageName]?.counted != null }
+                .minByOrNull { it.limitBytes - used(it.packageName) }
+            CoreAppPolicy(
+                uid = uid,
+                block = group.any { it.offScreen && state.offScreen || it.metered && state.metered },
+                meter = metered.isNotEmpty(),
+                offset = stopping?.let { used(it.packageName) - (rows[it.packageName]?.counted ?: 0) } ?: 0,
+                limit = stopping?.limitBytes ?: 0,
+            )
+        }.sortedBy { it.uid }
+
+    companion object {
+        fun encode(apps: List<CoreAppPolicy>, watchNodes: Boolean, watchEpoch: Long): String = buildString {
+            append("{\"apps\":[")
+            apps.joinTo(this, ",") {
+                "{\"uid\":${it.uid},\"block\":${it.block},\"meter\":${it.meter},\"offset\":${it.offset},\"limit\":${it.limit}}"
+            }
+            append("],\"watch\":").append(watchNodes).append(",\"watchEpoch\":").append(watchEpoch).append('}')
+        }
+    }
+}

@@ -175,6 +175,7 @@ internal fun SettingsScreen(
     onOpenConnections: () -> Unit = {},
     onOpenRecords: (diagnose: Boolean) -> Unit = {},
     onOpenMeasure: () -> Unit = {},
+    onOpenControl: (ControlTool) -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenRuleSets: () -> Unit = {},
     onOpenCustomGroups: () -> Unit = {},
@@ -450,8 +451,9 @@ internal fun SettingsScreen(
     val diagnoseLabel = stringResource(R.string.diag_title)
     val measureLabel = stringResource(R.string.mt_title)
     val measureKeywords = MeasureTool.entries.map { stringResource(it.title) }
+    val controlLabels = ControlTool.entries.map { it to stringResource(it.title) }
     val diagnosticsSection = remember(
-        catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, onOpenRecords, onOpenMeasure,
+        catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, controlLabels, onOpenRecords, onOpenMeasure, onOpenControl,
         onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
     ) {
         SettingsSection(
@@ -465,6 +467,9 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
                 LinkEntry(Icons.Rounded.Speed, measureLabel, null, keywords = measureKeywords + listOf("speed", "latency", "traceroute"),
                     onClick = onOpenMeasure),
+            ) + controlLabels.map { (tool, label) ->
+                LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
+            } + listOf(
                 LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
                 LinkEntry(WeaveIcons.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
                 LinkEntry(WeaveIcons.Gear, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },

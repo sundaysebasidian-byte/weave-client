@@ -54,7 +54,7 @@ internal enum class FailureReason(val code: String) {
     TIMEOUT("timeout"), REFUSED("refused"), DNS("dns"), UNREACHABLE("unreachable"),
     RESET("reset"), CERTIFICATE("certificate"), TLS("tls"),
     NXDOMAIN("nxdomain"), SERVFAIL("servfail"),
-    STATUS("status"), LINE("line"), REJECTED("rejected"), UNSUPPORTED("unsupported"), OTHER("other");
+    STATUS("status"), LINE("line"), REJECTED("rejected"), CONTROL("control"), UNSUPPORTED("unsupported"), OTHER("other");
 
     companion object {
         fun of(code: String): FailureReason? = if (code.isEmpty()) null else entries.find { it.code == code } ?: OTHER
