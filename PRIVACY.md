@@ -53,6 +53,8 @@ point identity. Sharing pauses when Android cannot provide the complete identity
 
 In personal-hotspot mode, a pairing QR contains a temporary proxy address and credentials. Anyone who can reach that hotspot and holds a copy can use it until expiry or revocation. A device label is a reminder, not proof of hardware identity. This QR is not the encrypted file-transfer link described below.
 
+**Hotspot sharing without setup** (Android 13 and later, off by default) needs permission from you through Shizuku, or root access. Weave uses it only to start a helper process that turns the system hotspot on and off, reads the hotspot's name and password, lists connected devices and, when you choose to, blocks one. All traffic from devices on the hotspot passes through the Weave core on this phone and leaves through the exit you choose. The hotspot name, its password and the devices' MAC addresses are shown only while the page is open. Weave does not store, log or upload them; Android itself keeps the list of blocked devices.
+
 To implement routing, the Android VPN process can access packet metadata, DNS
 requests, the local UID/package attribution of a connection, and the proxy rule
 that matched it. Weave does not upload that information to a Weave

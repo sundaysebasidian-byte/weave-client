@@ -144,6 +144,16 @@ class CoreControlService : Service() {
             CoreIpc.MSG_CONTROLS -> reply(replyTo, requestId) {
                 CoreIpc.encodeControls(io.weave.client.core.vpn.WeaveVpnService.controls(data.getBoolean("changed")))
             }
+            CoreIpc.MSG_HOTSPOT -> reply(replyTo, requestId) {
+                val hotspot = io.weave.client.core.hotspot.HotspotShare.of(this)
+                when (data.getString("action")) {
+                    "refresh" -> hotspot.refresh()
+                    "turn_on" -> hotspot.turnOn()
+                    "ask" -> hotspot.askForAccess()
+                    "block" -> hotspot.setBlocked(checkNotNull(data.getString("mac")), data.getBoolean("blocked"))
+                }
+                CoreIpc.encodeHotspot(hotspot.status())
+            }
             CoreIpc.MSG_CONFIRM_REACHABLE -> VpnRuntimeState.confirmReachable(data.getLong(CoreIpc.KEY_REVISION))
             // A queued command from a detached window must not affect the next binding.
             CoreIpc.MSG_TRACE_START -> if (isRegistered(replyTo)) {

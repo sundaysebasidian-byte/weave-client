@@ -76,6 +76,7 @@ class MihomoConfigAssembler(
     private val serviceExitStore = ServiceExitStore(context)
     private val serviceCatalogStore = ServiceCatalogStore(context)
     private val overrideStore = ConfigOverrideStore(context)
+    private val hotspotStore = io.weave.client.data.HotspotStore(context)
 
     private fun lanCredentials(): Pair<String, String> = settingsStore.lanProxyCredentials()
 
@@ -221,6 +222,14 @@ class MihomoConfigAssembler(
             else runCatching { validateTarget("", target, byId, customGroups, ::nodesOf); target }
                 .getOrElse { RouteTarget(RouteKind.BLOCK, "") }
         }
+        // Present even while the hotspot is off, so that turning it on needs no reload. Like a share
+        // grant, an exit that no longer exists blocks the hotspot instead of using another one.
+        val hotspot = hotspotStore.read()
+        val hotspotTarget = (hotspot.groupId?.let { RouteTarget(RouteKind.GROUP, "", groupId = it) }
+            ?: hotspot.node?.let { RouteTarget(RouteKind.FIXED, "", it.subscriptionId, it.nodeId) })?.let { target ->
+            try { validateTarget("", target, byId, customGroups, ::nodesOf); target }
+            catch (_: IllegalArgumentException) { RouteTarget(RouteKind.BLOCK, "") }
+        }
         val plan = MihomoRuntimePlanner.plan(
             routes = checkedRoutes,
             mode = mode,
@@ -230,7 +239,7 @@ class MihomoConfigAssembler(
             explicitOnlySubscriptionIds = usable.filter(StoredSubscription::manualNode).mapTo(mutableSetOf(), StoredSubscription::id),
             groupSubscriptions = expanded?.mapValues { it.value.subscriptions } ?: customGroups.mapValues { it.value.subscriptionIds },
             strategyScope = networkPreferences.strategyScope,
-            sharedTargets = shareTargets.values.filterNotNull() + ruleGroups + serviceExits.values + overrideGroups.values,
+            sharedTargets = shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + ruleGroups + serviceExits.values + overrideGroups.values,
         )
         val neededGroups = expanded?.let { index -> plan.activeGroupIds.flatMapTo(linkedSetOf()) { index[it]?.groupIds.orEmpty() } }
             ?: plan.activeGroupIds
@@ -248,7 +257,7 @@ class MihomoConfigAssembler(
         fun fixedMember(node: NodeRef) = RouteTarget(RouteKind.FIXED, "", subscriptionId = node.subscriptionId, nodeId = node.nodeId)
         val selectable = activeGroups.filter { it.strategy == CustomGroupStrategy.SELECT }.flatMap { it.members }.map(::fixedMember)
         val fixedTargets = (effectiveRoutes.map(AppRoute::target) + listOfNotNull(effectiveDefaultTarget) +
-            shareTargets.values.filterNotNull() + serviceExits.values + selectable)
+            shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + serviceExits.values + selectable)
             .filter { it.kind == RouteKind.FIXED }
             .distinctBy(::fixedGroup)
         val selectedRefs = buildList {
@@ -336,6 +345,11 @@ class MihomoConfigAssembler(
                 RouteKind.BLOCK -> "IN-USER,$user,REJECT"
                 else -> null
             }
+        } + when (hotspotTarget?.kind) {
+            RouteKind.FIXED -> listOf("$HOTSPOT_INBOUND,${fixedGroup(hotspotTarget)}")
+            RouteKind.GROUP -> listOf("$HOTSPOT_INBOUND,${CustomProxyGroupValidator.groupName(requireNotNull(hotspotTarget.groupId))}")
+            RouteKind.BLOCK -> listOf("$HOTSPOT_INBOUND,REJECT")
+            else -> emptyList()
         }
         val domesticDirectRules = MihomoFeatureCompiler.domesticDirectRules(networkPreferences)
         val offlinePolicyRules = PolicyPackCompiler.compile(policyPackStore.active())
@@ -823,6 +837,8 @@ class MihomoConfigAssembler(
         /** Local HTTP/SOCKS port for the optional system proxy and LAN sharing. */
         const val MIXED_PORT = 7890
         private const val EXPLICIT_DIRECT_PROXY = "WEAVE-DIRECT"
+        /** The name that the core gives the listeners of the phone's own hotspot. */
+        private const val HOTSPOT_INBOUND = "IN-NAME,weave-hotspot"
         private const val CROSS_SUBSCRIPTION_GROUP = "WEAVE-CROSS-AUTO"
         internal const val HEALTH_CHECK_URL = "http://www.gstatic.com/generate_204"
         private const val REGEX_META_CHARACTERS = "\\.^$|?*+()[]{}"

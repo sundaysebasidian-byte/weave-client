@@ -152,6 +152,30 @@ class CoreApi(private val context: Context) {
         controllerAction("POST", "/connections/share-trusted")
     }
 
+    /** The core takes over [descriptor], which is a number in this process, so only `:vpn` can call this. */
+    internal suspend fun attachHotspot(
+        name: String, descriptor: Int, inet4: String, inet6: String?, mtu: Int, limit: Long, fresh: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        val options = JSONObject().put("name", name).put("fd", descriptor).put("inet4", inet4).put("mtu", mtu)
+            .put("limit", limit).put("fresh", fresh)
+        inet6?.let { options.put("inet6", it) }
+        request("POST", HOTSPOT, 16 * 1024, body = options.toString())
+    }
+
+    internal suspend fun limitHotspot(limit: Long) = withContext(Dispatchers.IO) {
+        request("PATCH", HOTSPOT, 16 * 1024, body = JSONObject().put("limit", limit).toString())
+    }
+
+    /** All interfaces, or only [name]. */
+    internal suspend fun detachHotspot(name: String? = null): Boolean = withContext(Dispatchers.IO) {
+        controllerAction("DELETE", if (name == null) HOTSPOT else "$HOTSPOT?name=$name")
+    }
+
+    /** Bytes sent and received by all hotspot devices together. */
+    internal suspend fun hotspotTraffic(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        JSONObject(request("GET", HOTSPOT, 16 * 1024)).let { it.getLong("upload") to it.getLong("download") }
+    }
+
     internal suspend fun revokeSharedGrant(user: String): Boolean = withContext(Dispatchers.IO) {
         require(LanShareGrantStore.USER.matches(user))
         closePath("/connections/share/$user")
@@ -447,7 +471,8 @@ class CoreApi(private val context: Context) {
         }
     }
 
-    private suspend fun request(method: String, path: String, limit: Int, timeoutMillis: Int = 3_000, success: IntRange = 200..299): String =
+    private suspend fun request(method: String, path: String, limit: Int, timeoutMillis: Int = 3_000, success: IntRange = 200..299,
+        body: String = ""): String =
         suspendCancellableCoroutine { continuation ->
             val socket = LocalSocket()
             val closeLock = Any()
@@ -469,8 +494,10 @@ class CoreApi(private val context: Context) {
                         cancelled
                     }
                     if (abortAfterConnect) throw CancellationException("CoreApi request cancelled")
+                    val payload = body.toByteArray()
+                    val length = if (payload.isEmpty()) "" else "Content-Length: ${payload.size}\r\n"
                     socket.outputStream.write(
-                        "$method $path HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII),
+                        "$method $path HTTP/1.0\r\nHost: localhost\r\n${length}Connection: close\r\n\r\n".toByteArray(Charsets.US_ASCII) + payload,
                     )
                     socket.outputStream.flush()
                     readControllerResponse(socket.inputStream, limit, success)
@@ -484,6 +511,7 @@ class CoreApi(private val context: Context) {
         }
 
     companion object {
+        private const val HOTSPOT = "/connections/weave-hotspot"
         private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
         private const val MAX_LOG_LINE = 8 * 1024
         internal val ID = Regex("[A-Za-z0-9-]{1,64}")

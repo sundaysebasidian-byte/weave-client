@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 173
-        versionName = "0.8.5"
+        versionCode = 174
+        versionName = "0.8.6"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("String", "BUNDLED_CMFA_VERSION", "\"$cmfaVersion\"")
@@ -106,6 +106,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
         buildConfig = true
     }
 
@@ -202,6 +203,9 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.5")
     // A validated DNS implementation supplies the exact addresses used by the HTTPS socket.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // Starts the hotspot helper with the shell's permissions after the user allows it in Shizuku.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     // Verify APK bytes independently; PackageManager archive parsing does not verify them.
     implementation("com.android.tools.build:apksig:9.2.0")
     // RFC 8032 policy verification must work even when Android provides no Ed25519 JCA services.
