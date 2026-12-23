@@ -1,5 +1,11 @@
 package io.weave.client.ui
 
+import io.weave.client.routing.ServiceExitStore
+import io.weave.client.routing.ServiceCategory
+import io.weave.client.routing.ServiceCatalogStore
+import io.weave.client.routing.LocalRouteRuleStore
+import io.weave.client.core.engine.MihomoConfigAssembler
+import io.weave.client.core.engine.ConfigOverrideStore
 import android.app.Application
 import io.weave.client.R
 import io.weave.client.routing.ClashOverlayStore
@@ -58,6 +64,8 @@ import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.StartupCheck
 import io.weave.client.domain.StrategyScope
 import io.weave.client.domain.Subscription
+import io.weave.client.subscription.convert.OpenVpnAccount
+import io.weave.client.subscription.convert.OpenVpnCredentialsNeeded
 import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.SubscriptionRepository
@@ -147,6 +155,8 @@ data class SubscriptionImportState(
     val error: String? = null,
     val completedId: String? = null,
     val externalPreviewId: String? = null,
+    /** The OpenVPN profile is complete except for the account it signs in with. */
+    val needsAccount: Boolean = false,
 )
 
 @Immutable
@@ -803,6 +813,10 @@ class AppViewModel internal constructor(
         )
     }
 
+    fun setMergeDuplicates(enabled: Boolean) = saveNetworkPreferences(
+        "正在应用新的自动节点策略", { it.copy(mergeDuplicates = enabled) }, { settingsStore.setMergeDuplicates(enabled) },
+    )
+
     fun setFakeIp(enabled: Boolean) = saveNetworkPreferences(
         "正在应用解析策略", { it.copy(fakeIp = enabled) }, { settingsStore.setFakeIp(enabled) },
     )
@@ -1118,15 +1132,24 @@ class AppViewModel internal constructor(
     }.await()
 
     fun importSubscription(name: String, url: String) {
-        runSubscriptionImport {
-            subscriptionRepository.importText(name, url)
-        }
+        importWithAccount { account -> subscriptionRepository.importText(name, url, account) }
     }
 
     fun importSubscriptionFile(name: String, uri: Uri) {
-        runSubscriptionImport {
-            subscriptionRepository.importFile(name, uri)
-        }
+        importWithAccount { account -> subscriptionRepository.importFile(name, uri, account) }
+    }
+
+    private var accountImport: (suspend (OpenVpnAccount?) -> Subscription)? = null
+
+    private fun importWithAccount(importer: suspend (OpenVpnAccount?) -> Subscription) {
+        if (mutableImportState.value.running) return
+        accountImport = importer
+        runSubscriptionImport { importer(null) }
+    }
+
+    fun retryImportWithAccount(user: String, password: String) {
+        val importer = accountImport.takeIf { mutableImportState.value.needsAccount } ?: return
+        runSubscriptionImport { importer(OpenVpnAccount(user, password)) }
     }
 
     fun previewClientImportFile(name: String, uri: Uri) = runClientImportPreview {
@@ -2078,8 +2101,9 @@ class AppViewModel internal constructor(
                     if (!refreshed) mutableDashboard.update { it.copy(statusMessage = NodeRefreshWarning) }
                 },
                 onNotSaved = { error ->
-                    mutableImportState.compareAndSet(active, active.copy(running = false,
-                        error = error?.message ?: if (error != null) "订阅导入失败" else null))
+                    val needsAccount = error is OpenVpnCredentialsNeeded
+                    mutableImportState.compareAndSet(active, active.copy(running = false, needsAccount = needsAccount,
+                        error = if (needsAccount) null else error?.message ?: if (error != null) "订阅导入失败" else null))
                     // Exception messages may contain a subscription URL or source payload. Log locations only.
                     if (error != null) android.util.Log.e("WeaveImport", generateSequence<Throwable>(error) { it.cause }
                         .take(4).joinToString("\nCaused by: ") { cause ->
@@ -2093,6 +2117,7 @@ class AppViewModel internal constructor(
     fun resetImportState(expectedCompletion: SubscriptionImportState? = null) {
         val current = mutableImportState.value
         if (!current.running && (expectedCompletion == null || current === expectedCompletion)) {
+            accountImport = null
             mutableImportState.compareAndSet(current, SubscriptionImportState())
         }
     }
@@ -2344,6 +2369,51 @@ class AppViewModel internal constructor(
                 pendingRestore = null
                 mutableBackupState.value = BackupState(error = it.message ?: "无法读取备份")
             }
+        }
+    }
+
+    /** Saves something that only the generated configuration depends on, then applies it to a running VPN. */
+    private suspend fun <T> editConfiguration(write: suspend () -> T): T {
+        val result = profileOwner.withLock { withContext(Dispatchers.IO) { write() } }
+        reloadAfterSave("正在安全应用新规则", reportProgress = false)
+        return result
+    }
+
+    internal val serviceRoutes: ServiceRouteSource by lazy {
+        object : ServiceRouteSource {
+            private val exits = ServiceExitStore(getApplication())
+            private val catalogs = ServiceCatalogStore(getApplication())
+            private val rules = LocalRouteRuleStore(getApplication())
+
+            override suspend fun load() = withContext(Dispatchers.IO) {
+                val lists = catalogs.read()
+                ServiceRoutes(exits.read(), lists.catalog, lists.downloaded, rules.snapshot())
+            }
+            override suspend fun setExit(category: ServiceCategory, target: RouteTarget?) = editConfiguration {
+                val current = exits.read()
+                exits.save(if (target == null) current - category else current + (category to target))
+            }
+            override suspend fun update() {
+                // The download may take a while and must not hold up other edits.
+                withContext(Dispatchers.IO) { catalogs.update() }
+                reloadAfterSave("正在安全应用新规则", reportProgress = false)
+            }
+            override suspend fun rollBack() { editConfiguration { catalogs.rollBack() } }
+        }
+    }
+
+    internal val configOverride: OverrideSource by lazy {
+        object : OverrideSource {
+            private val store = ConfigOverrideStore(getApplication())
+            override suspend fun load() = withContext(Dispatchers.IO) { store.read() }
+            override suspend fun save(value: ConfigOverrideStore.Saved) = editConfiguration { store.save(value) }
+        }
+    }
+
+    internal suspend fun duplicateNodes(): List<DuplicateRow> = withContext(Dispatchers.IO) {
+        val names = subscriptionRepository.loadMetadata().associate { it.id to it.name }
+        MihomoConfigAssembler(getApplication()).duplicateNodes().map {
+            DuplicateRow(names[it.keptSubscription].orEmpty(), it.keptName, names[it.subscription].orEmpty(), it.name)
         }
     }
 

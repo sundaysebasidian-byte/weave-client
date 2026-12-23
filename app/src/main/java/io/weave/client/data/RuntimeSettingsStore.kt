@@ -173,6 +173,7 @@ class RuntimeSettingsStore(context: Context) {
             dnsRoutingMode = enumPreference(preferences, KEY_DNS_ROUTING_MODE, DnsRoutingMode.SMART),
             customDnsEndpoint = readCustomDnsEndpoint(preferences, strictSecrets),
             fakeIp = preferences.getBoolean(KEY_DNS_FAKE_IP, true),
+            mergeDuplicates = preferences.getBoolean(KEY_MERGE_DUPLICATES, false),
             ipv6Mode = ipMode,
             blockUdpStun = preferences.getBoolean(KEY_BLOCK_UDP_STUN, false),
             domesticDirect = preferences.getBoolean(KEY_DOMESTIC_DIRECT, true),
@@ -326,6 +327,10 @@ class RuntimeSettingsStore(context: Context) {
         preferences.edit(commit = true) { putString(KEY_DNS_TRANSPORT, transport.name) }
     }
 
+    fun setMergeDuplicates(enabled: Boolean) {
+        preferences.edit(commit = true) { putBoolean(KEY_MERGE_DUPLICATES, enabled) }
+    }
+
     fun setFakeIp(enabled: Boolean) {
         preferences.edit(commit = true) { putBoolean(KEY_DNS_FAKE_IP, enabled) }
     }
@@ -471,6 +476,7 @@ class RuntimeSettingsStore(context: Context) {
         const val KEY_STRATEGY_SCOPE = "strategy_scope"
         const val KEY_DNS_TRANSPORT = "dns_transport"
         const val KEY_DNS_PROFILE = "dns_profile"
+        const val KEY_MERGE_DUPLICATES = "merge_duplicate_nodes"
         const val KEY_DNS_FAKE_IP = "dns_fake_ip"
         const val KEY_DNS_ROUTING_MODE = "dns_routing_mode"
         const val KEY_CUSTOM_DNS_ENDPOINT = "custom_dns_endpoint"

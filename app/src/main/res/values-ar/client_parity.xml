@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">عناوين DNS المشفّرة، عنوان في كل سطر</string>
+    <string name="net_dns_servers_invalid">استخدم عناوين https:// أو tls:// أو quic://</string>
+    <string name="core_memory">ذاكرة النواة</string>
+    <string name="ovpn_account_title">تسجيل الدخول إلى OpenVPN</string>
+    <string name="ovpn_user">اسم المستخدم</string>
+    <string name="ovpn_password">كلمة المرور</string>
+    <string name="ovpn_import">استيراد</string>
+    <string name="svc_title">التوجيه حسب الخدمة</string>
+    <string name="svc_ai">الذكاء الاصطناعي</string>
+    <string name="svc_messaging">المراسلة</string>
+    <string name="svc_streaming">البث</string>
+    <string name="svc_social">وسائل التواصل</string>
+    <string name="svc_games">الألعاب</string>
+    <string name="svc_development">مواقع المطوّرين</string>
+    <string name="svc_default">بلا توجيه منفصل</string>
+    <string name="svc_check">فحص نطاق</string>
+    <string name="svc_no_match">غير موجود في أي فئة</string>
+    <string name="svc_local_rules">القواعد المحلية</string>
+    <string name="svc_conflict">الأولوية لـ ⁦%1$s⁩ في ⁦%2$d⁩ من النطاقات، مثل ⁦%3$s⁩</string>
+    <string name="svc_data">بيانات القوائم: ⁦%1$s⁩</string>
+    <string name="svc_update">تحديث</string>
+    <string name="svc_roll_back">الإصدار السابق</string>
+    <string name="svc_rule_mode">يعمل في وضع القواعد فقط</string>
+    <string name="dup_title">العقد المكررة</string>
+    <string name="dup_merge">اختبار المكرر مرة واحدة</string>
+    <string name="dup_detail">يشمل العقد ذات معلمات الاتصال المتطابقة فقط. لا تتغيّر العقد المختارة للتطبيقات والقواعد والمجموعات.</string>
+    <string name="dup_scope">يسري عندما يشمل الاختيار التلقائي كل الاشتراكات.</string>
+    <string name="dup_none">لا توجد عقد مكررة</string>
+    <string name="ovr_title">تجاوز الإعدادات</string>
+    <string name="ovr_enabled">مُفعّل</string>
+    <string name="ovr_problem">قيمة غير صالحة: ⁦%1$s⁩</string>
+    <string name="ovr_ignored">لن يُطبَّق</string>
+    <string name="svc_info">المخارج التي اخترتها للذكاء الاصطناعي والمراسلة والبث وغيرها. عند تداخل القوائم تُطبَّق الفئة الأعلى في القائمة.</string>
+    <string name="ovr_info">القواعد الواردة في ملف YAML الخاص بك. يبقى عند تحديث الاشتراكات ولا يمكنه تغيير واجهة VPN أو واجهة التحكم أو منافذ الاستماع.</string>
+    <string name="svc_update_failed">فشل التحديث. ستبقى القوائم الحالية مستخدمة.</string>
+</resources>

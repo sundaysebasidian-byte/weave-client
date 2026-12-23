@@ -23,3 +23,14 @@ internal fun synchronizeSubscriptionSchedule(
     if (pendingIntervalMillis == interval && pendingNetworkType == network) return true
     return schedule(interval, network) == JobScheduler.RESULT_SUCCESS
 }
+
+/** Failed background updates are tried again before the next regular run, less often each time. */
+internal object SubscriptionRetryPolicy {
+    private val DELAYS_MINUTES = longArrayOf(10, 30, 90)
+
+    /** Null once the retries are used up or the regular run comes first anyway. */
+    fun delayMillis(attempt: Int, intervalHours: Int): Long? {
+        val delay = DELAYS_MINUTES.getOrNull(attempt)?.let(TimeUnit.MINUTES::toMillis) ?: return null
+        return delay.takeIf { it < TimeUnit.HOURS.toMillis(intervalHours.toLong()) }
+    }
+}

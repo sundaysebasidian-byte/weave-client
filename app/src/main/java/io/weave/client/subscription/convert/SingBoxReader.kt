@@ -3,7 +3,7 @@ package io.weave.client.subscription.convert
 /** `outbounds` and `endpoints` of a sing-box configuration, including the fields of older releases. */
 internal object SingBoxReader {
     /** Routing helpers without a server of their own. */
-    private val LOCAL = setOf("direct", "block", "dns", "selector", "urltest", "fallback", "group", "tailscale")
+    private val LOCAL = setOf("direct", "block", "dns", "selector", "urltest", "fallback", "group")
 
     fun matches(root: Fields): Boolean =
         (root.objects("outbounds") + root.objects("endpoints")).any { it.text("type") != null }
@@ -30,6 +30,7 @@ internal object SingBoxReader {
 
     private fun convert(row: Fields, type: String, name: String, byTag: Map<String, Fields>): ProxyNode {
         if (type == "wireguard") return wireGuard(row, name)
+        if (type == "tailscale") return tailscale(row, name)
         val protocol = when (type) {
             "shadowsocks" -> CoreProtocol.SHADOWSOCKS
             "shadowsocksr" -> CoreProtocol.SHADOWSOCKS_R
@@ -136,6 +137,18 @@ internal object SingBoxReader {
             row.obj("transport")?.let { transport(it, row).applyTo(this) }
             multiplex(row.obj("multiplex"))
         }
+    }
+
+    /** Reaches the user's own network, and the internet only through an exit node. */
+    private fun tailscale(row: Fields, name: String) = ProxyNode(name, CoreProtocol.TAILSCALE).apply {
+        // Without a key the core waits for a browser sign-in that Weave cannot show.
+        require("auth-key", row.text("auth_key"), "Tailscale 节点缺少 auth key")
+        this["control-url"] = row.text("control_url")
+        this["hostname"] = row.text("hostname")
+        this["exit-node"] = row.text("exit_node")
+        if (row.flag("ephemeral")) this["ephemeral"] = true
+        if (row.flag("accept_routes")) this["accept-routes"] = true
+        if (row.flag("exit_node_allow_lan_access")) this["exit-node-allow-lan-access"] = true
     }
 
     private fun tls(row: Fields, node: ProxyNode): TlsSettings? {

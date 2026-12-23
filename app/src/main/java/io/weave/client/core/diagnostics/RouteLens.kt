@@ -13,6 +13,9 @@ import io.weave.client.routing.LocalRouteRuleValidator
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.LocalRuleMatcher
 import io.weave.client.routing.LocalRuleType
+import io.weave.client.routing.ServiceCatalog
+import io.weave.client.routing.ServiceCategory
+import io.weave.client.routing.ServiceExits
 import io.weave.client.core.engine.MihomoFeatureCompiler
 
 enum class LensState {
@@ -44,6 +47,7 @@ data class RouteLensResult(
     val targetKind: RouteKind?,
     val checks: List<RouteLensCheck>,
     val localRule: LocalRouteRule? = null,
+    val service: ServiceCategory? = null,
 )
 
 /**
@@ -60,6 +64,8 @@ object RouteLens {
         preferences: NetworkPreferences,
         localRules: List<LocalRouteRule> = emptyList(),
         usableGroups: Map<String, String> = emptyMap(),
+        serviceExits: ServiceExits = emptyMap(),
+        serviceCatalog: ServiceCatalog? = null,
     ): RouteLensResult {
         val rulesActive = mode == RoutingMode.RULE
         val ip = query.ip?.takeIf(String::isNotBlank) ?: numericHost(query.domain)
@@ -71,6 +77,11 @@ object RouteLens {
             rules = localRules.takeIf { rulesActive }.orEmpty(),
             protocol = query.protocol, port = query.port,
         )
+        val service = if (!rulesActive || safetyRule != null || appRoute != null || localRule != null || serviceCatalog == null) null
+            else ServiceCategory.entries.firstOrNull { category ->
+                category in serviceExits && (serviceCatalog.match(category, query.domain) != null ||
+                    ip != null && serviceCatalog.matchAddress(category, ip) != null)
+            }
         val selected = when {
             safetyRule != null -> RouteTarget(RouteKind.BLOCK, "阻止")
             mode == RoutingMode.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
@@ -80,6 +91,7 @@ object RouteLens {
             } ?: RouteTarget(RouteKind.BLOCK, "阻止")
             localRule?.action == LocalRuleAction.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
             localRule?.action == LocalRuleAction.REJECT -> RouteTarget(RouteKind.BLOCK, "阻止")
+            service != null -> serviceExits.getValue(service)
             defaultTarget != null -> defaultTarget
             else -> null
         }
@@ -88,6 +100,7 @@ object RouteLens {
             mode == RoutingMode.DIRECT -> "全局直连模式"
             appRoute != null -> "应用规则 · ${appRoute.appName}"
             localRule != null -> "本地规则 · ${localRule.type.label} ${localRule.value}"
+            service != null -> "服务分流"
             defaultTarget != null -> "默认出口"
             else -> "未命中可用出口"
         }
@@ -121,7 +134,7 @@ object RouteLens {
             add(RouteLensCheck(
                 title = "规则优先级",
                 state = LensState.UNKNOWN,
-                detail = "安全拦截 > 应用规则 > 离线规则包 > 本地域名/IP规则 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认",
+                detail = "安全拦截 > 应用规则 > 离线规则包 > 配置覆写 > 本地域名/IP规则 > 服务分流 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认",
             ))
             if (localRule != null && preferences.domesticDirect && targetKind != RouteKind.DIRECT) {
                 add(RouteLensCheck("GeoIP / Geosite", LensState.UNKNOWN,
@@ -161,6 +174,7 @@ object RouteLens {
             targetKind = targetKind,
             checks = checks,
             localRule = localRule,
+            service = service,
         )
     }
 

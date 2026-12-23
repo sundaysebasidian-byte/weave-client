@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">एन्क्रिप्टेड DNS पते, हर पंक्ति में एक</string>
+    <string name="net_dns_servers_invalid">https://, tls:// या quic:// पते इस्तेमाल करें</string>
+    <string name="core_memory">कोर मेमोरी</string>
+    <string name="ovpn_account_title">OpenVPN साइन-इन</string>
+    <string name="ovpn_user">यूज़रनेम</string>
+    <string name="ovpn_password">पासवर्ड</string>
+    <string name="ovpn_import">इंपोर्ट करें</string>
+    <string name="svc_title">सेवा के अनुसार रूटिंग</string>
+    <string name="svc_ai">AI</string>
+    <string name="svc_messaging">मैसेजिंग</string>
+    <string name="svc_streaming">स्ट्रीमिंग</string>
+    <string name="svc_social">सोशल मीडिया</string>
+    <string name="svc_games">गेम</string>
+    <string name="svc_development">डेवलपर साइटें</string>
+    <string name="svc_default">अलग से रूट नहीं</string>
+    <string name="svc_check">डोमेन जाँचें</string>
+    <string name="svc_no_match">किसी भी श्रेणी में नहीं</string>
+    <string name="svc_local_rules">लोकल नियम</string>
+    <string name="svc_conflict">%2$d डोमेन पर %1$s को प्राथमिकता, जैसे %3$s</string>
+    <string name="svc_data">सूची डेटा: %1$s</string>
+    <string name="svc_update">अपडेट करें</string>
+    <string name="svc_roll_back">पिछला वर्शन</string>
+    <string name="svc_rule_mode">सिर्फ़ नियम मोड में लागू</string>
+    <string name="dup_title">डुप्लिकेट नोड</string>
+    <string name="dup_merge">डुप्लिकेट को एक बार जाँचें</string>
+    <string name="dup_detail">सिर्फ़ समान कनेक्शन पैरामीटर वाले नोड। ऐप, नियम और समूह के लिए चुने गए नोड नहीं बदलते।</string>
+    <string name="dup_scope">तब लागू जब स्वचालित चयन सभी सब्सक्रिप्शन पर हो।</string>
+    <string name="dup_none">कोई डुप्लिकेट नोड नहीं</string>
+    <string name="ovr_title">कॉन्फ़िगरेशन ओवरराइड</string>
+    <string name="ovr_enabled">चालू</string>
+    <string name="ovr_problem">अमान्य मान: %1$s</string>
+    <string name="ovr_ignored">लागू नहीं होगा</string>
+    <string name="svc_info">AI, मैसेजिंग, स्ट्रीमिंग और दूसरी सेवाओं के लिए चुने गए एग्ज़िट। सूचियाँ आपस में मिलें तो ऊपर वाली श्रेणी लागू होती है।</string>
+    <string name="ovr_info">आपके अपने YAML के नियम। सब्सक्रिप्शन अपडेट होने पर भी बने रहते हैं और VPN इंटरफ़ेस, कंट्रोल API या लिसनिंग पोर्ट नहीं बदल सकते।</string>
+    <string name="svc_update_failed">अपडेट विफल रहा। मौजूदा सूचियाँ इस्तेमाल होती रहेंगी।</string>
+</resources>

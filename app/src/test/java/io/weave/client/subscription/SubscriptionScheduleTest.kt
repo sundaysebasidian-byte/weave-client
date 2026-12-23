@@ -42,4 +42,11 @@ class SubscriptionScheduleTest {
         }
         assertEquals(1, cancelled)
     }
+
+    @Test fun failedUpdatesAreRetriedAFewTimesAndNeverLaterThanTheNextRegularOne() {
+        val minutes = (0..4).map { SubscriptionRetryPolicy.delayMillis(it, 24)?.div(60_000) }
+        assertEquals(listOf(10L, 30L, 90L, null, null), minutes)
+        assertEquals(null, SubscriptionRetryPolicy.delayMillis(0, 0))
+        assertEquals(null, SubscriptionRetryPolicy.delayMillis(2, 1))
+    }
 }

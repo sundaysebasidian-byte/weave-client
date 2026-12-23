@@ -80,6 +80,9 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -176,6 +179,7 @@ internal fun SettingsScreen(
     onOpenRecords: (diagnose: Boolean) -> Unit = {},
     onOpenMeasure: () -> Unit = {},
     onOpenControl: (ControlTool) -> Unit = {},
+    onOpenRoutingTool: (RoutingTool) -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenRuleSets: () -> Unit = {},
     onOpenCustomGroups: () -> Unit = {},
@@ -387,11 +391,12 @@ internal fun SettingsScreen(
             ),
         )
     }
+    val routingTools = RoutingTool.entries.associateWith { stringResource(it.title) }
     // Less common settings live on their own category pages. Each tile states what is inside
     // and which of its switches are on, so nothing important is hidden behind the tile.
     val connectionSection = remember(
         preferences.ipv6Mode, preferences.strategyScope, preferences.bootstrapDns, preferences.bypassDirectApps,
-        preferences.systemHttpProxy, catConnectionSummary, onBypassDirectAppsChanged, onSystemHttpProxyChanged,
+        preferences.systemHttpProxy, catConnectionSummary, onBypassDirectAppsChanged, onSystemHttpProxyChanged, routingTools,
     ) {
         SettingsSection(
             key = "connection-advanced",
@@ -404,7 +409,7 @@ internal fun SettingsScreen(
             ),
             entries = listOf(
                 LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label, keywords = listOf("IPv4", "IPv6", "dual-stack", "TUN")) { showIpv6Mode = true },
-                LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope")) { showStrategyScope = true },
+                LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope", routingTools.getValue(RoutingTool.DUPLICATES)) + RoutingTool.DUPLICATES.keywords) { showStrategyScope = true },
                 LinkEntry(WeaveIcons.Servers, "引导 DNS", preferences.bootstrapDns.label, keywords = listOf("bootstrap", "DNS", "DoH", "DoT")) {
                     showBootstrapDns = true
                 },
@@ -425,7 +430,7 @@ internal fun SettingsScreen(
     var showNetworkProfiles by rememberSaveable { mutableStateOf(false) }
     val sceneTitle = stringResource(R.string.network_profiles)
     val sceneTerms = stringResource(R.string.net_scene_terms)
-    val routingSection = remember(sceneTitle, sceneTerms,
+    val routingSection = remember(sceneTitle, sceneTerms, routingTools, onOpenRoutingTool,
         preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
         onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
     ) {
@@ -436,7 +441,7 @@ internal fun SettingsScreen(
             summary = catRoutingSummary,
             activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
             entries = listOf(
-                LinkEntry(Icons.Rounded.Tune, "高级路由", null, keywords = listOf("priority", "order", "routing")) { showRoutingDetails = true },
+                LinkEntry(Icons.Rounded.Tune, "高级路由", null, keywords = listOf("priority", "order", "routing", routingTools.getValue(RoutingTool.OVERRIDE)) + RoutingTool.OVERRIDE.keywords) { showRoutingDetails = true },
                 LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, keywords = listOf("YAML", "preset", "profile"), onClick = onOpenRoutingPresets),
                 ToggleEntry(
                     Icons.Rounded.Language, "国内智能直连", null,
@@ -446,6 +451,7 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Language, sceneTitle, null,
                     keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
                 LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
+                LinkEntry(Icons.Rounded.Category, routingTools.getValue(RoutingTool.SERVICES), null, keywords = RoutingTool.SERVICES.keywords) { onOpenRoutingTool(RoutingTool.SERVICES) },
                 LinkEntry(WeaveIcons.CloudDown, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
                 LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
                 LinkEntry(WeaveIcons.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
@@ -768,6 +774,13 @@ internal fun SettingsScreen(
                 onStrategyScopeSelected(it)
                 showStrategyScope = false
             },
+            // Duplicates only matter to the selection across subscriptions.
+            extraChoices = {
+                LinkSetting(Icons.Rounded.FilterNone, routingTools.getValue(RoutingTool.DUPLICATES), null, onClick = {
+                    showStrategyScope = false
+                    onOpenRoutingTool(RoutingTool.DUPLICATES)
+                })
+            },
         )
     }
     if (quotaBoard) QuotaBoard(quotaSources(), refreshQuota) { quotaBoard = false }
@@ -997,14 +1010,26 @@ internal fun SettingsScreen(
         )
     }
     if (showRoutingDetails) {
+        val copy = rememberAppOwnedCopy()
         InformationDialog(
             title = "路由优先级",
+            header = {
+                SettingsGroup {
+                    LinkSetting(Icons.Rounded.Code, routingTools.getValue(RoutingTool.OVERRIDE), null, onClick = {
+                        showRoutingDetails = false
+                        onOpenRoutingTool(RoutingTool.OVERRIDE)
+                    })
+                }
+            },
             sections = listOf(
-                "1 · 应用规则" to "固定节点、自动策略、直连或阻止。应用选择始终优先。",
-                "2 · 本地域名 / IP" to "本机加密保存的域名、关键词和 CIDR 规则；不联网、不上传，可由路由解释预览。",
-                "3 · 远程规则集" to "你添加的 HTTPS 规则集，下载后逐条校验并记录 SHA-256；只在手动刷新时联网。",
-                "4 · 国内智能直连" to "默认使用 APK 内固定并校验哈希的 GeoIP / GeoSite 数据；关闭后恢复全量代理，不静默联网更新。",
-                "5 · 默认出口" to "未命中前面规则的流量使用连接页选择的订阅、节点或自定义策略组。",
+                copy("应用规则") to "固定节点、自动策略、直连或阻止。应用选择始终优先。",
+                stringResource(R.string.ovr_title) to stringResource(R.string.ovr_info),
+                copy("本地域名 / IP 规则") to "本机加密保存的域名、关键词和 CIDR 规则；不联网、不上传，可由路由解释预览。",
+                stringResource(R.string.svc_title) to stringResource(R.string.svc_info),
+                copy("远程规则集") to "你添加的 HTTPS 规则集，下载后逐条校验并记录 SHA-256；只在手动刷新时联网。",
+                copy("国内智能直连") to "默认使用 APK 内固定并校验哈希的 GeoIP / GeoSite 数据；关闭后恢复全量代理，不静默联网更新。",
+                copy("默认出口") to "未命中前面规则的流量使用连接页选择的订阅、节点或自定义策略组。",
+            ).mapIndexed { index, (title, detail) -> "${index + 1} · $title" to detail } + listOf(
                 "变更安全" to "候选配置先由内核解析验证；失败时保留上一份可用配置。",
             ),
             onDismiss = { showRoutingDetails = false },

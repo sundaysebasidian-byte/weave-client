@@ -415,7 +415,6 @@
 {"id":"安全代理已连接","text":"Proxy seguro conectado"}
 {"id":"安全保护","text":"Protección"}
 {"id":"安全拦截","text":"Bloqueo de seguridad"}
-{"id":"安全拦截 > 应用规则 > 离线规则包 > 本地域名/IP规则 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认","text":"Bloqueo de seguridad > Reglas por aplicación > Paquetes de reglas sin conexión > Reglas locales de dominio e IP > Conjuntos de reglas remotos > Conexión directa en China continental > Salida predeterminada. El núcleo debe confirmar las reglas geográficas y la regla aplicada."}
 {"id":"安全模式已启用","text":"Modo seguro activado"}
 {"id":"安全模式已启用，请在恢复中心解除后再连接","text":"El modo seguro está activo. Desactívalo en el centro de recuperación antes de conectarte."}
 {"id":"安全模式已解除，可以重新连接","text":"Se ha desactivado el modo seguro. Ya puedes volver a conectarte."}
@@ -1421,6 +1420,14 @@
 {"id":"新配置未通过校验，已保留原配置","text":"Falló la validación. Se mantienen los ajustes anteriores."}
 {"id":"新配置启动失败，已恢复原配置","text":"Falló el inicio. Se restauraron los ajustes anteriores."}
 {"id":"请在恢复中心查看最近的失败记录","text":"Consulta el último error en el centro de recuperación."}
+{"id":"安全拦截 > 应用规则 > 离线规则包 > 配置覆写 > 本地域名/IP规则 > 服务分流 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认","text":"Bloqueo de seguridad > Reglas por aplicación > Paquetes de reglas sin conexión > Anulación de configuración > Reglas locales de dominio e IP > Rutas por servicio > Conjuntos de reglas remotos > Conexión directa en China continental > Salida predeterminada. El núcleo debe confirmar las reglas geográficas y la regla aplicada."}
+{"id":"配置覆写未通过校验，已停止应用配置；请修改或停用配置覆写","text":"La anulación de configuración no pasó la validación y la configuración no se aplicó. Edítala o desactívala."}
+{"id":"服务分流","text":"Rutas por servicio"}
+{"id":"这份 OpenVPN 配置需要用户名和密码","text":"Este perfil de OpenVPN necesita nombre de usuario y contraseña"}
+{"id":"随包内核不支持这份 OpenVPN 配置里的选项","text":"El núcleo incluido no admite una opción de este perfil de OpenVPN"}
+{"id":"OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置","text":"Este perfil de OpenVPN hace referencia a archivos externos. Importa un perfil que incluya sus certificados."}
+{"id":"OpenVPN 配置缺少 CA 证书","text":"El perfil de OpenVPN no tiene certificado de CA"}
+{"id":"OpenVPN 配置缺少客户端证书","text":"El perfil de OpenVPN no tiene certificado de cliente"}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} [{code}]"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"Protección frente al tráfico DNS fuera del túnel"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

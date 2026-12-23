@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.weave.client.domain.WeaveLanguage
+import io.weave.client.subscription.convert.OpenVpnReader
 import java.util.concurrent.ConcurrentHashMap
 
 /** The UI language is app-local and does not change the device-wide locale. */
@@ -197,6 +198,8 @@ private fun translateCommonPatterns(
             return locale?.format("security-block-details", "securityBlock" to securityBlock, "details" to details)
                 ?: "$securityBlock · $details"
         }
+        val unsupported = OpenVpnReader.UNSUPPORTED_OPTION
+        if (text.startsWith("$unsupported · ")) return localize(unsupported) + text.removePrefix(unsupported)
     }
     translatePattern("^(.*) \\[(S0[1-6])\\]$", text)?.let { (pattern, match) ->
         val message = localize(match.groupValues[1])
@@ -1722,7 +1725,7 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
     "记录已开启；访问目标应用后返回并刷新" to SupplementalTranslation("Recording is on. Use the target app, then return and refresh.", "記錄已開啟；使用目標應用後返回並重新整理", "記録中です。対象アプリを使用してから戻り、更新してください。", "Enregistrement actif. Utilisez l’application cible, puis revenez et actualisez.", "Aufzeichnung aktiv. Ziel-App nutzen, dann zurückkehren und aktualisieren."),
     "规则优先级" to SupplementalTranslation("Rule priority", "規則優先順序", "ルールの優先順位", "Priorité des règles", "Regelpriorität"),
     "安全拦截" to SupplementalTranslation("Security block", "安全攔截", "セキュリティ遮断", "Blocage de sécurité", "Sicherheitssperre"),
-    "安全拦截 > 应用规则 > 离线规则包 > 本地域名/IP规则 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认" to SupplementalTranslation("Security blocks > app rules > offline packs > local domain/IP rules > remote rule sets > mainland direct > default exit. Geo rules and final matches require core confirmation.", "安全攔截 > 應用規則 > 離線規則包 > 本機網域/IP 規則 > 遠端規則集 > 國內直連 > 預設出口；地域規則及最終命中需由核心確認", "安全遮断 > アプリルール > オフラインルール > ローカルドメイン/IP > リモートルールセット > 中国本土への直接接続 > 既定の出口。地域ルールと最終一致はコアによる確認が必要です。", "Sécurité > applications > règles hors ligne > domaines/IP locaux > jeux de règles distants > accès direct en Chine > sortie par défaut. Les règles géographiques et finales nécessitent la confirmation du moteur.", "Sperren > App-Regeln > Offline-Pakete > lokale Domain/IP-Regeln > Remote-Regelsätze > Festland-Direktzugriff > Standardausgang. Geo-Regeln und endgültige Treffer müssen vom Kern bestätigt werden."),
+    "安全拦截 > 应用规则 > 离线规则包 > 配置覆写 > 本地域名/IP规则 > 服务分流 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认" to SupplementalTranslation("Security blocks > app rules > offline packs > configuration override > local domain/IP rules > service routing > remote rule sets > mainland direct > default exit. Geo rules and final matches require core confirmation.", "安全攔截 > 應用規則 > 離線規則包 > 設定覆寫 > 本機網域/IP 規則 > 服務分流 > 遠端規則集 > 國內直連 > 預設出口；地域規則及最終命中需由核心確認", "安全遮断 > アプリルール > オフラインルール > 設定の上書き > ローカルドメイン/IP > サービス別ルーティング > リモートルールセット > 中国本土への直接接続 > 既定の出口。地域ルールと最終一致はコアによる確認が必要です。", "Sécurité > applications > règles hors ligne > surcharge de configuration > domaines/IP locaux > routage par service > jeux de règles distants > accès direct en Chine > sortie par défaut. Les règles géographiques et finales nécessitent la confirmation du moteur.", "Sperren > App-Regeln > Offline-Pakete > Konfigurationsüberschreibung > lokale Domain/IP-Regeln > Routing nach Dienst > Remote-Regelsätze > Festland-Direktzugriff > Standardausgang. Geo-Regeln und endgültige Treffer müssen vom Kern bestätigt werden."),
     "大陆直连 · 海外代理" to SupplementalTranslation("Mainland direct · overseas proxy", "大陸直連 · 海外代理", "中国本土は直接・海外はプロキシ", "Chine en direct · étranger via proxy", "Festland direkt · Ausland über Proxy"),
     "全部代理" to SupplementalTranslation("Proxy all traffic", "全部代理", "すべてプロキシ", "Tout via proxy", "Alles über Proxy"),
     "订阅节点结构无法读取；原订阅已保留，请更新或重新导入这份订阅" to SupplementalTranslation("Cannot read the subscription node structure. The original is retained; update or reimport this subscription.", "無法讀取訂閱節點結構；原訂閱已保留，請更新或重新匯入此訂閱", "購読のノード構造を読み取れません。元の購読は保持されています。更新または再インポートしてください。", "Structure des nœuds illisible. L’abonnement original est conservé ; mettez-le à jour ou réimportez-le.", "Knotenstruktur nicht lesbar. Das Original bleibt erhalten; Abonnement aktualisieren oder erneut importieren."),
@@ -2673,6 +2676,39 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
         "プロキシを起動できませんでした。VPN は未接続です。復旧センターの最新のエラーを確認してください",
         "Échec du démarrage du proxy. Le VPN n’est pas connecté ; consultez le dernier échec dans le centre de récupération",
         "Proxy-Start fehlgeschlagen. VPN ist nicht verbunden; prüfen Sie den letzten Fehler im Wiederherstellungszentrum",
+    ),
+    "配置覆写未通过校验，已停止应用配置；请修改或停用配置覆写" to SupplementalTranslation(
+        "The configuration override failed validation, so the configuration was not applied. Edit or turn off the override.",
+        "設定覆寫未通過驗證，已停止套用設定；請修改或停用設定覆寫",
+        "設定の上書きが検証に失敗したため、設定は適用されませんでした。上書きを修正するか無効にしてください。",
+        "La surcharge de configuration n’a pas été validée et la configuration n’a pas été appliquée. Modifiez-la ou désactivez-la.",
+        "Die Konfigurationsüberschreibung wurde nicht akzeptiert und die Konfiguration nicht angewendet. Bearbeite oder deaktiviere sie.",
+    ),
+    "服务分流" to SupplementalTranslation("Service routing", "服務分流", "サービス別ルーティング", "Routage par service", "Routing nach Dienst"),
+    "随包内核不支持这份 OpenVPN 配置里的选项" to SupplementalTranslation(
+        "The bundled core does not support an option in this OpenVPN profile", "隨附核心不支援這份 OpenVPN 設定中的選項",
+        "内蔵コアは、この OpenVPN 設定にあるオプションに対応していません",
+        "Le moteur intégré ne prend pas en charge une option de ce profil OpenVPN", "Der mitgelieferte Kern unterstützt eine Option dieses OpenVPN-Profils nicht",
+    ),
+    "OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置" to SupplementalTranslation(
+        "This OpenVPN profile refers to separate files. Import a profile with its certificates inside.", "OpenVPN 設定引用了外部檔案，請匯入已內嵌憑證的設定",
+        "この OpenVPN 設定は外部ファイルを参照しています。証明書を埋め込んだ設定を取り込んでください。",
+        "Ce profil OpenVPN renvoie à des fichiers externes. Importez un profil contenant ses certificats.", "Dieses OpenVPN-Profil verweist auf externe Dateien. Importiere ein Profil mit eingebetteten Zertifikaten.",
+    ),
+    "OpenVPN 配置缺少 CA 证书" to SupplementalTranslation(
+        "The OpenVPN profile has no CA certificate", "OpenVPN 設定缺少 CA 憑證",
+        "OpenVPN 設定に CA 証明書がありません",
+        "Le profil OpenVPN n’a pas de certificat d’AC", "Dem OpenVPN-Profil fehlt das CA-Zertifikat",
+    ),
+    "OpenVPN 配置缺少客户端证书" to SupplementalTranslation(
+        "The OpenVPN profile has no client certificate", "OpenVPN 設定缺少用戶端憑證",
+        "OpenVPN 設定にクライアント証明書がありません",
+        "Le profil OpenVPN n’a pas de certificat client", "Dem OpenVPN-Profil fehlt das Client-Zertifikat",
+    ),
+    "这份 OpenVPN 配置需要用户名和密码" to SupplementalTranslation(
+        "This OpenVPN profile needs a user name and password", "這份 OpenVPN 設定需要使用者名稱和密碼",
+        "この OpenVPN 設定にはユーザー名とパスワードが必要です", "Ce profil OpenVPN nécessite un nom d’utilisateur et un mot de passe",
+        "Dieses OpenVPN-Profil benötigt Benutzername und Passwort",
     ),
     "无法读取本地路由规则。请检查存储空间，或从备份恢复。" to SupplementalTranslation(
         "Could not read local routing rules. Check device storage or restore a backup.",

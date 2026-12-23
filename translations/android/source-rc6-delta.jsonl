@@ -113,3 +113,11 @@
 {"id":"新配置未通过校验，已保留原配置","en":"Validation failed. Previous settings are still active."}
 {"id":"新配置启动失败，已恢复原配置","en":"Start failed. Previous settings restored."}
 {"id":"请在恢复中心查看最近的失败记录","en":"Check the latest failure in Recovery."}
+{"id":"安全拦截 > 应用规则 > 离线规则包 > 配置覆写 > 本地域名/IP规则 > 服务分流 > 远程规则集 > 国内直连 > 默认出口；地域规则和最终命中需由内核确认","en":"Security blocks > app rules > offline packs > configuration override > local domain/IP rules > service routing > remote rule sets > mainland direct > default exit. Geo rules and final matches require core confirmation."}
+{"id":"配置覆写未通过校验，已停止应用配置；请修改或停用配置覆写","en":"The configuration override failed validation, so the configuration was not applied. Edit or turn off the override."}
+{"id":"服务分流","en":"Service routing"}
+{"id":"这份 OpenVPN 配置需要用户名和密码","en":"This OpenVPN profile needs a user name and password"}
+{"id":"随包内核不支持这份 OpenVPN 配置里的选项","en":"The bundled core does not support an option in this OpenVPN profile"}
+{"id":"OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置","en":"This OpenVPN profile refers to separate files. Import a profile with its certificates inside."}
+{"id":"OpenVPN 配置缺少 CA 证书","en":"The OpenVPN profile has no CA certificate"}
+{"id":"OpenVPN 配置缺少客户端证书","en":"The OpenVPN profile has no client certificate"}

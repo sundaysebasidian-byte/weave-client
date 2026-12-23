@@ -1,5 +1,6 @@
 package io.weave.client.routing
 
+import io.weave.client.core.engine.MihomoFeatureCompiler
 import io.weave.client.core.engine.AutomaticGroupConfig
 import io.weave.client.domain.AutomaticStrategy
 import io.weave.client.domain.DnsProfile
@@ -64,10 +65,29 @@ internal fun normalizedSuffix(input: String): String {
     return suffix
 }
 
-data class DnsOverride(val domain: String, val resolver: DnsProfile?, val realAddress: Boolean) {
+/** [servers] holds the encrypted addresses of a CUSTOM resolver, one per line. */
+data class DnsOverride(
+    val domain: String, val resolver: DnsProfile?, val realAddress: Boolean, val servers: String = "",
+) {
     init {
         require(domain == normalizedSuffix(domain))
-        require(resolver != DnsProfile.CUSTOM && (resolver != null || realAddress))
+        require(resolver != null || realAddress)
+        require((resolver == DnsProfile.CUSTOM) == servers.isNotEmpty())
+        if (servers.isNotEmpty()) require(MihomoFeatureCompiler.customDnsEndpoints(servers).joinToString("\n") == servers)
+    }
+
+    fun nameServers(preferences: NetworkPreferences): List<String> = MihomoFeatureCompiler.policyNameServers(
+        preferences.copy(dnsProfile = requireNotNull(resolver),
+            customDnsEndpoint = servers.ifEmpty { preferences.customDnsEndpoint }),
+    )
+
+    companion object {
+        /** Null while the typed addresses are not usable. */
+        fun normalizedServers(input: String): String? = try {
+            MihomoFeatureCompiler.customDnsEndpoints(input).joinToString("\n")
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 }
 

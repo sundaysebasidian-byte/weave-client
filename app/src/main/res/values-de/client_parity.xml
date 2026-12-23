@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">Verschlüsselte DNS-Adressen, eine pro Zeile</string>
+    <string name="net_dns_servers_invalid">Adressen mit https://, tls:// oder quic:// verwenden</string>
+    <string name="core_memory">Kernspeicher</string>
+    <string name="ovpn_account_title">OpenVPN-Anmeldung</string>
+    <string name="ovpn_user">Benutzername</string>
+    <string name="ovpn_password">Passwort</string>
+    <string name="ovpn_import">Importieren</string>
+    <string name="svc_title">Routing nach Dienst</string>
+    <string name="svc_ai">KI</string>
+    <string name="svc_messaging">Messenger</string>
+    <string name="svc_streaming">Streaming</string>
+    <string name="svc_social">Soziale Medien</string>
+    <string name="svc_games">Spiele</string>
+    <string name="svc_development">Entwicklerseiten</string>
+    <string name="svc_default">Nicht gesondert geroutet</string>
+    <string name="svc_check">Domain prüfen</string>
+    <string name="svc_no_match">In keiner Kategorie</string>
+    <string name="svc_local_rules">Lokale Regeln</string>
+    <string name="svc_conflict">%1$s hat Vorrang bei %2$d Domains, z. B. %3$s</string>
+    <string name="svc_data">Listenstand: %1$s</string>
+    <string name="svc_update">Aktualisieren</string>
+    <string name="svc_roll_back">Vorherige Version</string>
+    <string name="svc_rule_mode">Gilt nur im Regelmodus</string>
+    <string name="dup_title">Doppelte Knoten</string>
+    <string name="dup_merge">Doppelte nur einmal testen</string>
+    <string name="dup_detail">Nur Knoten mit identischen Verbindungsparametern. Für Apps, Regeln und Gruppen gewählte Knoten bleiben gleich.</string>
+    <string name="dup_scope">Wirkt, wenn die automatische Auswahl alle Abos umfasst.</string>
+    <string name="dup_none">Keine doppelten Knoten</string>
+    <string name="ovr_title">Konfiguration überschreiben</string>
+    <string name="ovr_enabled">Aktiviert</string>
+    <string name="ovr_problem">Ungültiger Wert: %1$s</string>
+    <string name="ovr_ignored">Wird nicht angewendet</string>
+    <string name="svc_info">Die gewählten Ausgänge für KI, Messenger, Streaming und andere Dienste. Bei Überschneidungen gilt die weiter oben stehende Kategorie.</string>
+    <string name="ovr_info">Die Regeln aus deinem eigenen YAML. Es bleibt bei Abo-Aktualisierungen erhalten und kann VPN-Schnittstelle, Steuer-API und Ports nicht ändern.</string>
+    <string name="svc_update_failed">Aktualisierung fehlgeschlagen. Die bisherigen Listen bleiben aktiv.</string>
+</resources>

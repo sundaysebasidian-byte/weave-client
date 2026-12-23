@@ -283,6 +283,7 @@ internal fun ConnectionsScreen(onDismiss: () -> Unit) {
         archive, onDismiss, { api.connections(latestFirst = true) }, api::close, api::closeAll,
         sessionRevision = runtime.revision.takeIf { runtime.state == ConnectionState.CONNECTED },
         connecting = runtime.state == ConnectionState.CONNECTING,
+        memory = api::streamMemory,
     )
 }
 
@@ -295,6 +296,7 @@ internal fun ConnectionsWithEvidence(
     closeAll: suspend () -> Boolean,
     sessionRevision: Long?,
     connecting: Boolean = false,
+    memory: suspend ((Long) -> Unit) -> Unit = {},
 ) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var departing by remember { mutableStateOf<ForegroundTraffic?>(null) }
@@ -303,7 +305,7 @@ internal fun ConnectionsWithEvidence(
         return
     }
     val sampling = remember(archive, sessionRevision) { ForegroundTraffic(archive) }
-    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling) {
+    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory) {
         TextButton(onClick = { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history")) {
             Text(stringResource(R.string.local_traffic_short), translate = false)
         }
@@ -319,6 +321,7 @@ internal fun ConnectionsScreen(
     sessionRevision: Long? = 0L,
     connecting: Boolean = false,
     sampling: ForegroundTraffic? = null,
+    memory: suspend ((Long) -> Unit) -> Unit = {},
     evidenceAction: @Composable () -> Unit = {},
 ) {
     if (sessionRevision == null) {
@@ -327,7 +330,7 @@ internal fun ConnectionsScreen(
         }
         return
     }
-    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, evidenceAction) }
+    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, memory, evidenceAction) }
 }
 
 @Composable
@@ -337,6 +340,7 @@ private fun ConnectedSessionScreen(
     close: suspend (String) -> Boolean,
     closeAll: suspend () -> Boolean,
     sampling: ForegroundTraffic?,
+    memory: suspend ((Long) -> Unit) -> Unit,
     evidenceAction: @Composable () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -397,6 +401,19 @@ private fun ConnectedSessionScreen(
         else -> flatState
     }
     val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val measuring = !paused && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    var memoryBytes by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(measuring, readRevision) {
+        memoryBytes = null
+        if (measuring) try {
+            memory { memoryBytes = it }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The list itself reports that the core cannot be reached.
+        }
+        memoryBytes = null
+    }
     fun refresh() {
         paused = false
         readRevision++
@@ -567,7 +584,7 @@ private fun ConnectedSessionScreen(
             if (!grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
-                    ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current)
+                    ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current, memoryBytes)
                 }
             }
             if (visible.isEmpty()) {
@@ -645,6 +662,7 @@ private fun ConnectionsOverview(
     labels: Map<Int, ConnectionLabel>,
     rateSamples: List<Long>,
     currentRate: Pair<Long, Long>?,
+    memoryBytes: Long?,
 ) {
     val direct = weaveToneColor(WeaveStatusTone.POSITIVE)
     val reject = weaveToneColor(WeaveStatusTone.CRITICAL)
@@ -700,6 +718,14 @@ private fun ConnectionsOverview(
             }
         }
         WeaveShareBar(shares)
+        if (memoryBytes != null) {
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }.testTag("core-memory")) {
+                Text(stringResource(R.string.core_memory), Modifier.weight(1f), translate = false,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(TrafficFormat.bytes(memoryBytes), translate = false,
+                    style = MaterialTheme.typography.labelMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr))
+            }
+        }
         if (leaders.isNotEmpty()) {
             WeaveInsetDivider()
             WeaveRankBars(leaders)

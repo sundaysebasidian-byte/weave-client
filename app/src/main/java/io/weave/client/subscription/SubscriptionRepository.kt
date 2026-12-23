@@ -1,5 +1,7 @@
 package io.weave.client.subscription
 
+import io.weave.client.subscription.convert.OpenVpnAccount
+import io.weave.client.subscription.convert.OpenVpnReader
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -588,7 +590,7 @@ class SubscriptionRepository(
     }
 
     /** Accepts either a remote HTTPS subscription or pasted URI/Base64/JSON content. */
-    suspend fun importText(name: String, input: String): Subscription = withContext(Dispatchers.IO) {
+    internal suspend fun importText(name: String, input: String, account: OpenVpnAccount? = null): Subscription = withContext(Dispatchers.IO) {
         val value = input.trim()
         if (utf8SizeUpTo(value, MAX_INLINE_BYTES) == null) {
             throw SubscriptionImportException("粘贴内容超过 ${MAX_INLINE_BYTES / (1024 * 1024)} MiB 限制")
@@ -597,16 +599,16 @@ class SubscriptionRepository(
             // Pasted client wrapper links must follow the same decoding/HTTPS policy as QR.
             importQr(name, value)
         } else {
-            importPayload(name, INLINE_IMPORT_SOURCE, value)
+            importPayload(name, INLINE_IMPORT_SOURCE, OpenVpnReader.withAccount(value, account))
         }
     }
 
-    suspend fun importFile(name: String, uri: Uri): Subscription = withContext(Dispatchers.IO) {
+    internal suspend fun importFile(name: String, uri: Uri, account: OpenVpnAccount? = null): Subscription = withContext(Dispatchers.IO) {
         val payload = readSelectedLocalFile(uri)
         importPayload(
             importedSubscriptionName(name, displayName(uri)),
             LOCAL_IMPORT_SOURCE,
-            payload,
+            OpenVpnReader.withAccount(payload, account),
         )
     }
 

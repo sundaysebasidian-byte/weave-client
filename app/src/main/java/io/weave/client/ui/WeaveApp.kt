@@ -555,6 +555,7 @@ fun WeaveApp(
     var showRecords by remember { mutableStateOf(false) }
     var showMeasure by remember { mutableStateOf(false) }
     var controlTool by remember { mutableStateOf<ControlTool?>(null) }
+    var routingTool by remember { mutableStateOf<RoutingTool?>(null) }
     var recordsStartWithDiagnosis by remember { mutableStateOf(false) }
     val openRecords = { diagnose: Boolean -> recordsStartWithDiagnosis = diagnose; showRecords = true }
     var showRuleSets by remember { mutableStateOf(false) }
@@ -767,7 +768,7 @@ fun WeaveApp(
     val dashboardObscured = importDraft.visible || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
-        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showMeasure || controlTool != null ||
+        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showMeasure || controlTool != null || routingTool != null ||
         showRuleSets ||
         showCustomGroups || showBackup || externalImport != null || quickStart.visible || showAppUpdates
     // Back from another tab returns to Home before it leaves the app. Overlays register their own
@@ -1091,6 +1092,7 @@ fun WeaveApp(
                     onOpenRecords = openRecords,
                     onOpenMeasure = { showMeasure = true },
                     onOpenControl = { controlTool = it },
+                    onOpenRoutingTool = { routingTool = it },
                     onOpenRuleSets = {
                         rulesViewModel.loadRuleSets()
                         showRuleSets = true
@@ -1267,6 +1269,9 @@ fun WeaveApp(
         val routes by viewModel.routes.collectAsStateWithLifecycle()
         val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
         val localRouteRuleState by rulesViewModel.localRouteRuleState.collectAsStateWithLifecycle()
+        val services by androidx.compose.runtime.produceState<ServiceRoutes?>(null) {
+            value = runCatching { viewModel.serviceRoutes.load() }.getOrNull()
+        }
         RouteLensDialog(
             routes = routes,
             mode = dashboard.routingMode,
@@ -1274,6 +1279,7 @@ fun WeaveApp(
             preferences = networkPreferences,
             localRules = localRouteRuleState.rules,
             usableGroups = localGroupNames,
+            services = services,
             onDismiss = { showRouteLens = false },
         )
     }
@@ -1479,7 +1485,8 @@ fun WeaveApp(
             onImportQrImage = viewModel::importSubscriptionQrImage,
             onScanQr = viewModel::importSubscriptionQr,
             draft = importDraft,
-            onClearError = { if (importState.error != null) viewModel.resetImportState(importState) },
+            onClearError = { if (importState.error != null || importState.needsAccount) viewModel.resetImportState(importState) },
+            onAccount = viewModel::retryImportWithAccount,
         )
     }
 
@@ -1785,6 +1792,44 @@ fun WeaveApp(
             ControlTool.REPORT -> NodeReportScreen(nodes, close)
             ControlTool.CAPTURE -> CaptureScreen(installedApps, installedAppsStatus, close)
         }
+    }
+
+    when (routingTool) {
+        RoutingTool.SERVICES -> {
+            val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+            ServiceRoutesScreen(viewModel.serviceRoutes, dashboard.routingMode == RoutingMode.RULE, { routingTool = null }) { name, key, selected, done ->
+                val healthOwner = remember { Any() }
+                val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
+                val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+                val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+                val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
+                val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
+                RouteTargetDialog(
+                    favorites = favorites,
+                    onFavorite = viewModel::toggleFavoriteNode,
+                    onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
+                    appName = name,
+                    packageName = key,
+                    selectedTarget = selected,
+                    subscriptions = subscriptions,
+                    nodes = nodes,
+                    health = subscriptionHealth,
+                    vpnConnected = viewModel.exitPickerStatus().vpnConnected,
+                    onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
+                    onDismiss = { done(false, null) },
+                    onSelect = { done(true, it) },
+                    onDelete = if (selected == null) null else { { done(true, null) } },
+                    customGroups = customGroups,
+                )
+            }
+        }
+        RoutingTool.DUPLICATES -> {
+            val preferences by viewModel.networkPreferences.collectAsStateWithLifecycle()
+            DuplicateNodesScreen(preferences.strategyScope, preferences.mergeDuplicates, viewModel::setMergeDuplicates,
+                viewModel::duplicateNodes) { routingTool = null }
+        }
+        RoutingTool.OVERRIDE -> ConfigOverrideScreen(viewModel.configOverride) { routingTool = null }
+        null -> Unit
     }
 
     if (showLogs) {

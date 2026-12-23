@@ -13,6 +13,7 @@ enum class SubscriptionFormat {
     V2RAY_JSON,
     SIP008_JSON,
     WIREGUARD_CONF,
+    OPENVPN_CONF,
 }
 
 data class ParsedSubscription(

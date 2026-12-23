@@ -386,6 +386,20 @@ class CoreApi(private val context: Context) {
      */
     suspend fun streamLogs(level: String, onLine: (CoreLogLine) -> Unit) {
         require(level in LEVELS) { "invalid level" }
+        streamRows("/logs?level=$level") { event ->
+            val levelName = event.text("type")
+            val payload = event.text("payload")
+            if (levelName.isNotBlank() && payload.isNotEmpty()) onLine(CoreLogLine(levelName, payload))
+        }
+    }
+
+    /** Resident memory of the VPN process that hosts the core, once a second until cancelled. */
+    suspend fun streamMemory(onBytes: (Long) -> Unit) = streamRows("/memory") { row ->
+        // The first row is a placeholder that is always zero.
+        row.optLong("inuse").takeIf { it > 0 }?.let(onBytes)
+    }
+
+    private suspend fun streamRows(path: String, onRow: (JSONObject) -> Unit) {
         withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { continuation ->
                 val socket = LocalSocket()
@@ -411,7 +425,7 @@ class CoreApi(private val context: Context) {
                         return@runCatching
                     }
                     socket.outputStream.write(
-                        "GET /logs?level=$level HTTP/1.0\r\nHost: localhost\r\n\r\n".toByteArray(Charsets.US_ASCII),
+                        "GET $path HTTP/1.0\r\nHost: localhost\r\n\r\n".toByteArray(Charsets.US_ASCII),
                     )
                     socket.outputStream.flush()
                     val reader = socket.inputStream.reader(Charsets.UTF_8)
@@ -422,10 +436,7 @@ class CoreApi(private val context: Context) {
                     while (continuation.isActive) {
                         val line = logLines.readLine() ?: break
                         if (line.isEmpty()) continue
-                        val event = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                        val levelName = event.text("type")
-                        val payload = event.text("payload")
-                        if (levelName.isNotBlank() && payload.isNotEmpty()) onLine(CoreLogLine(levelName, payload))
+                        onRow(runCatching { JSONObject(line) }.getOrNull() ?: continue)
                     }
                 }
                 closeControllerSocket(socket)

@@ -31,6 +31,7 @@ import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.AppRouteStore
+import io.weave.client.core.engine.MihomoFeatureCompiler
 import io.weave.client.data.NetworkProfileStore
 import io.weave.client.data.TrustedLanStore
 import io.weave.client.domain.*
@@ -480,23 +481,36 @@ internal fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) 
     var domain by remember { mutableStateOf("") }
     var real by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<DnsProfile?>(null) }
+    var servers by remember { mutableStateOf("") }
     val current = stringResource(R.string.net_current)
     val owned = rememberAppOwnedCopy()
     val host = remember(domain) { domainSuffixOrNull(domain) }
     DomainField(domain, host) { domain = it }
     ControlSwitch(stringResource(R.string.net_real), real) { real = it }
-    ScenePicker("DNS", listOf(null) + DnsProfile.entries.filterNot { it == DnsProfile.CUSTOM }, selected,
+    ScenePicker("DNS", listOf(null) + DnsProfile.entries, selected,
         { it?.let { value -> owned(value.label) } ?: current }) { selected = it }
+    val custom = selected == DnsProfile.CUSTOM
+    val addresses = remember(servers) { DnsOverride.normalizedServers(servers) }
+    if (custom) {
+        val invalid = servers.isNotBlank() && addresses == null
+        OutlinedTextField(servers, { servers = it.take(MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT) },
+            Modifier.fillMaxWidth().testTag("dns-rule-servers"), maxLines = 6, isError = invalid,
+            supportingText = if (invalid) {
+                { Text(stringResource(R.string.net_dns_servers_invalid), translate = false) }
+            } else null,
+            label = { Text(stringResource(R.string.net_dns_servers), translate = false) },
+            placeholder = { Text("https://dns.example.org/dns-query", translate = false) })
+    }
     val existing = profiles.dns.indexOfFirst { it.domain == host }
-    RuleButton("dns-rule-apply", host != null && (real || selected != null), existing >= 0,
+    RuleButton("dns-rule-apply", host != null && (real || selected != null) && (!custom || addresses != null), existing >= 0,
         profiles.dns.size, NetworkProfiles.MAX_DNS_RULES) {
-        val rule = DnsOverride(requireNotNull(host), selected, real)
+        val rule = DnsOverride(requireNotNull(host), selected, real, if (custom) requireNotNull(addresses) else "")
         update(profiles.copy(dns = profiles.dns.withRule(existing, rule)))
         domain = ""
     }
     ActiveDnsPanel(host)
     for (row in profiles.dns) {
-        val name = row.resolver?.let { owned(it.label) } ?: current
+        val name = row.servers.lineSequence().first().ifEmpty { null } ?: row.resolver?.let { owned(it.label) } ?: current
         NetworkRow(row.domain, if (row.realAddress) "$name · IP" else name) { update(profiles.copy(dns = profiles.dns - row)) }
     }
 }

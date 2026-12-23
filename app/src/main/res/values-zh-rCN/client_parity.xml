@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">加密 DNS 地址，每行一个</string>
+    <string name="net_dns_servers_invalid">请填写 https://、tls:// 或 quic:// 地址</string>
+    <string name="core_memory">内核内存</string>
+    <string name="ovpn_account_title">OpenVPN 登录</string>
+    <string name="ovpn_user">用户名</string>
+    <string name="ovpn_password">密码</string>
+    <string name="ovpn_import">导入</string>
+    <string name="svc_title">服务分流</string>
+    <string name="svc_ai">AI</string>
+    <string name="svc_messaging">即时通讯</string>
+    <string name="svc_streaming">流媒体</string>
+    <string name="svc_social">社交媒体</string>
+    <string name="svc_games">游戏</string>
+    <string name="svc_development">开发者网站</string>
+    <string name="svc_default">不单独分流</string>
+    <string name="svc_check">查询域名</string>
+    <string name="svc_no_match">不在任何分类中</string>
+    <string name="svc_local_rules">本地规则</string>
+    <string name="svc_conflict">%1$s优先：%2$d 个域名，如 %3$s</string>
+    <string name="svc_data">分类数据：%1$s</string>
+    <string name="svc_update">更新</string>
+    <string name="svc_roll_back">恢复上一版</string>
+    <string name="svc_rule_mode">仅在规则模式下生效</string>
+    <string name="dup_title">重复节点</string>
+    <string name="dup_merge">重复节点只测试一份</string>
+    <string name="dup_detail">仅限连接参数完全相同的节点。应用、规则和策略组里选定的节点不变。</string>
+    <string name="dup_scope">自动选择范围设为跨订阅时生效。</string>
+    <string name="dup_none">没有重复节点</string>
+    <string name="ovr_title">配置覆写</string>
+    <string name="ovr_enabled">启用</string>
+    <string name="ovr_problem">此处无效：%1$s</string>
+    <string name="ovr_ignored">不会应用</string>
+    <string name="svc_info">为 AI、即时通讯、流媒体等服务分类选定的出口；分类重叠时，靠前的分类生效。</string>
+    <string name="ovr_info">你自己写的 YAML 里的规则；更新订阅后保留，不能改动 VPN 接口、控制接口和监听端口。</string>
+    <string name="svc_update_failed">更新失败，继续使用现有数据。</string>
+</resources>

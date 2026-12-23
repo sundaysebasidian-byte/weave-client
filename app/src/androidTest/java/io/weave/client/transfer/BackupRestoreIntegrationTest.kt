@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.core.engine.ConfigOverrideStore
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.ProfileStorage
@@ -160,6 +161,28 @@ class BackupRestoreIntegrationTest {
         assertFalse(settings.networkPreferences().systemHttpProxy)
         assertFalse(settings.networkPreferences().lanSharing)
         assertFalse(File(f.context.noBackupFilesDir, "profile-restore.active").exists())
+    } }
+
+    @Test fun serviceExitsAndOverrideTravelWithABackupAndAreReplacedByIt() = isolated { f -> runBlocking {
+        val exits = mapOf(ServiceCategory.AI to RouteTarget(RouteKind.FIXED, "Original", f.old.id, f.old.nodes.single().id),
+            ServiceCategory.GAMES to RouteTarget(RouteKind.DIRECT, ""))
+        val own = ConfigOverrideStore.Saved("# mine\ntcp-concurrent: true\n", false)
+        ServiceExitStore(f.context).save(exits)
+        ConfigOverrideStore(f.context).save(own)
+        RuntimeSettingsStore(f.context).setMergeDuplicates(true)
+        val passphrase = "fixture backup password".toCharArray()
+        val entries = BackupCodec.decrypt(f.backup.export(passphrase), passphrase)
+        ServiceExitStore(f.context).save(emptyMap())
+        ConfigOverrideStore(f.context).save(null)
+        RuntimeSettingsStore(f.context).setMergeDuplicates(false)
+        f.backup.restore(entries)
+        assertEquals(exits, ServiceExitStore(f.context).read())
+        assertEquals(own, ConfigOverrideStore(f.context).read())
+        assertTrue(RuntimeSettingsStore(f.context).networkPreferences().mergeDuplicates)
+        // A complete backup without them describes a profile that has none.
+        f.backup.restore(f.entries())
+        assertTrue(ServiceExitStore(f.context).read().isEmpty())
+        assertNull(ConfigOverrideStore(f.context).read())
     } }
 
     @Test fun matchingNameAndSourceCannotRemapBackupSubscriptionIdentity() = isolated { f -> runBlocking {

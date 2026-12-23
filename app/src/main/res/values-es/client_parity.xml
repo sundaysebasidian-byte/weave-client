@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">Direcciones DNS cifradas, una por línea</string>
+    <string name="net_dns_servers_invalid">Usa direcciones https://, tls:// o quic://</string>
+    <string name="core_memory">Memoria del núcleo</string>
+    <string name="ovpn_account_title">Inicio de sesión de OpenVPN</string>
+    <string name="ovpn_user">Nombre de usuario</string>
+    <string name="ovpn_password">Contraseña</string>
+    <string name="ovpn_import">Importar</string>
+    <string name="svc_title">Rutas por servicio</string>
+    <string name="svc_ai">IA</string>
+    <string name="svc_messaging">Mensajería</string>
+    <string name="svc_streaming">Streaming</string>
+    <string name="svc_social">Redes sociales</string>
+    <string name="svc_games">Juegos</string>
+    <string name="svc_development">Sitios para desarrolladores</string>
+    <string name="svc_default">Sin ruta propia</string>
+    <string name="svc_check">Comprobar un dominio</string>
+    <string name="svc_no_match">No está en ninguna categoría</string>
+    <string name="svc_local_rules">Reglas locales</string>
+    <string name="svc_conflict">%1$s tiene prioridad en %2$d dominios, p. ej. %3$s</string>
+    <string name="svc_data">Datos de las listas: %1$s</string>
+    <string name="svc_update">Actualizar</string>
+    <string name="svc_roll_back">Versión anterior</string>
+    <string name="svc_rule_mode">Solo se aplica en modo de reglas</string>
+    <string name="dup_title">Nodos duplicados</string>
+    <string name="dup_merge">Probar los duplicados una sola vez</string>
+    <string name="dup_detail">Solo nodos con parámetros de conexión idénticos. Los nodos elegidos para apps, reglas y grupos no cambian.</string>
+    <string name="dup_scope">Se aplica cuando la selección automática abarca todas las suscripciones.</string>
+    <string name="dup_none">No hay nodos duplicados</string>
+    <string name="ovr_title">Anulación de configuración</string>
+    <string name="ovr_enabled">Activado</string>
+    <string name="ovr_problem">Valor no válido: %1$s</string>
+    <string name="ovr_ignored">No se aplica</string>
+    <string name="svc_info">Las salidas elegidas para IA, mensajería, streaming y otros servicios. Si las listas se solapan, se aplica la categoría superior.</string>
+    <string name="ovr_info">Las reglas de tu propio YAML. Se conserva al actualizar suscripciones y no puede cambiar la interfaz VPN, la API de control ni los puertos de escucha.</string>
+    <string name="svc_update_failed">No se pudo actualizar. Se siguen usando las listas actuales.</string>
+</resources>

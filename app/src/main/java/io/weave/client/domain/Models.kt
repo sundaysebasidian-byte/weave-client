@@ -218,6 +218,8 @@ data class NetworkPreferences(
     /** Best effort after device unlock, when Android's own Always-on setting is unavailable. */
     val reconnectAfterBoot: Boolean = false,
     val fakeIp: Boolean = true,
+    /** Tests a server once when several subscriptions offer it with identical parameters. */
+    val mergeDuplicates: Boolean = false,
 ) {
     val usesFakeIp: Boolean get() = fakeIp && ipv6Mode.ipv4Enabled
 

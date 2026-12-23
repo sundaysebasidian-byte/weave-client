@@ -1,6 +1,8 @@
 package io.weave.client.routing
 
 import io.weave.client.domain.AutomaticStrategy
+import io.weave.client.domain.DnsProfile
+import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.StrategyScope
 import org.junit.Assert.*
 import org.junit.Test
@@ -75,5 +77,16 @@ class NetworkProfilesTest {
             "https://host.example/x#token", "https://10.0.0.1/test").forEach {
             assertTrue(runCatching { NetworkProfiles(healthUrl = it) }.isFailure)
         }
+    }
+
+    @Test fun aDomainMayHaveItsOwnEncryptedServersOnly() {
+        val servers = "https://dns.example/dns-query\ntls://dns.example.org"
+        val own = DnsOverride("corp.example", DnsProfile.CUSTOM, false, servers)
+        assertEquals(servers.lines(), own.nameServers(NetworkPreferences(customDnsEndpoint = "https://other.example/dns-query")))
+        assertEquals(servers, DnsOverride.normalizedServers(" $servers \n"))
+        for (bad in listOf("", "192.0.2.1", "udp://192.0.2.1", "https://user:pw@dns.example/dns-query")) assertNull(bad, DnsOverride.normalizedServers(bad))
+        for (bad in listOf<() -> Unit>({ DnsOverride("corp.example", DnsProfile.CUSTOM, false) },
+            { DnsOverride("corp.example", DnsProfile.GOOGLE_DNS, false, servers) }, { DnsOverride("corp.example", DnsProfile.CUSTOM, false, "192.0.2.1") }))
+            assertThrows(IllegalArgumentException::class.java) { bad() }
     }
 }

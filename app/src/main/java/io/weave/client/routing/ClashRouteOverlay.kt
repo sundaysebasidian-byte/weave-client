@@ -93,14 +93,16 @@ internal data class ClashRouteOverlay(
             for ((selector, endpoints) in policies) {
                 val domain = suffix(selector) ?: continue
                 val addresses = if (endpoints is List<*>) endpoints else listOf(endpoints)
-                val resolver = resolvers.entries.singleOrNull { it.key == addresses }?.value ?: continue
-                overrides[domain] = DnsOverride(domain, resolver, false)
+                val resolver = resolvers.entries.singleOrNull { it.key == addresses }?.value
+                val custom = if (resolver != null) "" else addresses.takeIf { list -> list.all { it is String } }
+                    ?.joinToString("\n")?.let(DnsOverride::normalizedServers) ?: continue
+                overrides[domain] = DnsOverride(domain, resolver ?: DnsProfile.CUSTOM, false, custom)
                 accepted++
             }
             if (rawDns["fake-ip-filter-mode"] in listOf(null, "blacklist")) {
                 for (selector in filters) {
                     val domain = suffix(selector) ?: continue
-                    overrides[domain] = DnsOverride(domain, overrides[domain]?.resolver, true)
+                    overrides[domain] = overrides[domain]?.copy(realAddress = true) ?: DnsOverride(domain, null, true)
                     accepted++
                 }
             }
