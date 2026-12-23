@@ -321,7 +321,9 @@ internal fun SettingsScreen(
     val guardBackground = stringResource(R.string.guard_bg)
     val guardBattery = stringResource(R.string.guard_battery)
     val guardVpn = stringResource(R.string.guard_always)
+    val controlLabels = ControlTool.entries.map { it to stringResource(it.title) }
     val protectionSection = remember(
+        controlLabels, onOpenControl,
         guardTitle, guardBackground, guardBattery, guardVpn,
         preferences.reconnectAfterBoot, preferences.blockUdpStun, onOpenPrivacyObservatory, onBlockUdpStunChanged,
     ) {
@@ -356,6 +358,9 @@ internal fun SettingsScreen(
                     null,
                     keywords = listOf("Keystore", "AES", "telemetry", "privacy", "security"),
                 ) { showSecurityDetails = true },
+                controlLabels.first { it.first == ControlTool.APPS }.let { (tool, label) ->
+                    LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
+                },
                 // The caveat shows only while the switch is on, when it actually applies.
                 ToggleEntry(
                     Icons.Rounded.Block,
@@ -451,7 +456,6 @@ internal fun SettingsScreen(
     val diagnoseLabel = stringResource(R.string.diag_title)
     val measureLabel = stringResource(R.string.mt_title)
     val measureKeywords = MeasureTool.entries.map { stringResource(it.title) }
-    val controlLabels = ControlTool.entries.map { it to stringResource(it.title) }
     val diagnosticsSection = remember(
         catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, controlLabels, onOpenRecords, onOpenMeasure, onOpenControl,
         onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
@@ -467,7 +471,7 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
                 LinkEntry(Icons.Rounded.Speed, measureLabel, null, keywords = measureKeywords + listOf("speed", "latency", "traceroute"),
                     onClick = onOpenMeasure),
-            ) + controlLabels.map { (tool, label) ->
+            ) + controlLabels.filter { it.first != ControlTool.APPS }.map { (tool, label) ->
                 LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
             } + listOf(
                 LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),

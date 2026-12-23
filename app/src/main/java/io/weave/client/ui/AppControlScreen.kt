@@ -18,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.AppBlocking
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class ControlTool(val title: Int, val icon: ImageVector, val keywords: List<String>) {
-    APPS(R.string.ctl_title, Icons.Rounded.Block, listOf("firewall", "block", "background", "metered", "limit", "quota", "data")),
+    APPS(R.string.ctl_title, Icons.Rounded.AppBlocking, listOf("firewall", "block", "background", "metered", "limit", "quota", "data")),
     REPORT(R.string.rpt_title, Icons.Rounded.Assessment, listOf("report", "weekly", "monthly", "stability", "alert")),
     CAPTURE(R.string.cap_title, Icons.Rounded.FiberManualRecord, listOf("PCAP", "Wireshark", "packets")),
 }
