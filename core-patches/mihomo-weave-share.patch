@@ -1,5 +1,5 @@
 diff --git a/component/auth/auth.go b/component/auth/auth.go
-index 11078a06..618a0e8b 100644
+index 11078a0..618a0e8 100644
 --- a/component/auth/auth.go
 +++ b/component/auth/auth.go
 @@ -1,5 +1,7 @@
@@ -20,7 +20,7 @@ index 11078a06..618a0e8b 100644
  
  func (au *inMemoryAuthenticator) Users() []string { return au.usernames }
 diff --git a/config/config.go b/config/config.go
-index a993c153..997a277b 100644
+index a993c15..997a277 100644
 --- a/config/config.go
 +++ b/config/config.go
 @@ -155,6 +155,7 @@ type DNS struct {
@@ -48,10 +48,18 @@ index a993c153..997a277b 100644
  
  	return dnsCfg, nil
 diff --git a/dns/resolver.go b/dns/resolver.go
-index eb3f3569..aff34f9f 100644
+index eb3f356..f69781f 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
-@@ -37,6 +37,7 @@ type result struct {
+@@ -12,6 +12,7 @@ import (
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	"github.com/metacubex/mihomo/component/trie"
+ 	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaverecord"
+ 	"github.com/metacubex/mihomo/log"
+ 
+ 	D "github.com/miekg/dns"
+@@ -37,6 +38,7 @@ type result struct {
  }
  
  type Resolver struct {
@@ -59,7 +67,15 @@ index eb3f3569..aff34f9f 100644
  	ipv6                  bool
  	ipv6Timeout           time.Duration
  	main                  []dnsClient
-@@ -216,7 +217,7 @@ func (r *Resolver) exchangeWithoutCache(ctx context.Context, m *D.Msg) (msg *D.M
+@@ -168,6 +170,7 @@ func (r *Resolver) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.Msg, e
+ 	domain := msgToDomain(m)
+ 	msg, expireTime, hit := getMsgFromCache(r.cache, q)
+ 	if hit {
++		recordLocalAnswer(weaverecord.SourceCache, m, msg)
+ 		log.Debugln("[DNS] cache hit %s --> %s, expire at %s", domain, msgToLogString(msg), expireTime.Format("2006-01-02 15:04:05"))
+ 		now := time.Now()
+ 		if expireTime.Before(now) {
+@@ -216,7 +219,7 @@ func (r *Resolver) exchangeWithoutCache(ctx context.Context, m *D.Msg) (msg *D.M
  			result, cache, err = batchExchange(ctx, matched, m)
  			return
  		}
@@ -68,7 +84,7 @@ index eb3f3569..aff34f9f 100644
  		return
  	}
  
-@@ -309,7 +310,11 @@ func (r *Resolver) ipExchange(ctx context.Context, m *D.Msg) (msg *D.Msg, err er
+@@ -309,7 +312,11 @@ func (r *Resolver) ipExchange(ctx context.Context, m *D.Msg) (msg *D.Msg, err er
  		return res.Msg, res.Error
  	}
  
@@ -81,7 +97,7 @@ index eb3f3569..aff34f9f 100644
  
  	if r.fallback == nil { // directly return if no fallback servers are available
  		res := <-msgCh
-@@ -402,6 +407,7 @@ func (r *Resolver) ResetConnection() {
+@@ -402,6 +409,7 @@ func (r *Resolver) ResetConnection() {
  		// answered. Forget them before resetting the clients, which can block (DoH waits for clientMu),
  		// so new requests start a fresh lookup right away instead of joining the old ones.
  		r.group.Reset()
@@ -89,7 +105,7 @@ index eb3f3569..aff34f9f 100644
  		for _, c := range r.main {
  			c.ResetConnection()
  		}
-@@ -486,6 +492,7 @@ type Config struct {
+@@ -486,6 +494,7 @@ type Config struct {
  	FallbackIPFilter     []C.IpMatcher
  	FallbackDomainFilter []C.DomainMatcher
  	FallbackLazyQuery    bool
@@ -97,7 +113,7 @@ index eb3f3569..aff34f9f 100644
  	Policy               []Policy
  	ProxyServerPolicy    []Policy
  	CacheAlgorithm       string
-@@ -640,6 +647,20 @@ func NewResolver(config Config) (rs Resolvers) {
+@@ -640,6 +649,20 @@ func NewResolver(config Config) (rs Resolvers) {
  		r.fallbackLazyQuery = config.FallbackLazyQuery
  	}
  
@@ -118,11 +134,42 @@ index eb3f3569..aff34f9f 100644
  	return
  }
  
+diff --git a/dns/service.go b/dns/service.go
+index 12e1781..8d82d2d 100644
+--- a/dns/service.go
++++ b/dns/service.go
+@@ -6,6 +6,7 @@ import (
+ 
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	icontext "github.com/metacubex/mihomo/context"
++	"github.com/metacubex/mihomo/internal/weaverecord"
+ 	D "github.com/miekg/dns"
+ )
+ 
+@@ -19,10 +20,17 @@ func (s *Service) ServeMsg(ctx context.Context, msg *D.Msg) (*D.Msg, error) {
+ 		return nil, errors.New("at least one question is required")
+ 	}
+ 
+-	r, err := s.handler(icontext.NewDNSContext(ctx), msg)
++	dnsContext := icontext.NewDNSContext(ctx)
++	r, err := s.handler(dnsContext, msg)
+ 	if err != nil {
+ 		return r, err
+ 	}
++	switch dnsContext.Type() {
++	case icontext.DNSTypeFakeIP:
++		recordLocalAnswer(weaverecord.SourceFakeIP, msg, r)
++	case icontext.DNSTypeHost:
++		recordLocalAnswer(weaverecord.SourceHosts, msg, r)
++	}
+ 
+ 	// echo back EDNS0: if the client asked with an OPT, reply with our own OPT.
+ 	// OPT is a per-hop pseudo-record (RFC 6891), so we generate it here instead of
 diff --git a/dns/util.go b/dns/util.go
-index 0a0c6e48..3fb3b5e2 100644
+index 0a0c6e4..9b8b0f2 100644
 --- a/dns/util.go
 +++ b/dns/util.go
-@@ -412,30 +412,83 @@ func msgToLogString(msg *D.Msg) string {
+@@ -412,30 +412,86 @@ func msgToLogString(msg *D.Msg) string {
  	}
  }
  
@@ -139,6 +186,8 @@ index 0a0c6e48..3fb3b5e2 100644
  	_, qTypeStr := msgToQtype(m)
 -	for _, client := range clients {
 +	trace, _ := ctx.Value(probeTraceKey{}).(*probeTrace)
++	record := beginExchange(trace)
++	defer func() { record.finish(clients, m, msg, err) }()
 +	ordered, primary, generation := quality.plan(clients)
 +	var release chan struct{}
 +	var firstFinished chan struct{}
@@ -210,13 +259,14 @@ index 0a0c6e48..3fb3b5e2 100644
 -			log.Debugln("[DNS] %s --> %s from %s", domain, msgToLogString(m), client.Address())
 -			return m, nil
 +			log.Debugln("[DNS] %s --> %s from %s", domain, msgToLogString(answer), client.Address())
++			record.answered(client, answer)
 +			return answer, nil
  		})
  	}
  
 diff --git a/dns/weave_adaptive.go b/dns/weave_adaptive.go
 new file mode 100644
-index 00000000..85723101
+index 0000000..8572310
 --- /dev/null
 +++ b/dns/weave_adaptive.go
 @@ -0,0 +1,108 @@
@@ -330,7 +380,7 @@ index 00000000..85723101
 +}
 diff --git a/dns/weave_adaptive_test.go b/dns/weave_adaptive_test.go
 new file mode 100644
-index 00000000..b924a1b1
+index 0000000..b924a1b
 --- /dev/null
 +++ b/dns/weave_adaptive_test.go
 @@ -0,0 +1,87 @@
@@ -423,7 +473,7 @@ index 00000000..b924a1b1
 +}
 diff --git a/dns/weave_probe.go b/dns/weave_probe.go
 new file mode 100644
-index 00000000..948e82f4
+index 0000000..948e82f
 --- /dev/null
 +++ b/dns/weave_probe.go
 @@ -0,0 +1,153 @@
@@ -582,7 +632,7 @@ index 00000000..948e82f4
 +func (r *Resolver) ResetAdaptiveQuality() { r.adaptive.reset() }
 diff --git a/dns/weave_probe_test.go b/dns/weave_probe_test.go
 new file mode 100644
-index 00000000..6bd09d73
+index 0000000..6bd09d7
 --- /dev/null
 +++ b/dns/weave_probe_test.go
 @@ -0,0 +1,137 @@
@@ -723,8 +773,181 @@ index 00000000..6bd09d73
 +	}
 +	return stream.Close()
 +}
+diff --git a/dns/weave_record.go b/dns/weave_record.go
+new file mode 100644
+index 0000000..999bae7
+--- /dev/null
++++ b/dns/weave_record.go
+@@ -0,0 +1,93 @@
++package dns
++
++import (
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/internal/weaverecord"
++
++	D "github.com/miekg/dns"
++)
++
++// exchangeRecord remembers which server produced which answer in one upstream race.
++type exchangeRecord struct {
++	mu      sync.Mutex
++	start   time.Time
++	clients map[*D.Msg]dnsClient
++}
++
++// beginExchange returns nil unless the user is recording. Explicit probes keep their own trace.
++func beginExchange(trace *probeTrace) *exchangeRecord {
++	if trace != nil || !weaverecord.Enabled() {
++		return nil
++	}
++	return &exchangeRecord{start: time.Now(), clients: make(map[*D.Msg]dnsClient)}
++}
++
++func (e *exchangeRecord) answered(client dnsClient, answer *D.Msg) {
++	if e == nil || answer == nil {
++		return
++	}
++	e.mu.Lock()
++	e.clients[answer] = client
++	e.mu.Unlock()
++}
++
++func (e *exchangeRecord) finish(clients []dnsClient, question, answer *D.Msg, err error) {
++	if e == nil {
++		return
++	}
++	row := queryRow(question, answer, err, e.start)
++	row.Source = weaverecord.SourceUpstream
++	e.mu.Lock()
++	winner := e.clients[answer]
++	e.mu.Unlock()
++	if winner == nil && len(clients) == 1 {
++		winner = clients[0]
++	}
++	if winner != nil {
++		row.Server, row.Transport = winner.Address(), probeTransport(winner)
++	}
++	weaverecord.AddQuery(row)
++}
++
++func recordLocalAnswer(source string, question, answer *D.Msg) {
++	if !weaverecord.Enabled() {
++		return
++	}
++	row := queryRow(question, answer, nil, time.Now())
++	row.Source = source
++	weaverecord.AddQuery(row)
++}
++
++func queryRow(question, answer *D.Msg, err error, start time.Time) weaverecord.Query {
++	row := weaverecord.Query{At: start.UnixMilli(), Elapsed: weaverecord.Millis(time.Since(start)), Answers: []string{}}
++	if len(question.Question) > 0 {
++		q := question.Question[0]
++		row.Name, row.Type = strings.TrimSuffix(q.Name, "."), D.TypeToString[q.Qtype]
++	}
++	if err != nil || answer == nil {
++		row.Outcome, row.Reason = weaverecord.Failed, weaverecord.Reason(err)
++		return row
++	}
++	for _, rr := range answer.Answer {
++		if len(row.Answers) == 4 {
++			break
++		}
++		switch record := rr.(type) {
++		case *D.A:
++			row.Answers = append(row.Answers, record.A.String())
++		case *D.AAAA:
++			row.Answers = append(row.Answers, record.AAAA.String())
++		}
++	}
++	row.Outcome = weaverecord.Answered
++	if len(answer.Answer) == 0 {
++		row.Outcome = weaverecord.Empty
++		if answer.Rcode != D.RcodeSuccess {
++			row.Reason = strings.ToLower(D.RcodeToString[answer.Rcode])
++		}
++	}
++	return row
++}
+diff --git a/dns/weave_record_test.go b/dns/weave_record_test.go
+new file mode 100644
+index 0000000..e9245e1
+--- /dev/null
++++ b/dns/weave_record_test.go
+@@ -0,0 +1,68 @@
++package dns
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	"github.com/metacubex/mihomo/internal/weaverecord"
++
++	D "github.com/miekg/dns"
++)
++
++type recordedClient struct {
++	fixtureDNS
++	fail bool
++}
++
++func (c recordedClient) Address() string { return "resolver.test:853" }
++
++func (c recordedClient) ExchangeContext(ctx context.Context, m *D.Msg) (*D.Msg, error) {
++	if c.fail {
++		return nil, errors.New("read: connection refused by secret.test")
++	}
++	return c.fixtureDNS.ExchangeContext(ctx, m)
++}
++
++func TestExchangeIsRecordedOnlyWhileEnabled(t *testing.T) {
++	weaverecord.Stop()
++	question := new(D.Msg).SetQuestion("example.com.", D.TypeA)
++	if _, _, err := batchExchange(context.Background(), []dnsClient{recordedClient{}}, question); err != nil {
++		t.Fatal(err)
++	}
++	if rows := weaverecord.Read().Queries; len(rows) != 0 {
++		t.Fatalf("recorded while off: %+v", rows)
++	}
++	weaverecord.Start()
++	defer weaverecord.Stop()
++	if _, _, err := batchExchange(context.Background(), []dnsClient{recordedClient{fail: true}, recordedClient{}}, question); err != nil {
++		t.Fatal(err)
++	}
++	if _, _, err := batchExchange(context.Background(), []dnsClient{recordedClient{fail: true}}, question); err == nil {
++		t.Fatal("expected a failure")
++	}
++	rows := weaverecord.Read().Queries
++	if len(rows) != 2 {
++		t.Fatalf("rows: %+v", rows)
++	}
++	if rows[1].Outcome != weaverecord.Answered || rows[1].Server != "resolver.test:853" || rows[1].Name != "example.com" || len(rows[1].Answers) == 0 {
++		t.Fatalf("answer: %+v", rows[1])
++	}
++	if rows[0].Outcome != weaverecord.Failed || rows[0].Reason != "refused" {
++		t.Fatalf("failure: %+v", rows[0])
++	}
++}
++
++func TestProbesAreNotRecorded(t *testing.T) {
++	weaverecord.Stop()
++	weaverecord.Start()
++	defer weaverecord.Stop()
++	ctx := context.WithValue(context.Background(), probeTraceKey{}, &probeTrace{})
++	question := new(D.Msg).SetQuestion("example.com.", D.TypeA)
++	if _, _, err := batchExchange(ctx, []dnsClient{recordedClient{}}, question); err != nil {
++		t.Fatal(err)
++	}
++	if rows := weaverecord.Read().Queries; len(rows) != 0 {
++		t.Fatalf("probe recorded: %+v", rows)
++	}
++}
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
-index 9c32b499..a5f98398 100644
+index 9c32b49..a5f9839 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
 @@ -255,6 +255,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
@@ -736,7 +959,7 @@ index 9c32b499..a5f98398 100644
  		Policy:               c.NameServerPolicy,
  		ProxyServer:          c.ProxyServerNameserver,
 diff --git a/hub/route/connections.go b/hub/route/connections.go
-index ddfa6c58..0dd927a3 100644
+index ddfa6c5..09acc53 100644
 --- a/hub/route/connections.go
 +++ b/hub/route/connections.go
 @@ -3,9 +3,13 @@ package route
@@ -753,7 +976,7 @@ index ddfa6c58..0dd927a3 100644
  	"github.com/metacubex/mihomo/tunnel/statistic"
  
  	"github.com/metacubex/chi"
-@@ -18,9 +22,82 @@ func connectionRouter() http.Handler {
+@@ -18,9 +22,87 @@ func connectionRouter() http.Handler {
  	r.Get("/", getConnections)
  	r.Delete("/", closeAllConnections)
  	r.Delete("/{id}", closeConnection)
@@ -771,6 +994,11 @@ index ddfa6c58..0dd927a3 100644
 +			render.NoContent(w, r)
 +		})
 +		r.Delete("/share/{user}", revokeShare)
++		r.Get("/weave-record", readRecord)
++		r.Post("/weave-record", startRecord)
++		r.Delete("/weave-record", stopRecord)
++		r.Post("/weave-record/clear", clearRecord)
++		r.Get("/weave-diagnose", diagnose)
 +	}
  	return r
  }
@@ -837,7 +1065,7 @@ index ddfa6c58..0dd927a3 100644
  	if !(r.Header.Get("Upgrade") == "websocket") {
  		snapshot := statistic.DefaultManager.Snapshot()
 diff --git a/hub/route/dns.go b/hub/route/dns.go
-index 5a805a18..e73771c4 100644
+index 5a805a1..e73771c 100644
 --- a/hub/route/dns.go
 +++ b/hub/route/dns.go
 @@ -3,8 +3,13 @@ package route
@@ -940,9 +1168,22 @@ index 5a805a18..e73771c4 100644
  func queryDNS(w http.ResponseWriter, r *http.Request) {
  	if resolver.DefaultResolver == nil {
  		render.Status(r, http.StatusInternalServerError)
+diff --git a/hub/route/rules.go b/hub/route/rules.go
+index 04ba15c..31b083f 100644
+--- a/hub/route/rules.go
++++ b/hub/route/rules.go
+@@ -16,6 +16,8 @@ func ruleRouter() http.Handler {
+ 	r.Get("/", getRules)
+ 	if !embedMode { // disallow update/patch rules in embed mode
+ 		r.Patch("/disable", disableRules)
++	} else {
++		r.Get("/weave-usage", ruleUsage)
+ 	}
+ 	return r
+ }
 diff --git a/hub/route/share_connections_test.go b/hub/route/share_connections_test.go
 new file mode 100644
-index 00000000..e0a944d4
+index 0000000..e0a944d
 --- /dev/null
 +++ b/hub/route/share_connections_test.go
 @@ -0,0 +1,81 @@
@@ -1027,9 +1268,474 @@ index 00000000..e0a944d4
 +		}
 +	})
 +}
+diff --git a/hub/route/weave_record.go b/hub/route/weave_record.go
+new file mode 100644
+index 0000000..56c6ffa
+--- /dev/null
++++ b/hub/route/weave_record.go
+@@ -0,0 +1,104 @@
++package route
++
++import (
++	"sort"
++	"strconv"
++
++	"github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/tunnel"
++
++	"github.com/metacubex/chi/render"
++	"github.com/metacubex/http"
++)
++
++func readRecord(w http.ResponseWriter, r *http.Request) { render.JSON(w, r, weaverecord.Read()) }
++
++func startRecord(w http.ResponseWriter, r *http.Request) {
++	weaverecord.Start()
++	render.NoContent(w, r)
++}
++
++func stopRecord(w http.ResponseWriter, r *http.Request) {
++	weaverecord.Stop()
++	render.NoContent(w, r)
++}
++
++func clearRecord(w http.ResponseWriter, r *http.Request) {
++	weaverecord.Clear()
++	render.NoContent(w, r)
++}
++
++var diagnoseSlot = make(chan struct{}, 1)
++
++func diagnose(w http.ResponseWriter, r *http.Request) {
++	query := r.URL.Query()
++	host, port, ok := tunnel.ParseDiagnosisTarget(query.Get("host"), query.Get("port"))
++	uid, err := strconv.ParseUint(query.Get("uid"), 10, 32)
++	if query.Get("uid") == "" {
++		uid, err = 0, nil
++	}
++	if !ok || err != nil || len(query.Get("process")) > 255 {
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, ErrBadRequest)
++		return
++	}
++	select {
++	case diagnoseSlot <- struct{}{}:
++		defer func() { <-diagnoseSlot }()
++	default:
++		render.Status(r, http.StatusTooManyRequests)
++		render.JSON(w, r, newError("a diagnosis is already running"))
++		return
++	}
++	result, err := tunnel.Diagnose(r.Context(), host, port, uint32(uid), query.Get("process"))
++	if err != nil {
++		render.Status(r, http.StatusServiceUnavailable)
++		render.JSON(w, r, newError(weaverecord.Reason(err)))
++		return
++	}
++	render.JSON(w, r, result)
++}
++
++const ruleUsageRows = 400
++
++type usedRule struct {
++	Index   int    `json:"index"`
++	Type    string `json:"type"`
++	Payload string `json:"payload"`
++	Proxy   string `json:"proxy"`
++	Hits    uint64 `json:"hits"`
++	HitAt   int64  `json:"hitAt"`
++	// Checked is false for a rule that no connection has reached yet.
++	Checked bool `json:"checked"`
++}
++
++func ruleUsage(w http.ResponseWriter, r *http.Request) {
++	rules := tunnel.Rules()
++	used, unused := make([]usedRule, 0), make([]usedRule, 0)
++	usedTotal := 0
++	for index, rule := range rules {
++		row := usedRule{Index: index, Type: rule.RuleType().String(), Payload: rule.Payload(), Proxy: rule.Adapter()}
++		if len(row.Payload) > 160 {
++			row.Payload = row.Payload[:160]
++		}
++		if counted, ok := rule.(constant.RuleWrapper); ok {
++			row.Hits = counted.HitCount()
++			row.Checked = row.Hits > 0 || counted.MissCount() > 0
++			if row.Hits > 0 {
++				row.HitAt = counted.HitAt().UnixMilli()
++			}
++		}
++		if row.Hits > 0 {
++			usedTotal++
++			used = append(used, row)
++		} else if len(unused) < ruleUsageRows {
++			unused = append(unused, row)
++		}
++	}
++	sort.SliceStable(used, func(i, j int) bool { return used[i].Hits > used[j].Hits })
++	if len(used) > ruleUsageRows {
++		used = used[:ruleUsageRows]
++	}
++	render.JSON(w, r, render.M{"total": len(rules), "usedTotal": usedTotal, "used": used, "unused": unused})
++}
+diff --git a/internal/weaverecord/reason.go b/internal/weaverecord/reason.go
+new file mode 100644
+index 0000000..c740a64
+--- /dev/null
++++ b/internal/weaverecord/reason.go
+@@ -0,0 +1,62 @@
++package weaverecord
++
++import (
++	"context"
++	"errors"
++	"io"
++	"net"
++	"strings"
++	"syscall"
++
++	"github.com/metacubex/mihomo/component/resolver"
++)
++
++// Reason reduces an error to a fixed code. The text of an error can name a server or an address,
++// so it never leaves the core.
++func Reason(err error) string {
++	if err == nil {
++		return ""
++	}
++	var timeout net.Error
++	switch {
++	case errors.Is(err, resolver.ErrIPNotFound), errors.Is(err, resolver.ErrIPVersion), errors.Is(err, resolver.ErrIPv6Disabled):
++		return "dns"
++	case errors.Is(err, syscall.ECONNREFUSED):
++		return "refused"
++	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
++		return "unreachable"
++	}
++	// Outbounds often wrap with %s, which loses the error type.
++	text := strings.ToLower(err.Error())
++	switch {
++	case has(text, "x509:", "certificate"):
++		return "certificate"
++	case has(text, "couldn't find ip", "no such host"):
++		return "dns"
++	case has(text, "connection refused"):
++		return "refused"
++	case has(text, "network is unreachable", "no route to host"):
++		return "unreachable"
++	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout(),
++		has(text, "timeout", "timed out", "deadline exceeded"):
++		return "timeout"
++	case has(text, "tls:", "handshake"):
++		return "tls"
++	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE), errors.Is(err, io.EOF),
++		errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed),
++		has(text, "connection reset", "broken pipe", "eof"):
++		return "reset"
++	case has(text, "all dns requests failed"):
++		return "dns"
++	}
++	return "other"
++}
++
++func has(text string, parts ...string) bool {
++	for _, part := range parts {
++		if strings.Contains(text, part) {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/internal/weaverecord/record.go b/internal/weaverecord/record.go
+new file mode 100644
+index 0000000..18b5645
+--- /dev/null
++++ b/internal/weaverecord/record.go
+@@ -0,0 +1,181 @@
++// Package weaverecord keeps an opt-in, bounded, in-memory record of finished connections and
++// DNS exchanges. It is off by default and nothing here is ever written to disk or logged.
++package weaverecord
++
++import (
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const capacity = 500
++
++type Request struct {
++	Seq      uint64   `json:"seq"`
++	At       int64    `json:"at"`
++	Duration int64    `json:"durationMs"`
++	Dial     int64    `json:"dialMs"`
++	Network  string   `json:"network"`
++	Host     string   `json:"host"`
++	Port     uint16   `json:"port"`
++	UID      uint32   `json:"uid"`
++	Process  string   `json:"process"`
++	Rule     string   `json:"rule"`
++	Payload  string   `json:"payload"`
++	Chain    []string `json:"chains"`
++	Upload   int64    `json:"upload"`
++	Download int64    `json:"download"`
++	Outcome  string   `json:"outcome"`
++	Reason   string   `json:"reason,omitempty"`
++}
++
++type Query struct {
++	Seq       uint64   `json:"seq"`
++	At        int64    `json:"at"`
++	Elapsed   int64    `json:"elapsedMs"`
++	Name      string   `json:"name"`
++	Type      string   `json:"type"`
++	Source    string   `json:"source"`
++	Server    string   `json:"server,omitempty"`
++	Transport string   `json:"transport,omitempty"`
++	Answers   []string `json:"answers"`
++	Outcome   string   `json:"outcome"`
++	Reason    string   `json:"reason,omitempty"`
++}
++
++const (
++	Closed   = "closed"
++	Failed   = "failed"
++	Rejected = "rejected"
++	Answered = "answered"
++	Empty    = "empty"
++
++	SourceUpstream = "upstream"
++	SourceCache    = "cache"
++	SourceFakeIP   = "fakeip"
++	SourceHosts    = "hosts"
++)
++
++type ring[T any] struct {
++	rows []T
++	next int
++}
++
++func (r *ring[T]) add(row T) {
++	if len(r.rows) < capacity {
++		r.rows = append(r.rows, row)
++		return
++	}
++	r.rows[r.next] = row
++	r.next = (r.next + 1) % capacity
++}
++
++// newest returns a copy, most recent first.
++func (r *ring[T]) newest() []T {
++	out := make([]T, 0, len(r.rows))
++	for i := len(r.rows) - 1; i >= 0; i-- {
++		out = append(out, r.rows[(r.next+i)%len(r.rows)])
++	}
++	return out
++}
++
++var (
++	enabled  atomic.Bool
++	mu       sync.Mutex
++	started  int64
++	seq      uint64
++	requests ring[Request]
++	queries  ring[Query]
++)
++
++func Enabled() bool { return enabled.Load() }
++
++// Start begins a fresh record. Calling it while recording keeps the existing rows.
++func Start() {
++	mu.Lock()
++	defer mu.Unlock()
++	if enabled.Load() {
++		return
++	}
++	reset()
++	started = time.Now().UnixMilli()
++	enabled.Store(true)
++}
++
++// Stop ends recording and forgets every row.
++func Stop() {
++	mu.Lock()
++	defer mu.Unlock()
++	enabled.Store(false)
++	started = 0
++	reset()
++}
++
++// Clear forgets the rows and keeps recording.
++func Clear() {
++	mu.Lock()
++	defer mu.Unlock()
++	reset()
++}
++
++func reset() {
++	requests = ring[Request]{}
++	queries = ring[Query]{}
++}
++
++func AddRequest(row Request) {
++	mu.Lock()
++	defer mu.Unlock()
++	// Re-check under the lock: Stop must not be followed by a late row.
++	if !enabled.Load() {
++		return
++	}
++	seq++
++	row.Seq = seq
++	row.Payload = trim(row.Payload, 160)
++	row.Host = trim(row.Host, 255)
++	requests.add(row)
++}
++
++func AddQuery(row Query) {
++	mu.Lock()
++	defer mu.Unlock()
++	if !enabled.Load() {
++		return
++	}
++	seq++
++	row.Seq = seq
++	row.Name = trim(row.Name, 255)
++	row.Server = trim(row.Server, 240)
++	queries.add(row)
++}
++
++type Snapshot struct {
++	Enabled  bool      `json:"enabled"`
++	Started  int64     `json:"started"`
++	Requests []Request `json:"requests"`
++	Queries  []Query   `json:"queries"`
++}
++
++func Read() Snapshot {
++	mu.Lock()
++	defer mu.Unlock()
++	return Snapshot{Enabled: enabled.Load(), Started: started, Requests: requests.newest(), Queries: queries.newest()}
++}
++
++func Millis(d time.Duration) int64 {
++	if ms := d.Milliseconds(); ms > 0 {
++		return ms
++	}
++	return 0
++}
++
++func trim(value string, limit int) string {
++	if len(value) <= limit {
++		return value
++	}
++	for limit > 0 && value[limit]&0xC0 == 0x80 {
++		limit--
++	}
++	return value[:limit]
++}
+diff --git a/internal/weaverecord/record_test.go b/internal/weaverecord/record_test.go
+new file mode 100644
+index 0000000..e93f9d8
+--- /dev/null
++++ b/internal/weaverecord/record_test.go
+@@ -0,0 +1,94 @@
++package weaverecord
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"strings"
++	"sync"
++	"syscall"
++	"testing"
++)
++
++func TestOffByDefaultAndForgottenOnStop(t *testing.T) {
++	Stop()
++	AddRequest(Request{Host: "a.test"})
++	AddQuery(Query{Name: "a.test"})
++	if got := Read(); got.Enabled || len(got.Requests) != 0 || len(got.Queries) != 0 {
++		t.Fatalf("recorded while off: %+v", got)
++	}
++	Start()
++	AddRequest(Request{Host: "b.test"})
++	Start() // an extra start must not drop rows
++	if got := Read(); !got.Enabled || got.Started == 0 || len(got.Requests) != 1 {
++		t.Fatalf("unexpected record: %+v", got)
++	}
++	Stop()
++	if got := Read(); got.Enabled || got.Started != 0 || len(got.Requests) != 0 {
++		t.Fatalf("rows survived stop: %+v", got)
++	}
++}
++
++func TestBoundedNewestFirst(t *testing.T) {
++	Stop()
++	Start()
++	defer Stop()
++	for i := 0; i < capacity+37; i++ {
++		AddRequest(Request{Host: fmt.Sprint(i)})
++	}
++	rows := Read().Requests
++	if len(rows) != capacity || rows[0].Host != fmt.Sprint(capacity+36) || rows[capacity-1].Host != "37" {
++		t.Fatalf("len=%d first=%s last=%s", len(rows), rows[0].Host, rows[len(rows)-1].Host)
++	}
++	for i := 1; i < len(rows); i++ {
++		if rows[i-1].Seq <= rows[i].Seq {
++			t.Fatal("not ordered")
++		}
++	}
++	Clear()
++	if got := Read(); !got.Enabled || len(got.Requests) != 0 {
++		t.Fatal("clear must keep recording")
++	}
++}
++
++func TestConcurrentStopLeavesNothing(t *testing.T) {
++	Stop()
++	Start()
++	var wg sync.WaitGroup
++	for i := 0; i < 8; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			for j := 0; j < 500; j++ {
++				AddRequest(Request{})
++				AddQuery(Query{})
++			}
++		}()
++	}
++	Stop()
++	wg.Wait()
++	if got := Read(); len(got.Requests)+len(got.Queries) != 0 {
++		t.Fatal("late rows after stop")
++	}
++}
++
++func TestReasonNeverCarriesErrorText(t *testing.T) {
++	cases := map[string]error{
++		"refused":     fmt.Errorf("node.example:443 connect error: %w", syscall.ECONNREFUSED),
++		"timeout":     fmt.Errorf("dial: %w", context.DeadlineExceeded),
++		"certificate": errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority"),
++		"tls":         errors.New("remote error: tls: handshake failure"),
++		"dns":         errors.New("lookup node.example: no such host"),
++		"unreachable": errors.New("connect: network is unreachable"),
++		"reset":       errors.New("read tcp 10.0.0.1:1: connection reset by peer"),
++		"other":       errors.New("secret node.example"),
++	}
++	for want, err := range cases {
++		if got := Reason(err); got != want || strings.Contains(got, "example") {
++			t.Errorf("%v: got %q want %q", err, got, want)
++		}
++	}
++	if Reason(nil) != "" {
++		t.Error("nil error has a reason")
++	}
++}
 diff --git a/internal/weaveshare/clock_android.go b/internal/weaveshare/clock_android.go
 new file mode 100644
-index 00000000..c3942bb7
+index 0000000..c3942bb
 --- /dev/null
 +++ b/internal/weaveshare/clock_android.go
 @@ -0,0 +1,9 @@
@@ -1044,7 +1750,7 @@ index 00000000..c3942bb7
 +}
 diff --git a/internal/weaveshare/clock_other.go b/internal/weaveshare/clock_other.go
 new file mode 100644
-index 00000000..328467c1
+index 0000000..328467c
 --- /dev/null
 +++ b/internal/weaveshare/clock_other.go
 @@ -0,0 +1,9 @@
@@ -1059,7 +1765,7 @@ index 00000000..328467c1
 +}
 diff --git a/internal/weaveshare/policy.go b/internal/weaveshare/policy.go
 new file mode 100644
-index 00000000..606d7ee7
+index 0000000..606d7ee
 --- /dev/null
 +++ b/internal/weaveshare/policy.go
 @@ -0,0 +1,272 @@
@@ -1337,7 +2043,7 @@ index 00000000..606d7ee7
 +}
 diff --git a/internal/weaveshare/rate_bench_test.go b/internal/weaveshare/rate_bench_test.go
 new file mode 100644
-index 00000000..3536c8ab
+index 0000000..3536c8a
 --- /dev/null
 +++ b/internal/weaveshare/rate_bench_test.go
 @@ -0,0 +1,33 @@
@@ -1376,7 +2082,7 @@ index 00000000..3536c8ab
 +}
 diff --git a/internal/weaveshare/trusted.go b/internal/weaveshare/trusted.go
 new file mode 100644
-index 00000000..648a3dc8
+index 0000000..648a3dc
 --- /dev/null
 +++ b/internal/weaveshare/trusted.go
 @@ -0,0 +1,48 @@
@@ -1430,7 +2136,7 @@ index 00000000..648a3dc8
 +}
 diff --git a/internal/weaveshare/trusted_test.go b/internal/weaveshare/trusted_test.go
 new file mode 100644
-index 00000000..fdd0f784
+index 0000000..fdd0f78
 --- /dev/null
 +++ b/internal/weaveshare/trusted_test.go
 @@ -0,0 +1,33 @@
@@ -1468,7 +2174,7 @@ index 00000000..fdd0f784
 +	}
 +}
 diff --git a/listener/http/proxy.go b/listener/http/proxy.go
-index 4cc03f49..354524cb 100644
+index 4cc03f4..354524c 100644
 --- a/listener/http/proxy.go
 +++ b/listener/http/proxy.go
 @@ -43,7 +43,6 @@ func HandleConn(c net.Conn, tunnel C.Tunnel, store auth.AuthStore, additions ...
@@ -1496,7 +2202,7 @@ index 4cc03f49..354524cb 100644
  				// Manual writing to support CONNECT for http 1.0 (workaround for uplay client)
  				if _, err = fmt.Fprintf(conn, "HTTP/%d.%d %03d %s\r\n\r\n", request.ProtoMajor, request.ProtoMinor, http.StatusOK, "Connection established"); err != nil {
 diff --git a/listener/inbound/mixed.go b/listener/inbound/mixed.go
-index 45087749..082c6926 100644
+index 4508774..082c692 100644
 --- a/listener/inbound/mixed.go
 +++ b/listener/inbound/mixed.go
 @@ -109,6 +109,8 @@ func (m *Mixed) Close() error {
@@ -1509,7 +2215,7 @@ index 45087749..082c6926 100644
  		return errors.Join(errs...)
  	}
 diff --git a/listener/listener.go b/listener/listener.go
-index 3a0a8aad..5cabfd68 100644
+index 3a0a8aa..5cabfd6 100644
 --- a/listener/listener.go
 +++ b/listener/listener.go
 @@ -9,6 +9,7 @@ import (
@@ -1617,7 +2323,7 @@ index 3a0a8aad..5cabfd68 100644
  	ports := &Ports{}
 diff --git a/listener/weave_trusted_test.go b/listener/weave_trusted_test.go
 new file mode 100644
-index 00000000..a326608c
+index 0000000..a326608
 --- /dev/null
 +++ b/listener/weave_trusted_test.go
 @@ -0,0 +1,63 @@
@@ -1684,8 +2390,84 @@ index 00000000..a326608c
 +		t.Fatal("config replacement must discard paused listeners")
 +	}
 +}
+diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
+index c69746d..4651b18 100644
+--- a/tunnel/statistic/manager.go
++++ b/tunnel/statistic/manager.go
+@@ -7,6 +7,7 @@ import (
+ 	"github.com/metacubex/mihomo/common/atomic"
+ 	"github.com/metacubex/mihomo/common/xsync"
+ 	"github.com/metacubex/mihomo/component/memory"
++	"github.com/metacubex/mihomo/internal/weaverecord"
+ )
+ 
+ var DefaultManager *Manager
+@@ -42,7 +43,9 @@ func (m *Manager) Join(c Tracker) {
+ }
+ 
+ func (m *Manager) Leave(c Tracker) {
+-	m.connections.Delete(c.ID())
++	if _, present := m.connections.LoadAndDelete(c.ID()); present && weaverecord.Enabled() {
++		recordClosed(c.Info())
++	}
+ }
+ 
+ func (m *Manager) Get(id string) (c Tracker) {
+diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
+index 2fbb1cf..2ff7460 100644
+--- a/tunnel/statistic/tracker.go
++++ b/tunnel/statistic/tracker.go
+@@ -31,6 +31,7 @@ type TrackerInfo struct {
+ 	ProviderChain C.Chain      `json:"providerChains"`
+ 	Rule          string       `json:"rule"`
+ 	RulePayload   string       `json:"rulePayload"`
++	dialMillis    atomic.Int64
+ }
+ 
+ type tcpTracker struct {
+diff --git a/tunnel/statistic/weave_record.go b/tunnel/statistic/weave_record.go
+new file mode 100644
+index 0000000..22e0909
+--- /dev/null
++++ b/tunnel/statistic/weave_record.go
+@@ -0,0 +1,35 @@
++package statistic
++
++import (
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++)
++
++// SetDialMillis keeps how long the outbound took to connect. It is not part of the controller JSON.
++func (t *TrackerInfo) SetDialMillis(elapsed time.Duration) {
++	t.dialMillis.Store(weaverecord.Millis(elapsed))
++}
++
++func recordClosed(info *TrackerInfo) {
++	row := RecordOf(info.Metadata, info.Start)
++	row.Dial = info.dialMillis.Load()
++	row.Rule, row.Payload = info.Rule, info.RulePayload
++	row.Chain = append([]string(nil), info.Chain...)
++	row.Upload, row.Download = info.UploadTotal.Load(), info.DownloadTotal.Load()
++	row.Outcome = weaverecord.Closed
++	if len(info.Chain) > 0 && (info.Chain[0] == "REJECT" || info.Chain[0] == "REJECT-DROP") {
++		row.Outcome = weaverecord.Rejected
++	}
++	weaverecord.AddRequest(row)
++}
++
++// RecordOf copies only the fields that the record screen shows.
++func RecordOf(metadata *C.Metadata, start time.Time) weaverecord.Request {
++	return weaverecord.Request{
++		At: start.UnixMilli(), Duration: weaverecord.Millis(time.Since(start)),
++		Network: metadata.NetWork.String(), Host: metadata.String(), Port: metadata.DstPort,
++		UID: metadata.Uid, Process: metadata.Process,
++	}
++}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe56..a2256c67 100644
+index 9821fe5..bde394a 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -1696,7 +2478,30 @@ index 9821fe56..a2256c67 100644
  	"net"
  	"net/netip"
  	"path/filepath"
-@@ -517,6 +518,18 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -470,6 +471,8 @@ func handleUDPConn(packet C.PacketAdapter) {
+ 				return nil, nil, err
+ 			}
+ 
++			attributeForRecord(metadata)
++			dialStart := time.Now()
+ 			dialMetadata := metadata.Pure()
+ 			ctx, cancel := context.WithTimeout(context.Background(), C.DefaultUDPTimeout)
+ 			defer cancel()
+@@ -479,11 +482,13 @@ func handleUDPConn(packet C.PacketAdapter) {
+ 				logMetadataErr(metadata, rule, proxy, err)
+ 			})
+ 			if err != nil {
++				recordFailure(metadata, rule, proxy, dialStart, err)
+ 				return nil, nil, err
+ 			}
+ 			logMetadata(metadata, rule, rawPc)
+ 
+ 			pc := statistic.NewUDPTracker(rawPc, statistic.DefaultManager, metadata, rule, 0, 0, true)
++			pc.SetDialMillis(time.Since(dialStart))
+ 
+ 			sender.AddMapping(originMetadata, dialMetadata)
+ 			oAddrPort := dialMetadata.AddrPort()
+@@ -517,6 +522,18 @@ func handleTCPConn(connCtx C.ConnContext) {
  	}(connCtx.Conn())
  
  	metadata := connCtx.Metadata()
@@ -1715,7 +2520,16 @@ index 9821fe56..a2256c67 100644
  	if !metadata.Valid() {
  		log.Warnln("[Metadata] not valid: %#v", metadata)
  		return
-@@ -602,7 +615,7 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -564,6 +581,8 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		return
+ 	}
+ 
++	attributeForRecord(metadata)
++	dialStart := time.Now()
+ 	dialMetadata := metadata
+ 	if len(metadata.Host) > 0 {
+ 		if node, ok := resolver.DefaultHosts.Search(metadata.Host, false); ok {
+@@ -602,7 +621,7 @@ func handleTCPConn(connCtx C.ConnContext) {
  			peekMutex.Lock()
  			defer peekMutex.Unlock()
  			peekBytes, _ = conn.Peek(conn.Buffered())
@@ -1724,7 +2538,24 @@ index 9821fe56..a2256c67 100644
  			if err != nil {
  				return
  			}
-@@ -628,7 +641,7 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -615,11 +634,15 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		logMetadataErr(metadata, rule, proxy, err)
+ 	})
+ 	if err != nil {
++		recordFailure(metadata, rule, proxy, dialStart, err)
+ 		return
+ 	}
+ 	logMetadata(metadata, rule, remoteConn)
+ 
+-	remoteConn = statistic.NewTCPTracker(remoteConn, statistic.DefaultManager, metadata, rule, int64(peekLen), 0, true)
++	dialElapsed := time.Since(dialStart)
++	tracker := statistic.NewTCPTracker(remoteConn, statistic.DefaultManager, metadata, rule, int64(peekLen), 0, true)
++	tracker.SetDialMillis(dialElapsed)
++	remoteConn = tracker
+ 	defer func(remoteConn C.Conn) {
+ 		_ = remoteConn.Close()
+ 	}(remoteConn)
+@@ -628,7 +651,7 @@ func handleTCPConn(connCtx C.ConnContext) {
  	peekMutex.Lock()
  	defer peekMutex.Unlock()
  	_ = conn.SetReadDeadline(time.Time{}) // reset
@@ -1733,3 +2564,326 @@ index 9821fe56..a2256c67 100644
  }
  
  func logMetadataErr(metadata *C.Metadata, rule C.Rule, proxy C.ProxyAdapter, err error) {
+diff --git a/tunnel/weave_export_test.go b/tunnel/weave_export_test.go
+new file mode 100644
+index 0000000..0309f1b
+--- /dev/null
++++ b/tunnel/weave_export_test.go
+@@ -0,0 +1,4 @@
++package tunnel
++
++// RecordFailureForTest reaches the unexported hook; adapters cannot be imported by this package.
++var RecordFailureForTest = recordFailure
+diff --git a/tunnel/weave_record.go b/tunnel/weave_record.go
+new file mode 100644
+index 0000000..fdbabd9
+--- /dev/null
++++ b/tunnel/weave_record.go
+@@ -0,0 +1,189 @@
++package tunnel
++
++import (
++	"context"
++	"net/netip"
++	"strconv"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/component/ca"
++	"github.com/metacubex/mihomo/component/process"
++	"github.com/metacubex/mihomo/component/resolver"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++
++	"github.com/metacubex/tls"
++)
++
++// attributeForRecord asks Android for the owner of a socket only while the user is recording, and
++// only after rules were evaluated, so recording never changes where a connection goes.
++func attributeForRecord(metadata *C.Metadata) {
++	if !weaverecord.Enabled() || metadata.Uid != 0 || metadata.Type != C.TUN {
++		return
++	}
++	if name, err := process.FindPackageName(metadata); err == nil && metadata.Process == "" {
++		metadata.Process = name
++	}
++}
++
++func recordFailure(metadata *C.Metadata, rule C.Rule, proxy C.Proxy, start time.Time, err error) {
++	if !weaverecord.Enabled() {
++		return
++	}
++	row := statistic.RecordOf(metadata, start)
++	row.Dial = row.Duration
++	if rule != nil {
++		row.Rule, row.Payload = rule.RuleType().String(), rule.Payload()
++	}
++	row.Chain = outboundChain(proxy, metadata)
++	row.Outcome, row.Reason = weaverecord.Failed, weaverecord.Reason(err)
++	weaverecord.AddRequest(row)
++}
++
++// outboundChain lists the selected node first and the outer group last, like Connection.Chains.
++func outboundChain(proxy C.Proxy, metadata *C.Metadata) []string {
++	var names []string
++	for p := proxy; p != nil && len(names) < 12; p = p.Unwrap(metadata, false) {
++		names = append([]string{p.Name()}, names...)
++	}
++	return names
++}
++
++type DiagnosisStep struct {
++	State   string `json:"state"` // ok, failed or skipped
++	Elapsed int64  `json:"elapsedMs"`
++	Reason  string `json:"reason,omitempty"`
++}
++
++type Diagnosis struct {
++	DNS     DiagnosisStep `json:"dns"`
++	Rule    string        `json:"rule"`
++	Payload string        `json:"payload"`
++	Chain   []string      `json:"chains"`
++	Exit    string        `json:"exit"` // direct, proxy or reject
++	Node    DiagnosisStep `json:"node"`
++	Target  DiagnosisStep `json:"target"`
++	// Verified is false when the port has no protocol we can check: many outbounds report a
++	// connection before the far end has been reached.
++	Verified bool `json:"verified"`
++}
++
++const diagnosisStage = 6 * time.Second
++
++func measured(err error, start time.Time) DiagnosisStep {
++	step := DiagnosisStep{State: "ok", Elapsed: weaverecord.Millis(time.Since(start))}
++	if err != nil {
++		step.State, step.Reason = "failed", weaverecord.Reason(err)
++	}
++	return step
++}
++
++// Diagnose walks one destination through the running configuration: name lookup, the rules that
++// would pick its exit, that exit on its own, and finally the destination through that exit.
++func Diagnose(ctx context.Context, host string, port uint16, uid uint32, process string) (Diagnosis, error) {
++	skipped := DiagnosisStep{State: "skipped"}
++	result := Diagnosis{DNS: skipped, Node: skipped, Target: skipped, Chain: []string{}}
++	// INNER keeps the rule engine from looking up a socket owner that does not exist.
++	metadata := &C.Metadata{NetWork: C.TCP, Type: C.INNER, DstPort: port, Uid: uid, Process: process}
++	if address, err := netip.ParseAddr(host); err == nil {
++		metadata.DstIP = address.Unmap()
++	} else {
++		metadata.Host = host
++		stage, cancel := context.WithTimeout(ctx, diagnosisStage)
++		start := time.Now()
++		_, lookup := resolver.ResolveIP(stage, host)
++		cancel()
++		result.DNS = measured(lookup, start)
++	}
++
++	proxy, rule, err := resolveMetadata(metadata)
++	if err != nil {
++		return result, err
++	}
++	if rule != nil {
++		result.Rule, result.Payload = rule.RuleType().String(), rule.Payload()
++	}
++	result.Chain = outboundChain(proxy, metadata)
++	terminal := proxy
++	for next := proxy.Unwrap(metadata, false); next != nil; next = next.Unwrap(metadata, false) {
++		terminal = next
++	}
++	switch terminal.Type() {
++	case C.Reject, C.RejectDrop:
++		result.Exit = "reject"
++		return result, nil
++	case C.Direct, C.Compatible:
++		result.Exit = "direct"
++	default:
++		result.Exit = "proxy"
++	}
++
++	var wait sync.WaitGroup
++	if result.Exit == "proxy" {
++		wait.Add(1)
++		go func() {
++			defer wait.Done()
++			stage, cancel := context.WithTimeout(ctx, diagnosisStage)
++			defer cancel()
++			start := time.Now()
++			_, failure := terminal.URLTest(stage, "https://www.gstatic.com/generate_204", nil)
++			result.Node = measured(failure, start)
++		}()
++	}
++	stage, cancel := context.WithTimeout(ctx, diagnosisStage)
++	defer cancel()
++	start := time.Now()
++	verified, failure := reach(stage, proxy, metadata, host)
++	result.Target, result.Verified = measured(failure, start), verified && failure == nil
++	wait.Wait()
++	return result, nil
++}
++
++func reach(ctx context.Context, proxy C.Proxy, metadata *C.Metadata, host string) (bool, error) {
++	conn, err := proxy.DialContext(ctx, metadata.Pure())
++	if err != nil {
++		return false, err
++	}
++	defer conn.Close()
++	if deadline, ok := ctx.Deadline(); ok {
++		_ = conn.SetDeadline(deadline)
++	}
++	switch metadata.DstPort {
++	case 443:
++		config, err := ca.GetTLSConfig(ca.Option{TLSConfig: &tls.Config{ServerName: host}})
++		if err != nil {
++			return false, err
++		}
++		return true, tls.Client(conn, config).HandshakeContext(ctx)
++	case 80:
++		name := host
++		if metadata.DstIP.Is6() && metadata.Host == "" {
++			name = "[" + host + "]"
++		}
++		if _, err := conn.Write([]byte("HEAD / HTTP/1.1\r\nHost: " + name + "\r\nConnection: close\r\n\r\n")); err != nil {
++			return true, err
++		}
++		_, err := conn.Read(make([]byte, 1))
++		return true, err
++	}
++	return false, nil
++}
++
++// ParseDiagnosisTarget accepts one host name or literal address and a port.
++func ParseDiagnosisTarget(host, port string) (string, uint16, bool) {
++	number, err := strconv.ParseUint(port, 10, 16)
++	if err != nil || number == 0 || len(host) == 0 || len(host) > 253 {
++		return "", 0, false
++	}
++	if _, err := netip.ParseAddr(host); err == nil {
++		return host, uint16(number), true
++	}
++	for _, c := range host {
++		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_') {
++			return "", 0, false
++		}
++	}
++	return host, uint16(number), true
++}
+diff --git a/tunnel/weave_record_test.go b/tunnel/weave_record_test.go
+new file mode 100644
+index 0000000..0590d10
+--- /dev/null
++++ b/tunnel/weave_record_test.go
+@@ -0,0 +1,112 @@
++package tunnel_test
++
++import (
++	"context"
++	"errors"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/adapter"
++	"github.com/metacubex/mihomo/adapter/outbound"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++	R "github.com/metacubex/mihomo/rules"
++	RW "github.com/metacubex/mihomo/rules/wrapper"
++	"github.com/metacubex/mihomo/tunnel"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++func useFixture(t *testing.T, target string) (C.Proxy, C.Rule) {
++	t.Helper()
++	oldProxies, oldRules, oldMode := tunnel.Proxies(), tunnel.Rules(), tunnel.Mode()
++	t.Cleanup(func() {
++		tunnel.UpdateProxies(oldProxies, nil)
++		tunnel.UpdateRules(oldRules, nil, nil)
++		tunnel.SetMode(oldMode)
++	})
++	direct := adapter.NewProxy(outbound.NewDirect())
++	tunnel.UpdateProxies(map[string]C.Proxy{"DIRECT": direct, "REJECT": adapter.NewProxy(outbound.NewReject())}, nil)
++	parsed, err := R.ParseRule("IP-CIDR", "127.0.0.0/8", target, []string{"no-resolve"}, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	rule := RW.NewRuleWrapper(parsed)
++	tunnel.UpdateRules([]C.Rule{rule}, nil, nil)
++	tunnel.SetMode(tunnel.Rule)
++	return direct, rule
++}
++
++func TestDiagnoseDirectTarget(t *testing.T) {
++	useFixture(t, "DIRECT")
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	port := uint16(listener.Addr().(*net.TCPAddr).Port)
++	result, err := tunnel.Diagnose(context.Background(), "127.0.0.1", port, 0, "")
++	if err != nil || result.Exit != "direct" || result.Rule != "IPCIDR" || result.DNS.State != "skipped" ||
++		result.Node.State != "skipped" || result.Target.State != "ok" || result.Verified {
++		t.Fatalf("%+v %v", result, err)
++	}
++	listener.Close()
++	result, err = tunnel.Diagnose(context.Background(), "127.0.0.1", port, 0, "")
++	if err != nil || result.Target.State != "failed" || result.Target.Reason != "refused" {
++		t.Fatalf("%+v %v", result, err)
++	}
++}
++
++func TestDiagnoseStopsAtReject(t *testing.T) {
++	useFixture(t, "REJECT")
++	result, err := tunnel.Diagnose(context.Background(), "127.0.0.1", 443, 0, "")
++	if err != nil || result.Exit != "reject" || result.Target.State != "skipped" {
++		t.Fatalf("%+v %v", result, err)
++	}
++}
++
++func TestTargetInput(t *testing.T) {
++	for _, bad := range [][2]string{{"", "443"}, {"a b", "443"}, {"a/b", "443"}, {"a.test", "0"}, {"a.test", "70000"}, {"a.test", "x"}} {
++		if _, _, ok := tunnel.ParseDiagnosisTarget(bad[0], bad[1]); ok {
++			t.Errorf("accepted %q", bad)
++		}
++	}
++	for _, good := range []string{"a_b.test", "1.1.1.1", "2001:db8::1"} {
++		if _, _, ok := tunnel.ParseDiagnosisTarget(good, "443"); !ok {
++			t.Errorf("refused %q", good)
++		}
++	}
++}
++
++func TestFailureAndCloseRecords(t *testing.T) {
++	direct, rule := useFixture(t, "DIRECT")
++	weaverecord.Stop()
++	weaverecord.Start()
++	defer weaverecord.Stop()
++	metadata := &C.Metadata{NetWork: C.TCP, Host: "a.test", DstPort: 443, Uid: 10123, Process: "app.test"}
++	tunnel.RecordFailureForTest(metadata, rule, direct, time.Now(), errors.New("i/o timeout to secret"))
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	remote, err := direct.DialContext(context.Background(), &C.Metadata{NetWork: C.TCP,
++		DstIP: listener.Addr().(*net.TCPAddr).AddrPort().Addr(), DstPort: uint16(listener.Addr().(*net.TCPAddr).Port)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	tracker := statistic.NewTCPTracker(remote, statistic.DefaultManager, metadata, rule, 5, 7, false)
++	tracker.SetDialMillis(12 * time.Millisecond)
++	tracker.Close()
++	tracker.Close() // a connection closed from both sides is one row
++	rows := weaverecord.Read().Requests
++	if len(rows) != 2 {
++		t.Fatalf("%+v", rows)
++	}
++	closed, failed := rows[0], rows[1]
++	if closed.Outcome != weaverecord.Closed || closed.Dial != 12 || closed.Upload != 5 || closed.Download != 7 || closed.Chain[0] != "DIRECT" {
++		t.Fatalf("closed: %+v", closed)
++	}
++	if failed.Outcome != weaverecord.Failed || failed.Reason != "timeout" || failed.UID != 10123 || failed.Host != "a.test" || failed.Rule != "IPCIDR" {
++		t.Fatalf("failed: %+v", failed)
++	}
++}

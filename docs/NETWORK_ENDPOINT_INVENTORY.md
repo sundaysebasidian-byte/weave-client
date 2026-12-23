@@ -21,6 +21,7 @@
 | 场景检查 | `https://chatgpt.com/`、`https://claude.ai/` | 手动检查单个推荐节点 | 内核 HTTPS 检测，不携带登录信息。只显示响应时间或未成功 |
 | 自动节点健康探测 | `http://www.gstatic.com/generate_204` 或用户指定的 HTTPS 地址 | VPN 运行期间按自动策略的间隔探测 | 仅发送内核健康检查请求，读取 HTTP 状态和 RTT；不经过 Weave 云端 |
 | 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |
+| 一键排查 | 用户输入的域名或 IP；走代理节点时另加 `https://www.gstatic.com/generate_204` | 用户点按「开始排查」 | 按当前规则解析并连接目标：443 端口做 TLS 握手，80 端口发送一次 HTTP `HEAD`，其他端口只连接；结果只在内存中 |
 | IPv4 出口 | `https://api4.ipify.org` | 用户点击 IP 质量检测 | 当前请求视角的 IPv4 |
 | IPv6 出口 | `https://api6.ipify.org` | 用户点击 IP 质量检测 | 当前请求视角的 IPv6（未取得时显示未知） |
 | IP 元数据 | `https://ipwho.is` | 用户点击 IP 质量检测 | IP、地区、ASN、组织和第三方标签（取决于服务响应） |

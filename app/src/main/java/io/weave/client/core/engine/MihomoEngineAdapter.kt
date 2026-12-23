@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import io.weave.client.core.bridge.NativeBridge
 import io.weave.client.core.bridge.NativeTunCallback
+import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.vpn.RuntimeFailure
 import io.weave.client.core.vpn.RuntimeFailureException
 import io.weave.client.core.vpn.VpnRuntimeState
@@ -31,6 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 @Immutable
@@ -527,12 +529,18 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
     /** Candidate configuration was validated immediately before stopping the previous tunnel. */
     internal suspend fun stopForReconfiguration() = stopNative(preserveValidation = true)
 
+    private suspend fun forgetNetworkRecord() {
+        withTimeoutOrNull(RECORD_CLEAR_TIMEOUT_MS) { CoreApi(appContext).stopRecording() }
+    }
+
     private suspend fun stopNative(preserveValidation: Boolean) {
         // Preempt any in-flight multi-round health check so disconnect/onRevoke/onDestroy
         // cannot starve behind minutes of probing and exceed TEARDOWN_TIMEOUT_MS.
         ACTIVE_HEALTH_CHECK.getAndSet(null)?.cancel()
         lifecycleMutex.withLock {
             if (NativeBridge.isLoaded) {
+                // Network records belong to one connection; a reconfiguration keeps them.
+                if (!preserveValidation) forgetNetworkRecord()
                 runCatching { NativeBridge.stopTun() }
                 // DNS and fake-IP caches live in the process-wide Mihomo core. Clear them between
                 // candidate profiles so switching to a filtering resolver cannot retain mappings
@@ -552,6 +560,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         const val HEALTH_RESULT_POLL_ATTEMPTS = 4
         const val HEALTH_RESULT_POLL_GAP_MS = 50L
         const val CONFIG_OPERATION_TIMEOUT_MS = 15_000L
+        const val RECORD_CLEAR_TIMEOUT_MS = 500L
         val ATTRIBUTION_QUERIES = AtomicLong()
         val ATTRIBUTION_MATCHES = AtomicLong()
         val CORE_LIFECYCLE_MUTEX = Mutex()
