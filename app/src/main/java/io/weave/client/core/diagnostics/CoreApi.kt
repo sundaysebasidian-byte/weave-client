@@ -276,6 +276,33 @@ class CoreApi(private val context: Context) {
         return PathProbe(delay, metadata.opt("udp") as? Boolean)
     }
 
+    internal suspend fun networkRecord(): NetworkRecord = withContext(Dispatchers.IO) {
+        NetworkRecord.parse(JSONObject(request("GET", "/connections/weave-record", MAX_RESPONSE_BYTES)))
+    }
+
+    internal suspend fun startRecording(): Boolean = withContext(Dispatchers.IO) {
+        controllerAction("POST", "/connections/weave-record")
+    }
+
+    /** Ends recording and forgets every row. */
+    internal suspend fun stopRecording(): Boolean = withContext(Dispatchers.IO) {
+        closePath("/connections/weave-record")
+    }
+
+    internal suspend fun ruleUsage(): RuleUsage = withContext(Dispatchers.IO) {
+        RuleUsage.parse(JSONObject(request("GET", "/rules/weave-usage", MAX_RESPONSE_BYTES)))
+    }
+
+    /** Runs over the live rules and nodes, so it contacts the target and, for a proxy, gstatic.com. */
+    internal suspend fun diagnose(target: DiagnosisTarget, uid: Int, packageName: String): ConnectionDiagnosis =
+        withContext(Dispatchers.IO) {
+            fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+            val path = "/connections/weave-diagnose?host=${encode(target.host)}&port=${target.port}" +
+                "&uid=${uid.coerceAtLeast(0)}&process=${encode(packageName.take(255))}"
+            val reply = JSONObject(request("GET", path, 32 * 1024, timeoutMillis = 20_000))
+            ConnectionDiagnosis.parse(reply, DiagnosticNetwork.physicalValidated(context))
+        }
+
     suspend fun close(id: String): Boolean = withContext(Dispatchers.IO) {
         require(ID.matches(id)) { "invalid connection id" }
         closePath("/connections/$id")

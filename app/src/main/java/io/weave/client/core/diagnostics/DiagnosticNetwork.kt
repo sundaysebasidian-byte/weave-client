@@ -50,6 +50,19 @@ internal class DiagnosticNetwork private constructor(private val network: Networ
             }
         }
 
+        /** Null-safe answer to "does Android consider any non-VPN network usable right now". */
+        @Suppress("DEPRECATION")
+        fun physicalValidated(context: Context): Boolean = try {
+            val manager = context.getSystemService(ConnectivityManager::class.java)
+            manager?.allNetworks.orEmpty().any { candidate ->
+                val link = manager?.getNetworkCapabilities(candidate)
+                link != null && !link.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    link.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        } catch (_: SecurityException) {
+            false
+        }
+
         fun capture(context: Context): DiagnosticNetwork? {
             return try {
                 val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null

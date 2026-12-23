@@ -24,7 +24,8 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 这些值来自 2026-12-22 对 CMFA 上游源码、submodule tree 和构建插件字节码的核对。Weave
 补丁包括：把 Android 已查询到的连接所有者 UID 写入 Mihomo `Metadata.Uid`；
 导出只解析、不应用配置的 `validateConfiguration`；在手动健康检查完成后释放跨语言回调
-对象；停止把运行时 DNS 配置逐行写入系统日志。Android Mihomo 补丁实现临时共享账户的原生限速与撤销，以及内核 DNS 测试解析路径。
+对象；停止把运行时 DNS 配置逐行写入系统日志。Android Mihomo 补丁实现临时共享账户的原生限速与撤销，以及内核 DNS 测试解析路径；另有默认关闭、只在内存中的
+请求与 DNS 记录（各最多 500 条，错误只保留类别代码）、按当前规则逐段检查单个目标的排查接口，以及规则命中次数读取。这些接口只在应用私有的 Unix socket 上提供。
 构建脚本校验两个补丁的 SHA-256 并确认均已应用。Go
 依赖先由 `go.sum` 与 Go checksum database 校验，再以 `GOPROXY=off` 编译。当前桥接层由
 Weave 自行维护，只开放配置解析/加载、TUN、socket protect、UID 查询、运行组/健康检查和

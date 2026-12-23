@@ -71,6 +71,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -171,6 +173,7 @@ internal fun SettingsScreen(
     onHideLanCredentials: () -> Unit = {},
     onReconnectAfterBootChanged: (Boolean) -> Unit = {},
     onOpenConnections: () -> Unit = {},
+    onOpenRecords: (diagnose: Boolean) -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenRuleSets: () -> Unit = {},
     onOpenCustomGroups: () -> Unit = {},
@@ -442,8 +445,10 @@ internal fun SettingsScreen(
             ),
         )
     }
+    val recordsLabel = stringResource(R.string.rec_title)
+    val diagnoseLabel = stringResource(R.string.diag_title)
     val diagnosticsSection = remember(
-        catDiagnosticsSummary, taskerStatusLabel, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
+        catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, onOpenRecords, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
     ) {
         SettingsSection(
             key = "diagnostics",
@@ -452,6 +457,8 @@ internal fun SettingsScreen(
             summary = catDiagnosticsSummary,
             entries = listOf(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
+                LinkEntry(Icons.Rounded.History, recordsLabel, null, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
+                LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
                 LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
                 LinkEntry(WeaveIcons.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
                 LinkEntry(WeaveIcons.Gear, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },

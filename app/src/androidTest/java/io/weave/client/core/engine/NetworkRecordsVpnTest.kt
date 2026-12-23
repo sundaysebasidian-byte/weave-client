@@ -1,0 +1,179 @@
+package io.weave.client.core.engine
+
+import android.net.VpnService
+import android.os.Build
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.core.diagnostics.ConnectionDiagnosis
+import io.weave.client.core.diagnostics.CoreApi
+import io.weave.client.core.diagnostics.DiagnosisStep
+import io.weave.client.core.diagnostics.DiagnosisTarget
+import io.weave.client.core.diagnostics.NetworkRecord
+import io.weave.client.core.diagnostics.RecordedRequest
+import io.weave.client.core.ipc.CoreClient
+import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.core.vpn.WeaveVpnService
+import io.weave.client.data.RuntimeSettingsStore
+import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.RouteKind
+import io.weave.client.domain.RouteTarget
+import io.weave.client.domain.RoutingMode
+import io.weave.client.subscription.SubscriptionPayloadParser
+import io.weave.client.subscription.SubscriptionSecretStore
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Opt-in like MihomoVpnServiceIntegrationTest: an isolated emulator, a local proxy, no real destination. */
+@RunWith(AndroidJUnit4::class)
+class NetworkRecordsVpnTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val api = CoreApi(context)
+
+    @Test fun realTunTrafficIsRecordedDiagnosedAndForgotten() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedVpnTest") == "true")
+        assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
+        assumeTrue("Grant VPN permission in the isolated emulator first", VpnService.prepare(context) == null)
+        instrumentation.runOnMainSync { CoreClient.attach(context) }
+        assertTrue(CoreClient.awaitConnected(5_000))
+        assumeTrue(VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED)
+        val settings = RuntimeSettingsStore(context)
+        val previousMode = settings.routingMode()
+        val previousTarget = settings.defaultRouteTarget()
+        val store = SubscriptionSecretStore(context)
+        val pool = Executors.newCachedThreadPool()
+        val upstream = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        pool.submit { serve(upstream, pool::submit) }
+        var fixtureId: String? = null
+        try {
+            val payload = "proxies: [{name: 'Record fixture', type: http, server: 127.0.0.1, port: ${upstream.localPort}}]"
+            val saved = store.save("Record fixture", "inline://fixture", payload, SubscriptionPayloadParser().parse(payload))
+            fixtureId = saved.id
+            settings.setRoutingMode(RoutingMode.GLOBAL)
+            settings.setDefaultRouteTarget(RouteTarget(RouteKind.FIXED, "fixture", saved.id, saved.nodes.single().id))
+            connect()
+
+            assertFalse(api.networkRecord().enabled)
+            talk("198.51.100.23")
+            assertTrue("nothing may be kept before the user starts", api.networkRecord().requests.isEmpty())
+
+            assertTrue(api.startRecording())
+            assertEquals("weave-tun-response", talk("198.51.100.23"))
+            talk("198.51.100.99")
+            runCatching { InetAddress.getAllByName("records-fixture.example") }
+            val record = await { record ->
+                record.requests.any { it.host == "198.51.100.23" } && record.requests.any { it.host == "198.51.100.99" } &&
+                    record.queries.any { it.name == "records-fixture.example" }
+            }
+            val closed = record.requests.first { it.host == "198.51.100.23" }
+            assertEquals(RecordedRequest.Outcome.CLOSED, closed.outcome)
+            assertEquals(443, closed.port)
+            assertTrue(closed.upload > 0 && closed.download > 0)
+            assertTrue(closed.rule.isNotBlank() && closed.chain.isNotEmpty())
+            if (Build.VERSION.SDK_INT >= 29) assertEquals(android.os.Process.myUid(), closed.uid)
+            val failed = record.requests.first { it.host == "198.51.100.99" }
+            assertEquals(RecordedRequest.Outcome.FAILED, failed.outcome)
+            assertTrue(failed.reason != null)
+
+            val usage = api.ruleUsage()
+            assertTrue(usage.total > 0 && usage.usedTotal > 0 && usage.used.all { it.hits > 0 })
+
+            val plain = api.diagnose(DiagnosisTarget("198.51.100.23", 8080), 0, "")
+            assertEquals(ConnectionDiagnosis.Exit.PROXY, plain.exit)
+            assertEquals(ConnectionDiagnosis.Verdict.UNVERIFIED, plain.verdict)
+            // The fixture accepts the tunnel but does not speak TLS, which only a real handshake can notice.
+            val tls = api.diagnose(DiagnosisTarget("198.51.100.23", 443), 0, "")
+            assertEquals(DiagnosisStep.State.FAILED, tls.target.state)
+
+            disconnect()
+            connect()
+            val next = api.networkRecord()
+            assertFalse("recording must not survive a disconnect", next.enabled)
+            assertTrue(next.requests.isEmpty() && next.queries.isEmpty())
+        } finally {
+            if (VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) disconnect()
+            settings.setRoutingMode(previousMode)
+            previousTarget?.let(settings::setDefaultRouteTarget) ?: settings.clearDefaultRouteTarget()
+            fixtureId?.let(store::delete)
+            upstream.close()
+            pool.shutdownNow()
+            instrumentation.runOnMainSync { CoreClient.detach() }
+        }
+    }
+
+    private suspend fun await(ready: (NetworkRecord) -> Boolean): NetworkRecord {
+        var last = NetworkRecord()
+        repeat(40) {
+            last = api.networkRecord()
+            if (ready(last)) return last
+            delay(250)
+        }
+        throw AssertionError("rows missing: requests=${last.requests.map { it.host to it.outcome }} queries=${last.queries.map { it.name }}")
+    }
+
+    private suspend fun connect() {
+        WeaveVpnService.start(context)
+        val started = withTimeout(30_000) {
+            VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED || it.state == ConnectionState.ERROR }
+        }
+        assertEquals(started.message, ConnectionState.CONNECTED, started.state)
+    }
+
+    private suspend fun disconnect() {
+        WeaveVpnService.stop(context)
+        withTimeout(15_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        delay(250)
+    }
+
+    private fun talk(address: String): String? = runCatching {
+        Socket().use { client ->
+            client.soTimeout = 8_000
+            client.connect(InetSocketAddress(address, 443), 8_000)
+            client.getOutputStream().write("weave-tun-probe\n".toByteArray())
+            client.getOutputStream().flush()
+            client.getInputStream().bufferedReader().readLine()
+        }
+    }.getOrNull()
+
+    private fun serve(upstream: ServerSocket, launch: (Runnable) -> Unit) {
+        while (!upstream.isClosed) {
+            val client = runCatching { upstream.accept() }.getOrNull() ?: break
+            launch(Runnable {
+                runCatching {
+                    client.use {
+                        it.soTimeout = 5_000
+                        val reader = it.getInputStream().bufferedReader()
+                        val request = reader.readLine().orEmpty()
+                        while (!reader.readLine().isNullOrEmpty()) { }
+                        val output = it.getOutputStream()
+                        when {
+                            request.startsWith("CONNECT 198.51.100.99") ->
+                                output.write("HTTP/1.1 502 Bad Gateway\r\n\r\n".toByteArray())
+                            request.startsWith("CONNECT 198.51.100.23") -> {
+                                output.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
+                                output.flush()
+                                if (reader.readLine() != null) output.write("weave-tun-response\n".toByteArray())
+                            }
+                            else -> output.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
+                        }
+                        output.flush()
+                    }
+                }
+            })
+        }
+    }
+}

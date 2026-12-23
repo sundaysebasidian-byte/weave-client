@@ -552,6 +552,9 @@ fun WeaveApp(
     var showLocalRouteRules by remember { mutableStateOf(false) }
     var showConnections by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
+    var showRecords by remember { mutableStateOf(false) }
+    var recordsStartWithDiagnosis by remember { mutableStateOf(false) }
+    val openRecords = { diagnose: Boolean -> recordsStartWithDiagnosis = diagnose; showRecords = true }
     var showRuleSets by remember { mutableStateOf(false) }
     var showCustomGroups by remember { mutableStateOf(false) }
     var showBackup by rememberSaveable { mutableStateOf(false) }
@@ -750,8 +753,8 @@ fun WeaveApp(
     }
 
     val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty()
-    LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration) {
-        if (appPickerSessionOpen || showProxyMigration || destination == Destination.SUBSCRIPTIONS) {
+    LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration, showRecords) {
+        if (appPickerSessionOpen || showProxyMigration || showRecords || destination == Destination.SUBSCRIPTIONS) {
             viewModel.ensureInstalledAppsLoaded()
         } else {
             viewModel.releaseInstalledAppsWhenIdle()
@@ -762,7 +765,7 @@ fun WeaveApp(
     val dashboardObscured = importDraft.visible || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
-        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRuleSets ||
+        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showRuleSets ||
         showCustomGroups || showBackup || externalImport != null || quickStart.visible || showAppUpdates
     // Back from another tab returns to Home before it leaves the app. Overlays register their own
     // handlers later and keep priority while they are open.
@@ -1082,6 +1085,7 @@ fun WeaveApp(
                     onReconnectAfterBootChanged = viewModel::setReconnectAfterBoot,
                     onOpenConnections = { showConnections = true },
                     onOpenLogs = { showLogs = true },
+                    onOpenRecords = openRecords,
                     onOpenRuleSets = {
                         rulesViewModel.loadRuleSets()
                         showRuleSets = true
@@ -1482,6 +1486,7 @@ fun WeaveApp(
             onDiagnostics = { showConnectionActions = false; showNetworkPrivacyCenter = true },
             onConnections = { showConnectionActions = false; showConnections = true },
             onLogs = { showConnectionActions = false; showLogs = true },
+            onRecords = { diagnose -> showConnectionActions = false; openRecords(diagnose) },
             onRecovery = { showConnectionActions = false; viewModel.refreshRecoveryState(); showRecoveryCenter = true },
         )
     }
@@ -1749,6 +1754,12 @@ fun WeaveApp(
         ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
             ConnectionsScreen(onDismiss = { showConnections = false })
         }
+    }
+
+    if (showRecords) {
+        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+        val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
+        NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
     }
 
     if (showLogs) {

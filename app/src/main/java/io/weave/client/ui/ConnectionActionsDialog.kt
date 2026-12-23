@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -23,6 +25,7 @@ import io.weave.client.domain.ConnectionState
 internal fun ConnectionActionsDialog(
     state: ConnectionState, onDismiss: () -> Unit, onChooseExit: () -> Unit,
     onDiagnostics: () -> Unit, onConnections: () -> Unit, onLogs: () -> Unit, onRecovery: () -> Unit,
+    onRecords: (diagnose: Boolean) -> Unit = {},
 ) {
     var timer by remember { mutableStateOf(false) }
     if (timer && state == ConnectionState.CONNECTED) {
@@ -46,6 +49,12 @@ internal fun ConnectionActionsDialog(
                     enabled = state == ConnectionState.CONNECTED,
                     supporting = if (state != ConnectionState.CONNECTED) "连接后可查看实时连接。" else null,
                     modifier = Modifier.testTag("connection-actions-records"))
+                WeaveActionRow(Icons.Rounded.History, stringResource(R.string.rec_title), { onRecords(false) },
+                    enabled = state == ConnectionState.CONNECTED,
+                    modifier = Modifier.testTag("connection-actions-history"))
+                WeaveActionRow(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title), { onRecords(true) },
+                    enabled = state == ConnectionState.CONNECTED,
+                    modifier = Modifier.testTag("connection-actions-diagnose"))
                 WeaveActionRow(Icons.Rounded.Tune, "内核日志", onLogs)
                 if (state == ConnectionState.CONNECTED) {
                     WeaveActionRow(WeaveIcons.Timer, stringResource(R.string.power_timer), { timer = true })
