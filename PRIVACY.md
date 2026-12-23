@@ -36,7 +36,7 @@ and removed when the VPN stops. Application routing rules, DNS preferences, and
 the VPN disclosure acknowledgement are stored locally and excluded from Android
 backup.
 
-Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, transport category (Wi-Fi or mobile when known), and hashed local node IDs for one or seven days. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
+Optional node check history is off by default. If enabled from a node’s check history, Weave locally keeps only completed manual check counts, successful measurements, median delay, timestamps, transport category (Wi-Fi or mobile when known), and hashed local node IDs for 1, 7 or 31 days. The node stability report is calculated on this device from this history only. This history never initiates a probe, is not backed up or exported, and can be cleared for all nodes or disabled at any time on this device.
 
 Optional **Network & privacy → Link history** records only while Weave is visible. Each state change stores the minute, the default network type Android reports (such as Wi-Fi or mobile) and whether Android validated connectivity. No SSID, BSSID, IP, domain, packet contents, location, or Wi-Fi scan is collected for this history. The chart counts observations, not traffic or time online; it cannot show what a network operator logs. At most 64 entries are kept in app-private no-backup storage, with entries older than seven days pruned on use. Nothing is sent. Clear the entries or turn recording off to erase the archive.
 
@@ -61,6 +61,12 @@ server.
 **App connection observations** start only when you tap Start recording on Android 10 or later. For up to two minutes, including while you switch apps, Weave uses local tunnel callbacks and samples active tunnel sockets while the screen is interactive. Android checks socket ownership using numeric addresses. Only the UID, protocol, destination port and time are kept in memory (up to 64 observations). No addresses or content are saved or uploaded. Clear records empties the list while recording continues. Stopping, leaving the recording page, disconnecting or reaching the time limit clears the session. Short connections may be missed. A configured exit is a preview of saved rules.
 
 **Network records** are off by default and start only when you tap Start recording. While recording, the core keeps in memory the last 500 closed or failed connections (app, destination name or IP, port, rule, node, duration and traffic) and the last 500 DNS lookups (name, resolver, time taken and result). Recording continues after you leave the page. These records are never written to disk, backed up or uploaded, and no message content is kept. They are erased when you tap Stop and clear, disconnect the VPN, or the VPN process ends. Rule match counts are kept in memory by the core and reset when the configuration is reloaded.
+
+**App access and limits** apply only to apps you set up. Weave stores the package name, the conditions, the limit, the bytes used in the current period and which reminder was shown. It does not store the addresses contacted. Removing a limit deletes its usage during the current or next connection. Conditions use the screen and lock state and whether the current network is metered. Only after you turn on "Block while in the background" for an app and grant usage access in Android settings does Weave read Android's log of screens opening and closing, while the VPN is connected and the screen is on, to tell whether that app is on screen. The log covers other apps too; it is used in memory only and is not stored or uploaded. If you withdraw the access, apps with this setting stay blocked until you grant it again or turn the setting off.
+
+**Node alerts** are off by default. When on, the core counts in memory, for each node, the failures since its last response, the number of different destinations and the times. It sends no checks and neither saves nor shows destinations. The counts end with the VPN process. Notifications show the node name.
+
+**App packet capture** runs only after you choose an app and tap Start capture. It ends at the size or time limit, when you stop it, or when the VPN reconnects. The file contains the addresses and ports the app contacts and any unencrypted content; HTTPS is not decrypted. Apps that share a system ID are captured together. One file is kept in app-private storage, is not backed up or uploaded, and stays until you delete it or start another capture. You choose where to export it, and exported copies are yours to manage.
 
 **Diagnostic reports** are created on the device and leave the app only when you copy or share them. They contain versions, counts, error types, timings and the check result. They contain no host names, IP addresses, apps, rule contents, node names or subscription names.
 
@@ -152,6 +158,8 @@ who obtains the complete QR code or link before expiry can import its contents.
 - `RECEIVE_BOOT_COMPLETED` preserves the user's optional scheduled subscription
   refresh job across reboots. Automatic refresh is disabled by default; enabling
   it permits background HTTPS requests to the selected subscription providers.
+- `PACKAGE_USAGE_STATS` is used only by "Block while in the background". It is not granted
+  by default; only the user can turn it on in Android settings, and can take it back.
 - `BIND_VPN_SERVICE` protects the non-exported VPN service.
 
 China-direct routing is enabled by default in rule mode. Matching domestic and

@@ -362,6 +362,20 @@ quality_cases=(
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses
+  io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved
+  io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut
+  io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted
+  io.weave.client.ui.ControlToolsUiTest#withdrawnUsageAccessIsShownUntilItIsBack
+  io.weave.client.ui.ControlToolsUiTest#usageIsShownAndAnUnreadableFileCanBeCleared
+  io.weave.client.ui.ControlToolsUiTest#anUnreadableFileIsNotShownAsNoLimits
+  io.weave.client.ui.ControlToolsUiTest#theReportAsksForHistoryThenComparesNodes
+  io.weave.client.ui.ControlToolsUiTest#captureNeedsAnAppAndItsFileCanBeDeleted
+  io.weave.client.ui.ControlToolsUiTest#aFinishedFileStaysReachableWithoutAConnection
+  io.weave.client.core.control.AppControlStoreTest#limitsAlertsAndUsageAreStoredApart
+  io.weave.client.core.control.AppControlStoreTest#oneDamagedRowKeepsTheOthersAndBlocksItsApp
+  io.weave.client.core.control.AppControlStoreTest#coreStatusIsParsedAndCrossesProcesses
+  io.weave.client.core.control.AppControlStoreTest#captureStatusNamesWhyItEnded
+  io.weave.client.core.control.AppControlStoreTest#remindersUseTheirOwnChannelAndARecoveredNodeIsWithdrawn
 )
 if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
   echo "Android regression case names must be unique." >&2
@@ -413,7 +427,7 @@ done
 
 # The network tools against the real core and TUN, with a local proxy and no real destination.
 # Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
-vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest
+vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
   vpn_args+=(-e weaveHostedSlowTiming 1)
@@ -421,14 +435,14 @@ fi
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
 "${target[@]}" shell am instrument -w -r "${vpn_args[@]}" "$component" > "$results/vpn-instrumentation.txt" 2>&1
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
-# A failed assumption still prints OK, so require both tests to have really run.
+# A failed assumption still prints OK, so require every test to have really run.
 awk '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
   /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
   /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
   END {
     printf "VPN network tools: %d started, %d passed, %d skipped or failed\n", started, passed, unsuccessful
-    exit !(started == 2 && passed == 2 && unsuccessful == 0)
+    exit !(started == 3 && passed == 3 && unsuccessful == 0)
   }
 ' "$results/vpn-instrumentation.txt" || {
   show_instrumentation_failures "$results/vpn-instrumentation.txt"

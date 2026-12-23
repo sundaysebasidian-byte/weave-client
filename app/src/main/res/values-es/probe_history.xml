@@ -1,7 +1,7 @@
 <resources>
   <string name="probe_history_node">Historial de pruebas: %1$s</string>
   <string name="probe_history_empty">No hay pruebas manuales de este nodo en el período conservado.</string>
-  <string name="probe_history_scope">Pruebas manuales de hasta 7 días locales. Solo se muestran días medidos; la latencia es la mediana de las medianas de cada ronda.</string>
+  <string name="probe_history_scope">Pruebas manuales de hasta 31 días locales. Solo se muestran días medidos; la latencia es la mediana de las medianas de cada ronda.</string>
   <string name="probe_history_counts">%1$d rondas · %2$d/%3$d intentos correctos · %4$s ms</string>
   <string name="probe_history_off">Desactivado</string>
   <string name="probe_history_day">1 día</string>

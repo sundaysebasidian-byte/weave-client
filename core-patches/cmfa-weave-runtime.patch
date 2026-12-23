@@ -70,10 +70,18 @@ index c6d1987..6887439 100644
  	if err != nil {
  		log.Errorln("Load %s: %s", path, err.Error())
 diff --git a/core/src/main/golang/native/delegate/init.go b/core/src/main/golang/native/delegate/init.go
-index 9b57bc2..0e143ce 100644
+index 9b57bc2..29da7e0 100644
 --- a/core/src/main/golang/native/delegate/init.go
 +++ b/core/src/main/golang/native/delegate/init.go
-@@ -40,6 +40,12 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
+@@ -14,6 +14,7 @@ import (
+ 
+ 	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/tunnel"
+ )
+ 
+ var errBlocked = errors.New("blocked")
+@@ -40,6 +41,12 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
  		}
  
  		uid := app.QuerySocketUid(metadata.RawSrcAddr, metadata.RawDstAddr)
@@ -86,11 +94,31 @@ index 9b57bc2..0e143ce 100644
  		pkg := app.QueryAppByUid(uid)
  
  		log.Debugln("[PKG] %s --> %s by %d[%s]", metadata.SourceAddress(), metadata.RemoteAddress(), uid, pkg)
+@@ -47,6 +54,10 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
+ 		return pkg, nil
+ 	}
+ 
++	tunnel.SetOwnerLookup(func(metadata *constant.Metadata) int {
++		return app.QuerySocketUid(metadata.RawSrcAddr, metadata.RawDstAddr)
++	})
++
+ 	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
+ 		if platform.ShouldBlockConnection() {
+ 			return errBlocked
 diff --git a/core/src/main/golang/native/tunnel.go b/core/src/main/golang/native/tunnel.go
-index 3e48863..5a99068 100644
+index 3e48863..8eb1116 100644
 --- a/core/src/main/golang/native/tunnel.go
 +++ b/core/src/main/golang/native/tunnel.go
-@@ -71,6 +71,7 @@ func healthCheck(completable unsafe.Pointer, name C.c_string) {
+@@ -6,6 +6,8 @@ import "C"
+ import (
+ 	"unsafe"
+ 
++	core "github.com/metacubex/mihomo/tunnel"
++
+ 	"cfa/native/app"
+ 	"cfa/native/tunnel"
+ )
+@@ -71,6 +73,7 @@ func healthCheck(completable unsafe.Pointer, name C.c_string) {
  		tunnel.HealthCheck(name)
  
  		C.complete(completable, nil)
@@ -98,3 +126,20 @@ index 3e48863..5a99068 100644
  	}(C.GoString(name))
  }
  
+@@ -109,3 +112,16 @@ func updateProvider(completable unsafe.Pointer, pType C.c_string, name C.c_strin
+ func suspend(suspended C.int) {
+ 	tunnel.Suspend(suspended != 0)
+ }
++
++// Null reads the status only. A policy that cannot be applied gives null and changes nothing.
++//
++//export weaveControl
++func weaveControl(policy C.c_string) *C.char {
++	if policy != nil {
++		if err := core.ApplyControl(C.GoString(policy)); err != nil {
++			return nil
++		}
++	}
++
++	return marshalJson(core.ControlStatus())
++}

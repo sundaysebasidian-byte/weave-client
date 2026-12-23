@@ -13,6 +13,7 @@ import android.os.Messenger
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
+import io.weave.client.core.control.LiveControls
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthBudget
@@ -176,6 +177,11 @@ object CoreClient {
         val result = request(CoreIpc.MSG_TIMER, data, QUERY_TIMEOUT_MS)?.getOrNull() ?: return null
         return (result.getString("token") ?: return null) to result.getLong("deadline")
     }
+
+    /** Applies saved app limits when [changed], then reads them. Null while no VPN session runs. */
+    internal suspend fun controls(changed: Boolean = false): LiveControls? =
+        request(CoreIpc.MSG_CONTROLS, Bundle().apply { putBoolean("changed", changed) }, QUERY_TIMEOUT_MS)
+            ?.getOrNull()?.let(CoreIpc::decodeControls)
 
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->

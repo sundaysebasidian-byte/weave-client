@@ -134,11 +134,12 @@ internal fun NodeProbeHistoryDialog(
                         else -> {
                             Text(stringResource(R.string.probe_history_scope), translate = false)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (days in listOf(0, 1, 7)) {
+                                for (days in listOf(0, 1, 7, ProbeHistory.MONTH)) {
                                     val label = when (days) {
                                         0 -> R.string.probe_history_off
                                         1 -> R.string.probe_history_day
-                                        else -> R.string.probe_history_week
+                                        7 -> R.string.probe_history_week
+                                        else -> R.string.rpt_keep
                                     }
                                     FilterChip(
                                         selected = current.retention == days,

@@ -1,6 +1,8 @@
 package io.weave.client.core.ipc
 
 import android.os.Bundle
+import io.weave.client.core.control.LiveControl
+import io.weave.client.core.control.LiveControls
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.diagnostics.DirectExposure
 import io.weave.client.core.diagnostics.PrivacyConfiguration
@@ -31,6 +33,7 @@ internal object CoreIpc {
     const val MSG_QUERY_HEALTH = 11
     const val MSG_RUN_HEALTH_CHECK = 12
     const val MSG_TIMER = 13
+    const val MSG_CONTROLS = 14
     const val MSG_TRACE_START = 20
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22
@@ -225,6 +228,32 @@ internal object CoreIpc {
             ))
         }
         return result
+    }
+
+    fun encodeControls(value: LiveControls?): Bundle = Bundle().apply {
+        putBoolean(KEY_PRESENT, value != null)
+        if (value == null) return@apply
+        val names = value.apps.keys.toTypedArray()
+        val rows = names.map(value.apps::getValue)
+        putStringArray("packages", names)
+        putLongArray("used", LongArray(rows.size) { rows[it].used })
+        putLongArray("refused", LongArray(rows.size) { rows[it].refused })
+        putBooleanArray("blocked", BooleanArray(rows.size) { rows[it].blocked })
+        putLong("unknown", value.unknown)
+        putBoolean("enforced", value.enforced)
+    }
+
+    fun decodeControls(bundle: Bundle): LiveControls? {
+        if (!bundle.getBoolean(KEY_PRESENT)) return null
+        val names = bundle.getStringArray("packages") ?: return null
+        val used = bundle.getLongArray("used") ?: return null
+        val refused = bundle.getLongArray("refused") ?: return null
+        val blocked = bundle.getBooleanArray("blocked") ?: return null
+        if (used.size != names.size || refused.size != names.size || blocked.size != names.size) return null
+        return LiveControls(
+            names.indices.associate { names[it] to LiveControl(used[it], blocked[it], refused[it]) },
+            bundle.getLong("unknown"), bundle.getBoolean("enforced"),
+        )
     }
 
     // Keep all observations in arrival order without a nested Parcelable per socket.

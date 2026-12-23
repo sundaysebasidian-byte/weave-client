@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <application>
         <activity
             android:name="io.weave.client.fixtures.KaringBackupFixtureReceiver"
@@ -16,5 +17,15 @@
             android:authorities="io.weave.client.next.acceptance.test.backup-fixture"
             android:exported="true"
             android:process=":backup_fixture" />
+        <activity
+            android:name="io.weave.client.fixtures.ScreenFixtureActivity"
+            android:exported="true"
+            android:process=":traffic_fixture" />
+        <!-- A second app with its own UID, so per-app limits and capture can be told apart. -->
+        <provider
+            android:name="io.weave.client.fixtures.TrafficFixtureProvider"
+            android:authorities="${applicationId}.traffic-fixture"
+            android:exported="true"
+            android:process=":traffic_fixture" />
     </application>
 </manifest>

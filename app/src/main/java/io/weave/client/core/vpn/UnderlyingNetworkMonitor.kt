@@ -89,7 +89,8 @@ internal class UnderlyingNetworkMonitor(
             // Android can mark the same Wi-Fi as metered without changing the route or any link
             // property. Refresh the chosen scene only; a physical handover is unnecessary.
             if (network == preferredBefore && network == preferredNow && previous != null &&
-                previous.profileLink() != networkCapabilities.profileLink()
+                (previous.profileLink() != networkCapabilities.profileLink() ||
+                    previous.isMetered() != networkCapabilities.isMetered())
             ) onProfileChanged()
         }
 

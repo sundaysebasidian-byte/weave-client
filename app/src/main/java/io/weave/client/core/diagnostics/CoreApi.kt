@@ -291,6 +291,17 @@ class CoreApi(private val context: Context) {
         closePath("/connections/weave-record")
     }
 
+    internal suspend fun captureStatus(): PacketCapture = capture("GET", "")
+
+    internal suspend fun startCapture(uid: Int, bytes: Long, seconds: Int): PacketCapture =
+        capture("POST", "?uid=$uid&bytes=$bytes&seconds=$seconds")
+
+    internal suspend fun stopCapture(): PacketCapture = capture("DELETE", "")
+
+    private suspend fun capture(method: String, query: String): PacketCapture = withContext(Dispatchers.IO) {
+        PacketCapture.parse(JSONObject(request(method, "/connections/weave-capture$query", 16 * 1024)))
+    }
+
     internal suspend fun ruleUsage(): RuleUsage = withContext(Dispatchers.IO) {
         RuleUsage.parse(JSONObject(request("GET", "/rules/weave-usage", MAX_RESPONSE_BYTES)))
     }

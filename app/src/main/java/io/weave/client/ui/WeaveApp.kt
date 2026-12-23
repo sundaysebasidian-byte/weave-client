@@ -554,6 +554,7 @@ fun WeaveApp(
     var showLogs by remember { mutableStateOf(false) }
     var showRecords by remember { mutableStateOf(false) }
     var showMeasure by remember { mutableStateOf(false) }
+    var controlTool by remember { mutableStateOf<ControlTool?>(null) }
     var recordsStartWithDiagnosis by remember { mutableStateOf(false) }
     val openRecords = { diagnose: Boolean -> recordsStartWithDiagnosis = diagnose; showRecords = true }
     var showRuleSets by remember { mutableStateOf(false) }
@@ -754,8 +755,8 @@ fun WeaveApp(
     }
 
     val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty()
-    LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration, showRecords) {
-        if (appPickerSessionOpen || showProxyMigration || showRecords || destination == Destination.SUBSCRIPTIONS) {
+    LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration, showRecords, controlTool) {
+        if (appPickerSessionOpen || showProxyMigration || showRecords || controlTool != null || destination == Destination.SUBSCRIPTIONS) {
             viewModel.ensureInstalledAppsLoaded()
         } else {
             viewModel.releaseInstalledAppsWhenIdle()
@@ -766,7 +767,8 @@ fun WeaveApp(
     val dashboardObscured = importDraft.visible || showProxyMigration || showConnectionActions || showLanTransferDialog ||
         showAppPicker || editingRoute != null || showDefaultRoutePicker || managedSubscriptionId != null ||
         disclosureMode != null || showRouteLens || showNetworkPrivacyCenter || showRecoveryCenter ||
-        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showMeasure || showRuleSets ||
+        showPolicyPacks || showRoutingPresets || showLocalRouteRules || showConnections || showLogs || showRecords || showMeasure || controlTool != null ||
+        showRuleSets ||
         showCustomGroups || showBackup || externalImport != null || quickStart.visible || showAppUpdates
     // Back from another tab returns to Home before it leaves the app. Overlays register their own
     // handlers later and keep priority while they are open.
@@ -1088,6 +1090,7 @@ fun WeaveApp(
                     onOpenLogs = { showLogs = true },
                     onOpenRecords = openRecords,
                     onOpenMeasure = { showMeasure = true },
+                    onOpenControl = { controlTool = it },
                     onOpenRuleSets = {
                         rulesViewModel.loadRuleSets()
                         showRuleSets = true
@@ -1770,6 +1773,18 @@ fun WeaveApp(
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         ExitNamesHost(viewModel) { MeasureScreen(subscriptions, nodes) { showMeasure = false } }
+    }
+
+    controlTool?.let { tool ->
+        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+        val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
+        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+        val close = { controlTool = null }
+        when (tool) {
+            ControlTool.APPS -> AppControlScreen(installedApps, installedAppsStatus, close)
+            ControlTool.REPORT -> NodeReportScreen(nodes, close)
+            ControlTool.CAPTURE -> CaptureScreen(installedApps, installedAppsStatus, close)
+        }
     }
 
     if (showLogs) {

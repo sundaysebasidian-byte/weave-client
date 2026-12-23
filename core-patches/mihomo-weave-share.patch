@@ -1,5 +1,5 @@
 diff --git a/component/auth/auth.go b/component/auth/auth.go
-index 11078a0..618a0e8 100644
+index 11078a06..618a0e8b 100644
 --- a/component/auth/auth.go
 +++ b/component/auth/auth.go
 @@ -1,5 +1,7 @@
@@ -20,7 +20,7 @@ index 11078a0..618a0e8 100644
  
  func (au *inMemoryAuthenticator) Users() []string { return au.usernames }
 diff --git a/config/config.go b/config/config.go
-index a993c15..997a277 100644
+index a993c153..997a277b 100644
 --- a/config/config.go
 +++ b/config/config.go
 @@ -155,6 +155,7 @@ type DNS struct {
@@ -48,7 +48,7 @@ index a993c15..997a277 100644
  
  	return dnsCfg, nil
 diff --git a/dns/resolver.go b/dns/resolver.go
-index eb3f356..f69781f 100644
+index eb3f3569..f69781f7 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
 @@ -12,6 +12,7 @@ import (
@@ -135,7 +135,7 @@ index eb3f356..f69781f 100644
  }
  
 diff --git a/dns/service.go b/dns/service.go
-index 12e1781..8d82d2d 100644
+index 12e1781f..8d82d2d7 100644
 --- a/dns/service.go
 +++ b/dns/service.go
 @@ -6,6 +6,7 @@ import (
@@ -166,7 +166,7 @@ index 12e1781..8d82d2d 100644
  	// echo back EDNS0: if the client asked with an OPT, reply with our own OPT.
  	// OPT is a per-hop pseudo-record (RFC 6891), so we generate it here instead of
 diff --git a/dns/util.go b/dns/util.go
-index 0a0c6e4..9b8b0f2 100644
+index 0a0c6e48..9b8b0f2e 100644
 --- a/dns/util.go
 +++ b/dns/util.go
 @@ -412,30 +412,86 @@ func msgToLogString(msg *D.Msg) string {
@@ -266,7 +266,7 @@ index 0a0c6e4..9b8b0f2 100644
  
 diff --git a/dns/weave_adaptive.go b/dns/weave_adaptive.go
 new file mode 100644
-index 0000000..8572310
+index 00000000..85723101
 --- /dev/null
 +++ b/dns/weave_adaptive.go
 @@ -0,0 +1,108 @@
@@ -380,7 +380,7 @@ index 0000000..8572310
 +}
 diff --git a/dns/weave_adaptive_test.go b/dns/weave_adaptive_test.go
 new file mode 100644
-index 0000000..b924a1b
+index 00000000..b924a1b1
 --- /dev/null
 +++ b/dns/weave_adaptive_test.go
 @@ -0,0 +1,87 @@
@@ -473,7 +473,7 @@ index 0000000..b924a1b
 +}
 diff --git a/dns/weave_probe.go b/dns/weave_probe.go
 new file mode 100644
-index 0000000..948e82f
+index 00000000..948e82f4
 --- /dev/null
 +++ b/dns/weave_probe.go
 @@ -0,0 +1,153 @@
@@ -632,7 +632,7 @@ index 0000000..948e82f
 +func (r *Resolver) ResetAdaptiveQuality() { r.adaptive.reset() }
 diff --git a/dns/weave_probe_test.go b/dns/weave_probe_test.go
 new file mode 100644
-index 0000000..6bd09d7
+index 00000000..6bd09d73
 --- /dev/null
 +++ b/dns/weave_probe_test.go
 @@ -0,0 +1,137 @@
@@ -775,7 +775,7 @@ index 0000000..6bd09d7
 +}
 diff --git a/dns/weave_record.go b/dns/weave_record.go
 new file mode 100644
-index 0000000..999bae7
+index 00000000..999bae71
 --- /dev/null
 +++ b/dns/weave_record.go
 @@ -0,0 +1,93 @@
@@ -874,7 +874,7 @@ index 0000000..999bae7
 +}
 diff --git a/dns/weave_record_test.go b/dns/weave_record_test.go
 new file mode 100644
-index 0000000..e9245e1
+index 00000000..e9245e1c
 --- /dev/null
 +++ b/dns/weave_record_test.go
 @@ -0,0 +1,68 @@
@@ -947,7 +947,7 @@ index 0000000..e9245e1
 +	}
 +}
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
-index 9c32b49..a5f9839 100644
+index 9c32b499..a5f98398 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
 @@ -255,6 +255,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
@@ -959,7 +959,7 @@ index 9c32b49..a5f9839 100644
  		Policy:               c.NameServerPolicy,
  		ProxyServer:          c.ProxyServerNameserver,
 diff --git a/hub/route/connections.go b/hub/route/connections.go
-index ddfa6c5..5253e3a 100644
+index ddfa6c58..cb4a08cc 100644
 --- a/hub/route/connections.go
 +++ b/hub/route/connections.go
 @@ -3,9 +3,13 @@ package route
@@ -976,7 +976,7 @@ index ddfa6c5..5253e3a 100644
  	"github.com/metacubex/mihomo/tunnel/statistic"
  
  	"github.com/metacubex/chi"
-@@ -18,9 +22,88 @@ func connectionRouter() http.Handler {
+@@ -18,9 +22,91 @@ func connectionRouter() http.Handler {
  	r.Get("/", getConnections)
  	r.Delete("/", closeAllConnections)
  	r.Delete("/{id}", closeConnection)
@@ -1000,6 +1000,9 @@ index ddfa6c5..5253e3a 100644
 +		r.Post("/weave-record/clear", clearRecord)
 +		r.Get("/weave-diagnose", diagnose)
 +		r.Route("/weave-measure", measureRouter)
++		r.Get("/weave-capture", readCapture)
++		r.Post("/weave-capture", startCapture)
++		r.Delete("/weave-capture", stopCapture)
 +	}
  	return r
  }
@@ -1066,7 +1069,7 @@ index ddfa6c5..5253e3a 100644
  	if !(r.Header.Get("Upgrade") == "websocket") {
  		snapshot := statistic.DefaultManager.Snapshot()
 diff --git a/hub/route/dns.go b/hub/route/dns.go
-index 5a805a1..e73771c 100644
+index 5a805a18..e73771c4 100644
 --- a/hub/route/dns.go
 +++ b/hub/route/dns.go
 @@ -3,8 +3,13 @@ package route
@@ -1170,7 +1173,7 @@ index 5a805a1..e73771c 100644
  	if resolver.DefaultResolver == nil {
  		render.Status(r, http.StatusInternalServerError)
 diff --git a/hub/route/rules.go b/hub/route/rules.go
-index 04ba15c..31b083f 100644
+index 04ba15c2..31b083fb 100644
 --- a/hub/route/rules.go
 +++ b/hub/route/rules.go
 @@ -16,6 +16,8 @@ func ruleRouter() http.Handler {
@@ -1184,7 +1187,7 @@ index 04ba15c..31b083f 100644
  }
 diff --git a/hub/route/share_connections_test.go b/hub/route/share_connections_test.go
 new file mode 100644
-index 0000000..e0a944d
+index 00000000..e0a944d4
 --- /dev/null
 +++ b/hub/route/share_connections_test.go
 @@ -0,0 +1,81 @@
@@ -1269,9 +1272,61 @@ index 0000000..e0a944d
 +		}
 +	})
 +}
+diff --git a/hub/route/weave_capture.go b/hub/route/weave_capture.go
+new file mode 100644
+index 00000000..706d98e1
+--- /dev/null
++++ b/hub/route/weave_capture.go
+@@ -0,0 +1,46 @@
++package route
++
++import (
++	"errors"
++	"path/filepath"
++	"strconv"
++	"time"
++
++	"github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavecapture"
++
++	"github.com/metacubex/chi/render"
++	"github.com/metacubex/http"
++)
++
++// The app and the core share this one file; the caller cannot choose a path.
++const captureFile = "weave-capture.pcap"
++
++func readCapture(w http.ResponseWriter, r *http.Request) { render.JSON(w, r, weavecapture.Read()) }
++
++func startCapture(w http.ResponseWriter, r *http.Request) {
++	query := r.URL.Query()
++	uid, err1 := strconv.ParseInt(query.Get("uid"), 10, 64)
++	bytes, err2 := strconv.ParseInt(query.Get("bytes"), 10, 64)
++	seconds, err3 := strconv.ParseInt(query.Get("seconds"), 10, 32)
++	err := errors.Join(err1, err2, err3)
++	if err == nil {
++		path := filepath.Join(constant.Path.HomeDir(), captureFile)
++		err = weavecapture.Start(path, uid, bytes, time.Duration(seconds)*time.Second)
++	}
++	switch {
++	case err == nil:
++		render.JSON(w, r, weavecapture.Read())
++	case errors.Is(err, weavecapture.ErrRunning), errors.Is(err, weavecapture.ErrTunnel):
++		render.Status(r, http.StatusConflict)
++		render.JSON(w, r, newError("capture is not available now"))
++	default:
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, ErrBadRequest)
++	}
++}
++
++func stopCapture(w http.ResponseWriter, r *http.Request) {
++	weavecapture.Stop("user")
++	render.JSON(w, r, weavecapture.Read())
++}
 diff --git a/hub/route/weave_measure.go b/hub/route/weave_measure.go
 new file mode 100644
-index 0000000..8352f06
+index 00000000..8352f065
 --- /dev/null
 +++ b/hub/route/weave_measure.go
 @@ -0,0 +1,146 @@
@@ -1423,7 +1478,7 @@ index 0000000..8352f06
 +}
 diff --git a/hub/route/weave_record.go b/hub/route/weave_record.go
 new file mode 100644
-index 0000000..56c6ffa
+index 00000000..56c6ffa5
 --- /dev/null
 +++ b/hub/route/weave_record.go
 @@ -0,0 +1,104 @@
@@ -1531,9 +1586,1047 @@ index 0000000..56c6ffa
 +	}
 +	render.JSON(w, r, render.M{"total": len(rules), "usedTotal": usedTotal, "used": used, "unused": unused})
 +}
+diff --git a/internal/weavecapture/capture.go b/internal/weavecapture/capture.go
+new file mode 100644
+index 00000000..59f64b6f
+--- /dev/null
++++ b/internal/weavecapture/capture.go
+@@ -0,0 +1,370 @@
++// Package weavecapture writes the packets of one chosen app from the TUN interface to a pcap file.
++//
++// Nothing runs until the user starts a capture. It ends at its size or time limit, when the user
++// stops it, or when the interface closes. Packets are stored as the app sent them; TLS stays
++// encrypted.
++package weavecapture
++
++import (
++	"bufio"
++	"encoding/binary"
++	"errors"
++	"net"
++	"net/netip"
++	"os"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	MaxBytes    = 100 << 20
++	MaxDuration = 30 * time.Minute
++
++	linkTypeRaw = 101
++	snapLength  = 65535
++	fileHeader  = 24
++	packetHead  = 16
++	maxFlows    = 8192
++	maxPending  = 4 << 20
++	// A UDP port can move to another app without any sign on the wire.
++	flowAge = time.Minute
++)
++
++type Flow struct {
++	TCP            bool
++	Source, Target netip.AddrPort
++}
++
++func (f Flow) Addresses() (source, target net.Addr) {
++	if f.TCP {
++		return net.TCPAddrFromAddrPort(f.Source), net.TCPAddrFromAddrPort(f.Target)
++	}
++	return net.UDPAddrFromAddrPort(f.Source), net.UDPAddrFromAddrPort(f.Target)
++}
++
++func (f Flow) reversed() Flow { return Flow{TCP: f.TCP, Source: f.Target, Target: f.Source} }
++
++type Status struct {
++	Running bool   `json:"running"`
++	UID     int64  `json:"uid"`
++	Started int64  `json:"startedAt"`
++	Ended   int64  `json:"endedAt"`
++	Packets int64  `json:"packets"`
++	Bytes   int64  `json:"bytes"` // of the file
++	Dropped int64  `json:"dropped"`
++	Unknown int64  `json:"unknown"` // flows without an owner, not in the file
++	Limit   int64  `json:"limitBytes"`
++	Seconds int64  `json:"limitSeconds"`
++	Reason  string `json:"reason"` // size, time, user, tunnel or storage
++}
++
++type ownedFlow struct {
++	wanted bool
++	seen   time.Time
++}
++
++type packet struct {
++	at   time.Time
++	data []byte
++}
++
++type session struct {
++	uid      int64
++	limit    int64
++	duration time.Duration
++	started  time.Time
++	file     *os.File
++	queue    chan packet
++	stop     chan string
++	done     chan struct{}
++
++	pending, packets, bytes, dropped, unknown atomic.Int64
++
++	flowLock sync.Mutex
++	flows    map[Flow]ownedFlow
++}
++
++var (
++	lifecycle   sync.Mutex
++	active      atomic.Pointer[session]
++	last        atomic.Pointer[Status]
++	ownerLookup atomic.Pointer[func(Flow) int64]
++
++	ErrRunning = errors.New("a capture is already running")
++	ErrLimit   = errors.New("invalid capture limit")
++	ErrTunnel  = errors.New("no tunnel to capture")
++)
++
++func SetOwnerLookup(lookup func(Flow) int64) { ownerLookup.Store(&lookup) }
++
++func Start(path string, uid, limit int64, duration time.Duration) error {
++	if uid <= 0 || limit < 1<<20 || limit > MaxBytes || duration < time.Second || duration > MaxDuration {
++		return ErrLimit
++	}
++	lifecycle.Lock()
++	defer lifecycle.Unlock()
++	if active.Load() != nil {
++		return ErrRunning
++	}
++	if tunnels.Load() == 0 {
++		return ErrTunnel
++	}
++	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
++	if err != nil {
++		return err
++	}
++	s := &session{
++		uid: uid, limit: limit, duration: duration, started: time.Now(), file: file,
++		queue: make(chan packet, 2048), stop: make(chan string, 1), done: make(chan struct{}),
++		flows: map[Flow]ownedFlow{},
++	}
++	last.Store(nil)
++	active.Store(s)
++	go s.run()
++	return nil
++}
++
++// Stop returns once the file is complete.
++func Stop(reason string) {
++	s := active.Load()
++	if s == nil {
++		return
++	}
++	select {
++	case s.stop <- reason:
++	default:
++	}
++	<-s.done
++}
++
++func Read() Status {
++	if s := active.Load(); s != nil {
++		return s.status()
++	}
++	if ended := last.Load(); ended != nil {
++		return *ended
++	}
++	return Status{}
++}
++
++func (s *session) status() Status {
++	return Status{
++		Running: true, UID: s.uid, Started: s.started.UnixMilli(), Packets: s.packets.Load(),
++		Bytes: s.bytes.Load(), Dropped: s.dropped.Load(), Unknown: s.unknown.Load(),
++		Limit: s.limit, Seconds: int64(s.duration / time.Second),
++	}
++}
++
++func (s *session) run() {
++	reason := s.write()
++	lifecycle.Lock()
++	ended := s.status()
++	ended.Running, ended.Ended, ended.Reason = false, time.Now().UnixMilli(), reason
++	last.Store(&ended)
++	active.Store(nil)
++	lifecycle.Unlock()
++	close(s.done)
++}
++
++func (s *session) write() (reason string) {
++	out := bufio.NewWriterSize(s.file, 64<<10)
++	defer func() {
++		if err := errors.Join(out.Flush(), s.file.Close()); err != nil {
++			reason = "storage"
++		}
++	}()
++	var head [fileHeader]byte
++	binary.LittleEndian.PutUint32(head[0:], 0xa1b2c3d4)
++	binary.LittleEndian.PutUint16(head[4:], 2)
++	binary.LittleEndian.PutUint16(head[6:], 4)
++	binary.LittleEndian.PutUint32(head[16:], snapLength)
++	binary.LittleEndian.PutUint32(head[20:], linkTypeRaw)
++	if _, err := out.Write(head[:]); err != nil {
++		return "storage"
++	}
++	s.bytes.Store(fileHeader)
++	timer := time.NewTimer(s.duration)
++	defer timer.Stop()
++	for {
++		select {
++		case reason := <-s.stop:
++			for {
++				select {
++				case p := <-s.queue:
++					if end := s.append(out, p); end != "" {
++						return end
++					}
++				default:
++					return reason
++				}
++			}
++		case <-timer.C:
++			return "time"
++		case p := <-s.queue:
++			if end := s.append(out, p); end != "" {
++				return end
++			}
++		}
++	}
++}
++
++func (s *session) append(out *bufio.Writer, p packet) string {
++	s.pending.Add(-int64(len(p.data)))
++	size := int64(packetHead + len(p.data))
++	if s.bytes.Load()+size > s.limit {
++		return "size"
++	}
++	var head [packetHead]byte
++	binary.LittleEndian.PutUint32(head[0:], uint32(p.at.Unix()))
++	binary.LittleEndian.PutUint32(head[4:], uint32(p.at.Nanosecond()/1000))
++	binary.LittleEndian.PutUint32(head[8:], uint32(len(p.data)))
++	binary.LittleEndian.PutUint32(head[12:], uint32(len(p.data)))
++	if _, err := out.Write(head[:]); err != nil {
++		return "storage"
++	}
++	if _, err := out.Write(p.data); err != nil {
++		return "storage"
++	}
++	s.bytes.Add(size)
++	s.packets.Add(1)
++	return ""
++}
++
++func (s *session) keep(data []byte) {
++	size := int64(len(data))
++	if s.pending.Load()+size > maxPending {
++		s.dropped.Add(1)
++		return
++	}
++	s.pending.Add(size)
++	select {
++	case s.queue <- packet{at: time.Now(), data: append([]byte(nil), data...)}:
++	default:
++		s.pending.Add(-size)
++		s.dropped.Add(1)
++	}
++}
++
++// outgoing sees a packet from an app before the stack rewrites it.
++func (s *session) outgoing(data []byte, own func(netip.Addr) bool) {
++	flow, opening, ok := parse(data)
++	if !ok || own(flow.Target.Addr()) {
++		return // the stack's own redirected half of a connection, or DNS
++	}
++	now := time.Now()
++	s.flowLock.Lock()
++	known, found := s.flows[flow]
++	if found && !opening && (flow.TCP || now.Sub(known.seen) < flowAge) {
++		known.seen = now
++		s.flows[flow] = known
++		s.flowLock.Unlock()
++		if known.wanted {
++			s.keep(data)
++		}
++		return
++	}
++	s.flowLock.Unlock()
++	owner := int64(-1)
++	if lookup := ownerLookup.Load(); lookup != nil {
++		owner = (*lookup)(flow)
++	}
++	if owner < 0 {
++		s.unknown.Add(1)
++	}
++	s.flowLock.Lock()
++	if len(s.flows) >= maxFlows {
++		for key, value := range s.flows {
++			if now.Sub(value.seen) >= flowAge {
++				delete(s.flows, key)
++			}
++		}
++		if len(s.flows) >= maxFlows {
++			s.flows = map[Flow]ownedFlow{}
++		}
++	}
++	s.flows[flow] = ownedFlow{wanted: owner == s.uid, seen: now}
++	s.flowLock.Unlock()
++	if owner == s.uid {
++		s.keep(data)
++	}
++}
++
++// incoming sees a finished answer. It never asks for an owner: only an app can open a flow here.
++func (s *session) incoming(data []byte) {
++	flow, _, ok := parse(data)
++	if !ok {
++		return
++	}
++	s.flowLock.Lock()
++	wanted := s.flows[flow.reversed()].wanted
++	s.flowLock.Unlock()
++	if wanted {
++		s.keep(data)
++	}
++}
++
++// parse reads the addresses of a whole TCP or UDP packet. Later fragments carry no ports and are
++// left out.
++func parse(data []byte) (flow Flow, opening, ok bool) {
++	if len(data) < 20 {
++		return
++	}
++	var protocol byte
++	var source, target netip.Addr
++	var rest []byte
++	switch data[0] >> 4 {
++	case 4:
++		length := int(data[0]&15) * 4
++		if length < 20 || len(data) < length || binary.BigEndian.Uint16(data[6:])&0x1fff != 0 {
++			return
++		}
++		protocol = data[9]
++		source, target = netip.AddrFrom4([4]byte(data[12:16])), netip.AddrFrom4([4]byte(data[16:20]))
++		rest = data[length:]
++	case 6:
++		if len(data) < 40 {
++			return
++		}
++		protocol = data[6]
++		source, target = netip.AddrFrom16([16]byte(data[8:24])), netip.AddrFrom16([16]byte(data[24:40]))
++		rest = data[40:]
++		for protocol == 0 || protocol == 43 || protocol == 60 || protocol == 44 {
++			if len(rest) < 8 {
++				return
++			}
++			length := (int(rest[1]) + 1) * 8
++			if protocol == 44 {
++				if binary.BigEndian.Uint16(rest[2:])&0xfff8 != 0 {
++					return
++				}
++				length = 8
++			}
++			if len(rest) < length {
++				return
++			}
++			protocol, rest = rest[0], rest[length:]
++		}
++	default:
++		return
++	}
++	switch protocol {
++	case 6:
++		if len(rest) < 20 {
++			return
++		}
++		opening = rest[13]&0x12 == 0x02 // SYN without ACK
++	case 17:
++		if len(rest) < 8 {
++			return
++		}
++	default:
++		return
++	}
++	flow = Flow{
++		TCP:    protocol == 6,
++		Source: netip.AddrPortFrom(source, binary.BigEndian.Uint16(rest)),
++		Target: netip.AddrPortFrom(target, binary.BigEndian.Uint16(rest[2:])),
++	}
++	return flow, opening, true
++}
+diff --git a/internal/weavecapture/capture_test.go b/internal/weavecapture/capture_test.go
+new file mode 100644
+index 00000000..237abb56
+--- /dev/null
++++ b/internal/weavecapture/capture_test.go
+@@ -0,0 +1,190 @@
++package weavecapture
++
++import (
++	"encoding/binary"
++	"errors"
++	"net/netip"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++var (
++	phone  = netip.MustParseAddr("172.19.0.1")
++	portal = netip.MustParseAddr("172.19.0.2")
++	server = netip.MustParseAddr("198.18.0.7")
++	phone6 = netip.MustParseAddr("fdfe::1")
++	other6 = netip.MustParseAddr("2001:db8::7")
++)
++
++func build(tcp, syn bool, source netip.Addr, from uint16, target netip.Addr, to uint16, payload int) []byte {
++	var head []byte
++	length := 8
++	protocol := byte(17)
++	if tcp {
++		length, protocol = 20, 6
++	}
++	if source.Is4() {
++		head = make([]byte, 20)
++		head[0], head[9] = 0x45, protocol
++		copy(head[12:], source.AsSlice())
++		copy(head[16:], target.AsSlice())
++	} else {
++		head = make([]byte, 40)
++		head[0], head[6] = 0x60, protocol
++		copy(head[8:], source.AsSlice())
++		copy(head[24:], target.AsSlice())
++	}
++	rest := make([]byte, length+payload)
++	binary.BigEndian.PutUint16(rest, from)
++	binary.BigEndian.PutUint16(rest[2:], to)
++	if tcp {
++		rest[13] = 0x10
++		if syn {
++			rest[13] = 0x02
++		}
++	}
++	return append(head, rest...)
++}
++
++func own(address netip.Addr) bool { return address == phone || address == portal }
++
++func begin(t *testing.T, limit int64, duration time.Duration, owner func(Flow) int64) (*session, string) {
++	t.Helper()
++	tunnels.Store(1)
++	SetOwnerLookup(owner)
++	t.Cleanup(func() { Stop("user"); tunnels.Store(0); ownerLookup.Store(nil); last.Store(nil) })
++	path := filepath.Join(t.TempDir(), "a.pcap")
++	if err := Start(path, 10001, limit, duration); err != nil {
++		t.Fatal(err)
++	}
++	return active.Load(), path
++}
++
++func records(t *testing.T, path string) [][]byte {
++	t.Helper()
++	data, err := os.ReadFile(path)
++	if err != nil || len(data) < fileHeader {
++		t.Fatal(err, len(data))
++	}
++	if binary.LittleEndian.Uint32(data) != 0xa1b2c3d4 || binary.LittleEndian.Uint32(data[20:]) != linkTypeRaw {
++		t.Fatal("bad header")
++	}
++	var out [][]byte
++	for data = data[fileHeader:]; len(data) > 0; {
++		size := int(binary.LittleEndian.Uint32(data[8:]))
++		out = append(out, data[packetHead:packetHead+size])
++		data = data[packetHead+size:]
++	}
++	return out
++}
++
++func TestOnlyTheChosenApp(t *testing.T) {
++	lookups := 0
++	s, path := begin(t, 1<<20, time.Minute, func(f Flow) int64 {
++		lookups++
++		switch f.Source.Port() {
++		case 1000:
++			return 10001
++		case 3000:
++			return -1
++		}
++		return 10002
++	})
++	s.outgoing(build(true, true, phone, 1000, server, 443, 0), own)
++	s.outgoing(build(true, false, phone, 1000, server, 443, 9), own)
++	s.incoming(build(true, false, server, 443, phone, 1000, 30))
++	s.outgoing(build(true, true, phone, 2000, server, 443, 0), own)
++	s.incoming(build(true, false, server, 443, phone, 2000, 30))
++	s.outgoing(build(false, false, phone, 3000, server, 443, 5), own)
++	s.outgoing(build(false, false, phone6, 1000, other6, 443, 5), own)
++	// The stack's redirected half and DNS never reach the owner query.
++	before := lookups
++	s.outgoing(build(true, false, phone, 7000, portal, 1000, 0), own)
++	s.outgoing(build(false, false, phone, 1000, portal, 53, 20), own)
++	s.incoming(build(true, false, portal, 1000, phone, 7000, 0))
++	if lookups != before || lookups != 4 {
++		t.Fatalf("%d lookups", lookups)
++	}
++	Stop("user")
++	status := Read()
++	if status.Running || status.Packets != 4 || status.Unknown != 1 || status.Reason != "user" || status.Dropped != 0 {
++		t.Fatalf("%+v", status)
++	}
++	rows := records(t, path)
++	if len(rows) != 4 || len(rows[2]) != 70 || rows[3][0] != 0x60 {
++		t.Fatalf("%d rows", len(rows))
++	}
++	if info, _ := os.Stat(path); info.Size() != status.Bytes || info.Mode().Perm() != 0o600 {
++		t.Fatal(info.Size(), info.Mode())
++	}
++}
++
++func TestReusedPortIsAskedAgain(t *testing.T) {
++	owner := int64(10001)
++	s, _ := begin(t, 1<<20, time.Minute, func(Flow) int64 { return owner })
++	s.outgoing(build(true, true, phone, 1000, server, 443, 0), own)
++	owner = 10002
++	s.outgoing(build(true, true, phone, 1000, server, 443, 0), own)
++	s.incoming(build(true, false, server, 443, phone, 1000, 0))
++	Stop("user")
++	if status := Read(); status.Packets != 1 {
++		t.Fatalf("%+v", status)
++	}
++}
++
++func TestLimitsEndTheCapture(t *testing.T) {
++	s, path := begin(t, 1<<20, time.Minute, func(Flow) int64 { return 10001 })
++	for i := 0; i < 400; i++ {
++		s.outgoing(build(true, i == 0, phone, 1000, server, 443, 8000), own)
++		time.Sleep(20 * time.Microsecond)
++	}
++	select {
++	case <-s.done:
++	case <-time.After(5 * time.Second):
++		t.Fatal("size limit ignored")
++	}
++	if status := Read(); status.Reason != "size" || status.Bytes > 1<<20 {
++		t.Fatalf("%+v", status)
++	}
++	records(t, path)
++	s, _ = begin(t, 1<<20, time.Second, func(Flow) int64 { return 10001 })
++	<-s.done
++	if status := Read(); status.Reason != "time" {
++		t.Fatalf("%+v", status)
++	}
++}
++
++func TestStartNeedsATunnelAndLimits(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "a.pcap")
++	tunnels.Store(0)
++	if err := Start(path, 10001, 1<<20, time.Minute); !errors.Is(err, ErrTunnel) {
++		t.Fatal(err)
++	}
++	begin(t, 1<<20, time.Minute, func(Flow) int64 { return 1 })
++	if err := Start(path, 10001, 1<<20, time.Minute); !errors.Is(err, ErrRunning) {
++		t.Fatal(err)
++	}
++	if Start(path, 0, 1<<20, time.Minute) == nil || Start(path, 1, 1, time.Minute) == nil ||
++		Start(path, 1, MaxBytes+1, time.Minute) == nil || Start(path, 1, 1<<20, time.Hour) == nil {
++		t.Fatal("limits ignored")
++	}
++}
++
++func TestParseRefusesPartialPackets(t *testing.T) {
++	good := build(true, true, phone6, 1, other6, 2, 0)
++	for i := 0; i < len(good); i++ {
++		if _, _, ok := parse(good[:i]); ok {
++			t.Fatalf("accepted %d bytes", i)
++		}
++	}
++	fragment := build(false, false, phone, 1, server, 2, 30)
++	fragment[7] = 1
++	if _, _, ok := parse(fragment); ok {
++		t.Fatal("accepted a later fragment")
++	}
++	if _, opening, ok := parse(good); !ok || !opening {
++		t.Fatal("refused a whole packet")
++	}
++}
+diff --git a/internal/weavecapture/tun.go b/internal/weavecapture/tun.go
+new file mode 100644
+index 00000000..0d53d1bf
+--- /dev/null
++++ b/internal/weavecapture/tun.go
+@@ -0,0 +1,65 @@
++package weavecapture
++
++import (
++	"net/netip"
++	"sync"
++	"sync/atomic"
++
++	tun "github.com/metacubex/sing-tun"
++)
++
++// tunnels counts open interfaces. A replacement may open before the old one closes.
++var tunnels atomic.Int64
++
++type tapped struct {
++	tun.LinuxTUN
++	own  []netip.Addr
++	once sync.Once
++}
++
++// Tap watches an interface. Without a running capture it costs one atomic load per packet.
++// It fits the system stack only: the others need more of the device than reading and writing packets.
++func Tap(device tun.Tun, options tun.Options) tun.Tun {
++	linux, ok := device.(tun.LinuxTUN)
++	if !ok || linux.BatchSize() > 1 || linux.FrontHeadroom() > 0 {
++		return device
++	}
++	t := &tapped{LinuxTUN: linux}
++	for _, prefix := range append(append([]netip.Prefix(nil), options.Inet4Address...), options.Inet6Address...) {
++		t.own = append(t.own, prefix.Addr(), prefix.Addr().Next())
++	}
++	tunnels.Add(1)
++	return t
++}
++
++func (t *tapped) isOwn(address netip.Addr) bool {
++	for _, own := range t.own {
++		if own == address {
++			return true
++		}
++	}
++	return false
++}
++
++func (t *tapped) Read(p []byte) (int, error) {
++	n, err := t.LinuxTUN.Read(p)
++	if s := active.Load(); s != nil && n > 0 {
++		s.outgoing(p[:n], t.isOwn)
++	}
++	return n, err
++}
++
++func (t *tapped) Write(p []byte) (int, error) {
++	if s := active.Load(); s != nil {
++		s.incoming(p)
++	}
++	return t.LinuxTUN.Write(p)
++}
++
++func (t *tapped) Close() error {
++	t.once.Do(func() {
++		tunnels.Add(-1)
++		Stop("tunnel")
++	})
++	return t.LinuxTUN.Close()
++}
+diff --git a/internal/weavecontrol/control.go b/internal/weavecontrol/control.go
+new file mode 100644
+index 00000000..75d2b87f
+--- /dev/null
++++ b/internal/weavecontrol/control.go
+@@ -0,0 +1,255 @@
++// Package weavecontrol holds the per-app network limits that Android pushes into the core.
++//
++// Android decides which apps are blocked right now (screen lock, metered network) and pushes the
++// result; a change replaces the policy without touching the tunnel. The core only answers "may this
++// UID connect" and counts bytes for the apps that have an allowance.
++package weavecontrol
++
++import (
++	"encoding/json"
++	"errors"
++	"sort"
++	"sync"
++	"sync/atomic"
++
++	"github.com/metacubex/mihomo/internal/weavewatch"
++)
++
++// Unknown is the owner of a socket that Android could not attribute. UID 0 is a real owner.
++const Unknown int64 = -1
++
++type App struct {
++	UID   int64 `json:"uid"`
++	Block bool  `json:"block,omitempty"`
++	Meter bool  `json:"meter,omitempty"`
++	// Offset is what the app had already used in this period, minus the counter at that moment.
++	Offset int64 `json:"offset,omitempty"`
++	// Limit stops the app once Offset plus the counter reaches it. Zero only counts.
++	Limit int64 `json:"limit,omitempty"`
++}
++
++type Policy struct {
++	Apps []App `json:"apps"`
++	// Watch turns node failure counting on; a new epoch starts it over.
++	Watch      bool  `json:"watch,omitempty"`
++	WatchEpoch int64 `json:"watchEpoch,omitempty"`
++}
++
++type Usage struct {
++	UID     int64  `json:"uid"`
++	Counted int64  `json:"counted"` // since the core started, never reset
++	Used    int64  `json:"used"`    // in this period
++	Limit   int64  `json:"limit"`
++	Blocked bool   `json:"blocked"`
++	Refused uint64 `json:"refused"`
++}
++
++type Status struct {
++	Apps    []Usage `json:"apps"`
++	Unknown uint64  `json:"unknown"` // refused because no owner was found
++
++	Nodes []weavewatch.Row `json:"nodes"`
++}
++
++// Meter counts one UID across policies and reloads.
++type Meter struct {
++	total   atomic.Int64
++	stopAt  atomic.Int64 // compared with total; zero means no stop
++	stopped atomic.Bool
++}
++
++func (m *Meter) Add(size int64) {
++	if m == nil || size <= 0 {
++		return
++	}
++	total := m.total.Add(size)
++	if stop := m.stopAt.Load(); stop != noStop && total >= stop && !m.stopped.Load() && m.stop() {
++		if action := onStop.Load(); action != nil {
++			go (*action)()
++		}
++	}
++}
++
++// stop checks again under the lock, because a new policy may have moved the stop meanwhile.
++func (m *Meter) stop() bool {
++	mutex.Lock()
++	defer mutex.Unlock()
++	if stop := m.stopAt.Load(); stop == noStop || m.total.Load() < stop || m.stopped.Load() {
++		return false
++	}
++	m.stopped.Store(true)
++	return true
++}
++
++// noStop is a value no real stop position takes: positions can be zero or negative when an app is
++// already over a new allowance.
++const noStop = int64(-1 << 63)
++
++type entry struct {
++	App
++	meter   *Meter
++	refused atomic.Uint64
++}
++
++func (e *entry) blocked() bool { return e.Block || (e.meter != nil && e.meter.stopped.Load()) }
++
++type state struct{ apps map[int64]*entry }
++
++var (
++	mutex   sync.Mutex
++	current atomic.Pointer[state]
++	meters  = map[int64]*Meter{}
++	unknown atomic.Uint64
++	onStop  atomic.Pointer[func()]
++)
++
++const maxApps = 512
++
++var errPolicy = errors.New("invalid app control policy")
++
++// OnStop is called once each time an app runs out of its allowance.
++func OnStop(action func()) { onStop.Store(&action) }
++
++func Apply(text string) error {
++	var policy Policy
++	if err := json.Unmarshal([]byte(text), &policy); err != nil {
++		return errPolicy
++	}
++	return Set(policy)
++}
++
++func Set(policy Policy) error {
++	if len(policy.Apps) > maxApps {
++		return errPolicy
++	}
++	seen := make(map[int64]bool, len(policy.Apps))
++	for _, app := range policy.Apps {
++		if app.UID <= 0 || app.Limit < 0 || seen[app.UID] {
++			return errPolicy
++		}
++		seen[app.UID] = true
++	}
++	mutex.Lock()
++	defer mutex.Unlock()
++	previous := current.Load()
++	next := &state{apps: make(map[int64]*entry, len(policy.Apps))}
++	for _, app := range policy.Apps {
++		e := &entry{App: app}
++		if previous != nil {
++			if old := previous.apps[app.UID]; old != nil {
++				e.refused.Store(old.refused.Load())
++			}
++		}
++		if app.Meter {
++			m := meters[app.UID]
++			if m == nil {
++				m = &Meter{}
++				m.stopAt.Store(noStop)
++				meters[app.UID] = m
++			}
++			stop := noStop
++			if app.Limit > 0 {
++				stop = app.Limit - app.Offset
++			}
++			m.stopAt.Store(stop)
++			m.stopped.Store(stop != noStop && m.total.Load() >= stop)
++			e.meter = m
++		}
++		next.apps[app.UID] = e
++	}
++	// A meter that lost its policy must not stop anything if an old connection still counts on it.
++	for uid, m := range meters {
++		if e := next.apps[uid]; e == nil || e.meter == nil {
++			m.stopAt.Store(noStop)
++			m.stopped.Store(false)
++		}
++	}
++	if len(next.apps) == 0 {
++		next = nil
++	}
++	current.Store(next)
++	weavewatch.Set(policy.Watch, policy.WatchEpoch)
++	return nil
++}
++
++// Active tells whether owners must be looked up at all.
++func Active() bool { return current.Load() != nil }
++
++// Restricting tells whether some app is refused at this moment. Only then is a connection without
++// an owner refused too, because it could belong to that app.
++func Restricting() bool {
++	s := current.Load()
++	return s != nil && s.restricting()
++}
++
++func (s *state) restricting() bool {
++	for _, e := range s.apps {
++		if e.blocked() {
++			return true
++		}
++	}
++	return false
++}
++
++// Allowed answers without counting a refusal.
++func Allowed(uid int64) bool {
++	s := current.Load()
++	if s == nil {
++		return true
++	}
++	if uid < 0 {
++		return !s.restricting()
++	}
++	e := s.apps[uid]
++	return e == nil || !e.blocked()
++}
++
++// Admit is Allowed for a new connection: a refusal is counted.
++func Admit(uid int64) bool {
++	if Allowed(uid) {
++		return true
++	}
++	if uid < 0 {
++		unknown.Add(1)
++	} else if s := current.Load(); s != nil {
++		if e := s.apps[uid]; e != nil {
++			e.refused.Add(1)
++		}
++	}
++	return false
++}
++
++func MeterOf(uid int64) *Meter {
++	if s := current.Load(); s != nil && uid > 0 {
++		if e := s.apps[uid]; e != nil {
++			return e.meter
++		}
++	}
++	return nil
++}
++
++func Read() Status {
++	status := Status{Apps: []Usage{}, Unknown: unknown.Load(), Nodes: weavewatch.Read()}
++	s := current.Load()
++	if s == nil {
++		return status
++	}
++	for uid, e := range s.apps {
++		row := Usage{UID: uid, Limit: e.Limit, Blocked: e.blocked(), Refused: e.refused.Load()}
++		if e.meter != nil {
++			row.Counted = e.meter.total.Load()
++			row.Used = row.Counted + e.Offset
++		}
++		status.Apps = append(status.Apps, row)
++	}
++	sort.Slice(status.Apps, func(i, j int) bool { return status.Apps[i].UID < status.Apps[j].UID })
++	return status
++}
++
++// AppUID folds the SDK sandbox process of an app, which has a UID of its own, into the app.
++func AppUID(uid int64) int64 {
++	if id := uid % 100000; id >= 20000 && id < 30000 {
++		return uid - 10000
++	}
++	return uid
++}
+diff --git a/internal/weavecontrol/control_test.go b/internal/weavecontrol/control_test.go
+new file mode 100644
+index 00000000..9ec9d3d0
+--- /dev/null
++++ b/internal/weavecontrol/control_test.go
+@@ -0,0 +1,128 @@
++package weavecontrol
++
++import (
++	"testing"
++	"time"
++)
++
++func reset(t *testing.T) {
++	t.Helper()
++	wipe := func() {
++		_ = Set(Policy{})
++		mutex.Lock()
++		meters = map[int64]*Meter{}
++		mutex.Unlock()
++		unknown.Store(0)
++		onStop.Store(nil)
++	}
++	wipe()
++	t.Cleanup(wipe)
++}
++
++func TestBlockedAppAndUnknownOwner(t *testing.T) {
++	reset(t)
++	if Active() || !Admit(Unknown) || !Admit(10001) {
++		t.Fatal("an empty policy must not touch traffic")
++	}
++	if err := Apply(`{"apps":[{"uid":10001,"block":true},{"uid":10002}]}`); err != nil {
++		t.Fatal(err)
++	}
++	if Admit(10001) || !Admit(10002) || !Admit(10003) || !Admit(0) {
++		t.Fatal("only the blocked app may be refused")
++	}
++	if Admit(Unknown) {
++		t.Fatal("a connection without an owner could belong to the blocked app")
++	}
++	status := Read()
++	if status.Unknown != 1 || status.Apps[0].Refused != 1 || !status.Apps[0].Blocked || status.Apps[1].Blocked {
++		t.Fatalf("%+v", status)
++	}
++	// Unlocking keeps the app known but refuses nothing.
++	if err := Apply(`{"apps":[{"uid":10001},{"uid":10002}]}`); err != nil {
++		t.Fatal(err)
++	}
++	if !Active() || Restricting() || !Admit(10001) || !Admit(Unknown) {
++		t.Fatal("nothing is blocked now")
++	}
++	if Read().Apps[0].Refused != 1 {
++		t.Fatal("the refusal count must survive a policy change")
++	}
++}
++
++func TestInvalidPolicyKeepsThePreviousOne(t *testing.T) {
++	reset(t)
++	_ = Apply(`{"apps":[{"uid":10001,"block":true}]}`)
++	for _, bad := range []string{``, `{`, `{"apps":[{"uid":0}]}`, `{"apps":[{"uid":-1}]}`,
++		`{"apps":[{"uid":5},{"uid":5}]}`, `{"apps":[{"uid":5,"limit":-1}]}`} {
++		if Apply(bad) == nil {
++			t.Errorf("accepted %q", bad)
++		}
++	}
++	if Allowed(10001) {
++		t.Fatal("a bad policy lifted the limit")
++	}
++}
++
++func TestAllowance(t *testing.T) {
++	reset(t)
++	stops := make(chan struct{}, 4)
++	OnStop(func() { stops <- struct{}{} })
++	_ = Set(Policy{Apps: []App{{UID: 10001, Meter: true, Limit: 100}}})
++	m := MeterOf(10001)
++	m.Add(60)
++	if !Allowed(10001) {
++		t.Fatal("stopped too early")
++	}
++	m.Add(60)
++	m.Add(60)
++	select {
++	case <-stops:
++	case <-time.After(time.Second):
++		t.Fatal("no stop")
++	}
++	if Allowed(10001) || Allowed(Unknown) || Read().Apps[0].Used != 180 {
++		t.Fatalf("%+v", Read())
++	}
++	// A new period starts from the current counter.
++	_ = Set(Policy{Apps: []App{{UID: 10001, Meter: true, Limit: 100, Offset: -180}}})
++	if !Allowed(10001) || Read().Apps[0].Used != 0 || MeterOf(10001) != m {
++		t.Fatalf("%+v", Read())
++	}
++	m.Add(99)
++	if !Allowed(10001) {
++		t.Fatal("stopped before the allowance")
++	}
++	m.Add(1)
++	if Allowed(10001) {
++		t.Fatal("allowance ignored")
++	}
++	select {
++	case <-stops:
++	case <-time.After(time.Second):
++		t.Fatal("no second stop")
++	}
++	// Already over the allowance when the policy arrives, for example after a restart.
++	_ = Set(Policy{Apps: []App{{UID: 10002, Meter: true, Limit: 100, Offset: 100}}})
++	if Allowed(10002) {
++		t.Fatal("a used-up allowance must hold from the start")
++	}
++	// Reminders only.
++	_ = Set(Policy{Apps: []App{{UID: 10002, Meter: true, Offset: 500}}})
++	MeterOf(10002).Add(1000)
++	if !Allowed(10002) || Read().Apps[0].Used != 1500 {
++		t.Fatalf("%+v", Read())
++	}
++	_ = Set(Policy{})
++	m.Add(1 << 40)
++	if m.stopped.Load() {
++		t.Fatal("a removed allowance stopped an app")
++	}
++}
++
++func TestSandboxUID(t *testing.T) {
++	for in, want := range map[int64]int64{10123: 10123, 20123: 10123, 1020123: 1010123, 0: 0, -1: -1, 1000: 1000} {
++		if got := AppUID(in); got != want {
++			t.Errorf("%d: %d", in, got)
++		}
++	}
++}
 diff --git a/internal/weaveprobe/path.go b/internal/weaveprobe/path.go
 new file mode 100644
-index 0000000..0cba603
+index 00000000..0cba6032
 --- /dev/null
 +++ b/internal/weaveprobe/path.go
 @@ -0,0 +1,169 @@
@@ -1708,7 +2801,7 @@ index 0000000..0cba603
 +}
 diff --git a/internal/weaveprobe/path_linux.go b/internal/weaveprobe/path_linux.go
 new file mode 100644
-index 0000000..4d390af
+index 00000000..4d390afa
 --- /dev/null
 +++ b/internal/weaveprobe/path_linux.go
 @@ -0,0 +1,238 @@
@@ -1952,7 +3045,7 @@ index 0000000..4d390af
 +}
 diff --git a/internal/weaveprobe/path_other.go b/internal/weaveprobe/path_other.go
 new file mode 100644
-index 0000000..c10b01e
+index 00000000..c10b01e6
 --- /dev/null
 +++ b/internal/weaveprobe/path_other.go
 @@ -0,0 +1,17 @@
@@ -1975,7 +3068,7 @@ index 0000000..c10b01e
 +func PathMTU(context.Context, netip.Addr, SocketControl) (MTU, error) { return MTU{}, ErrUnsupported }
 diff --git a/internal/weaveprobe/probe_test.go b/internal/weaveprobe/probe_test.go
 new file mode 100644
-index 0000000..75e1892
+index 00000000..75e1892a
 --- /dev/null
 +++ b/internal/weaveprobe/probe_test.go
 @@ -0,0 +1,216 @@
@@ -2197,7 +3290,7 @@ index 0000000..75e1892
 +}
 diff --git a/internal/weaveprobe/speed.go b/internal/weaveprobe/speed.go
 new file mode 100644
-index 0000000..744d910
+index 00000000..744d9105
 --- /dev/null
 +++ b/internal/weaveprobe/speed.go
 @@ -0,0 +1,245 @@
@@ -2448,7 +3541,7 @@ index 0000000..744d910
 +}
 diff --git a/internal/weaveprobe/stun.go b/internal/weaveprobe/stun.go
 new file mode 100644
-index 0000000..3008a49
+index 00000000..3008a493
 --- /dev/null
 +++ b/internal/weaveprobe/stun.go
 @@ -0,0 +1,257 @@
@@ -2711,7 +3804,7 @@ index 0000000..3008a49
 +}
 diff --git a/internal/weaverecord/reason.go b/internal/weaverecord/reason.go
 new file mode 100644
-index 0000000..c740a64
+index 00000000..c740a641
 --- /dev/null
 +++ b/internal/weaverecord/reason.go
 @@ -0,0 +1,62 @@
@@ -2779,7 +3872,7 @@ index 0000000..c740a64
 +}
 diff --git a/internal/weaverecord/record.go b/internal/weaverecord/record.go
 new file mode 100644
-index 0000000..18b5645
+index 00000000..18b5645e
 --- /dev/null
 +++ b/internal/weaverecord/record.go
 @@ -0,0 +1,181 @@
@@ -2966,7 +4059,7 @@ index 0000000..18b5645
 +}
 diff --git a/internal/weaverecord/record_test.go b/internal/weaverecord/record_test.go
 new file mode 100644
-index 0000000..e93f9d8
+index 00000000..e93f9d8e
 --- /dev/null
 +++ b/internal/weaverecord/record_test.go
 @@ -0,0 +1,94 @@
@@ -3066,7 +4159,7 @@ index 0000000..e93f9d8
 +}
 diff --git a/internal/weaveshare/clock_android.go b/internal/weaveshare/clock_android.go
 new file mode 100644
-index 0000000..c3942bb
+index 00000000..c3942bb7
 --- /dev/null
 +++ b/internal/weaveshare/clock_android.go
 @@ -0,0 +1,9 @@
@@ -3081,7 +4174,7 @@ index 0000000..c3942bb
 +}
 diff --git a/internal/weaveshare/clock_other.go b/internal/weaveshare/clock_other.go
 new file mode 100644
-index 0000000..328467c
+index 00000000..328467c1
 --- /dev/null
 +++ b/internal/weaveshare/clock_other.go
 @@ -0,0 +1,9 @@
@@ -3096,7 +4189,7 @@ index 0000000..328467c
 +}
 diff --git a/internal/weaveshare/policy.go b/internal/weaveshare/policy.go
 new file mode 100644
-index 0000000..606d7ee
+index 00000000..606d7ee7
 --- /dev/null
 +++ b/internal/weaveshare/policy.go
 @@ -0,0 +1,272 @@
@@ -3374,7 +4467,7 @@ index 0000000..606d7ee
 +}
 diff --git a/internal/weaveshare/rate_bench_test.go b/internal/weaveshare/rate_bench_test.go
 new file mode 100644
-index 0000000..3536c8a
+index 00000000..3536c8ab
 --- /dev/null
 +++ b/internal/weaveshare/rate_bench_test.go
 @@ -0,0 +1,33 @@
@@ -3413,7 +4506,7 @@ index 0000000..3536c8a
 +}
 diff --git a/internal/weaveshare/trusted.go b/internal/weaveshare/trusted.go
 new file mode 100644
-index 0000000..648a3dc
+index 00000000..648a3dc8
 --- /dev/null
 +++ b/internal/weaveshare/trusted.go
 @@ -0,0 +1,48 @@
@@ -3467,7 +4560,7 @@ index 0000000..648a3dc
 +}
 diff --git a/internal/weaveshare/trusted_test.go b/internal/weaveshare/trusted_test.go
 new file mode 100644
-index 0000000..fdd0f78
+index 00000000..fdd0f784
 --- /dev/null
 +++ b/internal/weaveshare/trusted_test.go
 @@ -0,0 +1,33 @@
@@ -3504,8 +4597,227 @@ index 0000000..fdd0f78
 +		t.Fatalf("old relay was not closed on network loss: %v", err)
 +	}
 +}
+diff --git a/internal/weavewatch/watch.go b/internal/weavewatch/watch.go
+new file mode 100644
+index 00000000..8e8035d7
+--- /dev/null
++++ b/internal/weavewatch/watch.go
+@@ -0,0 +1,133 @@
++// Package weavewatch notices nodes that stop working, from the connections apps make anyway.
++//
++// It never opens a connection itself. For each node it keeps only what happened since the node last
++// returned data; one answer clears it.
++package weavewatch
++
++import (
++	"hash/maphash"
++	"sort"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	maxNodes = 256
++	maxHosts = 16
++	// Failures further apart than this do not describe the same outage.
++	gap = 10 * time.Minute
++	// Apps drop many connections early on their own. Only a long silence counts as a failure.
++	silence = 10 * time.Second
++)
++
++type Node struct {
++	mutex    sync.Mutex
++	failed   atomic.Int64
++	hosts    map[uint64]struct{}
++	first    time.Time
++	last     time.Time
++	answered atomic.Int64 // Unix milliseconds
++}
++
++type Row struct {
++	Name     string `json:"name"`
++	Failed   int64  `json:"failed"`
++	Hosts    int    `json:"hosts"`
++	First    int64  `json:"firstAt"`
++	Last     int64  `json:"lastAt"`
++	Answered int64  `json:"answeredAt"`
++}
++
++var (
++	enabled atomic.Bool
++	mutex   sync.Mutex
++	nodes   = map[string]*Node{}
++	epoch   int64
++	seed    = maphash.MakeSeed()
++)
++
++// Set turns the watch on or off. A new epoch, such as another network, forgets earlier failures.
++func Set(on bool, next int64) {
++	mutex.Lock()
++	defer mutex.Unlock()
++	if !on || next != epoch {
++		nodes = map[string]*Node{}
++		epoch = next
++	}
++	enabled.Store(on)
++}
++
++func Of(name string) *Node {
++	if !enabled.Load() || name == "" {
++		return nil
++	}
++	mutex.Lock()
++	defer mutex.Unlock()
++	n := nodes[name]
++	if n == nil {
++		if len(nodes) >= maxNodes {
++			return nil
++		}
++		n = &Node{}
++		nodes[name] = n
++	}
++	return n
++}
++
++func (n *Node) Answered() {
++	if n == nil {
++		return
++	}
++	if n.failed.Load() == 0 && n.answered.Load() != 0 {
++		return // the common case costs two loads
++	}
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	n.failed.Store(0)
++	n.hosts = nil
++	n.answered.Store(time.Now().UnixMilli())
++}
++
++func (n *Node) Failed(host string) { n.failedAt(host, time.Now()) }
++
++func (n *Node) failedAt(host string, now time.Time) {
++	if n == nil {
++		return
++	}
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	if n.failed.Load() == 0 || now.Sub(n.last) > gap {
++		n.failed.Store(0)
++		n.first, n.hosts = now, map[uint64]struct{}{}
++	}
++	n.failed.Add(1)
++	n.last = now
++	if len(n.hosts) < maxHosts {
++		n.hosts[maphash.String(seed, host)] = struct{}{}
++	}
++}
++
++// Silent reports a TCP connection that sent data and never got any back.
++func (n *Node) Silent(host string, lived time.Duration) {
++	if lived >= silence {
++		n.Failed(host)
++	}
++}
++
++// Read lists the nodes that have failed since their last answer.
++func Read() []Row {
++	mutex.Lock()
++	defer mutex.Unlock()
++	rows := make([]Row, 0)
++	for name, n := range nodes {
++		n.mutex.Lock()
++		if failed := n.failed.Load(); failed > 0 {
++			rows = append(rows, Row{Name: name, Failed: failed, Hosts: len(n.hosts),
++				First: n.first.UnixMilli(), Last: n.last.UnixMilli(), Answered: n.answered.Load()})
++		}
++		n.mutex.Unlock()
++	}
++	sort.Slice(rows, func(i, j int) bool { return rows[i].Failed > rows[j].Failed })
++	return rows
++}
+diff --git a/internal/weavewatch/watch_test.go b/internal/weavewatch/watch_test.go
+new file mode 100644
+index 00000000..acb473a5
+--- /dev/null
++++ b/internal/weavewatch/watch_test.go
+@@ -0,0 +1,74 @@
++package weavewatch
++
++import (
++	"fmt"
++	"testing"
++	"time"
++)
++
++func start(t *testing.T) {
++	Set(false, 0)
++	Set(true, 1)
++	t.Cleanup(func() { Set(false, 0) })
++}
++
++func TestOneAnswerClearsFailures(t *testing.T) {
++	start(t)
++	n := Of("a")
++	for i := 0; i < 5; i++ {
++		n.Failed(fmt.Sprintf("%d.test", i%2))
++	}
++	rows := Read()
++	if len(rows) != 1 || rows[0].Failed != 5 || rows[0].Hosts != 2 || rows[0].Name != "a" || rows[0].Answered != 0 {
++		t.Fatalf("%+v", rows)
++	}
++	n.Answered()
++	if len(Read()) != 0 {
++		t.Fatal("still failing")
++	}
++	n.Failed("x.test")
++	if rows = Read(); rows[0].Failed != 1 || rows[0].Answered == 0 {
++		t.Fatalf("%+v", rows)
++	}
++}
++
++func TestOldFailuresAreAnotherOutage(t *testing.T) {
++	start(t)
++	n, now := Of("a"), time.Now()
++	n.failedAt("x.test", now.Add(-time.Hour))
++	n.failedAt("y.test", now)
++	if rows := Read(); rows[0].Failed != 1 || rows[0].Hosts != 1 {
++		t.Fatalf("%+v", rows)
++	}
++}
++
++func TestShortSilenceIsNotAFailure(t *testing.T) {
++	start(t)
++	Of("a").Silent("x.test", time.Second)
++	if len(Read()) != 0 {
++		t.Fatal("an app closing early was counted")
++	}
++	Of("a").Silent("x.test", time.Minute)
++	if len(Read()) != 1 {
++		t.Fatal("a silent connection was missed")
++	}
++}
++
++func TestEpochAndOff(t *testing.T) {
++	start(t)
++	Of("a").Failed("x.test")
++	Set(true, 1)
++	if len(Read()) != 1 {
++		t.Fatal("the same epoch lost its failures")
++	}
++	Set(true, 2)
++	if len(Read()) != 0 {
++		t.Fatal("another network kept old failures")
++	}
++	Set(false, 2)
++	Of("a").Failed("x.test") // a nil node is allowed
++	Of("a").Answered()
++	if Of("a") != nil || len(Read()) != 0 {
++		t.Fatal("watching while off")
++	}
++}
 diff --git a/listener/http/proxy.go b/listener/http/proxy.go
-index 4cc03f4..354524c 100644
+index 4cc03f49..354524cb 100644
 --- a/listener/http/proxy.go
 +++ b/listener/http/proxy.go
 @@ -43,7 +43,6 @@ func HandleConn(c net.Conn, tunnel C.Tunnel, store auth.AuthStore, additions ...
@@ -3533,7 +4845,7 @@ index 4cc03f4..354524c 100644
  				// Manual writing to support CONNECT for http 1.0 (workaround for uplay client)
  				if _, err = fmt.Fprintf(conn, "HTTP/%d.%d %03d %s\r\n\r\n", request.ProtoMajor, request.ProtoMinor, http.StatusOK, "Connection established"); err != nil {
 diff --git a/listener/inbound/mixed.go b/listener/inbound/mixed.go
-index 4508774..082c692 100644
+index 45087749..082c6926 100644
 --- a/listener/inbound/mixed.go
 +++ b/listener/inbound/mixed.go
 @@ -109,6 +109,8 @@ func (m *Mixed) Close() error {
@@ -3546,7 +4858,7 @@ index 4508774..082c692 100644
  		return errors.Join(errs...)
  	}
 diff --git a/listener/listener.go b/listener/listener.go
-index 3a0a8aa..5cabfd6 100644
+index 3a0a8aad..5cabfd68 100644
 --- a/listener/listener.go
 +++ b/listener/listener.go
 @@ -9,6 +9,7 @@ import (
@@ -3652,9 +4964,54 @@ index 3a0a8aa..5cabfd6 100644
  // GetPorts return the ports of proxy servers
  func GetPorts() *Ports {
  	ports := &Ports{}
+diff --git a/listener/sing_tun/prepare.go b/listener/sing_tun/prepare.go
+index e97771c4..634a4b61 100644
+--- a/listener/sing_tun/prepare.go
++++ b/listener/sing_tun/prepare.go
+@@ -8,6 +8,7 @@ import (
+ 	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel"
+ 
+ 	tun "github.com/metacubex/sing-tun"
+ 	"github.com/metacubex/sing-tun/ping"
+@@ -22,6 +23,9 @@ func (h *ListenerHandler) PrepareConnection(network string, source M.Socksaddr,
+ 			log.Infoln("[ICMP] %s %s --> %s using fake ping echo", network, source, destination)
+ 			return nil, nil
+ 		}
++		if tunnel.ControlRestricting() { // Android cannot name the app behind a ping
++			return nil, tun.ErrDrop
++		}
+ 		log.Infoln("[ICMP] %s %s --> %s using DIRECT", network, source, destination)
+ 		directRouteDestination, err := ping.ConnectDestination(context.TODO(), log.SingLogger, dialer.ICMPControl(destination.Addr), destination.Addr, routeContext, timeout)
+ 		if err != nil {
+diff --git a/listener/sing_tun/server.go b/listener/sing_tun/server.go
+index db36b7f7..1c679967 100644
+--- a/listener/sing_tun/server.go
++++ b/listener/sing_tun/server.go
+@@ -19,6 +19,7 @@ import (
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
++	"github.com/metacubex/mihomo/internal/weavecapture"
+ 	LC "github.com/metacubex/mihomo/listener/config"
+ 	"github.com/metacubex/mihomo/listener/sing"
+ 	"github.com/metacubex/mihomo/log"
+@@ -490,6 +491,10 @@ func New(options LC.Tun, tunnel C.Tunnel, additions ...inbound.Addition) (l *Lis
+ 		return
+ 	}
+ 
++	if options.Stack == C.TunSystem {
++		tunIf = weavecapture.Tap(tunIf, tunOptions)
++	}
++
+ 	l.dnsServerIp = dnsServerIp
+ 	// after tun.New sing-tun has set DNS to TUN interface
+ 	resolver.AddSystemDnsBlacklist(dnsServerIp...)
 diff --git a/listener/weave_trusted_test.go b/listener/weave_trusted_test.go
 new file mode 100644
-index 0000000..a326608
+index 00000000..a326608c
 --- /dev/null
 +++ b/listener/weave_trusted_test.go
 @@ -0,0 +1,63 @@
@@ -3722,7 +5079,7 @@ index 0000000..a326608
 +	}
 +}
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
-index c69746d..4651b18 100644
+index c69746db..768b275c 100644
 --- a/tunnel/statistic/manager.go
 +++ b/tunnel/statistic/manager.go
 @@ -7,6 +7,7 @@ import (
@@ -3733,32 +5090,188 @@ index c69746d..4651b18 100644
  )
  
  var DefaultManager *Manager
-@@ -42,7 +43,9 @@ func (m *Manager) Join(c Tracker) {
+@@ -42,7 +43,12 @@ func (m *Manager) Join(c Tracker) {
  }
  
  func (m *Manager) Leave(c Tracker) {
 -	m.connections.Delete(c.ID())
-+	if _, present := m.connections.LoadAndDelete(c.ID()); present && weaverecord.Enabled() {
-+		recordClosed(c.Info())
++	if _, present := m.connections.LoadAndDelete(c.ID()); present {
++		watchClosed(c.Info())
++		if weaverecord.Enabled() {
++			recordClosed(c.Info())
++		}
 +	}
  }
  
  func (m *Manager) Get(id string) (c Tracker) {
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 2fbb1cf..2ff7460 100644
+index 2fbb1cf9..4c4f7ece 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
-@@ -31,6 +31,7 @@ type TrackerInfo struct {
+@@ -31,6 +31,8 @@ type TrackerInfo struct {
  	ProviderChain C.Chain      `json:"providerChains"`
  	Rule          string       `json:"rule"`
  	RulePayload   string       `json:"rulePayload"`
 +	dialMillis    atomic.Int64
++	control       control
  }
  
  type tcpTracker struct {
+@@ -56,6 +58,7 @@ func (tt *tcpTracker) Read(b []byte) (int, error) {
+ 		tt.manager.PushDownloaded(download)
+ 	}
+ 	tt.DownloadTotal.Add(download)
++	tt.control.received(download)
+ 	return n, err
+ }
+ 
+@@ -66,6 +69,7 @@ func (tt *tcpTracker) ReadBuffer(buffer *buf.Buffer) (err error) {
+ 		tt.manager.PushDownloaded(download)
+ 	}
+ 	tt.DownloadTotal.Add(download)
++	tt.control.received(download)
+ 	return
+ }
+ 
+@@ -75,6 +79,7 @@ func (tt *tcpTracker) UnwrapReader() (io.Reader, []N.CountFunc) {
+ 			tt.manager.PushDownloaded(download)
+ 		}
+ 		tt.DownloadTotal.Add(download)
++		tt.control.received(download)
+ 	}}
+ }
+ 
+@@ -85,6 +90,7 @@ func (tt *tcpTracker) Write(b []byte) (int, error) {
+ 		tt.manager.PushUploaded(upload)
+ 	}
+ 	tt.UploadTotal.Add(upload)
++	tt.control.count(upload)
+ 	return n, err
+ }
+ 
+@@ -95,6 +101,7 @@ func (tt *tcpTracker) WriteBuffer(buffer *buf.Buffer) (err error) {
+ 		tt.manager.PushUploaded(upload)
+ 	}
+ 	tt.UploadTotal.Add(upload)
++	tt.control.count(upload)
+ 	return
+ }
+ 
+@@ -104,6 +111,7 @@ func (tt *tcpTracker) UnwrapWriter() (io.Writer, []N.CountFunc) {
+ 			tt.manager.PushUploaded(upload)
+ 		}
+ 		tt.UploadTotal.Add(upload)
++		tt.control.count(upload)
+ 	}}
+ }
+ 
+@@ -149,6 +157,7 @@ func NewTCPTracker(conn C.Conn, manager *Manager, metadata *C.Metadata, rule C.R
+ 		t.TrackerInfo.RulePayload = rule.Payload()
+ 	}
+ 
++	t.control.start(metadata, conn.Chains(), uploadTotal+downloadTotal)
+ 	manager.Join(t)
+ 	return t
+ }
+@@ -176,6 +185,7 @@ func (ut *udpTracker) ReadFrom(b []byte) (int, net.Addr, error) {
+ 		ut.manager.PushDownloaded(download)
+ 	}
+ 	ut.DownloadTotal.Add(download)
++	ut.control.received(download)
+ 	return n, addr, err
+ }
+ 
+@@ -186,6 +196,7 @@ func (ut *udpTracker) WaitReadFrom() (data []byte, put func(), addr net.Addr, er
+ 		ut.manager.PushDownloaded(download)
+ 	}
+ 	ut.DownloadTotal.Add(download)
++	ut.control.received(download)
+ 	return
+ }
+ 
+@@ -196,6 +207,7 @@ func (ut *udpTracker) WriteTo(b []byte, addr net.Addr) (int, error) {
+ 		ut.manager.PushUploaded(upload)
+ 	}
+ 	ut.UploadTotal.Add(upload)
++	ut.control.count(upload)
+ 	return n, err
+ }
+ 
+@@ -241,6 +253,7 @@ func NewUDPTracker(conn C.PacketConn, manager *Manager, metadata *C.Metadata, ru
+ 		ut.TrackerInfo.RulePayload = rule.Payload()
+ 	}
+ 
++	ut.control.start(metadata, conn.Chains(), uploadTotal+downloadTotal)
+ 	manager.Join(ut)
+ 	return ut
+ }
+diff --git a/tunnel/statistic/weave_control.go b/tunnel/statistic/weave_control.go
+new file mode 100644
+index 00000000..fba9ef73
+--- /dev/null
++++ b/tunnel/statistic/weave_control.go
+@@ -0,0 +1,58 @@
++package statistic
++
++import (
++	"sync/atomic"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavecontrol"
++	"github.com/metacubex/mihomo/internal/weavewatch"
++)
++
++// control is the app behind a connection. It is not part of the controller JSON.
++type control struct {
++	owner atomic.Int64 // zero until known; see Owner
++	meter atomic.Pointer[weavecontrol.Meter]
++	node  *weavewatch.Node // set before the tracker is shared
++}
++
++func (c *control) count(size int64) {
++	if m := c.meter.Load(); m != nil {
++		m.Add(size)
++	}
++}
++
++func (c *control) received(size int64) {
++	c.count(size)
++	if size > 0 {
++		c.node.Answered()
++	}
++}
++
++func (c *control) start(metadata *C.Metadata, chain C.Chain, carried int64) {
++	if len(chain) > 0 {
++		c.node = weavewatch.Of(chain[0])
++	}
++	if metadata.Uid != 0 {
++		c.SetOwner(weavecontrol.AppUID(int64(metadata.Uid)))
++		c.count(carried)
++	}
++}
++
++func (c *control) SetOwner(uid int64) {
++	c.owner.Store(uid)
++	c.meter.Store(weavecontrol.MeterOf(uid))
++}
++
++func (c *control) Owner() (uid int64, known bool) {
++	uid = c.owner.Load()
++	return uid, uid > 0
++}
++
++func (t *TrackerInfo) Control() *control { return &t.control }
++
++func watchClosed(info *TrackerInfo) {
++	if info.Metadata.NetWork == C.TCP && info.UploadTotal.Load() > 0 && info.DownloadTotal.Load() == 0 {
++		info.control.node.Silent(info.Metadata.String(), time.Since(info.Start))
++	}
++}
 diff --git a/tunnel/statistic/weave_record.go b/tunnel/statistic/weave_record.go
 new file mode 100644
-index 0000000..22e0909
+index 00000000..22e0909c
 --- /dev/null
 +++ b/tunnel/statistic/weave_record.go
 @@ -0,0 +1,35 @@
@@ -3798,7 +5311,7 @@ index 0000000..22e0909
 +	}
 +}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe5..bde394a 100644
+index 9821fe56..b0341341 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -3809,16 +5322,28 @@ index 9821fe5..bde394a 100644
  	"net"
  	"net/netip"
  	"path/filepath"
-@@ -470,6 +471,8 @@ func handleUDPConn(packet C.PacketAdapter) {
+@@ -464,12 +465,20 @@ func handleUDPConn(packet C.PacketAdapter) {
+ 
+ 			_ = preHandleMetadata(metadata) // error was pre-checked
+ 
++			owner := controlOwner(metadata)
++			if !admit(metadata, owner) {
++				return nil, nil, errControlled
++			}
++
+ 			proxy, rule, err := resolveMetadata(metadata)
+ 			if err != nil {
+ 				log.Warnln("[UDP] Parse metadata failed: %s", err.Error())
  				return nil, nil, err
  			}
  
++			keepOwner(metadata, owner)
 +			attributeForRecord(metadata)
 +			dialStart := time.Now()
  			dialMetadata := metadata.Pure()
  			ctx, cancel := context.WithTimeout(context.Background(), C.DefaultUDPTimeout)
  			defer cancel()
-@@ -479,11 +482,13 @@ func handleUDPConn(packet C.PacketAdapter) {
+@@ -479,11 +488,17 @@ func handleUDPConn(packet C.PacketAdapter) {
  				logMetadataErr(metadata, rule, proxy, err)
  			})
  			if err != nil {
@@ -3829,10 +5354,14 @@ index 9821fe5..bde394a 100644
  
  			pc := statistic.NewUDPTracker(rawPc, statistic.DefaultManager, metadata, rule, 0, 0, true)
 +			pc.SetDialMillis(time.Since(dialStart))
++			if !stillAllowed(metadata, owner) {
++				_ = pc.Close()
++				return nil, nil, errControlled
++			}
  
  			sender.AddMapping(originMetadata, dialMetadata)
  			oAddrPort := dialMetadata.AddrPort()
-@@ -517,6 +522,18 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -517,6 +532,18 @@ func handleTCPConn(connCtx C.ConnContext) {
  	}(connCtx.Conn())
  
  	metadata := connCtx.Metadata()
@@ -3851,16 +5380,28 @@ index 9821fe5..bde394a 100644
  	if !metadata.Valid() {
  		log.Warnln("[Metadata] not valid: %#v", metadata)
  		return
-@@ -564,6 +581,8 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -558,12 +585,20 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		}()
+ 	}
+ 
++	owner := controlOwner(metadata)
++	if !admit(metadata, owner) {
++		return
++	}
++
+ 	proxy, rule, err := resolveMetadata(metadata)
+ 	if err != nil {
+ 		log.Warnln("[Metadata] parse failed: %s", err.Error())
  		return
  	}
  
++	keepOwner(metadata, owner)
 +	attributeForRecord(metadata)
 +	dialStart := time.Now()
  	dialMetadata := metadata
  	if len(metadata.Host) > 0 {
  		if node, ok := resolver.DefaultHosts.Search(metadata.Host, false); ok {
-@@ -602,7 +621,7 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -602,7 +637,7 @@ func handleTCPConn(connCtx C.ConnContext) {
  			peekMutex.Lock()
  			defer peekMutex.Unlock()
  			peekBytes, _ = conn.Peek(conn.Buffered())
@@ -3869,7 +5410,7 @@ index 9821fe5..bde394a 100644
  			if err != nil {
  				return
  			}
-@@ -615,11 +634,15 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -615,20 +650,27 @@ func handleTCPConn(connCtx C.ConnContext) {
  		logMetadataErr(metadata, rule, proxy, err)
  	})
  	if err != nil {
@@ -3886,7 +5427,11 @@ index 9821fe5..bde394a 100644
  	defer func(remoteConn C.Conn) {
  		_ = remoteConn.Close()
  	}(remoteConn)
-@@ -628,7 +651,7 @@ func handleTCPConn(connCtx C.ConnContext) {
++	if !stillAllowed(metadata, owner) {
++		return
++	}
+ 
+ 	_ = conn.SetReadDeadline(time.Now()) // stop unfinished peek
  	peekMutex.Lock()
  	defer peekMutex.Unlock()
  	_ = conn.SetReadDeadline(time.Time{}) // reset
@@ -3895,19 +5440,377 @@ index 9821fe5..bde394a 100644
  }
  
  func logMetadataErr(metadata *C.Metadata, rule C.Rule, proxy C.ProxyAdapter, err error) {
+diff --git a/tunnel/weave_control.go b/tunnel/weave_control.go
+new file mode 100644
+index 00000000..9bbc5079
+--- /dev/null
++++ b/tunnel/weave_control.go
+@@ -0,0 +1,137 @@
++package tunnel
++
++import (
++	"errors"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavecapture"
++	"github.com/metacubex/mihomo/internal/weavecontrol"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++var errControlled = errors.New("refused by app network control")
++
++var (
++	ownerLookup atomic.Pointer[func(*C.Metadata) int]
++	sweepMutex  sync.Mutex
++)
++
++func init() { weavecontrol.OnStop(sweepControlled) }
++
++// SetOwnerLookup installs the Android query. It returns -1 when the owner is unknown, which the
++// package-name resolver cannot express.
++func SetOwnerLookup(lookup func(*C.Metadata) int) {
++	ownerLookup.Store(&lookup)
++	weavecapture.SetOwnerLookup(func(flow weavecapture.Flow) int64 {
++		source, target := flow.Addresses()
++		return lookupOwner(&C.Metadata{RawSrcAddr: source, RawDstAddr: target})
++	})
++}
++
++func lookupOwner(metadata *C.Metadata) int64 {
++	lookup := ownerLookup.Load()
++	if lookup == nil || metadata.RawSrcAddr == nil || metadata.RawDstAddr == nil {
++		return weavecontrol.Unknown
++	}
++	if uid := (*lookup)(metadata); uid >= 0 {
++		return weavecontrol.AppUID(int64(uid))
++	}
++	return weavecontrol.Unknown
++}
++
++// controlled is false for the core's own requests and, when no owner was found, for a device that
++// reaches a shared proxy port over the network. Such a connection is not an app on this phone.
++func controlled(metadata *C.Metadata, owner int64) bool {
++	if metadata.Type == C.INNER {
++		return false
++	}
++	return owner >= 0 || metadata.Type == C.TUN || metadata.SrcIP.Unmap().IsLoopback()
++}
++
++func controlOwner(metadata *C.Metadata) int64 {
++	if !weavecontrol.Active() || metadata.Type == C.INNER {
++		return weavecontrol.Unknown
++	}
++	if metadata.Uid != 0 {
++		return weavecontrol.AppUID(int64(metadata.Uid))
++	}
++	return lookupOwner(metadata)
++}
++
++func admit(metadata *C.Metadata, owner int64) bool {
++	if !controlled(metadata, owner) || weavecontrol.Admit(owner) {
++		return true
++	}
++	if weaverecord.Enabled() {
++		if owner > 0 {
++			metadata.Uid = uint32(owner)
++		}
++		row := statistic.RecordOf(metadata, time.Now())
++		row.Chain = []string{}
++		row.Outcome, row.Reason = weaverecord.Rejected, "control"
++		weaverecord.AddRequest(row)
++	}
++	return false
++}
++
++// keepOwner runs after the rules, so that knowing the owner never changes where traffic goes.
++func keepOwner(metadata *C.Metadata, owner int64) {
++	if owner > 0 && metadata.Uid == 0 {
++		metadata.Uid = uint32(owner)
++	}
++}
++
++// stillAllowed closes the gap between the first check and the tracker that a sweep can see. The
++// policy may have been empty at the first check, so the owner may have to be looked up here.
++func stillAllowed(metadata *C.Metadata, owner int64) bool {
++	if !weavecontrol.Restricting() {
++		return true
++	}
++	if owner < 0 {
++		owner = controlOwner(metadata)
++	}
++	return !controlled(metadata, owner) || weavecontrol.Allowed(owner)
++}
++
++// ApplyControl replaces the per-app limits and closes only the connections they refuse now.
++func ApplyControl(policy string) error {
++	if err := weavecontrol.Apply(policy); err != nil {
++		return err
++	}
++	go sweepControlled()
++	return nil
++}
++
++func ControlStatus() weavecontrol.Status { return weavecontrol.Read() }
++
++func ControlRestricting() bool { return weavecontrol.Restricting() }
++
++func sweepControlled() {
++	sweepMutex.Lock()
++	defer sweepMutex.Unlock()
++	active := weavecontrol.Active()
++	statistic.DefaultManager.Range(func(tracker statistic.Tracker) bool {
++		info := tracker.Info()
++		if info.Metadata.Type == C.INNER {
++			return true
++		}
++		owner, known := info.Control().Owner()
++		if !known {
++			if !active {
++				return true
++			}
++			owner = lookupOwner(info.Metadata)
++		}
++		if owner > 0 {
++			info.Control().SetOwner(owner)
++		}
++		if controlled(info.Metadata, owner) && !weavecontrol.Allowed(owner) {
++			_ = tracker.Close()
++		}
++		return true
++	})
++}
+diff --git a/tunnel/weave_control_test.go b/tunnel/weave_control_test.go
+new file mode 100644
+index 00000000..7978ad91
+--- /dev/null
++++ b/tunnel/weave_control_test.go
+@@ -0,0 +1,207 @@
++package tunnel_test
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"net/netip"
++	"os"
++	"testing"
++	"time"
++
++	N "github.com/metacubex/mihomo/common/net"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/tunnel"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++
++	"github.com/gofrs/uuid/v5"
++)
++
++type testContext struct {
++	conn     *N.BufferedConn
++	metadata *C.Metadata
++}
++
++func (c testContext) ID() uuid.UUID         { return uuid.UUID{} }
++func (c testContext) Metadata() *C.Metadata { return c.metadata }
++func (c testContext) Conn() *N.BufferedConn { return c.conn }
++
++func echoServer(t *testing.T) netip.AddrPort {
++	t.Helper()
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { listener.Close() })
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			go func() { defer conn.Close(); _, _ = io.Copy(conn, conn) }()
++		}
++	}()
++	return listener.Addr().(*net.TCPAddr).AddrPort()
++}
++
++// open sends one connection of an app through the running tunnel.
++func open(t *testing.T, target netip.AddrPort, port uint16, kind C.Type, source string) net.Conn {
++	t.Helper()
++	client, server := net.Pipe()
++	t.Cleanup(func() { client.Close() })
++	from := netip.AddrPortFrom(netip.MustParseAddr(source), port)
++	metadata := &C.Metadata{NetWork: C.TCP, Type: kind, SrcIP: from.Addr(), SrcPort: port,
++		DstIP: target.Addr(), DstPort: target.Port(),
++		RawSrcAddr: net.TCPAddrFromAddrPort(from), RawDstAddr: net.TCPAddrFromAddrPort(target)}
++	go tunnel.HandleTCPForTest(testContext{N.NewBufferedConn(server), metadata})
++	return client
++}
++
++func running(t *testing.T) {
++	t.Helper()
++	before := tunnel.Status()
++	tunnel.OnRunning()
++	t.Cleanup(func() {
++		if before == tunnel.Suspend {
++			tunnel.OnSuspend()
++		}
++	})
++}
++
++func echoes(conn net.Conn) bool {
++	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
++	if _, err := conn.Write([]byte("ping")); err != nil {
++		return false
++	}
++	_, err := io.ReadFull(conn, make([]byte, 4))
++	return err == nil
++}
++
++func TestControlRefusesAndClosesOnlyTheLimitedApp(t *testing.T) {
++	useFixture(t, "DIRECT")
++	running(t)
++	owners := map[uint16]int{1: 10001, 2: 10002, 3: -1, 4: 10001, 5: 0, 6: 20001}
++	tunnel.SetOwnerLookup(func(m *C.Metadata) int { return owners[uint16(m.RawSrcAddr.(*net.TCPAddr).Port)] })
++	t.Cleanup(func() { _ = tunnel.ApplyControl(`{"apps":[]}`) })
++	unknown := tunnel.ControlStatus().Unknown
++	target := echoServer(t)
++	const app = "172.19.0.1"
++
++	// Connections opened before any limit exists are known by name only once a limit arrives.
++	first, second := open(t, target, 1, C.TUN, app), open(t, target, 2, C.TUN, app)
++	if !echoes(first) || !echoes(second) {
++		t.Fatal("no limit yet")
++	}
++	if err := tunnel.ApplyControl(`{"apps":[{"uid":10001,"block":true}]}`); err != nil {
++		t.Fatal(err)
++	}
++	_ = first.SetDeadline(time.Now().Add(2 * time.Second))
++	if _, err := first.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
++		t.Fatalf("the open connection survived: %v", err)
++	}
++	if !echoes(second) {
++		t.Fatal("another app lost its connection")
++	}
++	for port, want := range map[uint16]bool{2: true, 3: false, 4: false, 5: true, 6: false} {
++		if got := echoes(open(t, target, port, C.TUN, app)); got != want {
++			t.Errorf("port %d: %v", port, got)
++		}
++	}
++	if echoes(open(t, target, 4, C.HTTP, "127.0.0.1")) {
++		t.Error("the local proxy port is a way around the limit")
++	}
++	if !echoes(open(t, target, 3, C.HTTP, "192.168.1.9")) {
++		t.Error("a shared device was taken for an app")
++	}
++	if !echoes(open(t, target, 1, C.INNER, app)) {
++		t.Error("the core's own request was refused")
++	}
++	status := tunnel.ControlStatus()
++	if status.Unknown-unknown != 1 || status.Apps[0].Refused != 3 {
++		t.Errorf("%+v", status)
++	}
++	if err := tunnel.ApplyControl(`{"apps":[{"uid":10001}]}`); err != nil {
++		t.Fatal(err)
++	}
++	if !echoes(open(t, target, 1, C.TUN, app)) || !echoes(open(t, target, 3, C.TUN, app)) {
++		t.Error("the limit outlived the lock screen")
++	}
++}
++
++func TestControlCountsAndStopsAtTheAllowance(t *testing.T) {
++	useFixture(t, "DIRECT")
++	running(t)
++	tunnel.SetOwnerLookup(func(*C.Metadata) int { return 10003 })
++	t.Cleanup(func() { _ = tunnel.ApplyControl(`{"apps":[]}`) })
++	target := echoServer(t)
++	if err := tunnel.ApplyControl(`{"apps":[{"uid":10003,"meter":true}]}`); err != nil {
++		t.Fatal(err)
++	}
++	counted := tunnel.ControlStatus().Apps[0].Counted
++	if err := tunnel.ApplyControl(fmt.Sprintf(`{"apps":[{"uid":10003,"meter":true,"limit":20,"offset":%d}]}`, -counted)); err != nil {
++		t.Fatal(err)
++	}
++	conn := open(t, target, 1, C.TUN, "172.19.0.1")
++	if !echoes(conn) || !echoes(conn) {
++		t.Fatal("stopped before the allowance")
++	}
++	// The relay counts a chunk just after it has handed the chunk on.
++	for deadline := time.Now().Add(2 * time.Second); tunnel.ControlStatus().Apps[0].Used != 16; {
++		if time.Now().After(deadline) {
++			t.Fatalf("counted %d", tunnel.ControlStatus().Apps[0].Used)
++		}
++		time.Sleep(time.Millisecond)
++	}
++	echoes(conn)
++	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
++	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
++		t.Fatal("the open connection survived the allowance")
++	}
++	if echoes(open(t, target, 1, C.TUN, "172.19.0.1")) {
++		t.Fatal("a new connection got through")
++	}
++	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
++		if c.Info().Metadata.Uid == 10003 {
++			t.Error("left a connection behind")
++		}
++		return true
++	})
++}
++
++func TestWatchFollowsRealConnections(t *testing.T) {
++	useFixture(t, "DIRECT")
++	running(t)
++	t.Cleanup(func() { _ = tunnel.ApplyControl(`{"apps":[]}`) })
++	if err := tunnel.ApplyControl(`{"apps":[],"watch":true,"watchEpoch":7}`); err != nil {
++		t.Fatal(err)
++	}
++	closed, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	dead := closed.Addr().(*net.TCPAddr).AddrPort()
++	closed.Close()
++	if echoes(open(t, dead, 1, C.TUN, "172.19.0.1")) {
++		t.Fatal("reached a closed port")
++	}
++	// The core retries for a few seconds before it gives a connection up.
++	nodes := tunnel.ControlStatus().Nodes
++	for deadline := time.Now().Add(10 * time.Second); len(nodes) == 0 && time.Now().Before(deadline); {
++		time.Sleep(50 * time.Millisecond)
++		nodes = tunnel.ControlStatus().Nodes
++	}
++	if len(nodes) != 1 || nodes[0].Name != "DIRECT" || nodes[0].Failed != 1 {
++		t.Fatalf("%+v", nodes)
++	}
++	if !echoes(open(t, echoServer(t), 1, C.TUN, "172.19.0.1")) {
++		t.Fatal("no echo")
++	}
++	for deadline := time.Now().Add(2 * time.Second); len(tunnel.ControlStatus().Nodes) != 0; {
++		if time.Now().After(deadline) {
++			t.Fatal("an answer did not clear the failure")
++		}
++		time.Sleep(time.Millisecond)
++	}
++}
 diff --git a/tunnel/weave_export_test.go b/tunnel/weave_export_test.go
 new file mode 100644
-index 0000000..0309f1b
+index 00000000..72edc4dd
 --- /dev/null
 +++ b/tunnel/weave_export_test.go
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,6 @@
 +package tunnel
 +
 +// RecordFailureForTest reaches the unexported hook; adapters cannot be imported by this package.
 +var RecordFailureForTest = recordFailure
++
++var HandleTCPForTest = handleTCPConn
 diff --git a/tunnel/weave_measure.go b/tunnel/weave_measure.go
 new file mode 100644
-index 0000000..dff2cc6
+index 00000000..dff2cc63
 --- /dev/null
 +++ b/tunnel/weave_measure.go
 @@ -0,0 +1,553 @@
@@ -4466,7 +6369,7 @@ index 0000000..dff2cc6
 +}
 diff --git a/tunnel/weave_measure_test.go b/tunnel/weave_measure_test.go
 new file mode 100644
-index 0000000..47ea3c0
+index 00000000..47ea3c02
 --- /dev/null
 +++ b/tunnel/weave_measure_test.go
 @@ -0,0 +1,114 @@
@@ -4586,10 +6489,10 @@ index 0000000..47ea3c0
 +}
 diff --git a/tunnel/weave_record.go b/tunnel/weave_record.go
 new file mode 100644
-index 0000000..fdbabd9
+index 00000000..dd83955c
 --- /dev/null
 +++ b/tunnel/weave_record.go
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,193 @@
 +package tunnel
 +
 +import (
@@ -4604,6 +6507,7 @@ index 0000000..fdbabd9
 +	"github.com/metacubex/mihomo/component/resolver"
 +	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/internal/weavewatch"
 +	"github.com/metacubex/mihomo/tunnel/statistic"
 +
 +	"github.com/metacubex/tls"
@@ -4621,6 +6525,9 @@ index 0000000..fdbabd9
 +}
 +
 +func recordFailure(metadata *C.Metadata, rule C.Rule, proxy C.Proxy, start time.Time, err error) {
++	if chain := outboundChain(proxy, metadata); len(chain) > 0 {
++		weavewatch.Of(chain[0]).Failed(metadata.String())
++	}
 +	if !weaverecord.Enabled() {
 +		return
 +	}
@@ -4781,7 +6688,7 @@ index 0000000..fdbabd9
 +}
 diff --git a/tunnel/weave_record_test.go b/tunnel/weave_record_test.go
 new file mode 100644
-index 0000000..0590d10
+index 00000000..0590d105
 --- /dev/null
 +++ b/tunnel/weave_record_test.go
 @@ -0,0 +1,112 @@
