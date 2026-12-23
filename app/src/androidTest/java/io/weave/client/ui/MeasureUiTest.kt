@@ -1,0 +1,201 @@
+package io.weave.client.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.R
+import io.weave.client.core.diagnostics.*
+import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.WeaveLanguage
+import io.weave.client.ui.theme.WeaveTheme
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MeasureUiTest {
+    @get:Rule val compose = createComposeRule()
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val preferences = context.getSharedPreferences("measure_servers_v1", 0)
+    private val nodes = listOf("Fixture A", "Fixture B").mapIndexed { index, name ->
+        ProxyNode("n$index", name, "", "fixture", "http", null)
+    }
+
+    @Before @After fun forgetServers() { preferences.edit().clear().commit() }
+
+    private class Fixture : MeasureSource {
+        val calls = CopyOnWriteArrayList<String>()
+        var hold = false
+        val stopped = CompletableDeferred<Unit>()
+        var problems = emptyList<TlsReport.Problem>()
+
+        override suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport {
+            calls += "latency ${line.kind} ${line.node} ${target.host}"
+            if (hold) try { awaitCancellation() } finally { stopped.complete(Unit) }
+            if (line.node == "Fixture B") throw MeasureFailure(FailureReason.LINE)
+            val time = if (line.kind == MeasureLine.Kind.DIRECT) 210L else 45L
+            return LatencyReport(listOf(line.node), List(samples) { LatencySample(90, time + it % 2, null) })
+        }
+        override suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport {
+            calls += "speed $upload $bytes $url"
+            if (upload) throw MeasureFailure(FailureReason.STATUS)
+            return SpeedReport(listOf("weave:abcdefgh:Fixture A", "Auto"), 88.4, bytes, 5_000)
+        }
+        override suspend fun udp(line: MeasureLine, stun: List<String>, quic: String): UdpReport {
+            calls += "udp ${stun.joinToString()}"
+            return UdpReport(listOf("DIRECT"), true, DiagnosisStep(DiagnosisStep.State.OK, 20), DiagnosisStep(DiagnosisStep.State.OK, 60),
+                "192.0.2.77:40000", UdpReport.Nat.SYMMETRIC)
+        }
+        override suspend fun tls(line: MeasureLine, target: DiagnosisTarget): TlsReport {
+            calls += "tls ${target.host}:${target.port}"
+            return TlsReport(listOf("DIRECT"), "TLS 1.3", "TLS_AES_128_GCM_SHA256", "h2", 90, problems, "Fixture Root",
+                listOf(CertificateInfo("site.fixture", "Fixture CA", 0, 4_102_444_800_000, listOf("site.fixture"), 3, "ECDSA P-256",
+                    "ECDSA-SHA256", "ab".repeat(32))))
+        }
+        override suspend fun trace(node: MeasureLine?, host: String): TraceReport {
+            calls += "trace ${node?.node} $host"
+            return TraceReport("192.0.2.9", false, listOf(TraceHop(1, "192.0.2.1", listOf(1.2, 1.4), 3), TraceHop(2, "", emptyList(), 3)))
+        }
+        override suspend fun mtu(node: MeasureLine?, host: String): MtuReport {
+            calls += "mtu ${node?.node} $host"
+            return MtuReport("192.0.2.9", 1500, 1400, false)
+        }
+    }
+
+    private fun show(source: Fixture, session: () -> Long = { 1L }, connected: Boolean = true) = compose.setContent {
+        CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+            WeaveTheme { MeasureScreen(source, nodes, connected, session(), onDismiss = {}) }
+        }
+    }
+
+    private fun open(tool: String) = compose.onNodeWithTag("measure-$tool").performClick()
+    private fun run() = compose.onNodeWithTag("measure-run").performScrollTo().performClick()
+    private fun waitForTag(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = compose.waitUntil(5_000) {
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test fun nothingIsAvailableWithoutAConnection() {
+        show(Fixture(), connected = false)
+        waitFor(context.getString(R.string.rec_need_vpn))
+        compose.onNodeWithTag("measure-compare").assertDoesNotExist()
+    }
+
+    @Test fun comparisonRunsOnlyAfterATapAndRanksLines() {
+        val source = Fixture()
+        show(source)
+        open("compare")
+        compose.onNodeWithTag("line-add").performClick()
+        waitFor("Fixture B")
+        compose.onNodeWithText("Fixture A").performClick()
+        compose.onNodeWithText("Fixture B").performClick()
+        compose.onNodeWithTag("measure-nodes-done").performClick()
+        compose.waitForIdle()
+        assertTrue(source.calls.isEmpty())
+        run()
+        waitFor(context.getString(R.string.mt_line_missing))
+        val rows = compose.onAllNodesWithTag("compare-row")
+        assertEquals(3, rows.fetchSemanticsNodes().size)
+        rows[0].assert(hasAnyDescendant(hasText("Fixture A")))
+        rows[2].assert(hasAnyDescendant(hasText("Fixture B")))
+        assertEquals(3, source.calls.size)
+        assertTrue(source.calls.all { it.endsWith(MeasureEndpoints.LATENCY_HOST) })
+    }
+
+    @Test fun leavingARunningMeasurementCancelsIt() {
+        val source = Fixture().apply { hold = true }
+        val session = mutableStateOf(1L)
+        show(source, session = { session.value })
+        open("compare")
+        run()
+        compose.waitUntil(5_000) { source.calls.isNotEmpty() }
+        session.value = 2L
+        compose.waitUntil(5_000) { source.stopped.isCompleted }
+        compose.onAllNodesWithTag("compare-row").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    }
+
+    @Test fun ownSpeedServersReplaceTheDefaultOnes() {
+        val source = Fixture()
+        show(source)
+        open("speed")
+        compose.onNodeWithTag("speed-custom").performClick()
+        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        compose.onNodeWithTag("speed-upload-url").performTextReplacement("not an address")
+        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        compose.onNodeWithTag("speed-upload-url").performTextReplacement("https://up.fixture/")
+        compose.onNodeWithTag("speed-download-url").performTextReplacement("https://down.fixture/file")
+        compose.onNodeWithTag("measure-run").assertIsEnabled()
+        run()
+        waitFor("88.4 Mbps")
+        waitFor(context.getString(R.string.mt_status))
+        assertEquals(listOf("speed false 10000000 https://down.fixture/file", "speed true 10000000 https://up.fixture/"), source.calls.toList())
+        // The core's private node prefix never reaches the screen.
+        compose.onNodeWithText("weave:", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun ownStunServerIsTheOnlyOneContacted() {
+        val source = Fixture()
+        show(source)
+        open("udp")
+        compose.onNodeWithTag("stun-custom").performClick()
+        compose.onNodeWithTag("stun-address").performTextReplacement("stun.fixture")
+        run()
+        waitForTag("udp-result")
+        compose.onNodeWithText("192.0.2.77:40000").performScrollTo()
+        compose.onNodeWithText(context.getString(R.string.mt_nat_symmetric)).performScrollTo()
+        assertEquals(listOf("udp stun.fixture:3478"), source.calls.toList())
+    }
+
+    @Test fun certificateProblemsAreNamed() {
+        val source = Fixture().apply { problems = listOf(TlsReport.Problem.EXPIRED, TlsReport.Problem.NAME) }
+        show(source)
+        open("tls")
+        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        compose.onNodeWithTag("measure-target").performTextReplacement("site.fixture:8443")
+        run()
+        waitForTag("tls-verdict")
+        waitFor(context.getString(R.string.mt_tls_expired))
+        waitFor(context.getString(R.string.mt_tls_name))
+        compose.onNodeWithTag("certificate").performScrollTo()
+        waitFor("+2")
+        assertEquals(listOf("tls site.fixture:8443"), source.calls.toList())
+    }
+
+    @Test fun pathCanTargetANodeServer() {
+        val source = Fixture()
+        show(source)
+        open("path")
+        compose.onNodeWithTag("line-node").performClick()
+        waitFor("Fixture A")
+        compose.onNodeWithText("Fixture A").performClick()
+        run()
+        waitForTag("trace-result")
+        waitFor("1.2 ms · 2/3")
+        waitFor(context.getString(R.string.mt_unreached))
+        compose.onNode(hasTestTag("mtu-result")).performScrollTo()
+        waitFor("1400")
+        assertEquals(listOf("trace Fixture A ", "mtu Fixture A "), source.calls.toList())
+    }
+}

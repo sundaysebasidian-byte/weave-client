@@ -959,7 +959,7 @@ index 9c32b49..a5f9839 100644
  		Policy:               c.NameServerPolicy,
  		ProxyServer:          c.ProxyServerNameserver,
 diff --git a/hub/route/connections.go b/hub/route/connections.go
-index ddfa6c5..09acc53 100644
+index ddfa6c5..5253e3a 100644
 --- a/hub/route/connections.go
 +++ b/hub/route/connections.go
 @@ -3,9 +3,13 @@ package route
@@ -976,7 +976,7 @@ index ddfa6c5..09acc53 100644
  	"github.com/metacubex/mihomo/tunnel/statistic"
  
  	"github.com/metacubex/chi"
-@@ -18,9 +22,87 @@ func connectionRouter() http.Handler {
+@@ -18,9 +22,88 @@ func connectionRouter() http.Handler {
  	r.Get("/", getConnections)
  	r.Delete("/", closeAllConnections)
  	r.Delete("/{id}", closeConnection)
@@ -999,6 +999,7 @@ index ddfa6c5..09acc53 100644
 +		r.Delete("/weave-record", stopRecord)
 +		r.Post("/weave-record/clear", clearRecord)
 +		r.Get("/weave-diagnose", diagnose)
++		r.Route("/weave-measure", measureRouter)
 +	}
  	return r
  }
@@ -1268,6 +1269,158 @@ index 0000000..e0a944d
 +		}
 +	})
 +}
+diff --git a/hub/route/weave_measure.go b/hub/route/weave_measure.go
+new file mode 100644
+index 0000000..8352f06
+--- /dev/null
++++ b/hub/route/weave_measure.go
+@@ -0,0 +1,146 @@
++package route
++
++import (
++	"context"
++	"net"
++	"strconv"
++	"strings"
++	"time"
++
++	"github.com/metacubex/mihomo/internal/weaveprobe"
++	"github.com/metacubex/mihomo/tunnel"
++
++	"github.com/metacubex/chi"
++	"github.com/metacubex/chi/render"
++	"github.com/metacubex/http"
++)
++
++var (
++	compareSlots = make(chan struct{}, 8)
++	measureSlot  = make(chan struct{}, 1)
++)
++
++// measureRouter runs one measurement per request and stops it when the app hangs up.
++func measureRouter(r chi.Router) {
++	r.Get("/latency", measureWith(compareSlots, measureLatency))
++	r.Get("/speed", measureWith(measureSlot, measureSpeed))
++	r.Get("/udp", measureWith(measureSlot, measureUDP))
++	r.Get("/tls", measureWith(measureSlot, inspectTLS))
++	r.Get("/trace", measureWith(measureSlot, traceRoute))
++	r.Get("/mtu", measureWith(measureSlot, pathMTU))
++}
++
++type measurement func(ctx context.Context, line tunnel.Line, query func(string) string) (any, error)
++
++var errMeasureInput = ErrBadRequest
++
++func measureWith(slots chan struct{}, run measurement) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		query := r.URL.Query()
++		line := tunnel.Line{Provider: query.Get("provider"), Name: query.Get("proxy")}
++		if len(line.Provider) > 256 || len(line.Name) > 1024 {
++			render.Status(r, http.StatusBadRequest)
++			render.JSON(w, r, ErrBadRequest)
++			return
++		}
++		select {
++		case slots <- struct{}{}:
++			defer func() { <-slots }()
++		default:
++			render.Status(r, http.StatusTooManyRequests)
++			render.JSON(w, r, newError("a measurement is already running"))
++			return
++		}
++		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
++		defer cancel()
++		result, err := run(ctx, line, query.Get)
++		if err == errMeasureInput {
++			render.Status(r, http.StatusBadRequest)
++			render.JSON(w, r, ErrBadRequest)
++			return
++		}
++		if err != nil {
++			// A failed measurement is an answer the app shows, not a broken controller.
++			render.JSON(w, r, render.M{"reason": tunnel.MeasureReason(err)})
++			return
++		}
++		render.JSON(w, r, result)
++	}
++}
++
++func measureLatency(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	host, port, ok := tunnel.ParseDiagnosisTarget(query("host"), query("port"))
++	count, err := strconv.Atoi(query("samples"))
++	path := query("path")
++	if !ok || err != nil || count < 1 || count > 20 || !strings.HasPrefix(path, "/") || len(path) > 256 ||
++		strings.ContainsFunc(path, func(c rune) bool { return c <= ' ' || c > '~' }) {
++		return nil, errMeasureInput
++	}
++	return tunnel.MeasureLatency(ctx, line, host, port, path, count)
++}
++
++func measureSpeed(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	target, ok := weaveprobe.ParseSpeedURL(query("url"))
++	limit, err := strconv.ParseInt(query("bytes"), 10, 64)
++	if !ok || err != nil || limit < 1 || limit > 1<<30 {
++		return nil, errMeasureInput
++	}
++	return tunnel.MeasureSpeed(ctx, line, target, query("upload") == "true", limit)
++}
++
++func parseEndpoint(text string) (tunnel.Endpoint, bool) {
++	host, port, err := net.SplitHostPort(text)
++	if err != nil {
++		return tunnel.Endpoint{}, false
++	}
++	host, number, ok := tunnel.ParseDiagnosisTarget(host, port)
++	return tunnel.Endpoint{Host: host, Port: number}, ok
++}
++
++func measureUDP(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	var servers []tunnel.Endpoint
++	for _, text := range strings.Split(query("stun"), ",") {
++		server, ok := parseEndpoint(text)
++		if !ok || len(servers) == 4 {
++			return nil, errMeasureInput
++		}
++		servers = append(servers, server)
++	}
++	web, ok := parseEndpoint(query("quic"))
++	if !ok {
++		return nil, errMeasureInput
++	}
++	return tunnel.MeasureUDP(ctx, line, servers, web)
++}
++
++func inspectTLS(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	host, port, ok := tunnel.ParseDiagnosisTarget(query("host"), query("port"))
++	if !ok {
++		return nil, errMeasureInput
++	}
++	return tunnel.InspectTLS(ctx, line, host, port)
++}
++
++func pathHost(line tunnel.Line, query func(string) string) (string, bool) {
++	if line.Name != "" {
++		return "", true
++	}
++	host, _, ok := tunnel.ParseDiagnosisTarget(query("host"), "443")
++	return host, ok
++}
++
++func traceRoute(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	host, ok := pathHost(line, query)
++	if !ok {
++		return nil, errMeasureInput
++	}
++	return tunnel.TraceRoute(ctx, line, host)
++}
++
++func pathMTU(ctx context.Context, line tunnel.Line, query func(string) string) (any, error) {
++	host, ok := pathHost(line, query)
++	if !ok {
++		return nil, errMeasureInput
++	}
++	return tunnel.PathMTU(ctx, line, host)
++}
 diff --git a/hub/route/weave_record.go b/hub/route/weave_record.go
 new file mode 100644
 index 0000000..56c6ffa
@@ -1377,6 +1530,1184 @@ index 0000000..56c6ffa
 +		used = used[:ruleUsageRows]
 +	}
 +	render.JSON(w, r, render.M{"total": len(rules), "usedTotal": usedTotal, "used": used, "unused": unused})
++}
+diff --git a/internal/weaveprobe/path.go b/internal/weaveprobe/path.go
+new file mode 100644
+index 0000000..0cba603
+--- /dev/null
++++ b/internal/weaveprobe/path.go
+@@ -0,0 +1,169 @@
++package weaveprobe
++
++import "errors"
++
++// ErrUnsupported means the system refused the unprivileged ping socket these checks need.
++var ErrUnsupported = errors.New("ping sockets unavailable")
++
++const (
++	traceHops   = 30
++	traceRounds = 3
++)
++
++type Hop struct {
++	TTL     int       `json:"ttl"`
++	Address string    `json:"address,omitempty"`
++	Times   []float64 `json:"times"`
++	Sent    int       `json:"sent"`
++}
++
++type Trace struct {
++	Address string `json:"address"`
++	Reached bool   `json:"reached"`
++	Hops    []Hop  `json:"hops"`
++}
++
++type MTU struct {
++	Address string `json:"address"`
++	// Link is what the local interface allows, Path what actually got through. Zero is unknown.
++	Link int `json:"link"`
++	Path int `json:"path"`
++	// AtLeast is set when nothing on the path was smaller than the local limit.
++	AtLeast bool `json:"atLeast"`
++}
++
++// probe is one echo request on its own socket, so a reply needs no matching.
++type probe struct {
++	ttl  int // zero keeps the system default
++	size int // whole IP packet; zero sends the smallest useful one
++}
++
++type answer struct {
++	from    string
++	reached bool
++	millis  float64
++	tooBig  bool
++}
++
++type pinger func(probes []probe) ([]answer, error)
++
++func trace(address string, ping pinger) (Trace, error) {
++	result := Trace{Address: address, Hops: []Hop{}}
++	last := traceHops
++	hops := make([]Hop, traceHops)
++	for round := 0; round < traceRounds; round++ {
++		probes := make([]probe, last)
++		for i := range probes {
++			probes[i].ttl = i + 1
++		}
++		answers, err := ping(probes)
++		if err != nil {
++			return result, err
++		}
++		for i, got := range answers {
++			hop := &hops[i]
++			hop.TTL = i + 1
++			hop.Sent++
++			if got.from == "" {
++				continue
++			}
++			if hop.Address == "" {
++				hop.Address = got.from
++			}
++			hop.Times = append(hop.Times, got.millis)
++			if got.reached && i+1 <= last {
++				result.Reached = true
++				last = i + 1
++				break
++			}
++		}
++	}
++	if !result.Reached {
++		for last > 0 && hops[last-1].Address == "" {
++			last--
++		}
++	}
++	for _, hop := range hops[:last] {
++		if hop.Times == nil {
++			hop.Times = []float64{}
++		}
++		result.Hops = append(result.Hops, hop)
++	}
++	return result, nil
++}
++
++// findMTU sends a ladder of unfragmentable packets, then narrows the last step.
++func findMTU(address string, link int, ping pinger) (MTU, error) {
++	result := MTU{Address: address, Link: link}
++	top := link
++	if top <= 0 || top > 1500 {
++		top = 1500
++	}
++	largest := func(sizes []int) (int, error) {
++		best := 0
++		// A lost packet looks like one that was too big, so every size gets three chances.
++		for round := 0; round < 3; round++ {
++			var probes []probe
++			for _, size := range sizes {
++				if size > best {
++					probes = append(probes, probe{size: size})
++				}
++			}
++			if len(probes) == 0 {
++				break
++			}
++			answers, err := ping(probes)
++			if err != nil {
++				return 0, err
++			}
++			for i, got := range answers {
++				if got.reached && probes[i].size > best {
++					best = probes[i].size
++				}
++			}
++		}
++		return best, nil
++	}
++	var ladder []int
++	for size := top; size > 1200; size -= 20 {
++		ladder = append(ladder, size)
++	}
++	ladder = append(ladder, 1200, 1000, 800, 576)
++	best, err := largest(ladder)
++	if err != nil || best == 0 {
++		return result, err
++	}
++	if best < top {
++		upper := top
++		for _, size := range ladder {
++			if size > best && size < upper {
++				upper = size
++			}
++		}
++		step := (upper - best + 19) / 20
++		for step > 0 {
++			var finer []int
++			for size := best + step; size < upper; size += step {
++				finer = append(finer, size)
++			}
++			found := 0
++			if len(finer) > 0 {
++				if found, err = largest(finer); err != nil {
++					return result, err
++				}
++			}
++			if found > 0 {
++				best = found
++			}
++			if step == 1 {
++				break
++			}
++			if best+step < upper {
++				upper = best + step
++			}
++			step = (step + 19) / 20
++		}
++	}
++	result.Path, result.AtLeast = best, best >= top
++	return result, nil
++}
+diff --git a/internal/weaveprobe/path_linux.go b/internal/weaveprobe/path_linux.go
+new file mode 100644
+index 0000000..4d390af
+--- /dev/null
++++ b/internal/weaveprobe/path_linux.go
+@@ -0,0 +1,238 @@
++package weaveprobe
++
++import (
++	"context"
++	"encoding/binary"
++	"errors"
++	"net/netip"
++	"syscall"
++	"time"
++
++	"golang.org/x/sys/unix"
++)
++
++type SocketControl func(network, address string, conn syscall.RawConn) error
++
++type rawFD int
++
++func (fd rawFD) Control(f func(uintptr)) error { f(uintptr(fd)); return nil }
++func (rawFD) Read(func(uintptr) bool) error    { return syscall.EINVAL }
++func (rawFD) Write(func(uintptr) bool) error   { return syscall.EINVAL }
++
++const (
++	pingWait = 1500 * time.Millisecond
++	pingGap  = 3 * time.Millisecond
++)
++
++// TraceRoute and PathMTU use the ping sockets Android opens to every app: an echo request with a
++// chosen TTL or the don't-fragment bit, and the socket's error queue for what routers send back.
++// Neither works through a proxy, which carries payloads rather than IP headers.
++func TraceRoute(ctx context.Context, target netip.Addr, control SocketControl) (Trace, error) {
++	return trace(target.String(), func(probes []probe) ([]answer, error) { return ping(ctx, target, control, probes) })
++}
++
++func PathMTU(ctx context.Context, target netip.Addr, control SocketControl) (MTU, error) {
++	fd, err := openPing(target, control, probe{})
++	if err != nil {
++		return MTU{}, err
++	}
++	var link int
++	if target.Is4() {
++		link, _ = unix.GetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_MTU)
++	} else {
++		link, _ = unix.GetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_MTU)
++	}
++	_ = unix.Close(fd)
++	return findMTU(target.String(), link, func(probes []probe) ([]answer, error) { return ping(ctx, target, control, probes) })
++}
++
++func openPing(target netip.Addr, control SocketControl, p probe) (int, error) {
++	family, protocol, network := unix.AF_INET, unix.IPPROTO_ICMP, "ip4:icmp"
++	var remote unix.Sockaddr = &unix.SockaddrInet4{Addr: as4(target)}
++	if target.Is6() {
++		family, protocol, network = unix.AF_INET6, unix.IPPROTO_ICMPV6, "ip6:ipv6-icmp"
++		remote = &unix.SockaddrInet6{Addr: target.As16()}
++	}
++	fd, err := unix.Socket(family, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, protocol)
++	if err != nil {
++		return -1, ErrUnsupported
++	}
++	if control != nil {
++		if err = control(network, target.String(), rawFD(fd)); err != nil {
++			_ = unix.Close(fd)
++			return -1, err
++		}
++	}
++	level, hops, discover, report := unix.IPPROTO_IP, unix.IP_TTL, unix.IP_MTU_DISCOVER, unix.IP_RECVERR
++	if family == unix.AF_INET6 {
++		level, hops, discover, report = unix.IPPROTO_IPV6, unix.IPV6_UNICAST_HOPS, unix.IPV6_MTU_DISCOVER, unix.IPV6_RECVERR
++	}
++	err = unix.SetsockoptInt(fd, level, report, 1)
++	if err == nil && p.ttl > 0 {
++		err = unix.SetsockoptInt(fd, level, hops, p.ttl)
++	}
++	if err == nil && p.size > 0 {
++		// PROBE sets don't-fragment without letting an earlier result limit this packet.
++		err = unix.SetsockoptInt(fd, level, discover, unix.IP_PMTUDISC_PROBE)
++	}
++	if err == nil {
++		err = unix.Connect(fd, remote)
++	}
++	if err != nil {
++		_ = unix.Close(fd)
++		return -1, err
++	}
++	return fd, nil
++}
++
++func echo(target netip.Addr, size int) []byte {
++	header := 28
++	if target.Is6() {
++		header = 48
++	}
++	payload := size - header
++	if payload < 16 {
++		payload = 16
++	}
++	packet := make([]byte, 8+payload)
++	packet[0] = 8
++	if target.Is6() {
++		packet[0] = 128
++	}
++	binary.BigEndian.PutUint16(packet[6:], 1)
++	if target.Is4() { // The kernel fills in the id and, for ICMPv6, the checksum.
++		var sum uint32
++		for i := 0; i < len(packet); i += 2 {
++			sum += uint32(packet[i]) << 8
++			if i+1 < len(packet) {
++				sum += uint32(packet[i+1])
++			}
++		}
++		for sum>>16 != 0 {
++			sum = sum&0xffff + sum>>16
++		}
++		binary.BigEndian.PutUint16(packet[2:], ^uint16(sum))
++	}
++	return packet
++}
++
++// ping sends the probes a few milliseconds apart, so routers do not rate limit the burst, and keeps
++// receiving meanwhile, so an early reply is not timed late.
++func ping(ctx context.Context, target netip.Addr, control SocketControl, probes []probe) ([]answer, error) {
++	answers := make([]answer, len(probes))
++	started := make([]time.Time, len(probes))
++	var waiting []unix.PollFd
++	var owner []int
++	defer func() {
++		for _, entry := range waiting {
++			_ = unix.Close(int(entry.Fd))
++		}
++	}()
++	next, nextAt := 0, time.Now()
++	var deadline time.Time
++	for ctx.Err() == nil && (next < len(probes) || len(waiting) > 0) {
++		until := deadline
++		if next < len(probes) {
++			if !time.Now().Before(nextAt) {
++				fd, err := openPing(target, control, probes[next])
++				if err != nil {
++					return nil, err
++				}
++				started[next] = time.Now()
++				if _, err = unix.Write(fd, echo(target, probes[next].size)); err != nil {
++					_ = unix.Close(fd)
++					if !errors.Is(err, unix.EMSGSIZE) {
++						return nil, err
++					}
++					answers[next].tooBig = true
++				} else {
++					waiting = append(waiting, unix.PollFd{Fd: int32(fd), Events: unix.POLLIN})
++					owner = append(owner, next)
++				}
++				next++
++				nextAt = time.Now().Add(pingGap)
++				deadline = time.Now().Add(pingWait)
++				continue
++			}
++			until = nextAt
++		}
++		remaining := time.Until(until)
++		if remaining <= 0 {
++			if next < len(probes) {
++				continue
++			}
++			break
++		}
++		if remaining > 200*time.Millisecond {
++			remaining = 200 * time.Millisecond // Notice a cancelled request in time.
++		}
++		n, err := unix.Poll(waiting, int(remaining.Milliseconds())+1)
++		if err != nil && !errors.Is(err, unix.EINTR) {
++			return nil, err
++		}
++		if n <= 0 {
++			continue
++		}
++		now := time.Now()
++		for i := len(waiting) - 1; i >= 0; i-- {
++			if waiting[i].Revents == 0 {
++				continue
++			}
++			got, ok := readPing(int(waiting[i].Fd), target)
++			if !ok {
++				continue
++			}
++			got.millis = float64(now.Sub(started[owner[i]]).Microseconds()) / 1000
++			answers[owner[i]] = got
++			_ = unix.Close(int(waiting[i].Fd))
++			waiting = append(waiting[:i], waiting[i+1:]...)
++			owner = append(owner[:i], owner[i+1:]...)
++		}
++	}
++	return answers, ctx.Err()
++}
++
++func readPing(fd int, target netip.Addr) (answer, bool) {
++	buffer, control := make([]byte, 2048), make([]byte, 512)
++	if _, controls, _, _, err := unix.Recvmsg(fd, buffer, control, unix.MSG_ERRQUEUE|unix.MSG_DONTWAIT); err == nil {
++		messages, _ := unix.ParseSocketControlMessage(control[:controls])
++		for _, message := range messages {
++			if got, ok := parseOffender(message.Data); ok {
++				return got, true
++			}
++		}
++	}
++	n, _, err := unix.Recvfrom(fd, buffer, unix.MSG_DONTWAIT)
++	if err != nil || n < 8 || (buffer[0] != 0 && buffer[0] != 129) {
++		return answer{}, false
++	}
++	return answer{from: target.String(), reached: true}, true
++}
++
++// parseOffender reads struct sock_extended_err and the address of the router behind it.
++func parseOffender(data []byte) (answer, bool) {
++	if len(data) < 24 {
++		return answer{}, false
++	}
++	code := syscall.Errno(binary.NativeEndian.Uint32(data))
++	result := answer{tooBig: code == unix.EMSGSIZE}
++	switch binary.NativeEndian.Uint16(data[16:]) {
++	case unix.AF_INET:
++		result.from = netip.AddrFrom4([4]byte(data[20:24])).String()
++	case unix.AF_INET6:
++		if len(data) < 40 {
++			return answer{}, false
++		}
++		result.from = netip.AddrFrom16([16]byte(data[24:40])).Unmap().String()
++	default:
++		return result, result.tooBig
++	}
++	return result, true
++}
++
++func as4(target netip.Addr) [4]byte {
++	if target.Is4() {
++		return target.As4()
++	}
++	return [4]byte{}
++}
+diff --git a/internal/weaveprobe/path_other.go b/internal/weaveprobe/path_other.go
+new file mode 100644
+index 0000000..c10b01e
+--- /dev/null
++++ b/internal/weaveprobe/path_other.go
+@@ -0,0 +1,17 @@
++//go:build !linux
++
++package weaveprobe
++
++import (
++	"context"
++	"net/netip"
++	"syscall"
++)
++
++type SocketControl func(network, address string, conn syscall.RawConn) error
++
++func TraceRoute(context.Context, netip.Addr, SocketControl) (Trace, error) {
++	return Trace{}, ErrUnsupported
++}
++
++func PathMTU(context.Context, netip.Addr, SocketControl) (MTU, error) { return MTU{}, ErrUnsupported }
+diff --git a/internal/weaveprobe/probe_test.go b/internal/weaveprobe/probe_test.go
+new file mode 100644
+index 0000000..75e1892
+--- /dev/null
++++ b/internal/weaveprobe/probe_test.go
+@@ -0,0 +1,216 @@
++package weaveprobe
++
++import (
++	"context"
++	"encoding/binary"
++	"io"
++	"net"
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/metacubex/http"
++	"github.com/metacubex/http/httptest"
++)
++
++// stunServer answers like an RFC 5780 server; mapped lets a test imitate a symmetric NAT.
++type stunServer struct {
++	main, port, both net.PacketConn // same socket, other port, other address
++	mapped           func(net.Addr) netip.AddrPort
++	allow            uint32
++}
++
++func listen(t *testing.T, address string) net.PacketConn {
++	t.Helper()
++	pc, err := net.ListenPacket("udp4", address)
++	if err != nil {
++		t.Skip(err) // 127.0.0.2 is not configured on macOS
++	}
++	t.Cleanup(func() { pc.Close() })
++	return pc
++}
++
++func addressAttribute(kind uint16, address netip.AddrPort) []byte {
++	out := binary.BigEndian.AppendUint16(nil, kind)
++	out = binary.BigEndian.AppendUint16(out, 8)
++	out = append(out, 0, 1)
++	out = binary.BigEndian.AppendUint16(out, address.Port())
++	raw := address.Addr().As4()
++	return append(out, raw[:]...)
++}
++
++func (s *stunServer) serve(other netip.AddrPort) {
++	buffer := make([]byte, 1500)
++	for {
++		n, from, err := s.main.ReadFrom(buffer)
++		if err != nil {
++			return
++		}
++		change := uint32(0)
++		if n == 28 {
++			change = binary.BigEndian.Uint32(buffer[24:])
++		}
++		body := addressAttribute(attrMapped, s.mapped(from))
++		if other.IsValid() {
++			body = append(body, addressAttribute(attrOther, other)...)
++		}
++		reply := binary.BigEndian.AppendUint16(nil, stunBindingOK)
++		reply = binary.BigEndian.AppendUint16(reply, uint16(len(body)))
++		reply = append(append(reply, buffer[4:20]...), body...)
++		switch {
++		case change == 0:
++			_, _ = s.main.WriteTo(reply, from)
++		case change&s.allow != change:
++		case change == changePort:
++			_, _ = s.port.WriteTo(reply, from)
++		default:
++			_, _ = s.both.WriteTo(reply, from)
++		}
++	}
++}
++
++func own(from net.Addr) netip.AddrPort { return netip.MustParseAddrPort(from.String()) }
++
++func inspect(t *testing.T, servers ...netip.AddrPort) (NAT, error) {
++	t.Helper()
++	pc := listen(t, "127.0.0.1:0")
++	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
++	defer cancel()
++	return InspectNAT(ctx, pc, servers)
++}
++
++func TestMappingComparesTwoServers(t *testing.T) {
++	shifted := func(from net.Addr) netip.AddrPort {
++		seen := own(from)
++		return netip.AddrPortFrom(seen.Addr(), seen.Port()+1)
++	}
++	for want, second := range map[string]func(net.Addr) netip.AddrPort{NATSame: own, NATChanged: shifted} {
++		a := &stunServer{main: listen(t, "127.0.0.1:0"), mapped: own}
++		b := &stunServer{main: listen(t, "127.0.0.2:0"), mapped: second}
++		go a.serve(netip.AddrPort{})
++		go b.serve(netip.AddrPort{})
++		got, err := inspect(t, own(a.main.LocalAddr()), own(b.main.LocalAddr()))
++		if err != nil || got.Mapping != want || got.Filtering != NATUnknown {
++			t.Errorf("want %s got %+v %v", want, got, err)
++		}
++	}
++}
++
++func TestSingleServerProvesNoMapping(t *testing.T) {
++	a := &stunServer{main: listen(t, "127.0.0.1:0"), mapped: own}
++	go a.serve(netip.AddrPort{})
++	got, err := inspect(t, own(a.main.LocalAddr()))
++	if err != nil || got.Mapping != NATUnknown || !got.Mapped.IsValid() {
++		t.Fatalf("%+v %v", got, err)
++	}
++}
++
++func TestFilteringNeedsAReplyFromElsewhere(t *testing.T) {
++	for allow, want := range map[uint32]string{changeIP | changePort: NATOpen, changePort: NATAddress, 0: NATPort} {
++		a := &stunServer{main: listen(t, "127.0.0.1:0"), port: listen(t, "127.0.0.1:0"), both: listen(t, "127.0.0.2:0"), mapped: own, allow: allow}
++		go a.serve(own(a.both.LocalAddr()))
++		got, err := inspect(t, own(a.main.LocalAddr()))
++		if err != nil || got.Filtering != want {
++			t.Errorf("want %s got %+v %v", want, got, err)
++		}
++	}
++}
++
++func TestSilentServerIsATimeout(t *testing.T) {
++	silent := listen(t, "127.0.0.1:0")
++	if _, err := inspect(t, own(silent.LocalAddr())); err == nil {
++		t.Fatal("no reply was accepted as working UDP")
++	}
++}
++
++func TestParseSTUNRejectsDamage(t *testing.T) {
++	packet, _ := stunRequest(0)
++	binary.BigEndian.PutUint16(packet, stunBindingOK)
++	for _, bad := range [][]byte{nil, packet[:19], packet, append(append([]byte(nil), packet...), 0, 1, 0, 200)} {
++		if _, ok := parseSTUN(bad); ok {
++			t.Errorf("accepted %x", bad)
++		}
++	}
++}
++
++func TestTraceKeepsGapsAndStopsAtTheTarget(t *testing.T) {
++	calls := 0
++	got, err := trace("203.0.113.9", func(probes []probe) ([]answer, error) {
++		calls++
++		out := make([]answer, len(probes))
++		for i, p := range probes {
++			switch {
++			case p.ttl == 2:
++			case p.ttl >= 4:
++				out[i] = answer{from: "203.0.113.9", reached: true, millis: 9}
++			default:
++				out[i] = answer{from: "10.0.0.1", millis: 1}
++			}
++		}
++		return out, nil
++	})
++	if err != nil || !got.Reached || len(got.Hops) != 4 || calls != 3 || got.Hops[1].Address != "" ||
++		got.Hops[1].Sent != 3 || len(got.Hops[3].Times) != 3 {
++		t.Fatalf("%+v %v", got, err)
++	}
++	got, _ = trace("203.0.113.9", func(probes []probe) ([]answer, error) {
++		out := make([]answer, len(probes))
++		out[0] = answer{from: "10.0.0.1", millis: 1}
++		return out, nil
++	})
++	if got.Reached || len(got.Hops) != 1 {
++		t.Fatalf("%+v", got)
++	}
++}
++
++func TestMTUFindsTheExactLimit(t *testing.T) {
++	for _, limit := range []int{1500, 1499, 1492, 1481, 1480, 1420, 1281, 1200, 1199, 1100, 576} {
++		turn := 0
++		got, err := findMTU("203.0.113.9", 1500, func(probes []probe) ([]answer, error) {
++			turn++
++			out := make([]answer, len(probes))
++			for i, p := range probes {
++				// Every third packet of the first try is lost.
++				out[i].reached = p.size <= limit && (turn%3 != 1 || i%3 != 0)
++			}
++			return out, nil
++		})
++		if err != nil || got.Path != limit || got.AtLeast != (limit == 1500) {
++			t.Errorf("limit %d got %+v after %d rounds", limit, got, turn)
++		}
++	}
++	silent, _ := findMTU("203.0.113.9", 1500, func(p []probe) ([]answer, error) { return make([]answer, len(p)), nil })
++	if silent.Path != 0 || silent.AtLeast {
++		t.Fatalf("%+v", silent)
++	}
++}
++
++func TestSpeedStopsAtTheLimit(t *testing.T) {
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path == "/missing" {
++			w.WriteHeader(404)
++			return
++		}
++		if r.Method == http.MethodPost {
++			_, _ = io.Copy(io.Discard, r.Body)
++			return
++		}
++		chunk := make([]byte, 300<<10)
++		_, _ = w.Write(chunk)
++	}))
++	defer server.Close()
++	for _, upload := range []bool{false, true} {
++		got, err := Speed(context.Background(), &http.Transport{}, server.URL+"/", upload, 5<<20)
++		if err != nil || got.Bytes != 5<<20 || got.Mbps <= 0 {
++			t.Errorf("upload=%v %+v %v", upload, got, err)
++		}
++		if _, err = Speed(context.Background(), &http.Transport{}, server.URL+"/missing", upload, 1<<20); err != ErrStatus {
++			t.Errorf("upload=%v a 404 was timed: %v", upload, err)
++		}
++	}
++	for _, bad := range []string{"", "ftp://a.test/", "https://u:p@a.test/", "https:///x", "https://a.test/#x"} {
++		if _, ok := ParseSpeedURL(bad); ok {
++			t.Errorf("accepted %q", bad)
++		}
++	}
++}
+diff --git a/internal/weaveprobe/speed.go b/internal/weaveprobe/speed.go
+new file mode 100644
+index 0000000..744d910
+--- /dev/null
++++ b/internal/weaveprobe/speed.go
+@@ -0,0 +1,245 @@
++package weaveprobe
++
++import (
++	"context"
++	"errors"
++	"io"
++	"math/rand"
++	"net/url"
++	"sync"
++	"time"
++
++	"github.com/metacubex/http"
++)
++
++const (
++	speedStreams  = 4
++	speedDuration = 8 * time.Second
++	uploadFirst   = 64 << 10
++	uploadLargest = 8 << 20
++)
++
++// ErrStatus means the server answered, but not in a way that can be timed.
++var ErrStatus = errors.New("unexpected status")
++
++type SpeedResult struct {
++	Bytes   int64   `json:"bytes"`
++	Elapsed int64   `json:"elapsedMs"`
++	Mbps    float64 `json:"mbps"`
++}
++
++type speedMark struct {
++	at    time.Time
++	total int64
++}
++
++type speedMeter struct {
++	mu     sync.Mutex
++	budget int64
++	start  time.Time
++	total  int64
++	marks  []speedMark
++}
++
++func (m *speedMeter) begin() {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.start.IsZero() {
++		m.start = time.Now()
++	}
++}
++
++func (m *speedMeter) add(n int64) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	m.total += n
++	m.marks = append(m.marks, speedMark{time.Now(), m.total})
++}
++
++func (m *speedMeter) take(want int64) int64 {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if want > m.budget {
++		want = m.budget
++	}
++	m.budget -= want
++	return want
++}
++
++func (m *speedMeter) give(n int64) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	m.budget += n
++}
++
++func (m *speedMeter) result() (SpeedResult, bool) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.total == 0 {
++		return SpeedResult{}, false
++	}
++	last := m.marks[len(m.marks)-1]
++	from, bytes := m.start, m.total
++	// Leave the first fifth out: connections are still speeding up there.
++	for _, mark := range m.marks {
++		if mark.total >= m.total/5 {
++			if last.at.Sub(mark.at) >= 100*time.Millisecond && m.total > mark.total {
++				from, bytes = mark.at, m.total-mark.total
++			}
++			break
++		}
++	}
++	elapsed := last.at.Sub(from)
++	if elapsed <= 0 {
++		return SpeedResult{}, false
++	}
++	return SpeedResult{Bytes: m.total, Elapsed: last.at.Sub(m.start).Milliseconds(),
++		Mbps: float64(bytes) * 8 / 1e6 / elapsed.Seconds()}, true
++}
++
++// ParseSpeedURL accepts one plain address without credentials.
++func ParseSpeedURL(address string) (*url.URL, bool) {
++	u, err := url.Parse(address)
++	if err != nil || len(address) > 1024 || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
++		u.User != nil || u.Opaque != "" || u.Fragment != "" {
++		return nil, false
++	}
++	return u, true
++}
++
++// Speed moves at most limit bytes for at most a few seconds. Upload counts only what the server
++// has acknowledged, because a proxy accepts bytes long before they arrive.
++func Speed(ctx context.Context, transport *http.Transport, address string, upload bool, limit int64) (SpeedResult, error) {
++	ctx, cancel := context.WithTimeout(ctx, speedDuration+5*time.Second)
++	defer cancel()
++	meter := &speedMeter{budget: limit}
++	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
++		return http.ErrUseLastResponse
++	}}
++	defer client.CloseIdleConnections()
++	stop := time.AfterFunc(speedDuration+5*time.Second, cancel)
++	defer stop.Stop()
++	var once sync.Once
++	started := func() {
++		meter.begin()
++		once.Do(func() { stop.Reset(speedDuration) })
++	}
++	run := download
++	if upload {
++		run = uploadStream
++	}
++	failures := make(chan error, speedStreams)
++	for i := 0; i < speedStreams; i++ {
++		go func() { failures <- run(ctx, client, address, meter, started) }()
++	}
++	var failure error
++	for i := 0; i < speedStreams; i++ {
++		if err := <-failures; err != nil && failure == nil {
++			failure = err
++		}
++	}
++	if result, ok := meter.result(); ok {
++		return result, nil
++	}
++	if failure == nil {
++		failure = ErrStatus
++	}
++	return SpeedResult{}, failure
++}
++
++func download(ctx context.Context, client *http.Client, address string, meter *speedMeter, started func()) error {
++	buffer := make([]byte, 64<<10)
++	for {
++		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
++		if err != nil {
++			return err
++		}
++		request.Header.Set("Accept-Encoding", "identity")
++		request.Header.Set("Cache-Control", "no-store")
++		response, err := client.Do(request)
++		if err != nil {
++			return err
++		}
++		if response.StatusCode != http.StatusOK {
++			_ = response.Body.Close()
++			return ErrStatus
++		}
++		started()
++		received := int64(0)
++		for err == nil {
++			allowed := meter.take(int64(len(buffer)))
++			if allowed == 0 {
++				_ = response.Body.Close()
++				return nil
++			}
++			var n int
++			n, err = response.Body.Read(buffer[:allowed])
++			meter.give(allowed - int64(n))
++			if n > 0 {
++				received += int64(n)
++				meter.add(int64(n))
++			}
++		}
++		_ = response.Body.Close()
++		if err != io.EOF {
++			return err
++		}
++		if received == 0 {
++			return ErrStatus
++		}
++	}
++}
++
++func uploadStream(ctx context.Context, client *http.Client, address string, meter *speedMeter, started func()) error {
++	noise := make([]byte, 64<<10)
++	_, _ = rand.New(rand.NewSource(time.Now().UnixNano())).Read(noise)
++	post := func(size int64) error {
++		request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, io.LimitReader(&repeat{data: noise}, size))
++		if err != nil {
++			return err
++		}
++		request.ContentLength = size
++		request.Header.Set("Content-Type", "application/octet-stream")
++		response, err := client.Do(request)
++		if err != nil {
++			return err
++		}
++		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
++		_ = response.Body.Close()
++		if response.StatusCode < 200 || response.StatusCode > 299 {
++			return ErrStatus
++		}
++		return nil
++	}
++	// One byte first, so connecting is not counted as transfer time.
++	if err := post(1); err != nil {
++		return err
++	}
++	started()
++	for size := int64(uploadFirst); ; {
++		chunk := meter.take(size)
++		if chunk == 0 {
++			return nil
++		}
++		start := time.Now()
++		if err := post(chunk); err != nil {
++			meter.give(chunk)
++			return err
++		}
++		meter.add(chunk)
++		if time.Since(start) < 500*time.Millisecond && size < uploadLargest {
++			size *= 2
++		}
++	}
++}
++
++type repeat struct {
++	data []byte
++	next int
++}
++
++func (r *repeat) Read(p []byte) (int, error) {
++	n := copy(p, r.data[r.next:])
++	r.next = (r.next + n) % len(r.data)
++	return n, nil
++}
+diff --git a/internal/weaveprobe/stun.go b/internal/weaveprobe/stun.go
+new file mode 100644
+index 0000000..3008a49
+--- /dev/null
++++ b/internal/weaveprobe/stun.go
+@@ -0,0 +1,257 @@
++// Package weaveprobe holds the measurements a user can start by hand. Nothing here runs on its own.
++package weaveprobe
++
++import (
++	"context"
++	"crypto/rand"
++	"encoding/binary"
++	"errors"
++	"net"
++	"net/netip"
++	"time"
++)
++
++const (
++	stunCookie        = 0x2112A442
++	stunBinding       = 0x0001
++	stunBindingOK     = 0x0101
++	attrMapped        = 0x0001
++	attrChangeRequest = 0x0003
++	attrChangedAddr   = 0x0005 // RFC 3489 name of OTHER-ADDRESS
++	attrXorMapped     = 0x0020
++	attrOther         = 0x802c
++	changeIP          = 4
++	changePort        = 2
++)
++
++type stunID [12]byte
++
++type stunReply struct {
++	id     stunID
++	at     time.Time
++	source netip.AddrPort
++	mapped netip.AddrPort
++	other  netip.AddrPort
++}
++
++func stunRequest(change uint32) ([]byte, stunID) {
++	var id stunID
++	_, _ = rand.Read(id[:])
++	packet := make([]byte, 20, 28)
++	binary.BigEndian.PutUint16(packet, stunBinding)
++	binary.BigEndian.PutUint32(packet[4:], stunCookie)
++	copy(packet[8:], id[:])
++	if change != 0 {
++		packet = binary.BigEndian.AppendUint16(packet, attrChangeRequest)
++		packet = binary.BigEndian.AppendUint16(packet, 4)
++		packet = binary.BigEndian.AppendUint32(packet, change)
++		binary.BigEndian.PutUint16(packet[2:], 8)
++	}
++	return packet, id
++}
++
++func parseSTUN(packet []byte) (reply stunReply, ok bool) {
++	if len(packet) < 20 || binary.BigEndian.Uint16(packet) != stunBindingOK ||
++		binary.BigEndian.Uint32(packet[4:]) != stunCookie {
++		return reply, false
++	}
++	size := int(binary.BigEndian.Uint16(packet[2:]))
++	if size > len(packet)-20 {
++		return reply, false
++	}
++	copy(reply.id[:], packet[8:20])
++	var plain netip.AddrPort
++	for rest := packet[20 : 20+size]; len(rest) >= 4; {
++		kind, length := binary.BigEndian.Uint16(rest), int(binary.BigEndian.Uint16(rest[2:]))
++		if length > len(rest)-4 {
++			return reply, false
++		}
++		value := rest[4 : 4+length]
++		switch kind {
++		case attrXorMapped:
++			reply.mapped = stunAddress(value, packet[4:20])
++		case attrMapped:
++			plain = stunAddress(value, nil)
++		case attrOther, attrChangedAddr:
++			reply.other = stunAddress(value, nil)
++		}
++		next := 4 + (length+3)&^3
++		if next > len(rest) {
++			break
++		}
++		rest = rest[next:]
++	}
++	if !reply.mapped.IsValid() {
++		reply.mapped = plain
++	}
++	return reply, reply.mapped.IsValid()
++}
++
++// stunAddress decodes an address attribute; mask is the cookie and transaction id for XOR forms.
++func stunAddress(value, mask []byte) netip.AddrPort {
++	if len(value) != 8 && len(value) != 20 {
++		return netip.AddrPort{}
++	}
++	port := binary.BigEndian.Uint16(value[2:])
++	raw := append([]byte(nil), value[4:]...)
++	if mask != nil {
++		port ^= binary.BigEndian.Uint16(mask)
++		for i := range raw {
++			raw[i] ^= mask[i]
++		}
++	}
++	address, _ := netip.AddrFromSlice(raw)
++	return netip.AddrPortFrom(address.Unmap(), port)
++}
++
++var errNoReply = errors.New("stun: timeout")
++
++// stunSession sends over one socket, because a mapping belongs to a socket.
++type stunSession struct {
++	pc      net.PacketConn
++	replies chan stunReply
++	done    chan struct{}
++}
++
++func newSTUNSession(pc net.PacketConn) *stunSession {
++	s := &stunSession{pc: pc, replies: make(chan stunReply, 16), done: make(chan struct{})}
++	go func() {
++		defer close(s.done)
++		buffer := make([]byte, 1500)
++		for {
++			n, from, err := pc.ReadFrom(buffer)
++			if err != nil {
++				return
++			}
++			reply, ok := parseSTUN(buffer[:n])
++			if !ok {
++				continue
++			}
++			reply.at = time.Now()
++			if from != nil {
++				reply.source, _ = netip.ParseAddrPort(from.String())
++				reply.source = netip.AddrPortFrom(reply.source.Addr().Unmap(), reply.source.Port())
++			}
++			select {
++			case s.replies <- reply:
++			default:
++			}
++		}
++	}()
++	return s
++}
++
++// ask retransmits twice, so one lost datagram is not reported as blocked UDP.
++func (s *stunSession) ask(ctx context.Context, server netip.AddrPort, change uint32) (stunReply, time.Duration, error) {
++	sent := make(map[stunID]time.Time, 3)
++	resend := time.NewTimer(0)
++	defer resend.Stop()
++	limit := time.NewTimer(2500 * time.Millisecond)
++	defer limit.Stop()
++	for {
++		select {
++		case <-resend.C:
++			if len(sent) == 3 {
++				continue
++			}
++			packet, id := stunRequest(change)
++			sent[id] = time.Now()
++			if _, err := s.pc.WriteTo(packet, net.UDPAddrFromAddrPort(server)); err != nil {
++				return stunReply{}, 0, err
++			}
++			resend.Reset(700 * time.Millisecond)
++		case reply := <-s.replies:
++			if start, ok := sent[reply.id]; ok {
++				return reply, reply.at.Sub(start), nil
++			}
++		case <-s.done:
++			return stunReply{}, 0, net.ErrClosed
++		case <-limit.C:
++			return stunReply{}, 0, errNoReply
++		case <-ctx.Done():
++			return stunReply{}, 0, ctx.Err()
++		}
++	}
++}
++
++const (
++	NATUnknown = "unknown"
++	// Mapping
++	NATSame    = "same"
++	NATChanged = "changed"
++	// Filtering
++	NATOpen    = "open"
++	NATAddress = "address"
++	NATPort    = "port"
++)
++
++type NAT struct {
++	Elapsed   time.Duration
++	Mapped    netip.AddrPort
++	Mapping   string
++	Filtering string
++}
++
++// InspectNAT classifies the mapping and filtering seen from one socket (RFC 5780). Filtering needs
++// a server with a second address. A server that ignores the change request answers from its own
++// address, which proves nothing and stays unknown.
++func InspectNAT(ctx context.Context, pc net.PacketConn, servers []netip.AddrPort) (NAT, error) {
++	result := NAT{Mapping: NATUnknown, Filtering: NATUnknown}
++	if len(servers) == 0 {
++		return result, errNoReply
++	}
++	session := newSTUNSession(pc)
++	var first stunReply
++	var err error
++	used := 0
++	for used = range servers {
++		first, result.Elapsed, err = session.ask(ctx, servers[used], 0)
++		if err == nil || ctx.Err() != nil {
++			break
++		}
++	}
++	if err != nil {
++		return result, err
++	}
++	result.Mapped = first.mapped
++	server := servers[used]
++	alternate := first.other
++	twoAddresses := alternate.IsValid() && alternate.Addr() != server.Addr() && alternate.Port() != server.Port()
++
++	// Filtering comes first: contacting the second address would open the very hole being tested.
++	if twoAddresses {
++		reply, _, failure := session.ask(ctx, server, changeIP|changePort)
++		switch {
++		case failure == nil && reply.source.Addr() != server.Addr():
++			result.Filtering = NATOpen
++		case errors.Is(failure, errNoReply):
++			reply, _, failure = session.ask(ctx, server, changePort)
++			if failure == nil && reply.source.Addr() == server.Addr() && reply.source.Port() != server.Port() {
++				result.Filtering = NATAddress
++			} else if errors.Is(failure, errNoReply) {
++				result.Filtering = NATPort
++			}
++		}
++	}
++
++	others := append([]netip.AddrPort(nil), servers[used+1:]...)
++	if twoAddresses {
++		others = append(others, netip.AddrPortFrom(alternate.Addr(), server.Port()))
++	}
++	for _, other := range others {
++		if other.Addr() == server.Addr() {
++			continue
++		}
++		// Outbounds that carry one destination per association refuse the second one.
++		second, _, failure := session.ask(ctx, other, 0)
++		if failure != nil {
++			continue
++		}
++		result.Mapping = NATChanged
++		if second.mapped == first.mapped {
++			result.Mapping = NATSame
++		}
++		break
++	}
++	return result, nil
 +}
 diff --git a/internal/weaverecord/reason.go b/internal/weaverecord/reason.go
 new file mode 100644
@@ -2574,6 +3905,685 @@ index 0000000..0309f1b
 +
 +// RecordFailureForTest reaches the unexported hook; adapters cannot be imported by this package.
 +var RecordFailureForTest = recordFailure
+diff --git a/tunnel/weave_measure.go b/tunnel/weave_measure.go
+new file mode 100644
+index 0000000..dff2cc6
+--- /dev/null
++++ b/tunnel/weave_measure.go
+@@ -0,0 +1,553 @@
++package tunnel
++
++import (
++	"context"
++	"crypto/ecdsa"
++	"crypto/ed25519"
++	"crypto/rsa"
++	"crypto/sha256"
++	"crypto/x509"
++	"encoding/hex"
++	"errors"
++	"net"
++	"net/netip"
++	"net/url"
++	"strconv"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/component/ca"
++	"github.com/metacubex/mihomo/component/dialer"
++	"github.com/metacubex/mihomo/component/resolver"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weaveprobe"
++	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/ntp"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++
++	"github.com/metacubex/http"
++	"github.com/metacubex/quic-go"
++	"github.com/metacubex/tls"
++)
++
++var (
++	ErrLineMissing  = errors.New("line not loaded")
++	ErrLineRejected = errors.New("line rejected")
++)
++
++// Line names the exit a measurement uses. An empty name follows the running rules.
++type Line struct{ Provider, Name string }
++
++func probeMetadata(network C.NetWork, host string, port uint16) *C.Metadata {
++	metadata := &C.Metadata{NetWork: network, Type: C.INNER, DstPort: port}
++	if address, err := netip.ParseAddr(host); err == nil {
++		metadata.DstIP = address.Unmap()
++	} else {
++		metadata.Host = host
++	}
++	return metadata
++}
++
++func (l Line) pick(metadata *C.Metadata) (C.Proxy, []string, error) {
++	var proxy C.Proxy
++	switch {
++	case l.Name == "":
++		var err error
++		if proxy, _, err = resolveMetadata(metadata); err != nil {
++			return nil, nil, err
++		}
++	case l.Provider == "":
++		proxy = Proxies()[l.Name]
++	default:
++		if provider := Providers()[l.Provider]; provider != nil {
++			for _, candidate := range provider.Proxies() {
++				if candidate.Name() == l.Name {
++					proxy = candidate
++					break
++				}
++			}
++		}
++	}
++	if proxy == nil {
++		return nil, nil, ErrLineMissing
++	}
++	if kind := terminalType(proxy, metadata); kind == C.Reject || kind == C.RejectDrop {
++		return nil, nil, ErrLineRejected
++	}
++	return proxy, outboundChain(proxy, metadata), nil
++}
++
++func terminalType(proxy C.Proxy, metadata *C.Metadata) C.AdapterType {
++	for next := proxy.Unwrap(metadata, false); next != nil; next = next.Unwrap(metadata, false) {
++		proxy = next
++	}
++	return proxy.Type()
++}
++
++// MeasureReason adds the measurement errors to the fixed codes, so no error text leaves the core.
++func MeasureReason(err error) string {
++	switch {
++	case err == nil:
++		return ""
++	case errors.Is(err, ErrLineMissing):
++		return "line"
++	case errors.Is(err, ErrLineRejected):
++		return "rejected"
++	case errors.Is(err, weaveprobe.ErrStatus):
++		return "status"
++	case errors.Is(err, weaveprobe.ErrUnsupported):
++		return "unsupported"
++	}
++	return weaverecord.Reason(err)
++}
++
++type LatencySample struct {
++	Setup  int64  `json:"setupMs"`
++	RTT    int64  `json:"rttMs"`
++	Reason string `json:"reason,omitempty"`
++}
++
++type Latency struct {
++	Chain   []string        `json:"chains"`
++	Samples []LatencySample `json:"samples"`
++}
++
++const (
++	latencyEvery = 500 * time.Millisecond
++	latencyLimit = 5 * time.Second
++)
++
++// MeasureLatency opens a fresh connection per sample at a fixed pace, so a slow or failing line
++// takes no longer than a fast one and lines compared together see the same moments.
++func MeasureLatency(ctx context.Context, line Line, host string, port uint16, path string, count int) (Latency, error) {
++	proxy, chain, err := line.pick(probeMetadata(C.TCP, host, port))
++	if err != nil {
++		return Latency{}, err
++	}
++	result := Latency{Chain: chain, Samples: make([]LatencySample, count)}
++	var wait sync.WaitGroup
++	for i := range result.Samples {
++		if i > 0 {
++			select {
++			case <-ctx.Done():
++				wait.Wait()
++				return result, ctx.Err()
++			case <-time.After(latencyEvery):
++			}
++		}
++		wait.Add(1)
++		go func(sample *LatencySample) {
++			defer wait.Done()
++			stage, cancel := context.WithTimeout(ctx, latencyLimit)
++			defer cancel()
++			setup, rtt, failure := timeRequest(stage, proxy, host, port, path)
++			if failure != nil {
++				sample.Reason = MeasureReason(failure)
++				return
++			}
++			sample.Setup, sample.RTT = weaverecord.Millis(setup), weaverecord.Millis(rtt)
++		}(&result.Samples[i])
++	}
++	wait.Wait()
++	return result, nil
++}
++
++func timeRequest(ctx context.Context, proxy C.Proxy, host string, port uint16, path string) (setup, rtt time.Duration, err error) {
++	start := time.Now()
++	raw, err := proxy.DialContext(ctx, probeMetadata(C.TCP, host, port).Pure())
++	if err != nil {
++		return 0, 0, err
++	}
++	defer raw.Close()
++	if deadline, ok := ctx.Deadline(); ok {
++		_ = raw.SetDeadline(deadline)
++	}
++	config, err := ca.GetTLSConfig(ca.Option{TLSConfig: &tls.Config{ServerName: host}})
++	if err != nil {
++		return 0, 0, err
++	}
++	conn := tls.Client(raw, config)
++	// The handshake reaches the far end, so what follows is one round trip on a ready connection.
++	if err = conn.HandshakeContext(ctx); err != nil {
++		return 0, 0, err
++	}
++	setup = time.Since(start)
++	start = time.Now()
++	name := host
++	if address, parsed := netip.ParseAddr(host); parsed == nil && address.Is6() {
++		name = "[" + host + "]"
++	}
++	if port != 443 {
++		name += ":" + strconv.Itoa(int(port))
++	}
++	if _, err = conn.Write([]byte("HEAD " + path + " HTTP/1.1\r\nHost: " + name + "\r\nConnection: close\r\n\r\n")); err != nil {
++		return 0, 0, err
++	}
++	if _, err = conn.Read(make([]byte, 1)); err != nil {
++		return 0, 0, err
++	}
++	return setup, time.Since(start), nil
++}
++
++type SpeedReport struct {
++	Chain []string `json:"chains"`
++	weaveprobe.SpeedResult
++}
++
++// MeasureSpeed joins the connection list, so its traffic is counted like any other.
++func MeasureSpeed(ctx context.Context, line Line, target *url.URL, upload bool, limit int64) (SpeedReport, error) {
++	port := uint16(443)
++	if target.Scheme == "http" {
++		port = 80
++	}
++	if explicit := target.Port(); explicit != "" {
++		number, err := strconv.ParseUint(explicit, 10, 16)
++		if err != nil || number == 0 {
++			return SpeedReport{}, weaveprobe.ErrStatus
++		}
++		port = uint16(number)
++	}
++	proxy, chain, err := line.pick(probeMetadata(C.TCP, target.Hostname(), port))
++	if err != nil {
++		return SpeedReport{}, err
++	}
++	config, err := ca.GetTLSConfig(ca.Option{})
++	if err != nil {
++		return SpeedReport{}, err
++	}
++	transport := &http.Transport{
++		TLSClientConfig: config, TLSHandshakeTimeout: 5 * time.Second, MaxIdleConnsPerHost: 8, DisableCompression: true,
++		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
++			metadata := probeMetadata(C.TCP, target.Hostname(), port)
++			conn, err := proxy.DialContext(ctx, metadata.Pure())
++			if err != nil {
++				return nil, err
++			}
++			return statistic.NewTCPTracker(conn, statistic.DefaultManager, metadata, nil, 0, 0, true), nil
++		},
++	}
++	result, err := weaveprobe.Speed(ctx, transport, target.String(), upload, limit)
++	return SpeedReport{Chain: chain, SpeedResult: result}, err
++}
++
++type UDPReport struct {
++	Chain []string `json:"chains"`
++	// Supported is false when the outbound itself declares that it cannot carry UDP.
++	Supported bool          `json:"supported"`
++	UDP       DiagnosisStep `json:"udp"`
++	QUIC      DiagnosisStep `json:"quic"`
++	Address   string        `json:"address,omitempty"`
++	Mapping   string        `json:"mapping"`
++	Filtering string        `json:"filtering"`
++	// Direct is true when the public address is the device's own, so there is no NAT at all.
++	Direct bool `json:"noNat"`
++}
++
++type Endpoint struct {
++	Host string
++	Port uint16
++}
++
++func listenProbe(ctx context.Context, proxy C.Proxy, target Endpoint) (C.PacketConn, netip.AddrPort, error) {
++	metadata := probeMetadata(C.UDP, target.Host, target.Port)
++	if !metadata.DstIP.IsValid() {
++		address, err := lookupProbe(ctx, target.Host)
++		if err != nil {
++			return nil, netip.AddrPort{}, err
++		}
++		// Send by address: several outbounds only accept packets for the exact address they opened.
++		metadata.Host, metadata.DstIP = "", address
++	}
++	pc, err := proxy.ListenPacketContext(ctx, metadata)
++	return pc, metadata.AddrPort(), err
++}
++
++// lookupProbe prefers IPv4: NAT, and most path trouble, lives there.
++func lookupProbe(ctx context.Context, host string) (netip.Addr, error) {
++	if address, err := netip.ParseAddr(host); err == nil {
++		return address.Unmap(), nil
++	}
++	address, err := resolver.ResolveIPv4(ctx, host)
++	if err != nil {
++		address, err = resolver.ResolveIP(ctx, host)
++	}
++	return address.Unmap(), err
++}
++
++func MeasureUDP(ctx context.Context, line Line, servers []Endpoint, web Endpoint) (UDPReport, error) {
++	skipped := DiagnosisStep{State: "skipped"}
++	report := UDPReport{UDP: skipped, QUIC: skipped, Mapping: weaveprobe.NATUnknown, Filtering: weaveprobe.NATUnknown}
++	metadata := probeMetadata(C.UDP, servers[0].Host, servers[0].Port)
++	proxy, chain, err := line.pick(metadata)
++	if err != nil {
++		return report, err
++	}
++	report.Chain = chain
++	if report.Supported = proxy.SupportUDP(); !report.Supported {
++		return report, nil
++	}
++	var wait sync.WaitGroup
++	wait.Add(1)
++	go func() {
++		defer wait.Done()
++		stage, cancel := context.WithTimeout(ctx, diagnosisStage)
++		defer cancel()
++		start := time.Now()
++		report.QUIC = measured(handshakeQUIC(stage, proxy, web), start)
++	}()
++	natContext, cancel := context.WithTimeout(ctx, 12*time.Second)
++	defer cancel()
++	start := time.Now()
++	nat, err := inspectNAT(natContext, proxy, servers)
++	report.UDP = measured(err, start)
++	if err == nil {
++		report.UDP.Elapsed = weaverecord.Millis(nat.Elapsed)
++		report.Address, report.Mapping, report.Filtering = nat.Mapped.Addr().String(), nat.Mapping, nat.Filtering
++		if terminalType(proxy, metadata) == C.Direct {
++			report.Direct = ownAddress(natContext, nat.Mapped.Addr())
++		}
++	}
++	wait.Wait()
++	return report, nil
++}
++
++func inspectNAT(ctx context.Context, proxy C.Proxy, servers []Endpoint) (weaveprobe.NAT, error) {
++	var addresses []netip.AddrPort
++	var first Endpoint
++	var failure error
++	for _, server := range servers {
++		address, err := lookupProbe(ctx, server.Host)
++		if err != nil {
++			failure = err
++			continue
++		}
++		if len(addresses) == 0 {
++			first = Endpoint{Host: address.String(), Port: server.Port}
++		}
++		addresses = append(addresses, netip.AddrPortFrom(address, server.Port))
++	}
++	if len(addresses) == 0 {
++		return weaveprobe.NAT{}, failure
++	}
++	pc, _, err := listenProbe(ctx, proxy, first)
++	if err != nil {
++		return weaveprobe.NAT{}, err
++	}
++	defer pc.Close()
++	return weaveprobe.InspectNAT(ctx, pc, addresses)
++}
++
++func ownAddress(ctx context.Context, public netip.Addr) bool {
++	conn, err := dialer.DialContext(ctx, "udp", net.JoinHostPort(public.String(), "9"))
++	if err != nil {
++		return false
++	}
++	defer conn.Close() // Connecting a UDP socket picks a source address and sends nothing.
++	local, err := netip.ParseAddrPort(conn.LocalAddr().String())
++	return err == nil && local.Addr().Unmap() == public
++}
++
++func handshakeQUIC(ctx context.Context, proxy C.Proxy, target Endpoint) error {
++	pc, address, err := listenProbe(ctx, proxy, target)
++	if err != nil {
++		return err
++	}
++	defer pc.Close()
++	config, err := ca.GetTLSConfig(ca.Option{TLSConfig: &tls.Config{ServerName: target.Host, NextProtos: []string{"h3"}}})
++	if err != nil {
++		return err
++	}
++	transport := quic.Transport{Conn: pc}
++	defer transport.Close()
++	conn, err := transport.Dial(ctx, net.UDPAddrFromAddrPort(address), config, &quic.Config{HandshakeIdleTimeout: 5 * time.Second})
++	if err != nil {
++		return err
++	}
++	return conn.CloseWithError(0, "")
++}
++
++type Certificate struct {
++	Subject     string   `json:"subject"`
++	Issuer      string   `json:"issuer"`
++	NotBefore   int64    `json:"notBefore"`
++	NotAfter    int64    `json:"notAfter"`
++	Names       []string `json:"names"`
++	NameCount   int      `json:"nameCount"`
++	Key         string   `json:"key"`
++	Signature   string   `json:"signature"`
++	Fingerprint string   `json:"sha256"`
++}
++
++type TLSReport struct {
++	Chain    []string      `json:"chains"`
++	Version  string        `json:"version"`
++	Cipher   string        `json:"cipher"`
++	Protocol string        `json:"alpn"`
++	Elapsed  int64         `json:"elapsedMs"`
++	Problems []string      `json:"problems"`
++	Root     string        `json:"root"`
++	Certs    []Certificate `json:"certificates"`
++}
++
++// InspectTLS completes a handshake whatever the certificate says, then checks it separately, so a
++// bad certificate can be shown instead of only being refused. No request is sent.
++func InspectTLS(ctx context.Context, line Line, host string, port uint16) (TLSReport, error) {
++	proxy, chain, err := line.pick(probeMetadata(C.TCP, host, port))
++	if err != nil {
++		return TLSReport{}, err
++	}
++	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
++	defer cancel()
++	start := time.Now()
++	raw, err := proxy.DialContext(ctx, probeMetadata(C.TCP, host, port).Pure())
++	if err != nil {
++		return TLSReport{}, err
++	}
++	defer raw.Close()
++	if deadline, ok := ctx.Deadline(); ok {
++		_ = raw.SetDeadline(deadline)
++	}
++	conn := tls.Client(raw, &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS10,
++		NextProtos: []string{"h2", "http/1.1"}})
++	if err = conn.HandshakeContext(ctx); err != nil {
++		return TLSReport{}, err
++	}
++	state := conn.ConnectionState()
++	report := TLSReport{Chain: chain, Version: tls.VersionName(state.Version), Cipher: tls.CipherSuiteName(state.CipherSuite),
++		Protocol: state.NegotiatedProtocol, Elapsed: weaverecord.Millis(time.Since(start))}
++	report.Problems, report.Root = certificateProblems(state.PeerCertificates, host, ca.GetCertPool(), ntp.Now())
++	for i, cert := range state.PeerCertificates {
++		if i == 8 {
++			break
++		}
++		report.Certs = append(report.Certs, describe(cert))
++	}
++	return report, nil
++}
++
++// certificateProblems lists every problem rather than the first one a verifier would stop at.
++func certificateProblems(certs []*x509.Certificate, host string, roots *x509.CertPool, now time.Time) ([]string, string) {
++	problems := []string{}
++	if len(certs) == 0 {
++		return append(problems, "other"), ""
++	}
++	leaf := certs[0]
++	if now.After(leaf.NotAfter) {
++		problems = append(problems, "expired")
++	} else if now.Before(leaf.NotBefore) {
++		problems = append(problems, "early")
++	}
++	if leaf.VerifyHostname(host) != nil {
++		problems = append(problems, "name")
++	}
++	intermediates := x509.NewCertPool()
++	for _, cert := range certs[1:] {
++		intermediates.AddCert(cert)
++	}
++	at := now
++	if len(problems) > 0 && problems[0] != "name" {
++		at = leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) / 2) // Judge the issuer apart from the dates.
++	}
++	chains, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, CurrentTime: at})
++	if err != nil {
++		var unknown x509.UnknownAuthorityError
++		if errors.As(err, &unknown) {
++			return append(problems, "issuer"), ""
++		}
++		return append(problems, "other"), ""
++	}
++	chain := chains[0]
++	return problems, certificateName(chain[len(chain)-1])
++}
++
++func clip(text string) string {
++	if runes := []rune(text); len(runes) > 120 {
++		return string(runes[:120])
++	}
++	return text
++}
++
++func certificateName(cert *x509.Certificate) string {
++	if cert.Subject.CommonName != "" {
++		return clip(cert.Subject.CommonName)
++	}
++	return clip(cert.Subject.String())
++}
++
++func describe(cert *x509.Certificate) Certificate {
++	issuer := cert.Issuer.CommonName
++	if issuer == "" {
++		issuer = cert.Issuer.String()
++	}
++	if len(cert.Issuer.Organization) > 0 && cert.Issuer.Organization[0] != issuer {
++		issuer += " · " + cert.Issuer.Organization[0]
++	}
++	names := append([]string{}, cert.DNSNames...)
++	for _, address := range cert.IPAddresses {
++		names = append(names, address.String())
++	}
++	count := len(names)
++	if len(names) > 8 {
++		names = names[:8]
++	}
++	for i := range names {
++		names[i] = clip(names[i])
++	}
++	key := cert.PublicKeyAlgorithm.String()
++	switch public := cert.PublicKey.(type) {
++	case *rsa.PublicKey:
++		key = "RSA " + strconv.Itoa(public.N.BitLen())
++	case *ecdsa.PublicKey:
++		key = "ECDSA " + public.Curve.Params().Name
++	case ed25519.PublicKey:
++		key = "Ed25519"
++	}
++	fingerprint := sha256.Sum256(cert.Raw)
++	return Certificate{Subject: certificateName(cert), Issuer: clip(issuer), NotBefore: cert.NotBefore.UnixMilli(),
++		NotAfter: cert.NotAfter.UnixMilli(), Names: names, NameCount: count, Key: key,
++		Signature: cert.SignatureAlgorithm.String(), Fingerprint: hex.EncodeToString(fingerprint[:])}
++}
++
++// pathTarget is a host the user typed or, when a line is named, the server of that node.
++func pathTarget(ctx context.Context, line Line, host string) (netip.Addr, error) {
++	if line.Name != "" {
++		proxy, _, err := line.pick(&C.Metadata{NetWork: C.TCP, Type: C.INNER})
++		if err != nil {
++			return netip.Addr{}, err
++		}
++		if host, _, err = net.SplitHostPort(proxy.Addr()); err != nil || host == "" {
++			return netip.Addr{}, ErrLineMissing
++		}
++	}
++	if address, err := netip.ParseAddr(host); err == nil {
++		return address.Unmap(), nil
++	}
++	if line.Name == "" {
++		return lookupProbe(ctx, host)
++	}
++	address, err := resolver.ResolveIPv4WithResolver(ctx, host, resolver.ProxyServerHostResolver)
++	if err != nil {
++		address, err = resolver.ResolveIPWithResolver(ctx, host, resolver.ProxyServerHostResolver)
++	}
++	return address.Unmap(), err
++}
++
++func socketControl(target netip.Addr) weaveprobe.SocketControl {
++	return weaveprobe.SocketControl(dialer.ICMPControl(target))
++}
++
++func TraceRoute(ctx context.Context, line Line, host string) (weaveprobe.Trace, error) {
++	target, err := pathTarget(ctx, line, host)
++	if err != nil {
++		return weaveprobe.Trace{}, err
++	}
++	return weaveprobe.TraceRoute(ctx, target, socketControl(target))
++}
++
++func PathMTU(ctx context.Context, line Line, host string) (weaveprobe.MTU, error) {
++	target, err := pathTarget(ctx, line, host)
++	if err != nil {
++		return weaveprobe.MTU{}, err
++	}
++	return weaveprobe.PathMTU(ctx, target, socketControl(target))
++}
+diff --git a/tunnel/weave_measure_test.go b/tunnel/weave_measure_test.go
+new file mode 100644
+index 0000000..47ea3c0
+--- /dev/null
++++ b/tunnel/weave_measure_test.go
+@@ -0,0 +1,114 @@
++package tunnel_test
++
++import (
++	"context"
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/x509"
++	"crypto/x509/pkix"
++	"math/big"
++	"net"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/tunnel"
++
++	"github.com/metacubex/quic-go"
++	"github.com/metacubex/tls"
++)
++
++func fixtureCertificate(t *testing.T, notAfter time.Time) tls.Certificate {
++	t.Helper()
++	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "fixture.test"},
++		DNSNames: []string{"fixture.test"}, NotBefore: notAfter.Add(-48 * time.Hour), NotAfter: notAfter, IsCA: true, BasicConstraintsValid: true}
++	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
++}
++
++func serveTLS(t *testing.T, notAfter time.Time) uint16 {
++	t.Helper()
++	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{fixtureCertificate(t, notAfter)}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { listener.Close() })
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			go func() {
++				defer conn.Close()
++				_, _ = conn.Read(make([]byte, 512))
++				_, _ = conn.Write([]byte("HTTP/1.1 204 No Content\r\n\r\n"))
++			}()
++		}
++	}()
++	return uint16(listener.Addr().(*net.TCPAddr).Port)
++}
++
++func TestInspectTLSListsEveryProblem(t *testing.T) {
++	useFixture(t, "DIRECT")
++	port := serveTLS(t, time.Now().Add(-time.Hour))
++	got, err := tunnel.InspectTLS(context.Background(), tunnel.Line{}, "127.0.0.1", port)
++	if err != nil || !slices.Equal(got.Problems, []string{"expired", "name", "issuer"}) || got.Version != "TLS 1.3" ||
++		len(got.Certs) != 1 || got.Certs[0].Subject != "fixture.test" || got.Certs[0].Key != "ECDSA P-256" ||
++		!slices.Equal(got.Chain, []string{"DIRECT"}) || got.Root != "" {
++		t.Fatalf("%+v %v", got, err)
++	}
++}
++
++func TestLatencyRefusesAnUntrustedServer(t *testing.T) {
++	useFixture(t, "DIRECT")
++	port := serveTLS(t, time.Now().Add(time.Hour))
++	got, err := tunnel.MeasureLatency(context.Background(), tunnel.Line{Name: "DIRECT"}, "127.0.0.1", port, "/", 2)
++	if err != nil || len(got.Samples) != 2 || got.Samples[0].Reason != "certificate" || got.Samples[1].Reason != "certificate" {
++		t.Fatalf("%+v %v", got, err)
++	}
++}
++
++func TestMeasurementsNeedALoadedLine(t *testing.T) {
++	useFixture(t, "REJECT")
++	for want, line := range map[string]tunnel.Line{"rejected": {}, "line": {Name: "gone"}} {
++		_, err := tunnel.InspectTLS(context.Background(), line, "127.0.0.1", 443)
++		if got := tunnel.MeasureReason(err); got != want {
++			t.Errorf("want %s got %s", want, got)
++		}
++	}
++	if _, err := tunnel.InspectTLS(context.Background(), tunnel.Line{Provider: "none", Name: "x"}, "127.0.0.1", 443); tunnel.MeasureReason(err) != "line" {
++		t.Error(err)
++	}
++}
++
++// A complaint about the self-signed certificate proves that the QUIC packets went both ways.
++func TestQUICReachesTheServer(t *testing.T) {
++	useFixture(t, "DIRECT")
++	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{NextProtos: []string{"h3"},
++		Certificates: []tls.Certificate{fixtureCertificate(t, time.Now().Add(time.Hour))}}, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer silent.Close()
++	stun := []tunnel.Endpoint{{Host: "127.0.0.1", Port: uint16(silent.LocalAddr().(*net.UDPAddr).Port)}}
++	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
++	defer cancel()
++	got, err := tunnel.MeasureUDP(ctx, tunnel.Line{}, stun, tunnel.Endpoint{Host: "127.0.0.1", Port: uint16(listener.Addr().(*net.UDPAddr).Port)})
++	if err != nil || got.QUIC.State != "failed" || got.QUIC.Reason != "certificate" || got.UDP.State != "failed" {
++		t.Fatalf("got %+v, %v", got, err)
++	}
++}
 diff --git a/tunnel/weave_record.go b/tunnel/weave_record.go
 new file mode 100644
 index 0000000..fdbabd9

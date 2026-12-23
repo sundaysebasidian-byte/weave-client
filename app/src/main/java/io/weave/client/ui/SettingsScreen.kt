@@ -174,6 +174,7 @@ internal fun SettingsScreen(
     onReconnectAfterBootChanged: (Boolean) -> Unit = {},
     onOpenConnections: () -> Unit = {},
     onOpenRecords: (diagnose: Boolean) -> Unit = {},
+    onOpenMeasure: () -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenRuleSets: () -> Unit = {},
     onOpenCustomGroups: () -> Unit = {},
@@ -447,8 +448,11 @@ internal fun SettingsScreen(
     }
     val recordsLabel = stringResource(R.string.rec_title)
     val diagnoseLabel = stringResource(R.string.diag_title)
+    val measureLabel = stringResource(R.string.mt_title)
+    val measureKeywords = MeasureTool.entries.map { stringResource(it.title) }
     val diagnosticsSection = remember(
-        catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, onOpenRecords, onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
+        catDiagnosticsSummary, taskerStatusLabel, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, onOpenRecords, onOpenMeasure,
+        onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
     ) {
         SettingsSection(
             key = "diagnostics",
@@ -459,6 +463,8 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
                 LinkEntry(Icons.Rounded.History, recordsLabel, null, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
                 LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
+                LinkEntry(Icons.Rounded.Speed, measureLabel, null, keywords = measureKeywords + listOf("speed", "latency", "traceroute"),
+                    onClick = onOpenMeasure),
                 LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
                 LinkEntry(WeaveIcons.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
                 LinkEntry(WeaveIcons.Gear, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },

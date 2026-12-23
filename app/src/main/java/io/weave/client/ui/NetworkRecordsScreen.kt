@@ -333,6 +333,10 @@ internal fun reasonText(reason: FailureReason): String = when (reason) {
     FailureReason.TLS -> stringResource(R.string.rec_tls)
     FailureReason.NXDOMAIN -> "NXDOMAIN"
     FailureReason.SERVFAIL -> "SERVFAIL"
+    FailureReason.STATUS -> stringResource(R.string.mt_status)
+    FailureReason.LINE -> stringResource(R.string.mt_line_missing)
+    FailureReason.REJECTED -> stringResource(R.string.diag_v_rule)
+    FailureReason.UNSUPPORTED -> stringResource(R.string.mt_unsupported)
     FailureReason.OTHER -> stringResource(R.string.rec_other)
 }
 

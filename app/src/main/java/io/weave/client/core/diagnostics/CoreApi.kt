@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.SystemClock
+import io.weave.client.core.engine.mihomoNodePrefix
+import io.weave.client.core.engine.mihomoProviderName
 import io.weave.client.data.LanShareGrantStore
 import androidx.compose.runtime.Immutable
 import java.io.InputStream
@@ -301,6 +303,44 @@ class CoreApi(private val context: Context) {
                 "&uid=${uid.coerceAtLeast(0)}&process=${encode(packageName.take(255))}"
             val reply = JSONObject(request("GET", path, 32 * 1024, timeoutMillis = 20_000))
             ConnectionDiagnosis.parse(reply, DiagnosticNetwork.physicalValidated(context))
+        }
+
+    internal suspend fun measureLatency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport {
+        val path = if (target.host == MeasureEndpoints.LATENCY_HOST) "/generate_204" else "/"
+        return LatencyReport.parse(measure("latency", line, "host" to target.host, "port" to target.port.toString(),
+            "path" to path, "samples" to samples.toString()))
+    }
+
+    internal suspend fun measureSpeed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport =
+        SpeedReport.parse(measure("speed", line, "url" to url, "upload" to upload.toString(), "bytes" to bytes.toString()))
+
+    internal suspend fun measureUdp(line: MeasureLine, stun: List<String>, quic: String): UdpReport =
+        UdpReport.parse(measure("udp", line, "stun" to stun.joinToString(","), "quic" to quic))
+
+    internal suspend fun inspectTls(line: MeasureLine, target: DiagnosisTarget): TlsReport =
+        TlsReport.parse(measure("tls", line, "host" to target.host, "port" to target.port.toString()))
+
+    /** [node] traces to that node's own server; without one the typed host is used. */
+    internal suspend fun traceRoute(node: MeasureLine?, host: String): TraceReport =
+        TraceReport.parse(measure("trace", node ?: MeasureLine.RULES, "host" to host))
+
+    internal suspend fun pathMtu(node: MeasureLine?, host: String): MtuReport =
+        MtuReport.parse(measure("mtu", node ?: MeasureLine.RULES, "host" to host))
+
+    private suspend fun measure(kind: String, line: MeasureLine, vararg query: Pair<String, String>): JSONObject =
+        withContext(Dispatchers.IO) {
+            val exit = when (line.kind) {
+                MeasureLine.Kind.RULES -> emptyList()
+                MeasureLine.Kind.DIRECT -> listOf("proxy" to "DIRECT")
+                MeasureLine.Kind.NODE -> listOf("provider" to mihomoProviderName(line.subscriptionId),
+                    "proxy" to mihomoNodePrefix(line.subscriptionId) + line.node)
+            }
+            val path = (exit + query).joinToString("&", "/connections/weave-measure/$kind?") { (name, value) ->
+                "$name=" + URLEncoder.encode(value, Charsets.UTF_8.name())
+            }
+            val reply = JSONObject(request("GET", path, 256 * 1024, timeoutMillis = 45_000))
+            FailureReason.of(reply.text("reason"))?.let { throw MeasureFailure(it) }
+            reply
         }
 
     suspend fun close(id: String): Boolean = withContext(Dispatchers.IO) {

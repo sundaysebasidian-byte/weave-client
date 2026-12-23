@@ -1,0 +1,358 @@
+package io.weave.client.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.R
+import io.weave.client.core.diagnostics.CoreApi
+import io.weave.client.core.diagnostics.DiagnosisTarget
+import io.weave.client.core.diagnostics.FailureReason
+import io.weave.client.core.diagnostics.LatencyReport
+import io.weave.client.core.diagnostics.MeasureFailure
+import io.weave.client.core.diagnostics.MeasureLine
+import io.weave.client.core.diagnostics.MtuReport
+import io.weave.client.core.diagnostics.SpeedReport
+import io.weave.client.core.diagnostics.TlsReport
+import io.weave.client.core.diagnostics.TraceReport
+import io.weave.client.core.diagnostics.UdpReport
+import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.NodeDisplayName
+import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.Subscription
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** Everything the measurement screens need from the core, so tests can supply results. */
+internal interface MeasureSource {
+    suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport
+    suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport
+    suspend fun udp(line: MeasureLine, stun: List<String>, quic: String): UdpReport
+    suspend fun tls(line: MeasureLine, target: DiagnosisTarget): TlsReport
+    suspend fun trace(node: MeasureLine?, host: String): TraceReport
+    suspend fun mtu(node: MeasureLine?, host: String): MtuReport
+}
+
+private class CoreMeasureSource(context: android.content.Context) : MeasureSource {
+    private val api = CoreApi(context)
+    override suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int) = api.measureLatency(line, target, samples)
+    override suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long) = api.measureSpeed(line, url, upload, bytes)
+    override suspend fun udp(line: MeasureLine, stun: List<String>, quic: String) = api.measureUdp(line, stun, quic)
+    override suspend fun tls(line: MeasureLine, target: DiagnosisTarget) = api.inspectTls(line, target)
+    override suspend fun trace(node: MeasureLine?, host: String) = api.traceRoute(node, host)
+    override suspend fun mtu(node: MeasureLine?, host: String) = api.pathMtu(node, host)
+}
+
+internal enum class MeasureTool(val title: Int) {
+    COMPARE(R.string.mt_compare), SPEED(R.string.mt_speed), UDP(R.string.mt_udp), TLS(R.string.mt_tls), PATH(R.string.mt_path)
+}
+
+@Composable
+internal fun MeasureScreen(subscriptions: List<Subscription>, nodes: List<ProxyNode>, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+    val source = remember(app) { CoreMeasureSource(app) }
+    val usable = remember(subscriptions, nodes) {
+        val loaded = subscriptions.filter { it.enabled && it.hasRuntimePayload }.mapTo(hashSetOf()) { it.id }
+        nodes.filter { it.subscriptionId in loaded }
+    }
+    MeasureScreen(source, usable, runtime.state == ConnectionState.CONNECTED, runtime.revision, onDismiss)
+}
+
+@Composable
+internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connected: Boolean, session: Long, onDismiss: () -> Unit) {
+    var tool by rememberSaveable { mutableStateOf<MeasureTool?>(null) }
+    WeaveToolScreen(title = stringResource(R.string.mt_title), onDismiss = onDismiss) {
+        if (!connected) {
+            WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            return@WeaveToolScreen
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+            WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+                Column {
+                    MeasureTool.entries.forEach { entry ->
+                        WeaveActionRow(
+                            icon = when (entry) {
+                                MeasureTool.COMPARE -> Icons.Rounded.SyncAlt
+                                MeasureTool.SPEED -> Icons.Rounded.Speed
+                                MeasureTool.UDP -> Icons.Rounded.Public
+                                MeasureTool.TLS -> Icons.Rounded.VerifiedUser
+                                MeasureTool.PATH -> Icons.Rounded.Route
+                            },
+                            title = stringResource(entry.title), onClick = { tool = entry },
+                            modifier = Modifier.testTag("measure-${entry.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    // Results from one connection never carry over into the next.
+    if (connected) key(session) {
+        val close = { tool = null }
+        when (tool) {
+            MeasureTool.COMPARE -> CompareScreen(source, nodes, close)
+            MeasureTool.SPEED -> SpeedScreen(source, nodes, close)
+            MeasureTool.UDP -> UdpScreen(source, nodes, close)
+            MeasureTool.TLS -> TlsScreen(source, nodes, close)
+            MeasureTool.PATH -> PathScreen(source, nodes, close)
+            null -> Unit
+        }
+    }
+}
+
+/** One measurement at a time. Closing the screen cancels it, which also stops the core. */
+@Stable
+internal class MeasureRun(private val scope: CoroutineScope) {
+    var running by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<FailureReason?>(null)
+        private set
+    private var job: Job? = null
+
+    fun start(block: suspend CoroutineScope.() -> Unit) {
+        if (running) return
+        running = true
+        failure = null
+        job = scope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = error.measureReason()
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    fun cancel() { job?.cancel() }
+    fun clear() { failure = null }
+}
+
+internal fun Exception.measureReason(): FailureReason = (this as? MeasureFailure)?.reason ?: FailureReason.OTHER
+
+@Composable
+internal fun rememberMeasureRun(): MeasureRun {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { MeasureRun(scope) }
+}
+
+/** The shared frame: inputs, one button, who is contacted, then results. */
+@Composable
+internal fun MeasureToolScreen(
+    title: Int, run: MeasureRun, ready: Boolean, note: String, onStart: () -> Unit, onDismiss: () -> Unit,
+    inputs: @Composable ColumnScope.(go: () -> Unit) -> Unit, results: @Composable ColumnScope.() -> Unit,
+) {
+    WeaveToolScreen(title = stringResource(title), onDismiss = onDismiss, secure = true) {
+        // Read inside the dialog: the page underneath has its own focus and keyboard.
+        val focus = LocalFocusManager.current
+        val go = {
+            if (ready && !run.running) {
+                focus.clearFocus()
+                onStart()
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            inputs(go)
+            val button = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("measure-run")
+            if (run.running) OutlinedButton(onClick = run::cancel, modifier = button) { Text("取消") }
+            else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
+            Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
+            if (run.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            run.failure?.let {
+                WeaveNotice(Icons.Rounded.Warning, reasonText(it), WeaveStatusTone.CRITICAL, translateMessage = false,
+                    modifier = Modifier.testTag("measure-failure"))
+            }
+            results()
+        }
+    }
+}
+
+@Composable
+internal fun MeasureField(
+    value: String, onChange: (String) -> Unit, label: String, valid: Boolean, enabled: Boolean, tag: String, onGo: () -> Unit,
+) {
+    OutlinedTextField(
+        value = value, onValueChange = { onChange(it.take(1024)) }, label = { Text(label, translate = false) },
+        enabled = enabled, singleLine = true, isError = value.isNotBlank() && !valid,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
+}
+
+/** Chooses one exit. [rules] offers the exit the running rules would pick. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LineChips(line: MeasureLine, onChange: (MeasureLine) -> Unit, nodes: List<ProxyNode>, enabled: Boolean, rules: Boolean = true) {
+    var picking by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (rules) FilterChip(line.kind == MeasureLine.Kind.RULES, { onChange(MeasureLine.RULES) }, enabled = enabled,
+            label = { Text(stringResource(R.string.mt_rules), translate = false) }, modifier = Modifier.testTag("line-rules"))
+        FilterChip(line.kind == MeasureLine.Kind.DIRECT, { onChange(MeasureLine.DIRECT) }, enabled = enabled,
+            label = { Text("直连") }, modifier = Modifier.testTag("line-direct"))
+        NodeChip(line.takeIf { it.kind == MeasureLine.Kind.NODE }, enabled && nodes.isNotEmpty()) { picking = true }
+    }
+    if (picking) NodePickerDialog(nodes, setOfNotNull(line.takeIf { it.kind == MeasureLine.Kind.NODE }), 1,
+        onDismiss = { picking = false }) { picked ->
+        picking = false
+        picked.firstOrNull()?.let(onChange)
+    }
+}
+
+@Composable
+internal fun NodeChip(line: MeasureLine?, enabled: Boolean, onClick: () -> Unit) {
+    FilterChip(line != null, onClick, enabled = enabled, modifier = Modifier.testTag("line-node"),
+        label = {
+            Text(line?.let { NodeDisplayName.core(it.node) } ?: stringResource(R.string.mt_pick_node), translate = false,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        })
+}
+
+internal fun ProxyNode.measureLine() = MeasureLine(MeasureLine.Kind.NODE, subscriptionId, name)
+
+/** With a limit of one, a tap answers at once; otherwise choices are confirmed together. */
+@Composable
+internal fun NodePickerDialog(
+    nodes: List<ProxyNode>, selected: Set<MeasureLine>, limit: Int, onDismiss: () -> Unit, onDone: (Set<MeasureLine>) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var picks by remember { mutableStateOf(selected) }
+    val term = query.trim()
+    val scope = remember(nodes, term) { Any() }
+    val filter = remember(scope) { { check: () -> Unit -> filterNamedPickerRows(nodes, term, checkActive = check) } }
+    val rows = rememberNodeProjection(nodes.size, scope, filter, debounceMillis = if (term.isEmpty()) 0 else 90)
+    WeaveDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.mt_pick_node), translate = false) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LazyColumn(Modifier.heightIn(max = 380.dp).testTag("measure-nodes")) {
+                    items(rows, key = { "${it.subscriptionId}/${it.id}" }) { node ->
+                        val line = remember(node) { node.measureLine() }
+                        val checked = line in picks
+                        WeaveChoiceRow(
+                            title = remember(node.name) { NodeDisplayName.core(node.name) }, selected = checked,
+                            onClick = {
+                                if (limit == 1) onDone(setOf(line)) else picks = if (checked) picks - line else picks + line
+                            },
+                            enabled = checked || limit == 1 || picks.size < limit,
+                            translateTitle = false, role = if (limit == 1) Role.RadioButton else Role.Checkbox,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (limit > 1) TextButton(onClick = { onDone(picks) }, modifier = Modifier.testTag("measure-nodes-done")) { Text("完成") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+internal fun MeasureLine.label(): String = when (kind) {
+    MeasureLine.Kind.RULES -> stringResource(R.string.mt_rules)
+    MeasureLine.Kind.DIRECT -> localizeWeaveText("直连", LocalWeaveLanguage.current)
+    MeasureLine.Kind.NODE -> NodeDisplayName.core(node)
+}
+
+private val NODE_PREFIX = Regex("^weave:[^:]{1,8}:")
+
+/** The path the core really used, from the rule's group down to the node. */
+@Composable
+internal fun chainText(chain: List<String>): String {
+    val direct = MeasureLine.DIRECT.label()
+    return remember(chain, direct) {
+        ConnectionRowLabel.format("", chain.map { hop ->
+            if (hop == "DIRECT" || hop == "WEAVE-DIRECT") direct else NodeDisplayName.core(hop.replace(NODE_PREFIX, ""))
+        })
+    }
+}
+
+/** A chip for each chosen node plus one that adds more. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CompareChips(lines: List<MeasureLine>, onChange: (List<MeasureLine>) -> Unit, nodes: List<ProxyNode>, enabled: Boolean) {
+    var picking by remember { mutableStateOf(false) }
+    val direct = MeasureLine.DIRECT in lines
+    val chosen = lines.filter { it.kind == MeasureLine.Kind.NODE }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(direct, { onChange(if (direct) chosen else listOf(MeasureLine.DIRECT) + chosen) }, enabled = enabled,
+            label = { Text("直连") }, modifier = Modifier.testTag("line-direct"))
+        chosen.forEach { line ->
+            FilterChip(true, { onChange(lines - line) }, enabled = enabled,
+                label = { Text(line.label(), translate = false, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                trailingIcon = { Icon(Icons.Rounded.Close, localizedContentDescription("清除")) })
+        }
+        FilterChip(false, { picking = true }, enabled = enabled && nodes.isNotEmpty(), modifier = Modifier.testTag("line-add"),
+            label = { Text(stringResource(R.string.mt_pick_node), translate = false) },
+            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) })
+    }
+    if (picking) NodePickerDialog(nodes, chosen.toSet(), MAX_COMPARED_NODES, onDismiss = { picking = false }) { picked ->
+        picking = false
+        onChange((if (direct) listOf(MeasureLine.DIRECT) else emptyList()) + picked)
+    }
+}
+
+internal const val MAX_COMPARED_NODES = 5

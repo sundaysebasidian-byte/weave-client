@@ -180,20 +180,20 @@ private fun DiagnosisResult(result: ConnectionDiagnosis) {
 }
 
 @Composable
-private fun stepText(step: DiagnosisStep): String = when (step.state) {
+internal fun stepText(step: DiagnosisStep): String = when (step.state) {
     DiagnosisStep.State.OK -> "${stringResource(R.string.diag_ok)} · ${elapsedText(step.elapsedMs)}"
     DiagnosisStep.State.FAILED -> "${reasonText(step.reason ?: FailureReason.OTHER)} · ${elapsedText(step.elapsedMs)}"
     DiagnosisStep.State.SKIPPED -> stringResource(R.string.diag_skipped)
 }
 
-private fun stepTone(step: DiagnosisStep) = when (step.state) {
+internal fun stepTone(step: DiagnosisStep) = when (step.state) {
     DiagnosisStep.State.OK -> WeaveStatusTone.POSITIVE
     DiagnosisStep.State.FAILED -> WeaveStatusTone.CRITICAL
     DiagnosisStep.State.SKIPPED -> WeaveStatusTone.NEUTRAL
 }
 
 @Composable
-private fun StepRow(label: String, value: String, tone: WeaveStatusTone) {
+internal fun StepRow(label: String, value: String, tone: WeaveStatusTone) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
