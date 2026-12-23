@@ -33,6 +33,7 @@ extern void notifyDnsChanged(c_string dns_list);
 extern void queryNow(uint64_t *upload, uint64_t *download);
 extern void queryTotal(uint64_t *upload, uint64_t *download);
 extern char *queryGroup(c_string name, c_string sort_mode);
+extern char *weaveControl(c_string policy);
 extern void healthCheck(void *completion, c_string name);
 
 /*
@@ -632,6 +633,32 @@ Java_io_weave_client_core_bridge_NativeBridge_nativeQueryGroup(
     }
     char *response = queryGroup(native_name, "Default");
     (*env)->ReleaseStringUTFChars(env, name, native_name);
+    if (response == NULL) {
+        return NULL;
+    }
+    jstring result = new_utf8_string(env, response);
+    free(response);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_weave_client_core_bridge_NativeBridge_nativeControl(
+    JNIEnv *env,
+    jobject instance,
+    jstring policy
+) {
+    (void) instance;
+    const char *native_policy = NULL;
+    if (policy != NULL) {
+        native_policy = (*env)->GetStringUTFChars(env, policy, NULL);
+        if (native_policy == NULL) {
+            return NULL;
+        }
+    }
+    char *response = weaveControl(native_policy);
+    if (native_policy != NULL) {
+        (*env)->ReleaseStringUTFChars(env, policy, native_policy);
+    }
     if (response == NULL) {
         return NULL;
     }

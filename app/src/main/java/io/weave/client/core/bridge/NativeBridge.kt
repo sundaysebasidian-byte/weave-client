@@ -156,6 +156,9 @@ object NativeBridge {
 
     fun queryGroup(name: String): String? = if (initialized) nativeQueryGroup(name) else null
 
+    /** Applies per-app limits, or only reads the counters. Null means nothing was applied. */
+    fun control(policy: String?): String? = if (initialized) nativeControl(policy) else null
+
     suspend fun healthCheck(name: String): Result<Unit> {
         requireLoaded()
         return suspendCancellableCoroutine { continuation ->
@@ -333,6 +336,7 @@ object NativeBridge {
     private external fun nativeResetDnsTransports()
     private external fun nativeNotifyInstalledAppsChanged(apps: String)
     private external fun nativeQueryTraffic(total: Boolean): LongArray
+    private external fun nativeControl(policy: String?): String?
     private external fun nativeQueryGroup(name: String): String?
     private external fun nativeHealthCheck(completion: NativeCompletion, name: String)
 }
