@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,10 +49,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class RoutingTool(val title: Int, val icon: ImageVector, val keywords: List<String>) {
-    SERVICES(R.string.svc_title, Icons.Rounded.Category, listOf("AI", "ChatGPT", "Netflix", "Telegram", "streaming", "service")),
-    DUPLICATES(R.string.dup_title, Icons.Rounded.FilterNone, listOf("duplicate", "merge", "node")),
-    OVERRIDE(R.string.ovr_title, Icons.Rounded.Code, listOf("override", "YAML", "mihomo", "config", "patch")),
+internal enum class RoutingTool(val title: Int, val keywords: List<String>) {
+    SERVICES(R.string.svc_title, listOf("AI", "ChatGPT", "Netflix", "Telegram", "streaming", "service")),
+    DUPLICATES(R.string.dup_title, listOf("duplicate", "merge", "node")),
+    OVERRIDE(R.string.ovr_title, listOf("override", "YAML", "mihomo", "config", "patch")),
 }
 
 internal val ServiceCategory.title: Int

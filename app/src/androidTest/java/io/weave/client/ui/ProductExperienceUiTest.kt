@@ -205,6 +205,19 @@ class ProductExperienceUiTest {
         compose.onNodeWithTag("settings-category-back").assertDoesNotExist()
     }
 
+    @Test fun configurationOverrideAndDuplicatesOpenFromTheSettingsTheyBelongTo() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val opened = mutableListOf<RoutingTool>()
+        compose.setContent { settings(onTool = opened::add) }
+        compose.onNodeWithTag("settings-jump-routing").performScrollTo().performClick()
+        scrollSettings("高级路由").performClick()
+        compose.onNodeWithText(app.getString(RoutingTool.OVERRIDE.title)).performClick()
+        compose.onNodeWithTag("settings-jump-connection-advanced").performScrollTo().performClick()
+        scrollSettings("策略组范围").performClick()
+        compose.onNodeWithText(app.getString(RoutingTool.DUPLICATES.title)).performClick()
+        compose.runOnIdle { assertEquals(listOf(RoutingTool.OVERRIDE, RoutingTool.DUPLICATES), opened) }
+    }
+
     @Test fun compactSettingsFitAndTabDragsCanBeCancelled() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val resources = app.createConfigurationContext(
@@ -341,6 +354,7 @@ class ProductExperienceUiTest {
         preferences: NetworkPreferences = NetworkPreferences(),
         language: WeaveLanguage = WeaveLanguage.ENGLISH,
         notificationsEnabled: Boolean = true,
+        onTool: (RoutingTool) -> Unit = {},
         onCancel: () -> Unit = {},
     ) {
         CompositionLocalProvider(LocalWeaveLanguage provides language) {
@@ -353,7 +367,7 @@ class ProductExperienceUiTest {
                     onBlockUdpStunChanged = {}, onDomesticDirectChanged = {}, onPaletteSelected = {},
                     onLanguageSelected = {}, onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {},
                     onOpenRecoveryCenter = {}, onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
-                    onCancelDnsProbe = onCancel)
+                    onCancelDnsProbe = onCancel, onOpenRoutingTool = onTool)
             }
         }
     }
