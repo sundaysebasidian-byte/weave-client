@@ -94,10 +94,11 @@ python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$res
 classes=io.weave.client.ui.SavedReloadIntegrationTest,io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
 classes+=,io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest
 instrument_args=(-e weaveIsolatedEmulator 1 -e class "$classes")
+slow_timing=()
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
-  instrument_args+=(-e weaveHostedSlowTiming 1)
+  slow_timing=(-e weaveHostedSlowTiming 1)
 fi
-"${target[@]}" shell am instrument -w -r "${instrument_args[@]}" \
+"${target[@]}" shell am instrument -w -r "${instrument_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} \
   "$component" 2>&1 | tee "$results/instrumentation.txt" | awk '
     /^INSTRUMENTATION_STATUS: (class|current|test)=[A-Za-z0-9_.$]+\r?$/ ||
     /^INSTRUMENTATION_STATUS_CODE: -?[0-9]+\r?$/ { print; fflush() }
@@ -152,7 +153,7 @@ routing_classes+=,io.weave.client.core.engine.MihomoStartupConfigurationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
-"${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
+"${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
 expected_routing_tests=46
@@ -383,7 +384,7 @@ if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { prin
 fi
 quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
 settings_capture_run=hosted
-"${target[@]}" shell am instrument -w -r -e isolatedLocalHistoryTest true -e captureUi true -e weaveQaRun "$settings_capture_run" -e class "$quality_filter" \
+"${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedLocalHistoryTest true -e captureUi true -e weaveQaRun "$settings_capture_run" -e class "$quality_filter" \
   "$component" > "$results/quality-regressions.txt" 2>&1
 grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt" || {
   show_instrumentation_failures "$results/quality-regressions.txt"
@@ -429,11 +430,8 @@ done
 # Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
 vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
-if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
-  vpn_args+=(-e weaveHostedSlowTiming 1)
-fi
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
-"${target[@]}" shell am instrument -w -r "${vpn_args[@]}" "$component" > "$results/vpn-instrumentation.txt" 2>&1
+"${target[@]}" shell am instrument -w -r "${vpn_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
 # A failed assumption still prints OK, so require every test to have really run.
 awk '
