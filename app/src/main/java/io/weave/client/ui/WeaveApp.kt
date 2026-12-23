@@ -1754,20 +1754,22 @@ fun WeaveApp(
 
     if (showConnections) {
         ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
-            ConnectionsScreen(onDismiss = { showConnections = false })
+            ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
         }
     }
 
     if (showRecords) {
         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
         val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
-        NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+        ExitNamesHost(viewModel) {
+            NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+        }
     }
 
     if (showMeasure) {
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
-        MeasureScreen(subscriptions, nodes) { showMeasure = false }
+        ExitNamesHost(viewModel) { MeasureScreen(subscriptions, nodes) { showMeasure = false } }
     }
 
     if (showLogs) {

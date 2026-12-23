@@ -789,7 +789,7 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
         translate = false,
     )
     Text(
-        remember(connection.rule, connection.chain) { ConnectionRowLabel.format(connection.rule, connection.chain) },
+        exitPath(connection.rule, connection.chain),
         color = MaterialTheme.colorScheme.secondary,
         style = MaterialTheme.typography.bodySmall,
         maxLines = 2,

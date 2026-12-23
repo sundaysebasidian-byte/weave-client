@@ -341,6 +341,27 @@ quality_cases=(
   io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass
   io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence
   io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish
+  io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows
+  io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows
+  io.weave.client.ui.NetworkRecordsUiTest#aFailedRequestOpensTheCheckWithItsAddress
+  io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked
+  io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames
+  io.weave.client.ui.NetworkRecordsUiTest#disconnectingRemovesEveryRow
+  io.weave.client.ui.MeasureUiTest#nothingIsAvailableWithoutAConnection
+  io.weave.client.ui.MeasureUiTest#comparisonRunsOnlyAfterATapAndRanksLines
+  io.weave.client.ui.MeasureUiTest#leavingARunningMeasurementCancelsIt
+  io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect
+  io.weave.client.ui.MeasureUiTest#ownSpeedServersReplaceTheDefaultOnes
+  io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted
+  io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed
+  io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses
+  io.weave.client.core.diagnostics.LineMeasurementParsingTest#latencyAndSpeedParse
+  io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses
+  io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems
+  io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses
 )
 if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
   echo "Android regression case names must be unique." >&2
@@ -389,6 +410,30 @@ for screen in ux10-route-search ux10-subscription-search; do
   "${target[@]}" exec-out run-as "$product_id" cat "cache/$screen.png" > "$results/$screen.png"
   test -s "$results/$screen.png"
 done
+
+# The network tools against the real core and TUN, with a local proxy and no real destination.
+# Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
+vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest
+vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
+if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
+  vpn_args+=(-e weaveHostedSlowTiming 1)
+fi
+"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
+"${target[@]}" shell am instrument -w -r "${vpn_args[@]}" "$component" > "$results/vpn-instrumentation.txt" 2>&1
+"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
+# A failed assumption still prints OK, so require both tests to have really run.
+awk '
+  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
+  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
+  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
+  END {
+    printf "VPN network tools: %d started, %d passed, %d skipped or failed\n", started, passed, unsuccessful
+    exit !(started == 2 && passed == 2 && unsuccessful == 0)
+  }
+' "$results/vpn-instrumentation.txt" || {
+  show_instrumentation_failures "$results/vpn-instrumentation.txt"
+  exit 1
+}
 
 # Run the namespace-isolated provider picker case last; the outer job discards its guest.
 WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"

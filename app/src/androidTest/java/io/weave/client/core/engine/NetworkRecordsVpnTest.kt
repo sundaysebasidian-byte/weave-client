@@ -20,6 +20,7 @@ import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.watchdogMillis
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -48,7 +49,7 @@ class NetworkRecordsVpnTest {
         assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
         assumeTrue("Grant VPN permission in the isolated emulator first", VpnService.prepare(context) == null)
         instrumentation.runOnMainSync { CoreClient.attach(context) }
-        assertTrue(CoreClient.awaitConnected(5_000))
+        assertTrue(CoreClient.awaitConnected(watchdogMillis(local = 5_000, hosted = 60_000)))
         assumeTrue(VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED)
         val settings = RuntimeSettingsStore(context)
         val previousMode = settings.routingMode()
@@ -126,7 +127,7 @@ class NetworkRecordsVpnTest {
 
     private suspend fun connect() {
         WeaveVpnService.start(context)
-        val started = withTimeout(30_000) {
+        val started = withTimeout(watchdogMillis(local = 30_000, hosted = 180_000)) {
             VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED || it.state == ConnectionState.ERROR }
         }
         assertEquals(started.message, ConnectionState.CONNECTED, started.state)
@@ -134,7 +135,7 @@ class NetworkRecordsVpnTest {
 
     private suspend fun disconnect() {
         WeaveVpnService.stop(context)
-        withTimeout(15_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+        withTimeout(watchdogMillis(local = 15_000, hosted = 90_000)) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         delay(250)
     }
