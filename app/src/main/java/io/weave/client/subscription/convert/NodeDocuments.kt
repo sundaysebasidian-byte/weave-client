@@ -41,6 +41,9 @@ internal object NodeDocuments {
         Format(SubscriptionFormat.WIREGUARD_CONF) { document ->
             if (WireGuardConfReader.matches(document.text)) WireGuardConfReader.read(document.text) else null
         },
+        Format(SubscriptionFormat.OPENVPN_CONF) { document ->
+            if (OpenVpnReader.matches(document.text)) OpenVpnReader.read(document.text) else null
+        },
         Format(SubscriptionFormat.SING_BOX_JSON) { document ->
             document.objects.firstOrNull(SingBoxReader::matches)?.let(SingBoxReader::read)
         },

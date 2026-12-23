@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">加密 DNS 位址，每行一個</string>
+    <string name="net_dns_servers_invalid">請填寫 https://、tls:// 或 quic:// 位址</string>
+    <string name="core_memory">核心記憶體</string>
+    <string name="ovpn_account_title">OpenVPN 登入</string>
+    <string name="ovpn_user">使用者名稱</string>
+    <string name="ovpn_password">密碼</string>
+    <string name="ovpn_import">匯入</string>
+</resources>

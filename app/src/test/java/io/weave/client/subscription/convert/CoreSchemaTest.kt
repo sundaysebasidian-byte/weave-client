@@ -69,7 +69,7 @@ class CoreSchemaTest {
         // Everything the core can do must be reachable: a new type or transport shows up here.
         val written = CoreProtocol.entries.map(CoreProtocol::type).toSet()
         val nativeOnly = setOf(
-            "direct", "dns", "reject", "rematch", "gost-relay", "masque", "openvpn", "shadowquic", "sudoku", "tailscale", "trusttunnel",
+            "direct", "dns", "reject", "rematch", "gost-relay", "masque", "shadowquic", "sudoku", "trusttunnel",
             "easytier", "zerotier",
         )
         assertEquals(schema.obj("types")!!.keys, written + nativeOnly)

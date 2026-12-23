@@ -15,6 +15,10 @@ internal object SubscriptionCorpus {
     const val KEY = "ERERERERERERERERERERERERERERERERERERERERERE="
     const val PEER_KEY = "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI="
     const val REALITY_KEY = "ERERERERERERERERERERERERERERERERERERERERERE"
+    /** A SEC 1 private key made of 0x11 bytes, and the public half of an unrelated discarded key. */
+    val EC_KEY: String = Base64.getEncoder().encodeToString(byteArrayOf(0x30, 0x31, 2, 1, 1, 4, 0x20) + ByteArray(32) { 0x11 } +
+        byteArrayOf(0xa0.toByte(), 0x0a, 6, 8, 0x2a, 0x86.toByte(), 0x48, 0xce.toByte(), 0x3d, 3, 1, 7))
+    const val EC_PEER_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAdw6mEt9DKKQY5oBIaek0mneNJf6Cn54YbBpex++01n1wmXmy1+rVnJUyADTuhOfvyY28rop5qAcAo9tJZ3h3g=="
     val PIN = "ab".repeat(32)
 
     fun base64(text: String): String = Base64.getEncoder().encodeToString(text.toByteArray())
@@ -180,6 +184,10 @@ internal object SubscriptionCorpus {
     )
 
     val others = listOf(
+        singBox("sing-box ssh with a key", """{"type":"ssh","tag":"n","server":"edge.example","server_port":22,"user":"root","private_key":["-----BEGIN EC PRIVATE KEY-----","$EC_KEY","-----END EC PRIVATE KEY-----"]}""",
+            "private-key" to "-----BEGIN EC PRIVATE KEY-----\n$EC_KEY\n-----END EC PRIVATE KEY-----"),
+        Case("sing-box Tailscale", SubscriptionFormat.SING_BOX_JSON, """{"endpoints":[{"type":"tailscale","tag":"n","auth_key":"tskey-example","control_url":"https://control.example","exit_node":"100.64.0.1","accept_routes":true}]}""",
+            "type" to "tailscale", "control-url" to "https://control.example", "accept-routes" to true),
         Case("SIP008", SubscriptionFormat.SIP008_JSON, """{"version":1,"servers":[{"id":"x","remarks":"n","server":"edge.example","server_port":8388,"password":"pw","method":"aes-256-gcm","plugin":"v2ray-plugin","plugin_opts":"tls;host=cdn.example"}],"bytes_used":1}""",
             "plugin" to "v2ray-plugin", "plugin-opts.tls" to true),
         Case("WireGuard file", SubscriptionFormat.WIREGUARD_CONF, """
@@ -212,6 +220,51 @@ internal object SubscriptionCorpus {
             PublicKey = $PEER_KEY
             Endpoint = edge.example:51820
         """.trimIndent(), "amnezia-wg-option.jc" to 4, "amnezia-wg-option.h4" to "4"),
+        Case("OpenVPN file with an account", SubscriptionFormat.OPENVPN_CONF, """
+            # OVPN_ACCESS_SERVER_FRIENDLY_NAME=Warsaw
+            client
+            dev tun
+            proto udp
+            remote edge.example 1194 # first entry
+            remote edge.example 1194
+            cipher AES-256-CBC
+            comp-lzo no
+            keepalive 10 60
+            auth-user-pass
+            <auth-user-pass>
+            alice
+            p#w 1
+            </auth-user-pass>
+            <ca>
+            Certificate: a readable dump
+            -----BEGIN CERTIFICATE-----
+            MIIBZjCCAQygAwIBAgIUcPbmzgbJ1VBeNZ4GltH95XvQYcMwCgYIKoZIzj0EAwIw
+            GDEWMBQGA1UEAwwNV2VhdmUgdGVzdCBDQTAgFw0yNjEyMjMxNzIwMDVaGA8yMTI2
+            MTEyOTE3MjAwNVowGDEWMBQGA1UEAwwNV2VhdmUgdGVzdCBDQTBZMBMGByqGSM49
+            AgEGCCqGSM49AwEHA0IABAHcOphLfQyikGOaASGnpNJp3jSX+gp+eGGwaXsfvtNZ
+            9cJl5stfq1ZyVMgA07oTn78mNvK6KeagHAKPbSWd4d6jMjAwMB0GA1UdDgQWBBS1
+            VvDVpJC3tpUF4zig4Ed9z435rzAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMC
+            A0gAMEUCIQDt4sO4Lk28wOsQgPM5j9i1YvnBMsSXagKeQ75zUconfAIgBLtg11aP
+            bxMpXVGsoYGGOj3euLJru+Wq2XXTC1yYBg0=
+            -----END CERTIFICATE-----
+            </ca>
+            key-direction 1
+            <tls-auth>
+            -----BEGIN OpenVPN Static key V1-----
+            ${("11".repeat(16) + "\n            ").repeat(16).trim()}
+            -----END OpenVPN Static key V1-----
+            </tls-auth>
+        """.trimIndent(), "name" to "Warsaw", "type" to "openvpn", "proto" to "udp", "port" to 1194, "auth" to "SHA1", "comp-lzo" to "yes",
+            "username" to "alice", "password" to "p#w 1", "key-direction" to "1", "ping" to 10, "ping-restart" to 60, "cipher" to "AES-256-CBC",
+            "data-ciphers" to listOf("AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305", "AES-256-CBC")),
+        Case("Clash MASQUE", SubscriptionFormat.CLASH_YAML, """
+            proxies:
+              - {name: n, type: masque, server: edge.example, port: 443, private-key: $EC_KEY, public-key: $EC_PEER_KEY, ip: 172.16.0.2/32, mtu: 1280, udp: true}
+        """.trimIndent(), "type" to "masque", "public-key" to EC_PEER_KEY),
+        Case("Clash Tailscale", SubscriptionFormat.CLASH_YAML, """
+            proxies:
+              - {name: n, type: tailscale, auth-key: tskey-example, hostname: weave, exit-node: 100.64.0.1, udp: true}
+        """.trimIndent(), "type" to "tailscale", "exit-node" to "100.64.0.1"),
         Case("Clash YAML", SubscriptionFormat.CLASH_YAML, """
             proxies:
               - {name: n, type: hysteria2, server: edge.example, port: 443, password: pw}

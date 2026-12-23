@@ -89,7 +89,7 @@ class MihomoConfigAssembler(
         config: AssembledMihomoConfig, validate: suspend (String) -> Result<Unit>,
     ): Boolean {
         val nodes = secretStore.withRuntimeSnapshot { catalog ->
-            config.subscriptionIds.associateWith { payloadParser.runtimeNodes(catalog.payload(it)) }
+            config.subscriptionIds.associateWith { id -> payloadParser.runtimeNodes(catalog.payload(id)).map { TailscaleState.isolate(id, it) } }
         }
         return nodeScreen.screen(nodes, validate)
     }
@@ -109,7 +109,7 @@ class MihomoConfigAssembler(
         // Parsed on demand and only once, since the refused nodes can only be told from the payload.
         val runtimeNodes = HashMap<String, List<Map<String, Any?>>>()
         fun runtimeNodesOf(id: String) = runtimeNodes.getOrPut(id) {
-            nodeScreen.usable(id, payloadParser.runtimeNodes(catalog.payload(id)))
+            nodeScreen.usable(id, payloadParser.runtimeNodes(catalog.payload(id)).map { TailscaleState.isolate(id, it) })
         }
         val usable = subscriptions.filter {
             it.hasPayload && (!nodeScreen.hasRefused(it.id) || runtimeNodesOf(it.id).isNotEmpty())
@@ -412,8 +412,7 @@ class MihomoConfigAssembler(
                 appendLine("  nameserver-policy:")
                 customPolicies.forEach { item ->
                     appendLine("    " + yamlString("+." + item.domain) + ":")
-                    val dns = networkPreferences.copy(dnsProfile = requireNotNull(item.resolver))
-                    dnsServers(MihomoFeatureCompiler.policyNameServers(dns), "      ")
+                    dnsServers(item.nameServers(networkPreferences), "      ")
                 }
                 dnsPolicy.forEach { (rule, endpoints) ->
                     appendLine("    $rule:")

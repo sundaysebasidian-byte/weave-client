@@ -117,6 +117,7 @@ private val SUBSCRIPTION_FILE_TYPES = arrayOf(
     "application/yaml",
     "application/x-yaml",
     "application/octet-stream",
+    "application/x-openvpn-profile",
 )
 
 /** Consume before opening: a busy import drops the tap so it cannot replay on remount. */
@@ -146,7 +147,12 @@ internal fun ImportSubscriptionDialog(
     onScanQr: (name: String, value: String) -> Unit,
     draft: SubscriptionImportDraft = remember { SubscriptionImportDraft() },
     onClearError: () -> Unit = {},
+    onAccount: (user: String, password: String) -> Unit = { _, _ -> },
 ) {
+    if (state.needsAccount) {
+        OpenVpnAccountDialog(onClearError, onAccount)
+        return
+    }
     val name = draft.name
     val url = draft.text
     val widePunctuation = remember(url) { hasWideLinkPunctuation(url) }
@@ -332,6 +338,46 @@ internal fun ImportSubscriptionDialog(
                 }
             }
         },
+    )
+}
+
+/** Neither field may reach the Activity's saved state. */
+@Composable
+private fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String, password: String) -> Unit) {
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    WeaveDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ovpn_account_title), fontWeight = FontWeight.Bold, translate = false) },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        text = {
+            CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = user, onValueChange = { user = it.take(256) },
+                        label = { Text(stringResource(R.string.ovpn_user), translate = false) },
+                        singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().testTag("ovpn-user"),
+                    )
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it.take(256) },
+                        label = { Text(stringResource(R.string.ovpn_password), translate = false) },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().testTag("ovpn-password"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmit(user, password) },
+                enabled = io.weave.client.subscription.convert.OpenVpnAccount(user, password).valid,
+                modifier = Modifier.testTag("ovpn-import"),
+            ) { Text(stringResource(R.string.ovpn_import), translate = false) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
 

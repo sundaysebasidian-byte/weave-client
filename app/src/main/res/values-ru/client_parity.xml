@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">Адреса зашифрованных DNS, по одному в строке</string>
+    <string name="net_dns_servers_invalid">Укажите адреса https://, tls:// или quic://</string>
+    <string name="core_memory">Память ядра</string>
+    <string name="ovpn_account_title">Вход в OpenVPN</string>
+    <string name="ovpn_user">Имя пользователя</string>
+    <string name="ovpn_password">Пароль</string>
+    <string name="ovpn_import">Импортировать</string>
+</resources>

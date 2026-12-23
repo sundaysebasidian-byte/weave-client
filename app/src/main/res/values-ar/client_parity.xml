@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">عناوين DNS المشفّرة، عنوان في كل سطر</string>
+    <string name="net_dns_servers_invalid">استخدم عناوين https:// أو tls:// أو quic://</string>
+    <string name="core_memory">ذاكرة النواة</string>
+    <string name="ovpn_account_title">تسجيل الدخول إلى OpenVPN</string>
+    <string name="ovpn_user">اسم المستخدم</string>
+    <string name="ovpn_password">كلمة المرور</string>
+    <string name="ovpn_import">استيراد</string>
+</resources>

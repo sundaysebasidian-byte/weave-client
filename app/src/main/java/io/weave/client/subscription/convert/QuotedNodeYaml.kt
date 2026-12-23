@@ -35,5 +35,8 @@ internal object QuotedNodeYaml {
 
     private fun scalar(value: Any?): String = if (value is String) quote(value) else value.toString()
 
-    private fun quote(value: String) = "'" + value.replace("'", "''") + "'"
+    /** Single quotes would fold the line breaks of a certificate into spaces. */
+    private fun quote(value: String) =
+        if ('\n' in value) "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+        else "'" + value.replace("'", "''") + "'"
 }

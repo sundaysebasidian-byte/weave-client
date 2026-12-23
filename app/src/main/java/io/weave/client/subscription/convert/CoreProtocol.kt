@@ -54,4 +54,6 @@ internal enum class CoreProtocol(
     SNELL("snell"),
     MIERU("mieru", udpSwitch = true),
     SSH("ssh"),
+    OPENVPN("openvpn", udpSwitch = true),
+    TAILSCALE("tailscale", udpSwitch = true),
 }

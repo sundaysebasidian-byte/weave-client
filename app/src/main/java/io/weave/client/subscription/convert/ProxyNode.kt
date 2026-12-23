@@ -38,10 +38,16 @@ internal class ProxyNode(name: String, val protocol: CoreProtocol) {
 
     private fun clean(value: Any?): Any? = when (value) {
         null -> null
-        is String -> readableText(value).takeIf(String::isNotBlank)
+        is String -> (if (PEM in value) value.lines().joinToString("\n", transform = ::readableText) else readableText(value))
+            .takeIf(String::isNotBlank)
         is Map<*, *> -> buildMap { for ((key, child) in value) clean(child)?.let { put(key as String, it) } }.takeIf { it.isNotEmpty() }
         is List<*> -> value.mapNotNull(::clean).takeIf { it.isNotEmpty() }
         else -> value
+    }
+
+    private companion object {
+        /** Certificates and keys are the only values whose line breaks carry meaning. */
+        const val PEM = "-----BEGIN "
     }
 
     private fun asciiHost(host: String): String =

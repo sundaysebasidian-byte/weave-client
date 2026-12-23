@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">Direcciones DNS cifradas, una por línea</string>
+    <string name="net_dns_servers_invalid">Usa direcciones https://, tls:// o quic://</string>
+    <string name="core_memory">Memoria del núcleo</string>
+    <string name="ovpn_account_title">Inicio de sesión de OpenVPN</string>
+    <string name="ovpn_user">Nombre de usuario</string>
+    <string name="ovpn_password">Contraseña</string>
+    <string name="ovpn_import">Importar</string>
+</resources>

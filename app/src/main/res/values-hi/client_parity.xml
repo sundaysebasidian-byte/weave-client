@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">एन्क्रिप्टेड DNS पते, हर पंक्ति में एक</string>
+    <string name="net_dns_servers_invalid">https://, tls:// या quic:// पते इस्तेमाल करें</string>
+    <string name="core_memory">कोर मेमोरी</string>
+    <string name="ovpn_account_title">OpenVPN साइन-इन</string>
+    <string name="ovpn_user">यूज़रनेम</string>
+    <string name="ovpn_password">पासवर्ड</string>
+    <string name="ovpn_import">इंपोर्ट करें</string>
+</resources>

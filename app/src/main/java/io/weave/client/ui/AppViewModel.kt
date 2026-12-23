@@ -58,6 +58,8 @@ import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.StartupCheck
 import io.weave.client.domain.StrategyScope
 import io.weave.client.domain.Subscription
+import io.weave.client.subscription.convert.OpenVpnAccount
+import io.weave.client.subscription.convert.OpenVpnCredentialsNeeded
 import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.SubscriptionRepository
@@ -147,6 +149,8 @@ data class SubscriptionImportState(
     val error: String? = null,
     val completedId: String? = null,
     val externalPreviewId: String? = null,
+    /** The OpenVPN profile is complete except for the account it signs in with. */
+    val needsAccount: Boolean = false,
 )
 
 @Immutable
@@ -1118,15 +1122,24 @@ class AppViewModel internal constructor(
     }.await()
 
     fun importSubscription(name: String, url: String) {
-        runSubscriptionImport {
-            subscriptionRepository.importText(name, url)
-        }
+        importWithAccount { account -> subscriptionRepository.importText(name, url, account) }
     }
 
     fun importSubscriptionFile(name: String, uri: Uri) {
-        runSubscriptionImport {
-            subscriptionRepository.importFile(name, uri)
-        }
+        importWithAccount { account -> subscriptionRepository.importFile(name, uri, account) }
+    }
+
+    private var accountImport: (suspend (OpenVpnAccount?) -> Subscription)? = null
+
+    private fun importWithAccount(importer: suspend (OpenVpnAccount?) -> Subscription) {
+        if (mutableImportState.value.running) return
+        accountImport = importer
+        runSubscriptionImport { importer(null) }
+    }
+
+    fun retryImportWithAccount(user: String, password: String) {
+        val importer = accountImport.takeIf { mutableImportState.value.needsAccount } ?: return
+        runSubscriptionImport { importer(OpenVpnAccount(user, password)) }
     }
 
     fun previewClientImportFile(name: String, uri: Uri) = runClientImportPreview {
@@ -2078,8 +2091,9 @@ class AppViewModel internal constructor(
                     if (!refreshed) mutableDashboard.update { it.copy(statusMessage = NodeRefreshWarning) }
                 },
                 onNotSaved = { error ->
-                    mutableImportState.compareAndSet(active, active.copy(running = false,
-                        error = error?.message ?: if (error != null) "订阅导入失败" else null))
+                    val needsAccount = error is OpenVpnCredentialsNeeded
+                    mutableImportState.compareAndSet(active, active.copy(running = false, needsAccount = needsAccount,
+                        error = if (needsAccount) null else error?.message ?: if (error != null) "订阅导入失败" else null))
                     // Exception messages may contain a subscription URL or source payload. Log locations only.
                     if (error != null) android.util.Log.e("WeaveImport", generateSequence<Throwable>(error) { it.cause }
                         .take(4).joinToString("\nCaused by: ") { cause ->
@@ -2093,6 +2107,7 @@ class AppViewModel internal constructor(
     fun resetImportState(expectedCompletion: SubscriptionImportState? = null) {
         val current = mutableImportState.value
         if (!current.running && (expectedCompletion == null || current === expectedCompletion)) {
+            accountImport = null
             mutableImportState.compareAndSet(current, SubscriptionImportState())
         }
     }

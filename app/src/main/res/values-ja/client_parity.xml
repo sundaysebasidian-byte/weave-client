@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">暗号化 DNS アドレス(1 行に 1 つ)</string>
+    <string name="net_dns_servers_invalid">https://、tls://、quic:// のアドレスを入力してください</string>
+    <string name="core_memory">コアのメモリ</string>
+    <string name="ovpn_account_title">OpenVPN サインイン</string>
+    <string name="ovpn_user">ユーザー名</string>
+    <string name="ovpn_password">パスワード</string>
+    <string name="ovpn_import">インポート</string>
+</resources>

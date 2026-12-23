@@ -1,5 +1,6 @@
 package io.weave.client.routing
 
+import io.weave.client.core.engine.TailscaleState
 import android.content.Context
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.ProfileStorage
@@ -121,6 +122,7 @@ internal class GroupProfileStore(
 
     fun deleteSubscription(epoch: String, id: String) = ProfileStorage.editProfile(context, epoch) {
         val deleted = subscriptions.deleteLocal(id)
+        TailscaleState.forget(context, id)
         val current = groups.snapshot()
         val pruned = current.mapNotNull { group ->
             // Do not silently bypass a configured hop or lower the chain's privacy guarantees.

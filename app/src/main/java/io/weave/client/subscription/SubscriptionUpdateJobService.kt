@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.os.PersistableBundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import io.weave.client.MainActivity
@@ -41,6 +42,8 @@ import kotlinx.coroutines.withContext
 /** Optional scheduled refresh of HTTPS subscriptions; off unless the user enables it. */
 object SubscriptionUpdateScheduler {
     private const val JOB_ID = 4107
+    internal const val RETRY_JOB_ID = 4109
+    private const val ATTEMPT = "attempt"
 
     @Synchronized fun sync(context: Context): Boolean {
         val (hours, unmeteredOnly) = RuntimeSettingsStore(context).subscriptionAutoUpdateSchedule()
@@ -52,7 +55,10 @@ object SubscriptionUpdateScheduler {
             unmeteredOnly = unmeteredOnly,
             pendingIntervalMillis = pending?.intervalMillis,
             pendingNetworkType = pending?.networkType,
-            cancel = { scheduler.cancel(JOB_ID) },
+            cancel = {
+                scheduler.cancel(JOB_ID)
+                scheduler.cancel(RETRY_JOB_ID)
+            },
             schedule = { interval, networkType ->
                 val job = JobInfo.Builder(JOB_ID, ComponentName(context, SubscriptionUpdateJobService::class.java))
                     .setPeriodic(interval)
@@ -64,11 +70,35 @@ object SubscriptionUpdateScheduler {
             },
         )
     }
+
+    internal fun attempt(params: JobParameters): Int =
+        if (params.jobId == RETRY_JOB_ID) params.extras.getInt(ATTEMPT).coerceAtLeast(1) else 0
+
+    /** [attempt] counts the retries already made. False means that this was the last one. */
+    internal fun retryLater(context: Context, attempt: Int): Boolean {
+        val (hours, unmeteredOnly) = RuntimeSettingsStore(context).subscriptionAutoUpdateSchedule()
+        if (hours <= 0) return false
+        val delay = SubscriptionRetryPolicy.delayMillis(attempt, SubscriptionSecretStore(context).schedulerHours(hours)) ?: return false
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
+        val job = JobInfo.Builder(RETRY_JOB_ID, ComponentName(context, SubscriptionUpdateJobService::class.java))
+            .setMinimumLatency(delay)
+            .setRequiredNetworkType(if (unmeteredOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            .setRequiresBatteryNotLow(true)
+            .setPersisted(true)
+            .setExtras(PersistableBundle().apply { putInt(ATTEMPT, attempt + 1) })
+            .build()
+        return scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS
+    }
+
+    internal fun cancelRetry(context: Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(RETRY_JOB_ID)
+    }
 }
 
 class SubscriptionUpdateJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var running: Job? = null
+    private var runningId = 0
     private var jobRevision = 0L
 
     override fun attachBaseContext(newBase: Context) {
@@ -76,12 +106,16 @@ class SubscriptionUpdateJobService : JobService() {
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
+        // The regular run and a retry cover the same subscriptions, so one of them is enough.
+        if (running != null && runningId != params.jobId) return false
         running?.cancel()
         val revision = ++jobRevision
+        runningId = params.jobId
+        val attempt = SubscriptionUpdateScheduler.attempt(params)
         running = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    SubscriptionAutoUpdater(this@SubscriptionUpdateJobService).run()
+                    SubscriptionAutoUpdater(this@SubscriptionUpdateJobService).run(attempt)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -98,6 +132,7 @@ class SubscriptionUpdateJobService : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        if (runningId != params.jobId) return false
         jobRevision++
         running?.cancel()
         running = null
@@ -137,12 +172,13 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         )
     }
 
-    suspend fun run() {
+    suspend fun run(attempt: Int = 0) {
         val (hours) = settings.subscriptionAutoUpdateSchedule()
         if (hours <= 0) return
         val now = System.currentTimeMillis()
         val due = repository.loadScheduledMetadata(now, hours)
         if (due.isEmpty()) {
+            if (attempt == 0) SubscriptionUpdateScheduler.cancelRetry(context)
             deliverSourceAlerts()
             return
         }
@@ -151,8 +187,11 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         // Obtain that state before choosing the subscription DNS route.
         try {
             withRefreshBinding(Dispatchers.Main.immediate, Dispatchers.IO, { CoreClient.attach(context) }, CoreClient::detach) {
-                if (!CoreClient.awaitConnected()) throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
-                refreshDue(due)
+                if (!CoreClient.awaitConnected()) {
+                    SubscriptionUpdateScheduler.retryLater(context, attempt)
+                    throw SubscriptionImportException("无法确认 VPN 状态，已推迟订阅更新")
+                }
+                refreshDue(due, attempt)
             }
         } finally {
             currentCoroutineContext().ensureActive()
@@ -160,7 +199,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
         }
     }
 
-    private suspend fun refreshDue(due: List<io.weave.client.domain.Subscription>) {
+    private suspend fun refreshDue(due: List<io.weave.client.domain.Subscription>, attempt: Int) {
 
         var failed = 0
         var applied = false
@@ -199,7 +238,10 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                     null -> Unit
                 }
             }
-            if (failed > 0) {
+            if (failed == 0) {
+                // A retry job may not cancel itself: that would stop the run which is about to finish.
+                if (attempt == 0) SubscriptionUpdateScheduler.cancelRetry(context)
+            } else if (!SubscriptionUpdateScheduler.retryLater(context, attempt)) {
                 notify(
                     FAILURE_NOTIFICATION_ID,
                     context.getString(R.string.update_failed_title),

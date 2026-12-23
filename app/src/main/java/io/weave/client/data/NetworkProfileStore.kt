@@ -29,7 +29,7 @@ internal object NetworkProfileCodec {
         })
         put("dns", JSONArray().apply {
             for (row in p.dns) put(JSONObject().put("domain", row.domain).put("resolver", row.resolver?.name)
-                .put("real", row.realAddress))
+                .put("real", row.realAddress).put("servers", row.servers.ifEmpty { null }))
         })
         put("url", p.healthUrl)
         put("tolerance", p.tolerance)
@@ -60,7 +60,8 @@ internal object NetworkProfileCodec {
             },
             List(dns.length()) {
                 val item = dns.getJSONObject(it)
-                DnsOverride(item.getString("domain"), item.resolver("resolver"), item.getBoolean("real"))
+                DnsOverride(item.getString("domain"), item.resolver("resolver"), item.getBoolean("real"),
+                    if (item.has("servers")) item.getString("servers") else "")
             },
             value.getString("url"), value.getInt("tolerance"), value.getBoolean("night"), value.getInt("sample"),
             if (value.has("quietStart")) value.getInt("quietStart") else 23,

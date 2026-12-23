@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_dns_servers">암호화 DNS 주소(한 줄에 하나)</string>
+    <string name="net_dns_servers_invalid">https://, tls://, quic:// 주소를 입력하세요</string>
+    <string name="core_memory">코어 메모리</string>
+    <string name="ovpn_account_title">OpenVPN 로그인</string>
+    <string name="ovpn_user">사용자 이름</string>
+    <string name="ovpn_password">비밀번호</string>
+    <string name="ovpn_import">가져오기</string>
+</resources>

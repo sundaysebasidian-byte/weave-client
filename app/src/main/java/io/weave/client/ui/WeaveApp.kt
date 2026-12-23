@@ -1479,7 +1479,8 @@ fun WeaveApp(
             onImportQrImage = viewModel::importSubscriptionQrImage,
             onScanQr = viewModel::importSubscriptionQr,
             draft = importDraft,
-            onClearError = { if (importState.error != null) viewModel.resetImportState(importState) },
+            onClearError = { if (importState.error != null || importState.needsAccount) viewModel.resetImportState(importState) },
+            onAccount = viewModel::retryImportWithAccount,
         )
     }
 
