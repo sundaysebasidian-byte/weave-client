@@ -9,6 +9,7 @@ import io.weave.client.core.diagnostics.PacketCapture
 import io.weave.client.core.ipc.CoreIpc
 import io.weave.client.data.AppControlStore
 import io.weave.client.data.crossProcessPreferences
+import io.weave.client.onEmulator
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.After
@@ -25,7 +26,7 @@ class AppControlStoreTest {
 
     // These tests replace saved limits, so they only run where there is nothing of the user's.
     @Before fun isolated() {
-        assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
+        assumeTrue(onEmulator())
         store.reset()
         store.saveUsage(emptyMap())
     }

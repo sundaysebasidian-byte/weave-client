@@ -1,7 +1,6 @@
 package io.weave.client.core.engine
 
 import android.net.VpnService
-import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.core.diagnostics.CoreApi
@@ -18,6 +17,7 @@ import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.onEmulator
 import io.weave.client.ui.CoreMeasureSource
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
@@ -53,7 +53,7 @@ class MeasureVpnTest {
     @Test fun everyMeasurementRunsThroughTheRealCore() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedVpnTest") == "true")
-        assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
+        assumeTrue(onEmulator())
         assumeTrue("Grant VPN permission in the isolated emulator first", VpnService.prepare(context) == null)
         instrumentation.runOnMainSync { CoreClient.attach(context) }
         assertTrue(CoreClient.awaitConnected(watchdogMillis(local = 5_000, hosted = 60_000)))
