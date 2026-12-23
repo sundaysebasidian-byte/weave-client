@@ -28,7 +28,7 @@ object SubscriptionDiffer {
             if (count.remaining++ > 0) possibleDuplicates++
         }
         var unchanged = 0
-        for (node in previous) {
+        for (node in previous.numberedAs(candidate)) {
             val names = counts[node.protocol.trim().lowercase()] ?: continue
             val count = names[node.name.trim()] ?: continue
             if (count.remaining > 0) {

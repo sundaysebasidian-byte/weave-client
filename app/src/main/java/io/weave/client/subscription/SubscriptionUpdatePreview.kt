@@ -51,7 +51,7 @@ internal fun removedByRefresh(before: List<StoredNode>, after: List<ParsedNode>)
                 return emptyList()
         }
     }
-    return unmatchedOccurrences(before, after, { it.name to it.protocol }, { it.name to it.protocol })
+    return unmatchedOccurrences(before.numberedAs(after), after, { it.name to it.protocol }, { it.name to it.protocol })
 }
 
 internal fun subscriptionRevision(record: StoredSubscription, payload: String, source: String): String {

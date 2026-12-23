@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">„%1$s“ importiert. Übersprungene Knoten: %2$s</string>
+    <string name="skipped_connected">Vom Kern nicht akzeptierte Knoten wurden ausgelassen: %1$s</string>
+    <string name="skipped_total">Übersprungene Knoten: %1$d</string>
+    <string name="skipped_malformed">Nicht lesbar</string>
+    <string name="skipped_protocol">Nicht unterstütztes Protokoll</string>
+    <string name="skipped_incomplete">Fehlende Angaben</string>
+    <string name="skipped_option">Nicht unterstützte Option</string>
+</resources>

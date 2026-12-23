@@ -42,6 +42,8 @@ data class AssembledMihomoConfig(
     /** Identities in this exact private runtime config, never passwords. */
     val installedShareGrantUsers: Set<String> = emptySet(),
     val configuredGrantReceipts: Set<String> = emptySet(),
+    /** Names of nodes left out because the bundled core refuses them. */
+    val refusedNodes: List<String> = emptyList(),
 ) {
     val usableSubscriptions: Int get() = subscriptionIds.size
 }
@@ -59,6 +61,7 @@ class MihomoConfigAssembler(
     private val routeCompiler: RouteConfigCompiler = RouteConfigCompiler(),
 ) {
     private val payloadParser = SubscriptionPayloadParser()
+    private val nodeScreen = CoreNodeScreen()
     private val appContext = context.applicationContext
     private val policyPackStore = PolicyPackStore(context)
     private val localRuleStore = LocalRouteRuleStore(context)
@@ -78,6 +81,19 @@ class MihomoConfigAssembler(
         }
     }
 
+    /**
+     * Finds the nodes to blame after the core refused [config]. On success, assembling again gives a
+     * configuration without them, in which routes to them are blocked instead of falling through.
+     */
+    internal suspend fun excludeRefusedNodes(
+        config: AssembledMihomoConfig, validate: suspend (String) -> Result<Unit>,
+    ): Boolean {
+        val nodes = secretStore.withRuntimeSnapshot { catalog ->
+            config.subscriptionIds.associateWith { payloadParser.runtimeNodes(catalog.payload(it)) }
+        }
+        return nodeScreen.screen(nodes, validate)
+    }
+
     fun assemble(
         routes: List<AppRoute>,
         mode: RoutingMode,
@@ -90,12 +106,20 @@ class MihomoConfigAssembler(
         profile: io.weave.client.routing.ActiveNetworkProfile = io.weave.client.routing.ActiveNetworkProfile(),
     ): AssembledMihomoConfig = secretStore.withRuntimeSnapshot { catalog ->
         val subscriptions = catalog.records()
-        val usable = subscriptions.filter { it.hasPayload }
+        // Parsed on demand and only once, since the refused nodes can only be told from the payload.
+        val runtimeNodes = HashMap<String, List<Map<String, Any?>>>()
+        fun runtimeNodesOf(id: String) = runtimeNodes.getOrPut(id) {
+            nodeScreen.usable(id, payloadParser.runtimeNodes(catalog.payload(id)))
+        }
+        val usable = subscriptions.filter {
+            it.hasPayload && (!nodeScreen.hasRefused(it.id) || runtimeNodesOf(it.id).isNotEmpty())
+        }
         if (
             mode != RoutingMode.DIRECT &&
             defaultTarget?.kind != RouteKind.DIRECT &&
             usable.isEmpty()
         ) {
+            if (subscriptions.any { nodeScreen.hasRefused(it.id) }) fail(RuntimeFailure.NODE_CONFIGURATION)
             throw RuntimeFailureException(
                 RuntimeFailure.NO_SUBSCRIPTION,
                 if (subscriptions.isEmpty()) {
@@ -116,12 +140,21 @@ class MihomoConfigAssembler(
                 if (hotspotOnlyShare) grant.hotspotAddress in shareAddresses else grant.hotspotAddress == null
             }
         }
-        val savedGroups = if (mode == RoutingMode.DIRECT && shareGrants.none { it.groupId != null }) emptyList()
-            else customGroupStore.list()
         val nodesById = HashMap<String, Map<String, StoredNode>>()
         fun nodesOf(subscription: StoredSubscription) = nodesById.getOrPut(subscription.id) {
-            catalog.nodesById(subscription.id)
+            val indexed = catalog.nodesById(subscription.id)
+            if (!nodeScreen.hasRefused(subscription.id)) indexed else {
+                val names = runtimeNodesOf(subscription.id).mapTo(hashSetOf()) { it["name"]?.toString() }
+                indexed.filterValues { it.name in names }
+            }
         }
+        val savedGroups = if (mode == RoutingMode.DIRECT && shareGrants.none { it.groupId != null }) emptyList()
+            else customGroupStore.list().map { group ->
+                group.without { ref ->
+                    nodeScreen.hasRefused(ref.subscriptionId) &&
+                        byId[ref.subscriptionId]?.let { ref.nodeId in nodesOf(it) } != true
+                }
+            }
         val expanded = if (savedGroups.none(CustomProxyGroup::advanced)) null else {
             val indexed = mutableMapOf<String, Map<String, io.weave.client.routing.GroupNode>>()
             val graph = io.weave.client.routing.GroupMemberGraph(savedGroups) { id -> indexed.getOrPut(id) {
@@ -174,7 +207,10 @@ class MihomoConfigAssembler(
 
         runCatching {
             effectiveDefaultTarget?.let { validateTarget("默认出口", it, byId, customGroups, ::nodesOf) }
-        }.onFailure { throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, it.message.orEmpty()) }
+        }.onFailure {
+            if (effectiveDefaultTarget?.subscriptionId?.let(nodeScreen::hasRefused) == true) fail(RuntimeFailure.NODE_CONFIGURATION)
+            throw RuntimeFailureException(RuntimeFailure.SUBSCRIPTION_MISSING, it.message.orEmpty())
+        }
         val activeSubscriptions = usable.filter { it.id in plan.activeSubscriptionIds }
         fun fixedMember(node: NodeRef) = RouteTarget(RouteKind.FIXED, "", subscriptionId = node.subscriptionId, nodeId = node.nodeId)
         val selectable = activeGroups.filter { it.strategy == CustomGroupStrategy.SELECT }.flatMap { it.members }.map(::fixedMember)
@@ -192,23 +228,27 @@ class MihomoConfigAssembler(
         // Initial() after config validation succeeds and silently publish COMPATIBLE; inline
         // providers are parsed by the same native validation as the rest of the configuration.
         val nodesBySubscription = activeSubscriptions.associate { subscription ->
-            val raw = catalog.payload(subscription.id)
             val refs = selectedRefs[subscription.id]
             val keepAll = plan.usesCrossSubscriptionGroup || subscription.id in plan.automaticSubscriptionIds ||
                 subscription.id in additionalSubscriptionIds || refs == null
             val catalogNodes = if (keepAll) null else nodesOf(subscription)
             val names = if (catalogNodes == null) null else refs.orEmpty().mapTo(hashSetOf()) { catalogNodes.getValue(it.nodeId).name }
-            val nodes = projectRuntimeProvider(payloadParser.runtimeNodes(raw), names)
+            val nodes = projectRuntimeProvider(runtimeNodesOf(subscription.id), names)
             if (nodes.isEmpty()) fail(RuntimeFailure.NODES_NOT_LOADED)
             subscription.id to nodes
         }
         val chainSources = HashMap<String, Map<String, Map<String, Any?>>>()
         val providerDefinitions = linkedMapOf<String, Any?>()
+        val siblingOutbounds = ArrayList<Map<String, Any?>>()
         activeSubscriptions.forEach { subscription ->
+            val prefix = mihomoNodePrefix(subscription.id)
+            val dialers = SiblingDialers(prefix, nodesBySubscription.getValue(subscription.id))
+            val payload = dialers.resolve()
+            siblingOutbounds += dialers.outbounds
             providerDefinitions[mihomoProviderName(subscription.id)] = mapOf(
                 "type" to "inline",
-                "payload" to nodesBySubscription.getValue(subscription.id),
-                "override" to mapOf("additional-prefix" to mihomoNodePrefix(subscription.id)),
+                "payload" to payload,
+                "override" to mapOf("additional-prefix" to prefix),
             )
         }
         fun sourceOf(ref: NodeRef): Map<String, Any?> {
@@ -225,7 +265,7 @@ class MihomoConfigAssembler(
         }
 
         val chainedGroups = activeGroups.filter { it.entry != null }
-        val chainOutbounds = chainedGroups.flatMap { MihomoChain.outbounds(it, ::sourceOf) }
+        val chainOutbounds = siblingOutbounds + chainedGroups.flatMap { MihomoChain.outbounds(it, ::sourceOf) }
         chainedGroups.forEach { group ->
             val members = group.members.map { ref ->
                 val subscription = byId.getValue(ref.subscriptionId)
@@ -628,6 +668,10 @@ class MihomoConfigAssembler(
             yaml, activeSubscriptions.mapTo(mutableSetOf()) { it.id }, requiredNodeGroups,
             PrivacyConfiguration.from(mode, networkPreferences, effectiveRoutes, effectiveDefaultTarget),
             shareGrants.mapTo(mutableSetOf()) { it.user }, grantReceipts,
+            refusedNodes = subscriptions.filter { nodeScreen.hasRefused(it.id) }.flatMap { subscription ->
+                val names = runtimeNodesOf(subscription.id).mapTo(hashSetOf()) { it["name"] }
+                payloadParser.runtimeNodes(catalog.payload(subscription.id)).map { it["name"].toString() }.filterNot(names::contains)
+            },
         )
     }
 

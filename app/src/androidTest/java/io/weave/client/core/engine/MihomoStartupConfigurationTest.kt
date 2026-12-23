@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.core.diagnostics.DirectExposure
+import io.weave.client.core.vpn.RuntimeFailure
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.*
 import io.weave.client.subscription.SubscriptionPayloadParser
@@ -24,14 +25,7 @@ class MihomoStartupConfigurationTest {
     @Test fun hysteria2AndSavedSettingsProduceValidNativeProfiles() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(app.cacheDir.toPath(), "startup-matrix-").toFile()
-        val context = object : ContextWrapper(app) {
-            override fun getApplicationContext(): Context = this
-            override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
-            override fun getNoBackupFilesDir() = File(root, "private").apply { mkdirs() }
-            override fun getApplicationInfo() = android.content.pm.ApplicationInfo(app.applicationInfo).apply { dataDir = root.absolutePath }
-            override fun getSharedPreferences(name: String, mode: Int) =
-                app.getSharedPreferences(root.name + name, mode)
-        }
+        val context = isolated(app, root)
         val store = SubscriptionSecretStore(context)
         val engine = MihomoEngineAdapter(context)
         try {
@@ -148,5 +142,58 @@ class MihomoStartupConfigurationTest {
             store.list().forEach { store.delete(it.id) }
             root.deleteRecursively()
         }
+    }
+
+    /** The core loads all nodes or none, so the ones it refuses have to be found and left out. */
+    @Test fun nodesTheCoreRefusesDoNotPreventTheConnection() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "refused-nodes-").toFile()
+        val context = isolated(app, root)
+        val store = SubscriptionSecretStore(context)
+        val engine = MihomoEngineAdapter(context)
+        try {
+            val payload = """
+                proxies:
+                  - {name: good, type: ss, server: 127.0.0.1, port: 1, cipher: aes-128-gcm, password: fixture}
+                  - {name: bad cipher, type: ss, server: 127.0.0.1, port: 1, cipher: unknown, password: fixture}
+                  - {name: chained, type: socks5, server: 127.0.0.1, port: 1, dialer-proxy: good}
+                  - {name: new protocol, type: future, server: 127.0.0.1, port: 1}
+            """.trimIndent()
+            val record = store.save("fixture", "inline://fixture", payload, SubscriptionPayloadParser().parse(payload))
+            fun fixed(name: String) = RouteTarget(RouteKind.FIXED, name, record.id, record.nodes.single { it.name == name }.id)
+            val automatic = RouteTarget(RouteKind.AUTO, "auto", record.id)
+            val routes = listOf(
+                AppRoute("com.example.good", "Good", "G", fixed("chained"), 0L),
+                AppRoute("com.example.bad", "Bad", "B", fixed("bad cipher"), 0L),
+            )
+            val assembler = MihomoConfigAssembler(context, store)
+            fun assemble(target: RouteTarget) = assembler.assemble(routes, RoutingMode.RULE, target,
+                packageUids = mapOf("com.example.good" to 10123, "com.example.bad" to 10124))
+
+            val refused = assemble(automatic)
+            assertTrue(engine.validate(refused.yaml).isFailure)
+            assertTrue(assembler.excludeRefusedNodes(refused, engine::validate))
+            val usable = assemble(automatic)
+            engine.validate(usable.yaml).getOrThrow()
+            assertEquals(listOf("bad cipher", "new protocol"), usable.refusedNodes)
+            assertTrue(usable.yaml.contains("UID,10124,REJECT"))
+            assertTrue(!usable.yaml.contains("UID,10123,REJECT"))
+            assertTrue("Nothing is left to exclude", !assembler.excludeRefusedNodes(usable, engine::validate))
+            val failure = runCatching { assemble(fixed("bad cipher")) }.exceptionOrNull()
+            assertEquals(RuntimeFailure.NODE_CONFIGURATION, RuntimeFailure.of(failure))
+        } finally {
+            engine.stop()
+            store.list().forEach { store.delete(it.id) }
+            root.deleteRecursively()
+        }
+    }
+
+    private fun isolated(app: Context, root: File): Context = object : ContextWrapper(app) {
+        override fun getApplicationContext(): Context = this
+        override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
+        override fun getNoBackupFilesDir() = File(root, "private").apply { mkdirs() }
+        override fun getApplicationInfo() = android.content.pm.ApplicationInfo(app.applicationInfo).apply { dataDir = root.absolutePath }
+        override fun getSharedPreferences(name: String, mode: Int) =
+            app.getSharedPreferences(root.name + name, mode)
     }
 }

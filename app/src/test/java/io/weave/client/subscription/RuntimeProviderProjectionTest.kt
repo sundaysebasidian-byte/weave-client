@@ -34,9 +34,9 @@ class RuntimeProviderProjectionTest {
         listOf(
             "proxies: [{name: fixture, server: fixture.invalid}]",
             "proxies: [{type: socks5, server: fixture.invalid}]",
-            "proxies: [{name: fixture, type: http}, not-a-rule]",
         ).forEach { input ->
             assertThrows(SubscriptionImportException::class.java) { parser.runtimeNodes(input) }
         }
+        assertEquals("fixture", parser.runtimeNodes("proxies: [{name: fixture, type: http}, not-a-rule]").single()["name"])
     }
 }

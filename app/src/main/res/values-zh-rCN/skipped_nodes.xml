@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">已导入「%1$s」，跳过节点：%2$s</string>
+    <string name="skipped_connected">内核不接受的节点已跳过：%1$s</string>
+    <string name="skipped_total">已跳过节点：%1$d</string>
+    <string name="skipped_malformed">无法识别</string>
+    <string name="skipped_protocol">不支持的协议</string>
+    <string name="skipped_incomplete">缺少必要信息</string>
+    <string name="skipped_option">不支持的选项</string>
+</resources>

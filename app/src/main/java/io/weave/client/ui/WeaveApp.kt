@@ -105,6 +105,7 @@ import io.weave.client.domain.NavigationItem
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.SkippedNodeNotice
 import io.weave.client.domain.StartupCheck
 import io.weave.client.ui.LocalWeaveLanguage
 import io.weave.client.routing.LocalRuleAction
@@ -1901,9 +1902,11 @@ private fun DashboardEffects(
     val importState by viewModel.importState.collectAsStateWithLifecycle()
 
     val latestPackaged by rememberUpdatedState(LocalReleasedAppCopy.current)
+    val latestResources by rememberUpdatedState(androidx.compose.ui.platform.LocalResources.current)
     LaunchedEffect(statusMessage, language) {
         statusMessage?.let { displayed ->
-            snackbar.showSnackbar(resolveAppOwnedCopy(displayed, language, staged = null, released = latestPackaged))
+            snackbar.showSnackbar(SkippedNodeNotice.decode(displayed)?.text(latestResources)
+                ?: resolveAppOwnedCopy(displayed, language, staged = null, released = latestPackaged))
             viewModel.dismissDisplayedMessage(displayed)
         }
     }

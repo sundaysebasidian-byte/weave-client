@@ -5,11 +5,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val mihomoCommit = providers.fileContents(layout.projectDirectory.file("../core-lock.properties")).asText.map { lock ->
-    Properties().apply { lock.reader().use(::load) }.getProperty("mihomo.commit").also { commit ->
-        require(commit != null && commit.matches(Regex("[0-9a-f]{40}"))) { "Invalid mihomo.commit in core-lock.properties" }
-    }
+val coreLock = providers.fileContents(layout.projectDirectory.file("../core-lock.properties")).asText.map { lock ->
+    Properties().apply { lock.reader().use(::load) }
 }.get()
+fun lockedCore(key: String, format: Regex): String = coreLock.getProperty(key).also { value ->
+    require(value != null && value.matches(format)) { "Invalid $key in core-lock.properties" }
+}
+val mihomoCommit = lockedCore("mihomo.commit", Regex("[0-9a-f]{40}"))
+val cmfaVersion = lockedCore("cmfa.version", Regex("[0-9]+(?:\\.[0-9]+)+"))
 
 val isolatedDeviceTest = providers.gradleProperty("weaveDeviceTest").orNull == "true"
 val selfOnlyDeviceTest = isolatedDeviceTest && providers.gradleProperty("weaveSelfOnly").orNull == "true"
@@ -33,6 +36,7 @@ android {
         versionName = "0.7.4"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
+        buildConfigField("String", "BUNDLED_CMFA_VERSION", "\"$cmfaVersion\"")
         buildConfigField("boolean", "WEAVE_RUST_SUBSCRIPTION", (rustSubscriptionArchives != null).toString())
 
         buildConfigField("boolean", "SELF_ONLY_TEST", "false")

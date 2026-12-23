@@ -1,6 +1,7 @@
 package io.weave.client.subscription
 
 import io.weave.client.lowerHex
+import io.weave.client.subscription.convert.uniqueNodeNames
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -38,6 +39,21 @@ internal fun decodeStoredSubscriptionNode(encoded: String): StoredNode? {
             encoded.substring(second + 1).let { decodedProtocols[it] ?: decodeNodeText(it) },
         )
     }.getOrNull()
+}
+
+/**
+ * Older versions stored repeated names as they were, while imports number them since. Gives such
+ * rows the names that their nodes have in [update], so that they count as the same nodes and keep
+ * the IDs that routes and groups refer to.
+ */
+internal fun List<StoredNode>.numberedAs(update: List<ParsedNode>): List<StoredNode> {
+    val names = map(StoredNode::name)
+    val numbered = uniqueNodeNames(names)
+    if (numbered === names) return this
+    val offered = update.mapTo(HashSet()) { it.name to it.protocol.lowercase() }
+    return mapIndexed { i, node ->
+        if (numbered[i] != node.name && numbered[i] to node.protocol.lowercase() in offered) node.copy(name = numbered[i]) else node
+    }
 }
 
 internal fun subscriptionNodeId(digest: MessageDigest, fingerprint: String, occurrence: Int): String =

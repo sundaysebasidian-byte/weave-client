@@ -108,7 +108,7 @@ class SubscriptionMigrationFidelityTest {
         """.trimIndent()
         val result = pipeline.prepare(input, "local://fixture")
         assertEquals(SubscriptionImportCounts(2, 2, 2, 4), result.counts)
-        assertEquals(listOf("Desk", "Desk", "Home", "Lab"), result.second.nodes.map { it.name })
+        assertEquals(listOf("Desk", "Desk (2)", "Home", "Lab"), result.second.nodes.map { it.name })
         assertEquals(listOf("http", "socks5", "http", "http"), result.second.nodes.map { it.protocol })
     }
 

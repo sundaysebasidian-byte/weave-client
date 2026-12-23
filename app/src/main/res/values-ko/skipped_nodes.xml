@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">‘%1$s’을(를) 가져왔습니다. 건너뛴 노드: %2$s</string>
+    <string name="skipped_connected">코어가 허용하지 않아 제외한 노드: %1$s</string>
+    <string name="skipped_total">건너뛴 노드: %1$d</string>
+    <string name="skipped_malformed">읽을 수 없음</string>
+    <string name="skipped_protocol">지원하지 않는 프로토콜</string>
+    <string name="skipped_incomplete">필수 정보 누락</string>
+    <string name="skipped_option">지원하지 않는 옵션</string>
+</resources>

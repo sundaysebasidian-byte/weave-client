@@ -21,10 +21,11 @@ class SubscriptionPayloadParserTest {
     @Test
     fun `unrecognized provider text is excluded from runtime normalization errors`() {
         val text = "socks5://192.0.2.1:1080#sample\nprivate-marker-with-credentials"
-        val failure = org.junit.Assert.assertThrows(SubscriptionImportException::class.java) {
-            SubscriptionPayloadParser().normalizeForMihomo(text)
-        }
-        org.junit.Assert.assertFalse(failure.message.orEmpty().contains("private-marker"))
+        val parsed = SubscriptionPayloadParser().parse(text)
+        assertEquals(1, parsed.nodeCount)
+        assertEquals(1, parsed.skipped.size)
+        org.junit.Assert.assertFalse(parsed.toString().contains("private-marker"))
+        org.junit.Assert.assertFalse(SubscriptionPayloadParser().normalizeForMihomo(text).contains("private-marker"))
     }
 
     @Test fun `all 65 clash nodes survive metadata and normalization including native-only types`() {
@@ -40,7 +41,9 @@ class SubscriptionPayloadParserTest {
     }
 
     @Test fun `malformed clash node cannot silently vanish from index`() {
-        assertTrue(runCatching { SubscriptionPayloadParser().parse("proxies: [{name: one, type: http}, {name: broken}]") }.isFailure)
+        val parsed = SubscriptionPayloadParser().parse("proxies: [{name: one, type: http}, {name: broken}]")
+        assertEquals(listOf("one"), parsed.nodes.map { it.name })
+        assertEquals(listOf("broken"), parsed.skipped.map { it.name })
     }
     private val parser = SubscriptionPayloadParser()
 
@@ -118,7 +121,7 @@ class SubscriptionPayloadParserTest {
     @Test
     fun `parses plain and base64 uri lists without exposing credentials`() {
         val plain = """
-            ss://secret@example.com:443#one
+            ss://aes-128-gcm:secret@example.com:443#one
             vless://uuid@example.net:8443#two
         """.trimIndent()
         val encoded = Base64.getEncoder().encodeToString(plain.toByteArray())
@@ -168,7 +171,7 @@ class SubscriptionPayloadParserTest {
         val encoded = Base64.getEncoder().encodeToString(clash.toByteArray())
 
         val parsed = parser.parse(encoded)
-        val normalized = parser.normalizeForMihomo(encoded, parsed)
+        val normalized = parser.normalizeForMihomo(encoded)
 
         assertEquals(SubscriptionFormat.CLASH_YAML, parsed.format)
         assertEquals(listOf(ParsedNode("walless-jp", "trojan")), parsed.nodes)
@@ -197,7 +200,7 @@ class SubscriptionPayloadParserTest {
         val encoded = Base64.getEncoder().encodeToString(singBox.toByteArray())
 
         val parsed = parser.parse(encoded)
-        val normalized = parser.normalizeForMihomo(encoded, parsed)
+        val normalized = parser.normalizeForMihomo(encoded)
 
         assertEquals(SubscriptionFormat.SING_BOX_JSON, parsed.format)
         assertEquals(listOf("walless-edge"), parser.parse(normalized).nodes.map { it.name })
@@ -209,9 +212,9 @@ class SubscriptionPayloadParserTest {
             """
             {
               "outbounds": [
-                {"type": "vless", "tag": "one"},
+                {"type": "vless", "tag": "one", "server": "example.com", "server_port": 443, "uuid": "fixture"},
                 {"type": "direct", "tag": "direct"},
-                {"type": "trojan", "tag": "two"}
+                {"type": "trojan", "tag": "two", "server": "example.com", "server_port": 443, "password": "fixture"}
               ],
               "route": {"rules": [{"type": "logical"}]}
             }
@@ -429,7 +432,7 @@ class SubscriptionPayloadParserTest {
         """.trimIndent()
 
         val parsed = parser.parse(raw)
-        val normalized = parser.normalizeForMihomo(raw, parsed)
+        val normalized = parser.normalizeForMihomo(raw)
 
         assertEquals(SubscriptionFormat.CLASH_YAML, parser.parse(normalized).format)
         assertEquals(listOf("edge"), parser.parse(normalized).nodes.map { it.name })
@@ -448,7 +451,7 @@ class SubscriptionPayloadParserTest {
         """.trimIndent()
 
         val parsed = parser.parse(raw)
-        val normalized = parser.normalizeForMihomo(raw, parsed)
+        val normalized = parser.normalizeForMihomo(raw)
 
         assertEquals(SubscriptionFormat.V2RAY_JSON, parsed.format)
         assertEquals(listOf("legacy"), parser.parse(normalized).nodes.map { it.name })
@@ -507,7 +510,7 @@ class SubscriptionPayloadParserTest {
         val sbParsed = parser.parse(singBox)
         assertEquals(SubscriptionFormat.SING_BOX_JSON, sbParsed.format)
         assertEquals(1, sbParsed.nodeCount)
-        val sbNodes = ClashYamlCodec.nodes(ClashYamlCodec.read(parser.normalizeForMihomo(singBox, sbParsed)))
+        val sbNodes = ClashYamlCodec.nodes(ClashYamlCodec.read(parser.normalizeForMihomo(singBox)))
         assertEquals("香港", sbNodes.single()["name"])
         val sbWs = sbNodes.single()["ws-opts"] as Map<*, *>
         assertEquals("/ws", sbWs["path"])
@@ -548,7 +551,7 @@ class SubscriptionPayloadParserTest {
         val parsed = parser.parse(raw)
         assertEquals(SubscriptionFormat.URI_LIST, parsed.format)
         assertEquals(5, parsed.nodeCount)
-        val nodes = ClashYamlCodec.nodes(ClashYamlCodec.read(parser.normalizeForMihomo(raw, parsed)))
+        val nodes = ClashYamlCodec.nodes(ClashYamlCodec.read(parser.normalizeForMihomo(raw)))
         assertEquals(5, nodes.size)
         assertEquals("[HK] Hong Kong | 01", nodes[0]["name"])
         assertEquals("aes-256-gcm", nodes[0]["cipher"])
@@ -562,7 +565,7 @@ class SubscriptionPayloadParserTest {
         assertEquals(443, nodes[4]["port"])
 
         assertThrows(SubscriptionImportException::class.java) {
-            parser.normalizeForMihomo("ss://$sip002User@sip002.example:8388/?plugin=obfs-local#plugin-ss")
+            parser.normalizeForMihomo("ss://$sip002User@sip002.example:8388/?plugin=unknown-plugin#plugin-ss")
         }
     }
 }

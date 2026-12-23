@@ -1,0 +1,1553 @@
+{
+ "plugins": {
+  "gost-plugin": {
+   "certificate": "string",
+   "ech-opts": {
+    "config": "string",
+    "enable": "bool",
+    "query-server-name": "string"
+   },
+   "fingerprint": "string",
+   "headers": "map[string]string",
+   "host": "string",
+   "mode": "string",
+   "mux": "bool",
+   "name-cert-verify": "string",
+   "path": "string",
+   "private-key": "string",
+   "skip-cert-verify": "bool",
+   "tls": "bool"
+  },
+  "kcptun": {
+   "acknodelay": "bool",
+   "autoexpire": "int",
+   "conn": "int",
+   "crypt": "string",
+   "datashard": "int",
+   "dscp": "int",
+   "framesize": "int",
+   "interval": "int",
+   "keepalive": "int",
+   "key": "string",
+   "mode": "string",
+   "mtu": "int",
+   "nc": "int",
+   "nocomp": "bool",
+   "nodelay": "int",
+   "parityshard": "int",
+   "ratelimit": "int",
+   "rcvwnd": "int",
+   "resend": "int",
+   "scavengettl": "int",
+   "smuxbuf": "int",
+   "smuxver": "int",
+   "sndwnd": "int",
+   "sockbuf": "int",
+   "streambuf": "int"
+  },
+  "obfs": {
+   "host": "string",
+   "mode": "string"
+  },
+  "shadow-tls": {
+   "alpn": "[]string",
+   "certificate": "string",
+   "fingerprint": "string",
+   "host": "string",
+   "name-cert-verify": "string",
+   "password": "string",
+   "private-key": "string",
+   "skip-cert-verify": "bool",
+   "version": "int"
+  },
+  "v2ray-plugin": {
+   "certificate": "string",
+   "ech-opts": {
+    "config": "string",
+    "enable": "bool",
+    "query-server-name": "string"
+   },
+   "fingerprint": "string",
+   "headers": "map[string]string",
+   "host": "string",
+   "mode": "string",
+   "mux": "bool",
+   "name-cert-verify": "string",
+   "path": "string",
+   "private-key": "string",
+   "skip-cert-verify": "bool",
+   "tls": "bool",
+   "v2ray-http-upgrade": "bool",
+   "v2ray-http-upgrade-fast-open": "bool"
+  }
+ },
+ "provider-override": {
+  "additional-prefix": "string",
+  "additional-suffix": "string",
+  "dialer-proxy": "string",
+  "down": "string",
+  "interface-name": "string",
+  "ip-version": "string",
+  "mptcp": "bool",
+  "name-cert-verify": "string",
+  "override-expr": {},
+  "proxy-name": {
+   "pattern": "Regexp",
+   "target": "string"
+  },
+  "routing-mark": "int",
+  "skip-cert-verify": "bool",
+  "tfo": "bool",
+  "udp": "bool",
+  "udp-over-tcp": "bool",
+  "up": "string"
+ },
+ "types": {
+  "anytls": {
+   "options": {
+    "alpn": "[]string",
+    "certificate": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "disable-reuse": "bool",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fingerprint": "string",
+    "idle-session-check-interval": "int",
+    "idle-session-timeout": "int",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "jls-opts": {
+     "password": "string",
+     "username": "string"
+    },
+    "min-idle-session": "int",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "restls-opts": {
+     "password": "string",
+     "restls-script": "string",
+     "version-hint": "string"
+    },
+    "routing-mark": "int",
+    "server": "string",
+    "shadow-tls-opts": {
+     "password": "string",
+     "version": "int"
+    },
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "udp": "bool"
+   }
+  },
+  "direct": {
+   "options": {
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "routing-mark": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool"
+   }
+  },
+  "dns": {
+   "options": {
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "routing-mark": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool"
+   }
+  },
+  "gost-relay": {
+   "options": {
+    "certificate": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "fingerprint": "string",
+    "forward": "bool",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "mux": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "tls": "bool",
+    "udp": "bool",
+    "username": "string"
+   }
+  },
+  "http": {
+   "options": {
+    "certificate": "string",
+    "dialer-proxy": "string",
+    "fingerprint": "string",
+    "headers": "map[string]string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "tls": "bool",
+    "username": "string"
+   }
+  },
+  "hysteria": {
+   "options": {
+    "alpn": "[]string",
+    "auth": "string",
+    "auth-str": "string",
+    "certificate": "string",
+    "dialer-proxy": "string",
+    "disable-mtu-discovery": "bool",
+    "down": "string",
+    "down-speed": "int",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fast-open": "bool",
+    "fingerprint": "string",
+    "hop-interval": "int",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "obfs": "string",
+    "obfs-protocol": "string",
+    "port": "int",
+    "ports": "string",
+    "private-key": "string",
+    "protocol": "string",
+    "recv-window": "int",
+    "recv-window-conn": "int",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "up": "string",
+    "up-speed": "int"
+   }
+  },
+  "hysteria2": {
+   "options": {
+    "alpn": "[]string",
+    "bbr-profile": "string",
+    "certificate": "string",
+    "cwnd": "int",
+    "dialer-proxy": "string",
+    "down": "string",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fingerprint": "string",
+    "hop-interval": "string",
+    "initial-connection-receive-window": "uint64",
+    "initial-stream-receive-window": "uint64",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "max-connection-receive-window": "uint64",
+    "max-stream-receive-window": "uint64",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "obfs": "string",
+    "obfs-max-packet-size": "int",
+    "obfs-min-packet-size": "int",
+    "obfs-password": "string",
+    "password": "string",
+    "port": "int",
+    "ports": "string",
+    "private-key": "string",
+    "realm-opts": {
+     "alpn": "[]string",
+     "certificate": "string",
+     "enable": "bool",
+     "fingerprint": "string",
+     "name-cert-verify": "string",
+     "private-key": "string",
+     "realm-id": "string",
+     "server-url": "string",
+     "skip-cert-verify": "bool",
+     "sni": "string",
+     "stun-servers": "[]string",
+     "token": "string"
+    },
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "udp-mtu": "int",
+    "up": "string"
+   }
+  },
+  "masque": {
+   "networks": [
+    "h2",
+    "h3-l4proxy"
+   ],
+   "options": {
+    "bbr-profile": "string",
+    "congestion-controller": "string",
+    "cwnd": "int",
+    "dialer-proxy": "string",
+    "dns": "[]string",
+    "handshake-timeout": "int",
+    "interface-name": "string",
+    "ip": "string",
+    "ip-version": "DNSPrefer",
+    "ipv6": "string",
+    "mptcp": "bool",
+    "mtu": "int",
+    "name": "string",
+    "name-cert-verify": "string",
+    "network": "string",
+    "port": "int",
+    "private-key": "string",
+    "public-key": "string",
+    "remote-dns-resolve": "bool",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "udp": "bool",
+    "uri": "string"
+   }
+  },
+  "mieru": {
+   "options": {
+    "dialer-proxy": "string",
+    "handshake-mode": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "multiplexing": "string",
+    "name": "string",
+    "password": "string",
+    "port": "int",
+    "port-range": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "traffic-pattern": "string",
+    "transport": "string",
+    "udp": "bool",
+    "username": "string"
+   }
+  },
+  "openvpn": {
+   "options": {
+    "auth": "string",
+    "ca": "string",
+    "cert": "string",
+    "cipher": "string",
+    "comp-lzo": "string",
+    "data-ciphers": "[]string",
+    "data-ciphers-fallback": "string",
+    "dev": "string",
+    "dialer-proxy": "string",
+    "dns": "[]string",
+    "handshake-timeout": "int",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "key": "string",
+    "key-direction": "string",
+    "mptcp": "bool",
+    "mtu": "int",
+    "name": "string",
+    "password": "string",
+    "peer-info": "map[string]string",
+    "ping": "int",
+    "ping-restart": "int",
+    "port": "int",
+    "proto": "string",
+    "remote-dns-resolve": "bool",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "tls-auth": "string",
+    "tls-crypt": "string",
+    "tls-crypt-v2": "string",
+    "udp": "bool",
+    "username": "string"
+   }
+  },
+  "reject": {
+   "options": {
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "routing-mark": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool"
+   }
+  },
+  "rematch": {
+   "options": {
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "routing-mark": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "target-rematch-name": "string",
+    "target-sub-rule": "string",
+    "tfo": "bool"
+   }
+  },
+  "shadowquic": {
+   "options": {
+    "alpn": "[]string",
+    "bbr-profile": "string",
+    "congestion-controller": "string",
+    "cwnd": "int",
+    "dialer-proxy": "string",
+    "disable-mtu-discovery": "bool",
+    "down": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "keep-alive-interval": "int",
+    "max-datagram-frame-size": "int",
+    "max-open-streams": "int",
+    "mptcp": "bool",
+    "name": "string",
+    "password": "string",
+    "port": "int",
+    "quic-versions": "[]string",
+    "recv-window": "int",
+    "recv-window-conn": "int",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "udp-over-stream": "bool",
+    "up": "string",
+    "username": "string",
+    "zero-rtt": "bool"
+   }
+  },
+  "snell": {
+   "options": {
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "obfs-opts": "map[string]any",
+    "port": "int",
+    "psk": "string",
+    "reuse": "bool",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "udp": "bool",
+    "version": "int"
+   }
+  },
+  "socks5": {
+   "options": {
+    "certificate": "string",
+    "dialer-proxy": "string",
+    "fingerprint": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "tls": "bool",
+    "udp": "bool",
+    "username": "string"
+   }
+  },
+  "ss": {
+   "options": {
+    "cipher": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "password": "string",
+    "plugin": "string",
+    "plugin-opts": "map[string]any",
+    "port": "int",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "udp": "bool",
+    "udp-over-tcp": "bool",
+    "udp-over-tcp-version": "int"
+   }
+  },
+  "ssh": {
+   "options": {
+    "dialer-proxy": "string",
+    "host-key": "[]string",
+    "host-key-algorithms": "[]string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "private-key-passphrase": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "username": "string"
+   }
+  },
+  "ssr": {
+   "options": {
+    "cipher": "string",
+    "dialer-proxy": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "obfs": "string",
+    "obfs-param": "string",
+    "password": "string",
+    "port": "int",
+    "protocol": "string",
+    "protocol-param": "string",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "udp": "bool"
+   }
+  },
+  "sudoku": {
+   "options": {
+    "aead-method": "string",
+    "custom-table": "string",
+    "custom-tables": "[]string",
+    "dialer-proxy": "string",
+    "enable-pure-downlink": "bool",
+    "http-mask": "bool",
+    "http-mask-host": "string",
+    "http-mask-mode": "string",
+    "http-mask-multiplex": "string",
+    "http-mask-tls": "bool",
+    "httpmask": {
+     "disable": "bool",
+     "host": "string",
+     "mode": "string",
+     "multiplex": "string",
+     "path-root": "string",
+     "tls": "bool"
+    },
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "key": "string",
+    "mptcp": "bool",
+    "multiplex": "string",
+    "name": "string",
+    "padding-max": "int",
+    "padding-min": "int",
+    "path-root": "string",
+    "port": "int",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "table-type": "string",
+    "tfo": "bool"
+   }
+  },
+  "tailscale": {
+   "options": {
+    "accept-routes": "bool",
+    "auth-key": "string",
+    "control-url": "string",
+    "dialer-proxy": "string",
+    "ephemeral": "bool",
+    "exit-node": "string",
+    "exit-node-allow-lan-access": "bool",
+    "hostname": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "mptcp": "bool",
+    "name": "string",
+    "routing-mark": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "state-dir": "string",
+    "tfo": "bool",
+    "udp": "bool"
+   }
+  },
+  "trojan": {
+   "networks": [
+    "grpc",
+    "ws"
+   ],
+   "options": {
+    "alpn": "[]string",
+    "certificate": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fingerprint": "string",
+    "grpc-opts": {
+     "grpc-service-name": "string",
+     "grpc-user-agent": "string",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "ping-interval": "int"
+    },
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "jls-opts": {
+     "password": "string",
+     "username": "string"
+    },
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "network": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "reality-opts": {
+     "public-key": "string",
+     "short-id": "string",
+     "support-x25519mlkem768": "bool"
+    },
+    "restls-opts": {
+     "password": "string",
+     "restls-script": "string",
+     "version-hint": "string"
+    },
+    "routing-mark": "int",
+    "server": "string",
+    "shadow-tls-opts": {
+     "password": "string",
+     "version": "int"
+    },
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "ss-opts": {
+     "enabled": "bool",
+     "method": "string",
+     "password": "string"
+    },
+    "tfo": "bool",
+    "udp": "bool",
+    "ws-opts": {
+     "early-data-header-name": "string",
+     "headers": "map[string]string",
+     "max-early-data": "int",
+     "path": "string",
+     "v2ray-http-upgrade": "bool",
+     "v2ray-http-upgrade-fast-open": "bool"
+    }
+   }
+  },
+  "trusttunnel": {
+   "options": {
+    "alpn": "[]string",
+    "bbr-profile": "string",
+    "certificate": "string",
+    "client-fingerprint": "string",
+    "congestion-controller": "string",
+    "cwnd": "int",
+    "dialer-proxy": "string",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fingerprint": "string",
+    "health-check": "bool",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "max-connections": "int",
+    "max-streams": "int",
+    "min-streams": "int",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "quic": "bool",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "udp": "bool",
+    "username": "string"
+   }
+  },
+  "tuic": {
+   "options": {
+    "alpn": "[]string",
+    "bbr-profile": "string",
+    "certificate": "string",
+    "congestion-controller": "string",
+    "cwnd": "int",
+    "dialer-proxy": "string",
+    "disable-mtu-discovery": "bool",
+    "disable-sni": "bool",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fast-open": "bool",
+    "fingerprint": "string",
+    "heartbeat-interval": "int",
+    "interface-name": "string",
+    "ip": "string",
+    "ip-version": "DNSPrefer",
+    "max-datagram-frame-size": "int",
+    "max-open-streams": "int",
+    "max-udp-relay-packet-size": "int",
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "password": "string",
+    "port": "int",
+    "private-key": "string",
+    "recv-window": "int",
+    "recv-window-conn": "int",
+    "reduce-rtt": "bool",
+    "request-timeout": "int",
+    "routing-mark": "int",
+    "server": "string",
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "sni": "string",
+    "tfo": "bool",
+    "token": "string",
+    "udp-over-stream": "bool",
+    "udp-over-stream-version": "int",
+    "udp-relay-mode": "string",
+    "uuid": "string"
+   }
+  },
+  "vless": {
+   "networks": [
+    "grpc",
+    "h2",
+    "http",
+    "ws",
+    "xhttp"
+   ],
+   "options": {
+    "alpn": "[]string",
+    "certificate": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "encryption": "string",
+    "fingerprint": "string",
+    "flow": "string",
+    "grpc-opts": {
+     "grpc-service-name": "string",
+     "grpc-user-agent": "string",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "ping-interval": "int"
+    },
+    "h2-opts": {
+     "host": "[]string",
+     "path": "string"
+    },
+    "http-opts": {
+     "headers": "map[string][]string",
+     "method": "string",
+     "path": "[]string"
+    },
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "jls-opts": {
+     "password": "string",
+     "username": "string"
+    },
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "network": "string",
+    "packet-addr": "bool",
+    "packet-encoding": "string",
+    "port": "int",
+    "private-key": "string",
+    "reality-opts": {
+     "public-key": "string",
+     "short-id": "string",
+     "support-x25519mlkem768": "bool"
+    },
+    "restls-opts": {
+     "password": "string",
+     "restls-script": "string",
+     "version-hint": "string"
+    },
+    "routing-mark": "int",
+    "server": "string",
+    "servername": "string",
+    "shadow-tls-opts": {
+     "password": "string",
+     "version": "int"
+    },
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "tls": "bool",
+    "udp": "bool",
+    "uuid": "string",
+    "ws-headers": "map[string]string",
+    "ws-opts": {
+     "early-data-header-name": "string",
+     "headers": "map[string]string",
+     "max-early-data": "int",
+     "path": "string",
+     "v2ray-http-upgrade": "bool",
+     "v2ray-http-upgrade-fast-open": "bool"
+    },
+    "xhttp-opts": {
+     "download-settings": {
+      "alpn": "[]string",
+      "certificate": "string",
+      "client-fingerprint": "string",
+      "ech-opts": {
+       "config": "string",
+       "enable": "bool",
+       "query-server-name": "string"
+      },
+      "fingerprint": "string",
+      "headers": "map[string]string",
+      "host": "string",
+      "jls-opts": {
+       "password": "string",
+       "username": "string"
+      },
+      "name-cert-verify": "string",
+      "path": "string",
+      "port": "int",
+      "private-key": "string",
+      "reality-opts": {
+       "public-key": "string",
+       "short-id": "string",
+       "support-x25519mlkem768": "bool"
+      },
+      "restls-opts": {
+       "password": "string",
+       "restls-script": "string",
+       "version-hint": "string"
+      },
+      "reuse-settings": {
+       "c-max-reuse-times": "string",
+       "h-keep-alive-period": "int",
+       "h-max-request-times": "string",
+       "h-max-reusable-secs": "string",
+       "max-concurrency": "string",
+       "max-connections": "string"
+      },
+      "server": "string",
+      "servername": "string",
+      "shadow-tls-opts": {
+       "password": "string",
+       "version": "int"
+      },
+      "skip-cert-verify": "bool",
+      "tls": "bool"
+     },
+     "headers": "map[string]string",
+     "host": "string",
+     "mode": "string",
+     "no-grpc-header": "bool",
+     "path": "string",
+     "reuse-settings": {
+      "c-max-reuse-times": "string",
+      "h-keep-alive-period": "int",
+      "h-max-request-times": "string",
+      "h-max-reusable-secs": "string",
+      "max-concurrency": "string",
+      "max-connections": "string"
+     },
+     "sc-max-each-post-bytes": "string",
+     "sc-min-posts-interval-ms": "string",
+     "seq-key": "string",
+     "seq-placement": "string",
+     "session-key": "string",
+     "session-length": "string",
+     "session-placement": "string",
+     "session-table": "string",
+     "uplink-chunk-size": "string",
+     "uplink-data-key": "string",
+     "uplink-data-placement": "string",
+     "uplink-http-method": "string",
+     "x-padding-bytes": "string",
+     "x-padding-header": "string",
+     "x-padding-key": "string",
+     "x-padding-method": "string",
+     "x-padding-obfs-mode": "bool",
+     "x-padding-placement": "string"
+    },
+    "xudp": "bool"
+   }
+  },
+  "vmess": {
+   "networks": [
+    "grpc",
+    "h2",
+    "http",
+    "kcp",
+    "mekya",
+    "mkcp",
+    "ws"
+   ],
+   "options": {
+    "alpn": "[]string",
+    "alterId": "int",
+    "authenticated-length": "bool",
+    "certificate": "string",
+    "cipher": "string",
+    "client-fingerprint": "string",
+    "dialer-proxy": "string",
+    "ech-opts": {
+     "config": "string",
+     "enable": "bool",
+     "query-server-name": "string"
+    },
+    "fingerprint": "string",
+    "global-padding": "bool",
+    "grpc-opts": {
+     "grpc-service-name": "string",
+     "grpc-user-agent": "string",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "ping-interval": "int"
+    },
+    "h2-opts": {
+     "host": "[]string",
+     "path": "string"
+    },
+    "http-opts": {
+     "headers": "map[string][]string",
+     "method": "string",
+     "path": "[]string"
+    },
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "jls-opts": {
+     "password": "string",
+     "username": "string"
+    },
+    "mekya-opts": {
+     "h2-pool-size": "int",
+     "kcp": {
+      "congestion": "bool",
+      "downlink-capacity": "uint32",
+      "header": "string",
+      "mtu": "uint32",
+      "read-buffer": "uint32",
+      "seed": "string",
+      "tti": "uint32",
+      "uplink-capacity": "uint32",
+      "write-buffer": "uint32"
+     },
+     "max-request-size": "int",
+     "max-simultaneous-write-connection": "int",
+     "max-write-delay": "int",
+     "max-write-duration-ms": "int",
+     "max-write-size": "int",
+     "packet-writing-buffer": "int",
+     "polling-interval-initial": "int",
+     "url": "string"
+    },
+    "mkcp-opts": {
+     "congestion": "bool",
+     "downlink-capacity": "uint32",
+     "header": "string",
+     "mtu": "uint32",
+     "read-buffer": "uint32",
+     "seed": "string",
+     "tti": "uint32",
+     "uplink-capacity": "uint32",
+     "write-buffer": "uint32"
+    },
+    "mptcp": "bool",
+    "name": "string",
+    "name-cert-verify": "string",
+    "network": "string",
+    "packet-addr": "bool",
+    "packet-encoding": "string",
+    "port": "int",
+    "private-key": "string",
+    "reality-opts": {
+     "public-key": "string",
+     "short-id": "string",
+     "support-x25519mlkem768": "bool"
+    },
+    "restls-opts": {
+     "password": "string",
+     "restls-script": "string",
+     "version-hint": "string"
+    },
+    "routing-mark": "int",
+    "server": "string",
+    "servername": "string",
+    "shadow-tls-opts": {
+     "password": "string",
+     "version": "int"
+    },
+    "skip-cert-verify": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "tls": "bool",
+    "tlsmirror-opts": {
+     "connection-enrolment": {
+      "primary-egress-outbound": "string",
+      "primary-ingress-outbound": "string"
+     },
+     "defer-instance-derived-write-time": {
+      "base-nanoseconds": "uint64",
+      "uniform-random-multiplier-nanoseconds": "uint64"
+     },
+     "embedded-traffic-generator": {
+      "steps": {
+       "connection-ready": "bool",
+       "connection-recall-exit": "bool",
+       "h2-do-not-wait-for-download-finish": "bool",
+       "headers": {
+        "name": "string",
+        "value": "string",
+        "values": "[]string"
+       },
+       "host": "string",
+       "method": "string",
+       "name": "string",
+       "next-step": {
+        "goto-location": "int",
+        "weight": "int32"
+       },
+       "path": "string",
+       "wait-time": {
+        "base-nanoseconds": "uint64",
+        "uniform-random-multiplier-nanoseconds": "uint64"
+       }
+      }
+     },
+     "explicit-nonce-ciphersuites": "[]uint16",
+     "primary-key": "string",
+     "sequence-watermarking-enabled": "bool",
+     "transport-layer-padding": {
+      "enabled": "bool"
+     }
+    },
+    "udp": "bool",
+    "uuid": "string",
+    "ws-opts": {
+     "early-data-header-name": "string",
+     "headers": "map[string]string",
+     "max-early-data": "int",
+     "path": "string",
+     "v2ray-http-upgrade": "bool",
+     "v2ray-http-upgrade-fast-open": "bool"
+    },
+    "xudp": "bool"
+   }
+  },
+  "wireguard": {
+   "options": {
+    "allowed-ips": "[]string",
+    "amnezia-wg-option": {
+     "h1": "string",
+     "h2": "string",
+     "h3": "string",
+     "h4": "string",
+     "i1": "string",
+     "i2": "string",
+     "i3": "string",
+     "i4": "string",
+     "i5": "string",
+     "itime": "int64",
+     "j1": "string",
+     "j2": "string",
+     "j3": "string",
+     "jc": "int",
+     "jmax": "int",
+     "jmin": "int",
+     "s1": "int",
+     "s2": "int",
+     "s3": "int",
+     "s4": "int"
+    },
+    "dialer-proxy": "string",
+    "dns": "[]string",
+    "interface-name": "string",
+    "ip": "string",
+    "ip-version": "DNSPrefer",
+    "ipv6": "string",
+    "mptcp": "bool",
+    "mtu": "int",
+    "name": "string",
+    "peers": {
+     "allowed-ips": "[]string",
+     "port": "int",
+     "pre-shared-key": "string",
+     "public-key": "string",
+     "reserved": "[]uint8",
+     "server": "string"
+    },
+    "persistent-keepalive": "int",
+    "port": "int",
+    "pre-shared-key": "string",
+    "private-key": "string",
+    "public-key": "string",
+    "refresh-server-ip-interval": "int",
+    "remote-dns-resolve": "bool",
+    "reserved": "[]uint8",
+    "routing-mark": "int",
+    "server": "string",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "tfo": "bool",
+    "udp": "bool",
+    "workers": "int"
+   }
+  }
+ },
+ "version": "v1.19.29"
+}

@@ -8,9 +8,11 @@ import io.weave.client.data.StaleProfileEditor
 import io.weave.client.data.utf8SizeUpTo
 import io.weave.client.domain.EditableSubscription
 import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.SkippedNodeNotice
 import io.weave.client.domain.Subscription
 import io.weave.client.domain.SubscriptionQuota
 import io.weave.client.domain.SubscriptionSourceKind
+import io.weave.client.subscription.convert.SkippedNode
 import io.weave.client.transfer.TransferSubscription
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -35,6 +37,7 @@ class SubscriptionRepository(
     private val safeFetcher = fetcher ?: SafeSubscriptionFetcher(resolver = SubscriptionDNSResolver.forContext(context)::resolve)
     private val providerResolver = ClashProviderResolver(
         fetch = { safeFetcher.fetch(it, adaptMainSubscription = false) },
+        fetchWithHeaders = { url, headers -> safeFetcher.fetch(url, adaptMainSubscription = false, headers = headers) },
     )
     private val preparation = SubscriptionPreparation(providerResolver, parser)
     private val appContext = context.applicationContext
@@ -125,7 +128,7 @@ class SubscriptionRepository(
         if (qrDecoder.isRemoteLink(value)) {
             val link = qrDecoder.decode(value) as QrSubscriptionInput.RemoteUrl
             val fetched = safeFetcher.fetch(link.url)
-            val source = SubscriptionRequestCompatibility.adapt(java.net.URI(link.url)).toString()
+            val source = remoteSource(link.url)
             val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
             migrationGate.publish(ticket) {
                 migrationPreview.prepare(importedSubscriptionName(name, null), source, prepared, fetched.remoteMetadata)
@@ -145,7 +148,7 @@ class SubscriptionRepository(
         val saved = store.save(pending.preview.name, pending.source, pending.prepared.first,
             pending.prepared.second, counts = pending.prepared.counts, remoteMetadata = pending.remoteMetadata,
             coroutine = currentCoroutineContext())
-        toDomain(saved).also(onCommitted)
+        toDomain(saved, skipped = pending.prepared.skipped).also(onCommitted)
     }
 
     suspend fun previewRemote(id: String, name: String, rawUrl: String): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
@@ -156,7 +159,7 @@ class SubscriptionRepository(
     private suspend fun downloadReview(snapshot: StoredSubscriptionSnapshot, name: String, rawUrl: String,
         generation: Long): SubscriptionUpdatePreview {
         val fetched = safeFetcher.fetch(rawUrl)
-        return prepareReview(snapshot, name, SubscriptionRequestCompatibility.adapt(java.net.URI(rawUrl.trim())).toString(),
+        return prepareReview(snapshot, name, remoteSource(rawUrl),
             fetched.body, fetched.finalUri.toString(), generation, fetched.remoteMetadata)
     }
 
@@ -187,14 +190,14 @@ class SubscriptionRepository(
             val restoredIds = restoredNodes.mapTo(hashSetOf(), StoredNode::id)
             previous.nodes.filterNot { it.id in restoredIds }
         } else unmatchedOccurrences(
-            previous.nodes, prepared.second.nodes,
+            previous.nodes.numberedAs(prepared.second.nodes), prepared.second.nodes,
             { it.name to it.protocol }, { it.name to it.protocol },
         )
         val added = if (restoredNodes != null) {
             val currentIds = previous.nodes.mapTo(hashSetOf(), StoredNode::id)
             restoredNodes.filterNot { it.id in currentIds }.map(StoredNode::name)
         } else unmatchedOccurrences(
-            prepared.second.nodes, previous.nodes,
+            prepared.second.nodes, previous.nodes.numberedAs(prepared.second.nodes),
             { it.name to it.protocol }, { it.name to it.protocol },
         ).map(ParsedNode::name)
         val diff = SubscriptionDiffer.compare(previous.nodes, prepared.second.nodes)
@@ -454,7 +457,7 @@ class SubscriptionRepository(
         return replacePayloadWithDiff(
             snapshot = snapshot,
             name = name,
-            source = SubscriptionRequestCompatibility.adapt(java.net.URI(rawUrl.trim())).toString(),
+            source = remoteSource(rawUrl),
             payload = fetched.body,
             resolutionSource = fetched.finalUri.toString(),
             remoteMetadata = fetched.remoteMetadata,
@@ -565,18 +568,22 @@ class SubscriptionRepository(
 
     internal suspend fun importRemoteOnce(epoch: String, name: String, rawUrl: String): Subscription =
         withContext(Dispatchers.IO) {
-            val uri = SubscriptionUrlPolicy().validate(rawUrl)
+            val source = remoteSource(rawUrl)
             val fetched = safeFetcher.fetch(rawUrl)
             val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
             val (payload, parsed) = prepared
             require(parsed.nodeCount > 0)
-            toDomain(store.saveNewRemote(epoch, name, SubscriptionRequestCompatibility.adapt(uri).toString(),
+            toDomain(store.saveNewRemote(epoch, name, source,
                 payload, parsed, prepared.counts, fetched.remoteMetadata, currentCoroutineContext()))
         }
 
+    /** The address to keep: checked, escaped and without the label that some panels append. */
+    private fun remoteSource(rawUrl: String): String =
+        SubscriptionRequestCompatibility.adapt(SubscriptionUrlPolicy().validate(rawUrl)).toString()
+
     suspend fun import(name: String, rawUrl: String): Subscription = withContext(Dispatchers.IO) {
         val fetched = safeFetcher.fetch(rawUrl)
-        replacePayload(null, name, SubscriptionRequestCompatibility.adapt(java.net.URI(rawUrl.trim())).toString(), fetched.body,
+        replacePayload(null, name, remoteSource(rawUrl), fetched.body,
             resolutionSource = fetched.finalUri.toString(), remoteMetadata = fetched.remoteMetadata)
     }
 
@@ -654,6 +661,7 @@ class SubscriptionRepository(
                 remoteMetadata = remoteMetadata,
                 coroutine = currentCoroutineContext(),
             ),
+            skipped = prepared.skipped,
         )
     }
 
@@ -708,6 +716,7 @@ class SubscriptionRepository(
         record: StoredSubscription,
         remote: Boolean = runCatching { store.readUrl(record.id) }.getOrNull()
             ?.startsWith("https://", ignoreCase = true) == true,
+        skipped: List<SkippedNode> = emptyList(),
     ) = Subscription(
         id = record.id,
         hasRuntimePayload = record.hasPayload,
@@ -723,6 +732,7 @@ class SubscriptionRepository(
         },
         updatedAtMillis = record.updatedAtMillis,
         remote = remote,
+        skippedAtImport = SkippedNodeNotice.of(skipped.size, skipped.mapNotNull(SkippedNode::name)),
     )
 
     private companion object {

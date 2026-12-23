@@ -1034,6 +1034,7 @@ internal fun SubscriptionManagerDialog(
                                     translate = false, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                SkippedNodesText(counts)
                             }
                             OutlinedTextField(
                                 value = name,

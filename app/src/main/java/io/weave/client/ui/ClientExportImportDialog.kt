@@ -316,6 +316,7 @@ private fun PreviewSummary(preview: MigrationPreview, modifier: Modifier = Modif
             Text(preview.protocols.sorted().joinToString(" · "), translate = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
+        SkippedNodesText(preview.counts)
     }
 }
 

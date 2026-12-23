@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">Se importó «%1$s». Nodos omitidos: %2$s</string>
+    <string name="skipped_connected">Nodos excluidos porque el núcleo no los acepta: %1$s</string>
+    <string name="skipped_total">Nodos omitidos: %1$d</string>
+    <string name="skipped_malformed">Ilegible</string>
+    <string name="skipped_protocol">Protocolo no compatible</string>
+    <string name="skipped_incomplete">Faltan datos</string>
+    <string name="skipped_option">Opción no compatible</string>
+</resources>

@@ -77,16 +77,17 @@ class SubscriptionDataContinuityTest {
         assertEquals(1, QuotaCycle.forecast(2, SubscriptionQuota(7200, 7445, null), fall)!!.daysRemaining)
     }
 
-    @Test fun offlinePreparationRetainsUnicodeNamesTypesAndCountsThroughOneEnvelope() = runBlocking<Unit> {
+    @Test fun offlinePreparationRetainsUnicodeNamesTypesAndCountsThroughEnvelopes() = runBlocking<Unit> {
         val plain = listOf("http://example.invalid:80#Desk+One", "socks5://example.invalid:1080#A%20B").joinToString("\n")
         val json = """{"outbounds":[{"type":"http","tag":"Desk","server":"example.invalid","server_port":80}]}"""
         for (data in listOf(plain, json)) {
             val expected = pipeline.prepareOffline(data)
             val encoded = Base64.getEncoder().encodeToString(("\uFEFF  " + data).toByteArray())
             assertEquals(expected, pipeline.prepareOffline(encoded.chunked(12).joinToString("\r\n")))
-            assertThrowsSuspending(SubscriptionImportException::class.java) {
-                pipeline.prepareOffline(Base64.getEncoder().encodeToString(encoded.toByteArray()))
-            }
+            // Some panels encode twice. Anything deeper is not a subscription.
+            fun again(value: String) = Base64.getEncoder().encodeToString(value.toByteArray())
+            assertEquals(expected, pipeline.prepareOffline(again(encoded)))
+            assertThrowsSuspending(SubscriptionImportException::class.java) { pipeline.prepareOffline(again(again(encoded))) }
         }
     }
 }

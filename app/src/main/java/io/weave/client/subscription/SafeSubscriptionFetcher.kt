@@ -105,8 +105,10 @@ class SafeSubscriptionFetcher(
     suspend fun fetch(
         rawUrl: String, adaptMainSubscription: Boolean = true, allowRedirects: Boolean = true,
         headersOnly: Boolean = false, previousExpiry: Long? = null,
+        headers: Map<String, List<String>> = emptyMap(),
     ): SubscriptionFetchResult {
         var current = urlPolicy.validate(rawUrl)
+        val owner = current.rawAuthority
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
 
         repeat(maxRedirects + 1) { hop ->
@@ -124,7 +126,9 @@ class SafeSubscriptionFetcher(
             // the user's selected tunnel. Never silently bypass another VPN during import.
             val remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
             if (remainingMillis <= 0) throw SubscriptionImportException("订阅下载超时")
-            val response = fetchHop(current, remainingMillis, headersOnly)
+            // They often hold a token, which a redirect target has no business seeing.
+            val ownHeaders = if (current.rawAuthority.equals(owner, ignoreCase = true)) headers else emptyMap()
+            val response = fetchHop(current, remainingMillis, headersOnly, ownHeaders)
             when (response.status) {
                 HttpURLConnection.HTTP_OK -> {
                     return SubscriptionFetchResult(
@@ -171,8 +175,10 @@ class SafeSubscriptionFetcher(
         val updateInterval: String? = null,
     )
 
-    private suspend fun fetchHop(uri: URI, remainingMillis: Long, headersOnly: Boolean): HopResponse = try {
-        executeHop(uri, remainingMillis, headersOnly)
+    private suspend fun fetchHop(
+        uri: URI, remainingMillis: Long, headersOnly: Boolean, headers: Map<String, List<String>>,
+    ): HopResponse = try {
+        executeHop(uri, remainingMillis, headersOnly, headers)
     } catch (error: SocketTimeoutException) {
         throw SubscriptionImportException("订阅服务器连接超时，请检查当前网络或暂时关闭其他 VPN 后重试", error)
     } catch (error: IOException) {
@@ -180,12 +186,26 @@ class SafeSubscriptionFetcher(
         throw SubscriptionImportException("无法连接订阅服务器，请检查当前网络或暂时关闭其他 VPN 后重试", error)
     }
 
-    private suspend fun executeHop(uri: URI, remainingMillis: Long, headersOnly: Boolean): HopResponse = suspendCancellableCoroutine { continuation ->
+    private suspend fun executeHop(
+        uri: URI, remainingMillis: Long, headersOnly: Boolean, headers: Map<String, List<String>>,
+    ): HopResponse = suspendCancellableCoroutine { continuation ->
         val request = Request.Builder().url(uri.toString()).apply { if (headersOnly) head() }
             .header("Accept", "application/yaml, text/yaml, text/plain, application/json, */*")
             .header("Accept-Encoding", "identity")
             .header("User-Agent", SubscriptionClientIdentity.USER_AGENT)
             .header("Cache-Control", "no-cache, no-transform")
+            .apply {
+                for ((name, values) in headers) {
+                    // The body limits rely on these, and OkHttp derives the host from the address.
+                    if (RESERVED_HEADERS.any { it.equals(name, ignoreCase = true) }) continue
+                    try {
+                        removeHeader(name)
+                        values.forEach { addHeader(name, it) }
+                    } catch (_: IllegalArgumentException) {
+                        throw SubscriptionImportException("节点集合需要自定义请求头，请导入完整节点文件")
+                    }
+                }
+            }
             .build()
         val call = http.newCall(request)
         call.timeout().timeout(remainingMillis, TimeUnit.MILLISECONDS)
@@ -245,6 +265,7 @@ class SafeSubscriptionFetcher(
         }
 
     private companion object {
+        val RESERVED_HEADERS = setOf("Host", "Accept-Encoding", "Content-Length", "Transfer-Encoding", "Connection")
         const val DEFAULT_MAX_BYTES = 5 * 1024 * 1024
         const val DEFAULT_MAX_REDIRECTS = 3
         const val CONNECT_TIMEOUT_MS = 10_000
