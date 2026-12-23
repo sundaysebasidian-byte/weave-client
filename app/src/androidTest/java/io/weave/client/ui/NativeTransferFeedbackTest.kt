@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,10 +14,8 @@ import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import org.junit.runners.model.Statement
 import java.io.File
 
 /** Real Android display/font configurations; production UI with synthetic, offline callbacks. */
@@ -31,32 +28,7 @@ class NativeTransferFeedbackTest(private val width: Int, private val scale: Floa
         }
     }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private fun shell(command: String) {
-        instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
-        }
-    }
-    @get:Rule(order = 0) val display = TestRule { base, _ -> object : Statement() {
-        override fun evaluate() {
-            assertTrue("Only the isolated emulator may change display settings", Build.HARDWARE == "ranchu" && Build.MODEL.startsWith("sdk_gphone"))
-            shell("wm size ${width}x1080")
-            shell("settings put system font_scale $scale")
-            val deadline = System.currentTimeMillis() + 10_000
-            do {
-                instrumentation.waitForIdleSync()
-                val config = instrumentation.targetContext.resources.configuration
-                if (config.screenWidthDp == width && kotlin.math.abs(config.fontScale - scale) < 0.01f) break
-                Thread.sleep(50)
-            } while (System.currentTimeMillis() < deadline)
-            val config = instrumentation.targetContext.resources.configuration
-            assertEquals(width, config.screenWidthDp)
-            assertEquals(scale, config.fontScale, 0.01f)
-            try { base.evaluate() } finally {
-                shell("settings put system font_scale 1.0")
-                shell("wm size 480x1080")
-            }
-        }
-    } }
+    @get:Rule(order = 0) val display = EmulatorDisplayRule(width, scale)
     @get:Rule(order = 1) val compose = createComposeRule()
     private fun scrollToText(text: String): SemanticsNodeInteraction {
         compose.onNodeWithTag("lan-transfer-list", useUnmergedTree = true).performScrollToNode(hasText(text))
