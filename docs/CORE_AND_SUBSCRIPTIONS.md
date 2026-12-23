@@ -85,5 +85,6 @@ go run -tags foss,with_gvisor,cmfa . check "$OLDPWD/app/build/core-compat/nodes.
 1. 按 [`CORE_PROVENANCE.md`](CORE_PROVENANCE.md) 审计源码，重新应用补丁，构建四个 ABI。
 2. 更新 `core-lock.properties` 的提交、`mihomo.version`、`cmfa.version` 和各项 SHA-256。应用内显示的内核版本和请求订阅时的客户端标识都从这里读取，不用另改。
 3. 在 `tools/core-compat` 执行 `go get github.com/metacubex/mihomo@<版本> && go mod tidy`，再用 `schema` 的输出覆盖 `app/src/test/resources/core-schema.json`。
+   依赖审查若指出上游固定的旧依赖有漏洞，在这里单独升级该依赖；它只影响这个检查工具，不影响随包内核。
 4. 运行单元测试。版本不一致、字段消失、内核新增了可用的传输方式，都会在 `CoreSchemaTest` 里失败并写明位置，按提示改 `CoreProtocol`。
 5. `CoreNodeScreen` 依赖内核的报错格式（`proxy N error`、`unsupport proxy type`）来定位节点。上游改了措辞仍能工作，只是要多试几次；顺手更新可以保持速度。
