@@ -34,6 +34,17 @@ class AppControlsTest {
         assertEquals(listOf(10_001, 10_002), blocked(off = true, metered = true))
     }
 
+    @Test fun backgroundHoldsUntilTheAppIsKnownToBeOnScreen() {
+        val app = AppControl("one", background = true)
+        assertEquals("1;B;0;M;stop", app.encode())
+        assertEquals(app, AppControl.decode("one", app.encode()))
+        val apps = mapOf(app to 10_001, AppControl("two", background = true) to 10_002)
+        fun blocked(visible: Set<Int>) =
+            AppControlLedger().policy(apps, awake.copy(onScreen = visible)).filter { it.block }.map { it.uid }
+        assertEquals(listOf(10_001, 10_002), blocked(emptySet()))
+        assertEquals(listOf(10_002), blocked(setOf(10_001)))
+    }
+
     @Test fun onlyDifferencesAreCountedAndTheCoreGetsTheSameTotal() {
         val app = limit("a", 1_000)
         val apps = mapOf(app to 10_001)

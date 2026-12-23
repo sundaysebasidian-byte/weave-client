@@ -16,6 +16,7 @@ NEXT_ONLY_PERMISSIONS = {
     'android.permission.ACCESS_FINE_LOCATION',
     'android.permission.ACCESS_WIFI_STATE',
     'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.PACKAGE_USAGE_STATS',
 }
 
 def locked_value(lock, key, pattern):

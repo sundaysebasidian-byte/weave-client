@@ -5,6 +5,11 @@
     <string name="ctl_empty">沒有受限的應用程式</string>
     <string name="ctl_offscreen">螢幕關閉或鎖定時禁止連線</string>
     <string name="ctl_metered">使用計量付費網路時禁止連線</string>
+    <string name="ctl_background">在背景時禁止連線</string>
+    <string name="ctl_access_need">需要 Android 的「使用情況存取權」，Weave 才能知道畫面上是哪個應用程式。只在本機判斷，不儲存。如果系統提示該設定受限，請先在 Weave 的應用程式資訊頁右上角選單中選擇「允許受限制的設定」。</string>
+    <string name="ctl_access_open">前往系統設定</string>
+    <string name="ctl_access_lost">使用情況存取權已關閉，Weave 無法判斷畫面上是哪個應用程式。重新授權前，這些應用程式在使用時也會被禁止連線：%1$s</string>
+    <string name="ctl_shared_visible">其中任何一個顯示在畫面上，就都算正在使用。</string>
     <string name="ctl_limit">流量限額（MB）</string>
     <string name="ctl_day">每日</string>
     <string name="ctl_month">每月</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">限制只在 Weave 已連線時生效</string>
     <string name="ctl_shared">以下應用程式與它共用系統 ID，會一起受限：%1$s</string>
     <string name="ctl_system">這個應用程式無法限制：它與 Android 系統共用 ID，或已解除安裝。</string>
-    <string name="ctl_note">只限制和統計經過 Weave 的流量，從設定限額時算起。DNS 查詢、ping 和由 Android 下載服務代為下載的檔案無法歸到特定應用程式。Android 不會告知 Weave 某個應用程式是否在背景，因此只能依螢幕狀態判斷。</string>
+    <string name="ctl_note">只限制和統計經過 Weave 的流量，從設定限額時算起。DNS 查詢、ping 和由 Android 下載服務代為下載的檔案無法歸到特定應用程式。應用程式沒有任何畫面顯示時就算在背景；小工具、懸浮視窗和背景播放不算顯示。切換後約 1 秒生效。</string>
     <string name="ctl_alerts_off">通知已關閉，提醒不會顯示</string>
     <string name="ctl_alerts_open">通知設定</string>
     <string name="ctl_channel">應用程式限額與節點提醒</string>

@@ -62,7 +62,7 @@ server.
 
 **Network records** are off by default and start only when you tap Start recording. While recording, the core keeps in memory the last 500 closed or failed connections (app, destination name or IP, port, rule, node, duration and traffic) and the last 500 DNS lookups (name, resolver, time taken and result). Recording continues after you leave the page. These records are never written to disk, backed up or uploaded, and no message content is kept. They are erased when you tap Stop and clear, disconnect the VPN, or the VPN process ends. Rule match counts are kept in memory by the core and reset when the configuration is reloaded.
 
-**App access and limits** apply only to apps you set up. Weave stores the package name, the conditions, the limit, the bytes used in the current period and which reminder was shown. It does not store the addresses contacted. Removing a limit deletes its usage during the current or next connection. Conditions use the screen and lock state and whether the current network is metered; app usage history is not read.
+**App access and limits** apply only to apps you set up. Weave stores the package name, the conditions, the limit, the bytes used in the current period and which reminder was shown. It does not store the addresses contacted. Removing a limit deletes its usage during the current or next connection. Conditions use the screen and lock state and whether the current network is metered. Only after you turn on "Block while in the background" for an app and grant usage access in Android settings does Weave read Android's log of screens opening and closing, while the VPN is connected and the screen is on, to tell whether that app is on screen. The log covers other apps too; it is used in memory only and is not stored or uploaded. If you withdraw the access, apps with this setting stay blocked until you grant it again or turn the setting off.
 
 **Node alerts** are off by default. When on, the core counts in memory, for each node, the failures since its last response, the number of different destinations and the times. It sends no checks and neither saves nor shows destinations. The counts end with the VPN process. Notifications show the node name.
 
@@ -158,6 +158,8 @@ who obtains the complete QR code or link before expiry can import its contents.
 - `RECEIVE_BOOT_COMPLETED` preserves the user's optional scheduled subscription
   refresh job across reboots. Automatic refresh is disabled by default; enabling
   it permits background HTTPS requests to the selected subscription providers.
+- `PACKAGE_USAGE_STATS` is used only by "Block while in the background". It is not granted
+  by default; only the user can turn it on in Android settings, and can take it back.
 - `BIND_VPN_SERVICE` protects the non-exported VPN service.
 
 China-direct routing is enabled by default in rule mode. Matching domestic and

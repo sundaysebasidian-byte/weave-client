@@ -364,6 +364,8 @@ quality_cases=(
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses
   io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved
   io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut
+  io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted
+  io.weave.client.ui.ControlToolsUiTest#withdrawnUsageAccessIsShownUntilItIsBack
   io.weave.client.ui.ControlToolsUiTest#usageIsShownAndAnUnreadableFileCanBeCleared
   io.weave.client.ui.ControlToolsUiTest#anUnreadableFileIsNotShownAsNoLimits
   io.weave.client.ui.ControlToolsUiTest#theReportAsksForHistoryThenComparesNodes

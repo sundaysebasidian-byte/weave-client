@@ -84,11 +84,20 @@ internal class AppControlRuntime(
     private var enforced = true
     private var ticker: Job? = null
     private var unlockWatch: Job? = null
+    private var screenWatch: Job? = null
+    private val screens = ForegroundApps(context)
+    /** UIDs with a background limit and every package that shares them. */
+    private var background: Map<Int, Set<String>> = emptyMap()
+    private var onScreen: Set<Int>? = emptySet()
+    private var accessLost = false
     @Volatile private var running = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_ON) awaitUnlock()
+            if (intent?.action == Intent.ACTION_SCREEN_ON) {
+                awaitUnlock()
+                watchScreens(restart = true)
+            }
             refresh()
         }
     }
@@ -141,6 +150,7 @@ internal class AppControlRuntime(
             running = false
             ticker?.cancel()
             unlockWatch?.cancel()
+            screenWatch?.cancel()
             runCatching { context.unregisterReceiver(receiver) }
             runCatching { apply() }
             save(force = true)
@@ -175,6 +185,29 @@ internal class AppControlRuntime(
             }
         }
         if (isOffScreen()) awaitUnlock()
+        watchScreens()
+    }
+
+    /** Android does not announce app switches, so its log is read while the phone is in use. */
+    private fun watchScreens(restart: Boolean = false) {
+        fun wanted() = power.isInteractive && book?.apps.orEmpty().any { it.background }
+        if (restart) screenWatch?.cancel() else if (screenWatch?.isActive == true) return
+        if (!wanted()) return
+        screenWatch = scope.launch {
+            while (isActive && wanted()) {
+                lock.withLock { if (running && look() != onScreen) apply() }
+                delay(SCREEN_MS)
+            }
+        }
+    }
+
+    /** Null when it is unknown what is on screen. */
+    private fun look(): Set<Int>? {
+        if (background.isEmpty()) return emptySet()
+        val visible = screens.visible() ?: return null
+        if (!power.isInteractive) return emptySet()
+        // Traffic cannot be told apart within a UID, so one visible app brings its mates along.
+        return background.filterValues { names -> names.any { it in visible } }.keys
     }
 
     /** Not every phone announces an unlock, so a lit lock screen is checked until it goes away. */
@@ -217,7 +250,12 @@ internal class AppControlRuntime(
             metered = isMetered
             epoch = handle
         }
-        val state = DeviceState(isOffScreen(), metered)
+        background = apps.entries.filter { it.key.background }.groupBy({ it.value }, { it.key.packageName }).mapValues { (uid, names) ->
+            names.toSet() + runCatching { context.packageManager.getPackagesForUid(uid) }.getOrNull().orEmpty()
+        }
+        onScreen = look()
+        reportAccess(apps.keys.filter { it.background }.map { it.packageName })
+        val state = DeviceState(isOffScreen(), metered, onScreen.orEmpty())
         fun push() = control(AppControlLedger.encode(ledger.policy(apps, state), current.nodeAlerts, epoch))?.let(CoreControlStatus::parse)
         return try {
             var status = control(null)?.let(CoreControlStatus::parse)
@@ -254,6 +292,13 @@ internal class AppControlRuntime(
         if (now) alerts.enforced() else alerts.notEnforced()
     }
 
+    private fun reportAccess(names: List<String>) {
+        val lost = names.isNotEmpty() && !ForegroundApps.granted(context)
+        if (accessLost == lost) return
+        accessLost = lost
+        if (lost) alerts.accessLost(names) else alerts.accessBack()
+    }
+
     private fun save(force: Boolean) {
         if (book == null) return
         val now = SystemClock.elapsedRealtime()
@@ -267,6 +312,7 @@ internal class AppControlRuntime(
     companion object {
         private const val TAG = "WeaveAppControl"
         private const val TICK_MS = 30_000L
+        private const val SCREEN_MS = 1_000L
         private const val SAVE_MS = 60_000L
         // The core's counters live as long as the process, so what was read from them must too.
         private var shared: AppControlLedger? = null

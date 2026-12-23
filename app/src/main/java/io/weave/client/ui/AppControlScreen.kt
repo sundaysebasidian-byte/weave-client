@@ -2,6 +2,7 @@ package io.weave.client.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import io.weave.client.core.control.AppAlerts
 import io.weave.client.core.control.AppControl
 import io.weave.client.core.control.AppControlBook
 import io.weave.client.core.control.AppControlRuntime
+import io.weave.client.core.control.ForegroundApps
 import io.weave.client.core.control.LimitPeriod
 import io.weave.client.core.control.LiveControl
 import io.weave.client.core.control.LiveControls
@@ -68,7 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class ControlTool(val title: Int, val icon: ImageVector, val keywords: List<String>) {
-    APPS(R.string.ctl_title, Icons.Rounded.Block, listOf("firewall", "block", "metered", "limit", "quota", "data")),
+    APPS(R.string.ctl_title, Icons.Rounded.Block, listOf("firewall", "block", "background", "metered", "limit", "quota", "data")),
     REPORT(R.string.rpt_title, Icons.Rounded.Assessment, listOf("report", "weekly", "monthly", "stability", "alert")),
     CAPTURE(R.string.cap_title, Icons.Rounded.FiberManualRecord, listOf("PCAP", "Wireshark", "packets")),
 }
@@ -86,6 +88,8 @@ internal interface AppControlSource {
     /** Null while no VPN session runs or the service does not answer. */
     suspend fun live(changed: Boolean): LiveControls?
     suspend fun mates(packageName: String): UidMates?
+    /** Android's usage access, which only the user can grant and can take back at any time. */
+    fun usageAccess(): Boolean
 }
 
 internal class StoredAppControls(private val context: Context) : AppControlSource {
@@ -95,6 +99,7 @@ internal class StoredAppControls(private val context: Context) : AppControlSourc
     override suspend fun remove(packageName: String) = withContext(Dispatchers.IO) { store.remove(packageName) }
     override suspend fun reset() = withContext(Dispatchers.IO) { store.reset() }
     override suspend fun setNodeAlerts(on: Boolean) = withContext(Dispatchers.IO) { store.setNodeAlerts(on) }
+    override fun usageAccess() = ForegroundApps.granted(context)
     override suspend fun live(changed: Boolean) = CoreClient.controls(changed)
     override suspend fun mates(packageName: String): UidMates? = withContext(Dispatchers.IO) {
         runCatching {
@@ -132,11 +137,15 @@ internal fun AppControlScreen(
     var editing by remember { mutableStateOf<ControlEdit?>(null) }
     var refused by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Checked again after every trip to Android's settings.
+    var access by remember { mutableStateOf(true) }
     val labels = remember(apps) { apps.associate { it.packageName to it.label } }
     fun label(name: String) = labels[name] ?: name
 
     LaunchedEffect(visible, connected, reload) {
         if (!visible) return@LaunchedEffect
+        access = source.usageAccess()
         try {
             book = source.book()
             unreadable = false
@@ -146,6 +155,7 @@ internal fun AppControlScreen(
             unreadable = true
         }
         while (connected) {
+            access = source.usageAccess()
             live = source.live(changed = false)
             asked = true
             delay(3_000)
@@ -197,6 +207,11 @@ internal fun AppControlScreen(
                     if (limited.isNotEmpty() && connected && asked && live?.enforced != true) WeaveNotice(Icons.Rounded.Warning,
                         stringResource(R.string.ctl_not_enforced), WeaveStatusTone.CRITICAL, translateMessage = false,
                         modifier = Modifier.testTag("control-not-enforced"))
+                    val waiting = limited.filter { it.background }
+                    if (waiting.isNotEmpty() && !access) WeaveNotice(Icons.Rounded.Warning,
+                        stringResource(R.string.ctl_access_lost, waiting.joinToString { label(it.packageName) }), WeaveStatusTone.CRITICAL,
+                        translateMessage = false, actionLabel = stringResource(R.string.ctl_access_open),
+                        onAction = { openUsageAccess(context) }, modifier = Modifier.testTag("control-access-lost"))
                     if (limited.any { it.limitBytes > 0 }) AlertsOffNotice(visible)
                     if (limited.isEmpty()) WeaveStateBlock(title = stringResource(R.string.ctl_empty), translate = false)
                     for (control in limited) ControlRow(label(control.packageName), control, live?.apps?.get(control.packageName)) {
@@ -219,7 +234,7 @@ internal fun AppControlScreen(
             text = { Text(stringResource(R.string.ctl_system), translate = false) })
     }
     editing?.let { edit ->
-        ControlDialog(label(edit.control.packageName), edit, ::label, onDismiss = { editing = null },
+        ControlDialog(label(edit.control.packageName), edit, ::label, access, onDismiss = { editing = null },
             onRemove = { editing = null; change { source.remove(edit.control.packageName) } },
             onSave = { control -> editing = null; change { source.put(control) } })
     }
@@ -243,6 +258,13 @@ internal fun AlertsOffNotice(visible: Boolean) {
         })
 }
 
+/** Older versions list every app instead of opening Weave's own entry. */
+private fun openUsageAccess(context: Context) {
+    val open = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(Intent(open).setData(Uri.fromParts("package", context.packageName, null))) }
+        .recoverCatching { context.startActivity(open) }
+}
+
 @Composable
 private fun ControlRow(label: String, control: AppControl, live: LiveControl?, onClick: () -> Unit) {
     LiquidGlassPanel(shape = RoundedCornerShape(18.dp),
@@ -257,6 +279,7 @@ private fun ControlRow(label: String, control: AppControl, live: LiveControl?, o
                 style = MaterialTheme.typography.bodySmall, translate = false)
             if (control.offScreen) Line(stringResource(R.string.ctl_offscreen))
             if (control.metered) Line(stringResource(R.string.ctl_metered))
+            if (control.background) Line(stringResource(R.string.ctl_background))
             if (control.limitBytes > 0) {
                 val limit = TrafficFormat.bytes(control.limitBytes)
                 val period = stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month)
@@ -283,7 +306,7 @@ internal fun parseLimit(text: String): Long? {
 
 @Composable
 private fun ControlDialog(
-    label: String, edit: ControlEdit, name: (String) -> String, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
+    label: String, edit: ControlEdit, name: (String) -> String, access: Boolean, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
 ) {
     val old = edit.control
     var offScreen by remember(edit) { mutableStateOf(old.offScreen) }
@@ -291,8 +314,17 @@ private fun ControlDialog(
     var limit by remember(edit) { mutableStateOf(if (old.limitBytes > 0) maxOf(1, old.limitBytes / MEGABYTE).toString() else "") }
     var period by remember(edit) { mutableStateOf(old.period) }
     var stop by remember(edit) { mutableStateOf(old.stopAtLimit) }
+    var background by remember(edit) { mutableStateOf(old.background) }
+    var wantsAccess by remember(edit) { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(access, wantsAccess) {
+        if (access && wantsAccess) {
+            background = true
+            wantsAccess = false
+        }
+    }
     val bytes = parseLimit(limit)
-    val next = AppControl(old.packageName, offScreen, metered, bytes ?: 0, period, stop)
+    val next = AppControl(old.packageName, offScreen, metered, background, bytes ?: 0, period, stop)
     WeaveDialog(
         onDismissRequest = onDismiss,
         title = { Text(label, translate = false) },
@@ -308,6 +340,18 @@ private fun ControlDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.testTag("control-offscreen")) { ControlSwitch(stringResource(R.string.ctl_offscreen), offScreen) { offScreen = it } }
                 Column(Modifier.testTag("control-metered")) { ControlSwitch(stringResource(R.string.ctl_metered), metered) { metered = it } }
+                Column(Modifier.testTag("control-background")) {
+                    ControlSwitch(stringResource(R.string.ctl_background), background) { on ->
+                        background = on && access
+                        wantsAccess = on && !access
+                    }
+                }
+                if (wantsAccess) {
+                    Text(stringResource(R.string.ctl_access_need), style = MaterialTheme.typography.bodySmall, translate = false)
+                    TextButton(onClick = { openUsageAccess(context) }, modifier = Modifier.testTag("control-access-open")) {
+                        Text(stringResource(R.string.ctl_access_open), translate = false)
+                    }
+                }
                 OutlinedTextField(
                     value = limit, onValueChange = { limit = it.take(12) }, singleLine = true, isError = bytes == null,
                     label = { Text(stringResource(R.string.ctl_limit), translate = false) },
@@ -321,6 +365,8 @@ private fun ControlDialog(
                     Column(Modifier.testTag("control-stop")) { ControlSwitch(stringResource(R.string.ctl_stop), stop) { stop = it } }
                 }
                 if (edit.mates.isNotEmpty()) Text(stringResource(R.string.ctl_shared, edit.mates.joinToString { name(it) }),
+                    style = MaterialTheme.typography.bodySmall, translate = false)
+                if (edit.mates.isNotEmpty() && background) Text(stringResource(R.string.ctl_shared_visible),
                     style = MaterialTheme.typography.bodySmall, translate = false)
             }
         },

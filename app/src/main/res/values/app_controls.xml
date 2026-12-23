@@ -5,6 +5,11 @@
     <string name="ctl_empty">No app is limited</string>
     <string name="ctl_offscreen">Block while the screen is off or locked</string>
     <string name="ctl_metered">Block on metered networks</string>
+    <string name="ctl_background">Block while in the background</string>
+    <string name="ctl_access_need">Needs Android’s usage access so Weave can tell which app is on screen. This is read only on this phone and not saved. If Android calls the setting restricted, first choose “Allow restricted settings” in the menu of Weave’s App info.</string>
+    <string name="ctl_access_open">Open settings</string>
+    <string name="ctl_access_lost">Usage access is off, so Weave cannot tell which app is on screen. Until you allow it again, these apps stay blocked even while you use them: %1$s</string>
+    <string name="ctl_shared_visible">They count as in use while any of them is on screen.</string>
     <string name="ctl_limit">Traffic limit (MB)</string>
     <string name="ctl_day">Daily</string>
     <string name="ctl_month">Monthly</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">Limits apply only while Weave is connected</string>
     <string name="ctl_shared">Also applies to these apps, which share its system ID: %1$s</string>
     <string name="ctl_system">This app cannot be limited because it shares a system ID with Android itself or is no longer installed.</string>
-    <string name="ctl_note">Only traffic carried by Weave is limited and counted, starting when the limit is set. DNS lookups, ping and files fetched by Android’s download service cannot be tied to an app. Android does not tell Weave whether an app is in the background, so only the screen state is used.</string>
+    <string name="ctl_note">Only traffic carried by Weave is limited and counted, starting when the limit is set. DNS lookups, ping and files fetched by Android’s download service cannot be tied to an app. An app is in the background when none of its screens is visible; widgets, floating windows and background playback do not count as visible. Switching takes about a second to apply.</string>
     <string name="ctl_alerts_off">Notifications are off, so reminders will not appear</string>
     <string name="ctl_alerts_open">Notification settings</string>
     <string name="ctl_channel">App limits and node alerts</string>

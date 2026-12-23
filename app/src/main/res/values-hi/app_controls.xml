@@ -5,6 +5,11 @@
     <string name="ctl_empty">किसी ऐप पर सीमा नहीं है</string>
     <string name="ctl_offscreen">स्क्रीन बंद या लॉक होने पर रोकें</string>
     <string name="ctl_metered">मीटर वाले नेटवर्क पर रोकें</string>
+    <string name="ctl_background">बैकग्राउंड में होने पर रोकें</string>
+    <string name="ctl_access_need">Weave को यह जानने के लिए Android का इस्तेमाल से जुड़ा ऐक्सेस चाहिए कि स्क्रीन पर कौन-सा ऐप है। यह केवल इसी फ़ोन पर देखा जाता है और सेव नहीं होता। अगर Android सेटिंग को प्रतिबंधित बताए, तो पहले Weave की ऐप्लिकेशन जानकारी के मेन्यू में “प्रतिबंधित सेटिंग की अनुमति दें” चुनें।</string>
+    <string name="ctl_access_open">सेटिंग खोलें</string>
+    <string name="ctl_access_lost">इस्तेमाल से जुड़ा ऐक्सेस बंद है, इसलिए Weave नहीं जान सकता कि स्क्रीन पर कौन-सा ऐप है। दोबारा अनुमति देने तक ये ऐप इस्तेमाल के दौरान भी रोके जाएँगे: %1$s</string>
+    <string name="ctl_shared_visible">इनमें से कोई भी स्क्रीन पर हो, तो सभी इस्तेमाल में माने जाते हैं।</string>
     <string name="ctl_limit">डेटा सीमा (MB)</string>
     <string name="ctl_day">रोज़ाना</string>
     <string name="ctl_month">हर महीने</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">सीमाएँ केवल Weave कनेक्ट रहने पर लागू होती हैं</string>
     <string name="ctl_shared">यह इन ऐप पर भी लागू है, जिनकी सिस्टम ID वही है: %1$s</string>
     <string name="ctl_system">इस ऐप पर सीमा नहीं लग सकती, क्योंकि इसकी सिस्टम ID Android के साथ साझा है या यह अब इंस्टॉल नहीं है।</string>
-    <string name="ctl_note">केवल Weave से गुज़रने वाला डेटा रोका और गिना जाता है, सीमा तय करने के समय से। DNS क्वेरी, ping और Android की डाउनलोड सेवा की फ़ाइलें किसी ऐप से जोड़ी नहीं जा सकतीं। Android यह नहीं बताता कि ऐप बैकग्राउंड में है या नहीं, इसलिए केवल स्क्रीन की स्थिति देखी जाती है।</string>
+    <string name="ctl_note">केवल Weave से गुज़रने वाला डेटा रोका और गिना जाता है, सीमा तय करने के समय से। DNS क्वेरी, ping और Android की डाउनलोड सेवा की फ़ाइलें किसी ऐप से जोड़ी नहीं जा सकतीं। जिस ऐप की कोई स्क्रीन दिखाई न दे, वह बैकग्राउंड में माना जाता है; विजेट, फ़्लोटिंग विंडो और बैकग्राउंड प्लेबैक दिखाई देने में नहीं गिने जाते। बदलाव लागू होने में लगभग एक सेकंड लगता है।</string>
     <string name="ctl_alerts_off">सूचनाएँ बंद हैं, इसलिए रिमाइंडर नहीं दिखेंगे</string>
     <string name="ctl_alerts_open">सूचना सेटिंग</string>
     <string name="ctl_channel">ऐप सीमाएँ और नोड अलर्ट</string>

@@ -5,6 +5,11 @@
     <string name="ctl_empty">No hay apps limitadas</string>
     <string name="ctl_offscreen">Bloquear con la pantalla apagada o bloqueada</string>
     <string name="ctl_metered">Bloquear en redes de uso medido</string>
+    <string name="ctl_background">Bloquear en segundo plano</string>
+    <string name="ctl_access_need">Necesita el acceso a datos de uso de Android para que Weave sepa qué app está en pantalla. Solo se comprueba en este teléfono y no se guarda. Si Android indica que el ajuste está restringido, elige antes «Permitir ajustes restringidos» en el menú de la información de la app Weave.</string>
+    <string name="ctl_access_open">Abrir ajustes</string>
+    <string name="ctl_access_lost">El acceso a datos de uso está desactivado y Weave no puede saber qué app está en pantalla. Hasta que lo permitas de nuevo, estas apps seguirán bloqueadas incluso mientras las usas: %1$s</string>
+    <string name="ctl_shared_visible">Cuentan como en uso mientras cualquiera de ellas esté en pantalla.</string>
     <string name="ctl_limit">Límite de datos (MB)</string>
     <string name="ctl_day">Diario</string>
     <string name="ctl_month">Mensual</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">Los límites solo se aplican con Weave conectado</string>
     <string name="ctl_shared">También se aplica a estas apps con el mismo ID de sistema: %1$s</string>
     <string name="ctl_system">No se puede limitar esta app porque comparte ID de sistema con Android o ya no está instalada.</string>
-    <string name="ctl_note">Solo se limita y cuenta el tráfico que pasa por Weave, desde que se fija el límite. Las consultas DNS, los ping y los archivos del servicio de descargas de Android no se pueden atribuir a una app. Android no indica a Weave si una app está en segundo plano, así que solo se usa el estado de la pantalla.</string>
+    <string name="ctl_note">Solo se limita y cuenta el tráfico que pasa por Weave, desde que se fija el límite. Las consultas DNS, los ping y los archivos del servicio de descargas de Android no se pueden atribuir a una app. Una app está en segundo plano cuando ninguna de sus pantallas es visible; los widgets, las ventanas flotantes y la reproducción en segundo plano no cuentan como visibles. El cambio tarda alrededor de un segundo en aplicarse.</string>
     <string name="ctl_alerts_off">Las notificaciones están desactivadas; no verás los avisos</string>
     <string name="ctl_alerts_open">Ajustes de notificaciones</string>
     <string name="ctl_channel">Límites de apps y avisos de nodos</string>

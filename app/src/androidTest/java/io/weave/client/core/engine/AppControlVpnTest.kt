@@ -99,6 +99,30 @@ class AppControlVpnTest {
             await("allowed after unlocking") { !it.blocked }
             assertTrue(fetch(OTHER_BYTES) > 0)
 
+            // Android's own log decides what is on screen; losing access to it must not let the app through.
+            usageAccess(true)
+            shell("input keyevent KEYCODE_HOME")
+            controls.put(AppControl(limited, background = true))
+            applyControls()
+            await("blocked in the background") { it.blocked }
+            assertEquals(0, fetch(OTHER_BYTES))
+            assertEquals(100, own(100))
+            shell("am start -W -n $limited/io.weave.client.fixtures.ScreenFixtureActivity")
+            await("allowed on screen") { !it.blocked }
+            assertTrue(fetch(OTHER_BYTES) > 0)
+            shell("input keyevent KEYCODE_HOME")
+            await("blocked after leaving") { it.blocked }
+            shell("am start -W -n $limited/io.weave.client.fixtures.ScreenFixtureActivity")
+            await("allowed again on screen") { !it.blocked }
+            usageAccess(false)
+            await("blocked without access, although on screen") { it.blocked }
+            assertEquals(0, fetch(OTHER_BYTES))
+            assertTrue(notified("access"))
+            usageAccess(true)
+            await("allowed after access came back") { !it.blocked }
+            assertFalse(notified("access"))
+            shell("input keyevent KEYCODE_HOME")
+
             // The counter starts when the limit is set, and reaching it closes the app's way out.
             controls.put(AppControl(limited, limitBytes = 200_000))
             applyControls()
@@ -135,6 +159,7 @@ class AppControlVpnTest {
             await("allowed again") { !it.blocked }
         } finally {
             wake()
+            usageAccess(null)
             shell("cmd netpolicy set metered-network $WIFI undefined")
             runCatching { api.stopCapture() }
             PacketCapture.file(context).delete()
@@ -229,6 +254,12 @@ class AppControlVpnTest {
     private fun shell(command: String) {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }
+
+    private fun usageAccess(on: Boolean?) =
+        shell("appops set ${context.packageName} GET_USAGE_STATS ${when (on) { true -> "allow"; false -> "ignore"; null -> "default" }}")
+
+    private fun notified(tag: String) = context.getSystemService(android.app.NotificationManager::class.java)
+        .activeNotifications.any { it.tag == tag }
 
     private fun onFreeWifi(): Boolean {
         val manager = context.getSystemService(android.net.ConnectivityManager::class.java)

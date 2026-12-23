@@ -5,6 +5,11 @@
     <string name="ctl_empty">Keine App ist eingeschränkt</string>
     <string name="ctl_offscreen">Bei ausgeschaltetem oder gesperrtem Bildschirm blockieren</string>
     <string name="ctl_metered">In getakteten Netzwerken blockieren</string>
+    <string name="ctl_background">Im Hintergrund blockieren</string>
+    <string name="ctl_access_need">Benötigt den Android-Nutzungsdatenzugriff, damit Weave erkennt, welche App auf dem Bildschirm ist. Das wird nur auf diesem Gerät ausgewertet und nicht gespeichert. Meldet Android eine eingeschränkte Einstellung, wähle zuerst im Menü der App-Info von Weave „Eingeschränkte Einstellungen zulassen“.</string>
+    <string name="ctl_access_open">Einstellungen öffnen</string>
+    <string name="ctl_access_lost">Der Nutzungsdatenzugriff ist aus, daher erkennt Weave nicht, welche App auf dem Bildschirm ist. Bis du ihn wieder erlaubst, bleiben diese Apps auch während der Nutzung blockiert: %1$s</string>
+    <string name="ctl_shared_visible">Sie gelten als in Benutzung, solange eine davon auf dem Bildschirm ist.</string>
     <string name="ctl_limit">Datenlimit (MB)</string>
     <string name="ctl_day">Täglich</string>
     <string name="ctl_month">Monatlich</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">Limits gelten nur, solange Weave verbunden ist</string>
     <string name="ctl_shared">Gilt auch für diese Apps mit derselben System-ID: %1$s</string>
     <string name="ctl_system">Diese App lässt sich nicht einschränken, weil sie ihre System-ID mit Android teilt oder nicht mehr installiert ist.</string>
-    <string name="ctl_note">Begrenzt und gezählt wird nur Datenverkehr über Weave, ab dem Festlegen des Limits. DNS-Abfragen, Ping und Downloads über den Android-Downloaddienst lassen sich keiner App zuordnen. Android teilt Weave nicht mit, ob eine App im Hintergrund läuft; daher zählt nur der Bildschirmzustand.</string>
+    <string name="ctl_note">Begrenzt und gezählt wird nur Datenverkehr über Weave, ab dem Festlegen des Limits. DNS-Abfragen, Ping und Downloads über den Android-Downloaddienst lassen sich keiner App zuordnen. Eine App ist im Hintergrund, wenn keine ihrer Ansichten sichtbar ist; Widgets, schwebende Fenster und Hintergrundwiedergabe zählen nicht als sichtbar. Ein Wechsel wirkt nach etwa einer Sekunde.</string>
     <string name="ctl_alerts_off">Benachrichtigungen sind aus, Hinweise erscheinen daher nicht</string>
     <string name="ctl_alerts_open">Benachrichtigungseinstellungen</string>
     <string name="ctl_channel">App-Limits und Knotenwarnungen</string>

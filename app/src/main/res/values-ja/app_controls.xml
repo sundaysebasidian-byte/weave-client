@@ -5,6 +5,11 @@
     <string name="ctl_empty">制限中のアプリはありません</string>
     <string name="ctl_offscreen">画面オフ中とロック中は通信を止める</string>
     <string name="ctl_metered">従量制ネットワークでは通信を止める</string>
+    <string name="ctl_background">バックグラウンドでは通信を止める</string>
+    <string name="ctl_access_need">どのアプリが画面に出ているかを知るには、Android の「使用状況へのアクセス」が必要です。判定はこの端末内だけで行い、保存しません。制限付き設定と表示された場合は、先に Weave のアプリ情報のメニューで「制限付き設定を許可」を選んでください。</string>
+    <string name="ctl_access_open">設定を開く</string>
+    <string name="ctl_access_lost">使用状況へのアクセスがオフのため、どのアプリが画面に出ているか判別できません。再び許可するまで、次のアプリは使用中も通信が止まります: %1$s</string>
+    <string name="ctl_shared_visible">いずれかが画面に出ている間は、すべて使用中とみなします。</string>
     <string name="ctl_limit">通信量の上限（MB）</string>
     <string name="ctl_day">毎日</string>
     <string name="ctl_month">毎月</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">制限は Weave の接続中だけ有効です</string>
     <string name="ctl_shared">同じシステム ID を使う次のアプリにも適用されます：%1$s</string>
     <string name="ctl_system">このアプリは制限できません。Android 本体とシステム ID を共有しているか、すでに削除されています。</string>
-    <string name="ctl_note">制限と集計の対象は、上限を設定した時点以降に Weave を通る通信だけです。DNS の問い合わせ、ping、Android のダウンロードサービスによる通信は、どのアプリのものか判別できません。アプリがバックグラウンドにあるかどうかは Android から取得できないため、画面の状態だけで判断します。</string>
+    <string name="ctl_note">制限と集計の対象は、上限を設定した時点以降に Weave を通る通信だけです。DNS の問い合わせ、ping、Android のダウンロードサービスによる通信は、どのアプリのものか判別できません。画面が一つも表示されていないアプリをバックグラウンドとみなします。ウィジェット、フローティング ウィンドウ、バックグラウンド再生は表示に含みません。切り替えの反映には約 1 秒かかります。</string>
     <string name="ctl_alerts_off">通知がオフのため、お知らせは表示されません</string>
     <string name="ctl_alerts_open">通知の設定</string>
     <string name="ctl_channel">アプリの制限とノードの異常</string>

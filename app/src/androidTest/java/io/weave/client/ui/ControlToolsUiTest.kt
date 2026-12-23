@@ -56,6 +56,8 @@ class ControlToolsUiTest {
     private class Controls(@Volatile var saved: AppControlBook = AppControlBook()) : AppControlSource {
         val calls = CopyOnWriteArrayList<String>()
         @Volatile var broken = false
+        @Volatile var access = false
+        override fun usageAccess() = access
         @Volatile var running: LiveControls? = LiveControls(emptyMap(), 0, true)
         override suspend fun book(): AppControlBook { check(!broken); return saved }
         override suspend fun put(control: AppControl) { calls += control.encode(); saved = saved.copy(apps = saved.apps.filter { it.packageName != control.packageName } + control) }
@@ -99,6 +101,35 @@ class ControlToolsUiTest {
         compose.onNodeWithTag("control-add").performScrollTo().performClick()
         compose.onNodeWithText("Fixture Two").performClick()
         waitForText(text(R.string.ctl_system))
+    }
+
+    @Test fun backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted() {
+        val source = Controls()
+        show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
+        waitForTag("control-add")
+        compose.onNodeWithTag("control-add").performClick()
+        compose.onNodeWithText("Fixture One").performClick()
+        waitForTag("control-save")
+        switchIn("control-background").performScrollTo().performClick()
+        waitForTag("control-access-open")
+        switchIn("control-background").assertIsOff()
+        compose.onNodeWithTag("control-save").assertIsNotEnabled()
+        source.access = true
+        compose.waitUntil(timeout) { compose.onAllNodesWithTag("control-access-open").fetchSemanticsNodes().isEmpty() }
+        switchIn("control-background").assertIsOn()
+        compose.onNodeWithTag("control-save").assertIsEnabled().performClick()
+        waitForTag("control-fixture.one")
+        assertEquals("1;B;0;M;stop", source.calls.first())
+    }
+
+    @Test fun withdrawnUsageAccessIsShownUntilItIsBack() {
+        val source = Controls(AppControlBook(listOf(AppControl("fixture.one", background = true))))
+        show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
+        waitForTag("control-access-lost")
+        waitForText(text(R.string.ctl_access_lost, "Fixture One"))
+        compose.onNodeWithText(text(R.string.ctl_access_open)).assertIsEnabled()
+        source.access = true
+        compose.waitUntil(timeout) { compose.onAllNodesWithTag("control-access-lost").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun usageIsShownAndAnUnreadableFileCanBeCleared() {

@@ -42,6 +42,12 @@ internal class AppAlerts(private val context: Context) {
 
     fun enforced() = manager.cancel("controls", ID)
 
+    /** Background limits cannot be judged any more; the named apps stay blocked until the user acts. */
+    fun accessLost(packages: List<String>) = post("access", context.getString(R.string.ctl_title),
+        context.getString(R.string.ctl_access_lost, packages.joinToString { label(it) }))
+
+    fun accessBack() = manager.cancel("access", ID)
+
     private fun label(packageName: String): String = runCatching {
         context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(packageName, 0)).toString()
             .lineSequence().first().take(60)

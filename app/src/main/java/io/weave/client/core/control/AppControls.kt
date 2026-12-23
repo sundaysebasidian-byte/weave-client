@@ -16,6 +16,8 @@ internal data class AppControl(
     val packageName: String,
     val offScreen: Boolean = false,
     val metered: Boolean = false,
+    /** Needs usage access. Without it the app counts as in the background. */
+    val background: Boolean = false,
     val limitBytes: Long = 0,
     val period: LimitPeriod = LimitPeriod.MONTH,
     /** False only reminds. */
@@ -23,14 +25,15 @@ internal data class AppControl(
     /** The saved row could not be read. It refuses as much as it can until the user looks at it. */
     val damaged: Boolean = false,
 ) {
-    val active: Boolean get() = offScreen || metered || limitBytes > 0
+    val active: Boolean get() = offScreen || metered || background || limitBytes > 0
 
     fun encode(): String = listOf(
-        "1", (if (offScreen) "S" else "") + (if (metered) "M" else ""),
+        "1", (if (offScreen) "S" else "") + (if (metered) "M" else "") + (if (background) "B" else ""),
         limitBytes.toString(), period.code.toString(), if (stopAtLimit) "stop" else "remind",
     ).joinToString(";")
 
     companion object {
+        private val FLAGS = setOf("", "S", "M", "B", "SM", "SB", "MB", "SMB")
         const val MAX_LIMIT = 1L shl 50
 
         fun decode(packageName: String, raw: Any?): AppControl {
@@ -41,8 +44,8 @@ internal data class AppControl(
             val limit = parts[2].toLongOrNull()?.takeIf { it in 0..MAX_LIMIT } ?: return broken
             val period = LimitPeriod.entries.firstOrNull { it.code.toString() == parts[3] } ?: return broken
             val stop = when (parts[4]) { "stop" -> true; "remind" -> false; else -> return broken }
-            if (flags !in setOf("", "S", "M", "SM")) return broken
-            return AppControl(packageName, 'S' in flags, 'M' in flags, limit, period, stop).takeIf { it.active } ?: broken
+            if (flags !in FLAGS) return broken
+            return AppControl(packageName, 'S' in flags, 'M' in flags, 'B' in flags, limit, period, stop).takeIf { it.active } ?: broken
         }
     }
 }
@@ -50,7 +53,8 @@ internal data class AppControl(
 @Immutable
 internal data class AppControlBook(val apps: List<AppControl> = emptyList(), val nodeAlerts: Boolean = false)
 
-internal data class DeviceState(val offScreen: Boolean, val metered: Boolean)
+/** [onScreen] holds the UIDs known to have a visible screen; one that is unsure stays out. */
+internal data class DeviceState(val offScreen: Boolean, val metered: Boolean, val onScreen: Set<Int> = emptySet())
 
 /** One app as the core knows it. */
 internal data class CoreAppPolicy(
@@ -148,7 +152,7 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
                 .minByOrNull { it.limitBytes - used(it.packageName) }
             CoreAppPolicy(
                 uid = uid,
-                block = group.any { it.offScreen && state.offScreen || it.metered && state.metered },
+                block = group.any { it.offScreen && state.offScreen || it.metered && state.metered || it.background && uid !in state.onScreen },
                 meter = metered.isNotEmpty(),
                 offset = stopping?.let { used(it.packageName) - (rows[it.packageName]?.counted ?: 0) } ?: 0,
                 limit = stopping?.limitBytes ?: 0,

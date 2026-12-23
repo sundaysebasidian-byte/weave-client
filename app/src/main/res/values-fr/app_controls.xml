@@ -5,6 +5,11 @@
     <string name="ctl_empty">Aucune appli limitée</string>
     <string name="ctl_offscreen">Bloquer quand l’écran est éteint ou verrouillé</string>
     <string name="ctl_metered">Bloquer sur les réseaux facturés à l’usage</string>
+    <string name="ctl_background">Bloquer en arrière-plan</string>
+    <string name="ctl_access_need">Nécessite l’accès aux données d’utilisation d’Android pour que Weave sache quelle appli est à l’écran. La vérification reste sur ce téléphone et n’est pas enregistrée. Si Android indique un paramètre restreint, choisissez d’abord « Autoriser les paramètres restreints » dans le menu des infos de l’appli Weave.</string>
+    <string name="ctl_access_open">Ouvrir les paramètres</string>
+    <string name="ctl_access_lost">L’accès aux données d’utilisation est désactivé : Weave ne sait plus quelle appli est à l’écran. Tant que vous ne l’autorisez pas de nouveau, ces applis restent bloquées même pendant leur utilisation : %1$s</string>
+    <string name="ctl_shared_visible">Elles comptent comme utilisées dès que l’une d’elles est à l’écran.</string>
     <string name="ctl_limit">Limite de données (MB)</string>
     <string name="ctl_day">Par jour</string>
     <string name="ctl_month">Par mois</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">Les limites ne s’appliquent que lorsque Weave est connecté</string>
     <string name="ctl_shared">S’applique aussi à ces applis qui partagent son identifiant système : %1$s</string>
     <string name="ctl_system">Cette appli ne peut pas être limitée : elle partage son identifiant système avec Android ou n’est plus installée.</string>
-    <string name="ctl_note">Seul le trafic passant par Weave est limité et compté, à partir de la définition de la limite. Les requêtes DNS, les pings et les fichiers du service de téléchargement d’Android ne peuvent pas être rattachés à une appli. Android n’indique pas à Weave si une appli est en arrière-plan : seul l’état de l’écran est utilisé.</string>
+    <string name="ctl_note">Seul le trafic passant par Weave est limité et compté, à partir de la définition de la limite. Les requêtes DNS, les pings et les fichiers du service de téléchargement d’Android ne peuvent pas être rattachés à une appli. Une appli est en arrière-plan quand aucun de ses écrans n’est visible ; les widgets, fenêtres flottantes et lectures en arrière-plan ne comptent pas comme visibles. Un changement s’applique en une seconde environ.</string>
     <string name="ctl_alerts_off">Les notifications sont désactivées : aucun rappel ne s’affichera</string>
     <string name="ctl_alerts_open">Paramètres de notification</string>
     <string name="ctl_channel">Limites des applis et alertes de nœuds</string>

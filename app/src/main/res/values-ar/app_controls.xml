@@ -5,6 +5,11 @@
     <string name="ctl_empty">لا يوجد تطبيق مقيّد</string>
     <string name="ctl_offscreen">الحظر عند إطفاء الشاشة أو قفلها</string>
     <string name="ctl_metered">الحظر على الشبكات المحدودة الاستخدام</string>
+    <string name="ctl_background">الحظر أثناء العمل في الخلفية</string>
+    <string name="ctl_access_need">يتطلب إذن الوصول إلى بيانات الاستخدام في Android ليعرف Weave أي تطبيق يظهر على الشاشة. يجري التحقق على هذا الهاتف فقط ولا يُحفظ. إذا أشار Android إلى أن الإعداد مقيَّد، فاختر أولًا «السماح بالإعدادات المقيَّدة» من قائمة معلومات تطبيق Weave.</string>
+    <string name="ctl_access_open">فتح الإعدادات</string>
+    <string name="ctl_access_lost">إذن الوصول إلى بيانات الاستخدام متوقف، لذا لا يستطيع Weave معرفة أي تطبيق يظهر على الشاشة. إلى أن تسمح به مجددًا، تبقى هذه التطبيقات محظورة حتى أثناء استخدامها: %1$s</string>
+    <string name="ctl_shared_visible">تُعد قيد الاستخدام ما دام أي منها ظاهرًا على الشاشة.</string>
     <string name="ctl_limit">حد البيانات (MB)</string>
     <string name="ctl_day">يوميًا</string>
     <string name="ctl_month">شهريًا</string>
@@ -21,7 +26,7 @@
     <string name="ctl_off">لا تسري الحدود إلا أثناء اتصال Weave</string>
     <string name="ctl_shared">ينطبق أيضًا على هذه التطبيقات التي تشاركه معرّف النظام: %1$s</string>
     <string name="ctl_system">لا يمكن تقييد هذا التطبيق لأنه يشارك نظام Android معرّفه أو لم يعد مثبتًا.</string>
-    <string name="ctl_note">لا تُقيَّد ولا تُحسب إلا البيانات المارة عبر Weave، بدءًا من وقت تعيين الحد. لا يمكن ربط استعلامات DNS وأوامر ping والملفات التي تجلبها خدمة تنزيل Android بتطبيق محدد. لا يخبر Android تطبيق Weave بما إذا كان تطبيق ما في الخلفية، لذا تُستخدم حالة الشاشة فقط.</string>
+    <string name="ctl_note">لا تُقيَّد ولا تُحسب إلا البيانات المارة عبر Weave، بدءًا من وقت تعيين الحد. لا يمكن ربط استعلامات DNS وأوامر ping والملفات التي تجلبها خدمة تنزيل Android بتطبيق محدد. يكون التطبيق في الخلفية عندما لا تظهر أي من شاشاته؛ ولا تُعد الأدوات المصغّرة والنوافذ العائمة والتشغيل في الخلفية ظاهرة. يستغرق تطبيق التبديل نحو ثانية.</string>
     <string name="ctl_alerts_off">الإشعارات متوقفة، لذا لن تظهر التذكيرات</string>
     <string name="ctl_alerts_open">إعدادات الإشعارات</string>
     <string name="ctl_channel">حدود التطبيقات وتنبيهات العُقد</string>
