@@ -75,6 +75,7 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
             val site = checkNotNull(target)
             rows = chosen.map { Compared(it) }
             run.start {
+                source.load(chosen)
                 chosen.forEach { line ->
                     launch {
                         val done = try {
@@ -172,6 +173,7 @@ internal fun SpeedScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismis
                 } catch (error: Exception) {
                     SpeedOutcome(failure = error.measureReason())
                 }
+                source.load(listOf(exit))
                 if (from != null) download = measure(from, false)
                 if (to != null) upload = measure(to, true)
             }
@@ -243,7 +245,10 @@ internal fun UdpScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
             servers.customStun = custom
             if (custom) servers[MeasureServerStore.Key.STUN] = address.trim()
             val exit = line
-            run.start { result = source.udp(exit, stun, MeasureEndpoints.QUIC) }
+            run.start {
+                source.load(listOf(exit))
+                result = source.udp(exit, stun, MeasureEndpoints.QUIC)
+            }
         },
         inputs = { go ->
             LineChips(line, { line = it; reset() }, nodes, !run.running)
@@ -303,7 +308,10 @@ internal fun TlsScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
             reset()
             val exit = line
             val site = checkNotNull(target)
-            run.start { result = source.tls(exit, site) }
+            run.start {
+                source.load(listOf(exit))
+                result = source.tls(exit, site)
+            }
         },
         inputs = { go ->
             MeasureField(address, { address = it; reset() }, stringResource(R.string.diag_input), target != null, !run.running,
@@ -401,6 +409,7 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
             val server = node
             val host = target?.host.orEmpty()
             run.start {
+                source.load(listOfNotNull(server))
                 trace = source.trace(server, host)
                 mtu = source.mtu(server, host)
             }

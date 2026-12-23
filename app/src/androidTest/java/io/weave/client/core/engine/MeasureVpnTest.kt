@@ -18,6 +18,7 @@ import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
+import io.weave.client.ui.CoreMeasureSource
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
 import java.io.InputStream
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,14 +68,16 @@ class MeasureVpnTest {
         pool.submit { answerStun(stun) }
         var fixtureId: String? = null
         try {
-            val payload = "proxies: [{name: 'Measure fixture', type: http, server: 127.0.0.1, port: ${upstream.localPort}}]"
+            val payload = "proxies: [" + listOf("Measure fixture", "Spare fixture").joinToString {
+                "{name: '$it', type: http, server: 127.0.0.1, port: ${upstream.localPort}}"
+            } + "]"
             val saved = store.save("Measure fixture", "inline://fixture", payload, SubscriptionPayloadParser().parse(payload))
             fixtureId = saved.id
             settings.setRoutingMode(RoutingMode.GLOBAL)
-            settings.setDefaultRouteTarget(RouteTarget(RouteKind.FIXED, "fixture", saved.id, saved.nodes.single().id))
+            settings.setDefaultRouteTarget(RouteTarget(RouteKind.FIXED, "fixture", saved.id, saved.nodes.first().id))
             connect()
 
-            val node = MeasureLine(MeasureLine.Kind.NODE, saved.id, saved.nodes.single().name)
+            val node = MeasureLine(MeasureLine.Kind.NODE, saved.id, saved.nodes.first().name)
             val web = DiagnosisTarget("198.51.100.23", 443)
             val refused = api.measureLatency(node, web, 2)
             assertEquals(2, refused.samples.size)
@@ -87,6 +91,23 @@ class MeasureVpnTest {
             assertTrue("$up", up.mbps > 0 && uploaded.get() > 0)
             assertEquals(FailureReason.STATUS, reason { api.measureSpeed(node, "http://198.51.100.23/missing", false, 1_000_000) })
             assertEquals(FailureReason.LINE, reason { api.measureLatency(node.copy(node = "Gone"), web, 1) })
+
+            // Only the default exit is loaded until a measurement asks for another node.
+            val spare = node.copy(node = saved.nodes.last().name)
+            assertTrue(api.nodeLoaded(node))
+            assertFalse(api.nodeLoaded(spare))
+            val source = CoreMeasureSource(context)
+            val session = source.session.of(VpnRuntimeState.snapshot.value)
+            source.load(listOf(MeasureLine.DIRECT, node, spare))
+            assertEquals("the open tool survives", session, source.session.of(VpnRuntimeState.snapshot.value))
+            val spareDown = api.measureSpeed(spare, "http://198.51.100.23/file", false, 1_000_000)
+            assertTrue(spareDown.chain.first().endsWith("Spare fixture"))
+            val revision = VpnRuntimeState.snapshot.value.revision
+            source.load(listOf(node, spare))
+            assertEquals("loaded nodes need no reconnect", revision, VpnRuntimeState.snapshot.value.revision)
+
+            // A log without rows for longer than the connect timeout is quiet, not broken.
+            assertEquals(null, withTimeoutOrNull(5_000) { api.streamLogs("error") {}; "ended" })
 
             val server = "127.0.0.1:${stun.localPort}"
             assertFalse("HTTP proxies carry no UDP", api.measureUdp(node, listOf(server), server).supported)

@@ -65,7 +65,10 @@ import io.weave.client.core.diagnostics.SpeedReport
 import io.weave.client.core.diagnostics.TlsReport
 import io.weave.client.core.diagnostics.TraceReport
 import io.weave.client.core.diagnostics.UdpReport
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
 import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.core.vpn.WeaveVpnService
+import io.weave.client.core.vpn.isCurrentTun
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
@@ -73,10 +76,14 @@ import io.weave.client.domain.Subscription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Everything the measurement screens need from the core, so tests can supply results. */
 internal interface MeasureSource {
+    /** Makes the chosen nodes measurable. This may reconnect the VPN once. */
+    suspend fun load(lines: List<MeasureLine>)
     suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport
     suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport
     suspend fun udp(line: MeasureLine, stun: List<String>, quic: String): UdpReport
@@ -85,14 +92,63 @@ internal interface MeasureSource {
     suspend fun mtu(node: MeasureLine?, host: String): MtuReport
 }
 
-private class CoreMeasureSource(context: android.content.Context) : MeasureSource {
+internal class CoreMeasureSource(private val context: android.content.Context) : MeasureSource {
     private val api = CoreApi(context)
+    val session = MeasureSession()
+    private val unavailable = mutableSetOf<MeasureLine>()
+
+    override suspend fun load(lines: List<MeasureLine>) {
+        val nodes = lines.filter { it.kind == MeasureLine.Kind.NODE }
+        if (nodes.all { it in unavailable || api.nodeLoaded(it) }) return
+        session.keep({ VpnRuntimeState.snapshot.value }) {
+            val before = VpnRuntimeState.snapshot.value.revision
+            WeaveVpnService.reload(context, nodes.mapTo(linkedSetOf()) { it.subscriptionId })
+            val settled = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                VpnRuntimeState.snapshot.first {
+                    it.revision > before && (it.isCurrentTun(it.revision) ||
+                        it.state == ConnectionState.ERROR || it.state == ConnectionState.DISCONNECTED)
+                }
+            }
+            // A node the core refuses stays missing; reconnecting again for it would not help.
+            if (settled?.state == ConnectionState.CONNECTED) nodes.filterNotTo(unavailable) { api.nodeLoaded(it) }
+        }
+    }
+
     override suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int) = api.measureLatency(line, target, samples)
     override suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long) = api.measureSpeed(line, url, upload, bytes)
     override suspend fun udp(line: MeasureLine, stun: List<String>, quic: String) = api.measureUdp(line, stun, quic)
     override suspend fun tls(line: MeasureLine, target: DiagnosisTarget) = api.inspectTls(line, target)
     override suspend fun trace(node: MeasureLine?, host: String) = api.traceRoute(node, host)
     override suspend fun mtu(node: MeasureLine?, host: String) = api.pathMtu(node, host)
+}
+
+private const val LOAD_TIMEOUT_MS = 30_000L
+
+/** An open tool outlives the reconnect it asked for itself, and no other. */
+@Stable
+internal class MeasureSession {
+    private var held by mutableStateOf(false)
+    private var origin by mutableStateOf(0L)
+    // The collected snapshot can trail the one that ended the reconnect.
+    private var kept by mutableStateOf(LongRange.EMPTY)
+
+    fun of(runtime: VpnRuntimeSnapshot): Long = if (held || runtime.revision in kept) origin else runtime.revision
+
+    fun connected(runtime: VpnRuntimeSnapshot): Boolean =
+        held || runtime.state == ConnectionState.CONNECTED || runtime.revision in kept && runtime.revision < kept.last
+
+    suspend fun keep(current: () -> VpnRuntimeSnapshot, reconnect: suspend () -> Unit) {
+        val first = current()
+        origin = of(first)
+        held = true
+        try {
+            reconnect()
+            val last = current()
+            kept = if (last.state == ConnectionState.CONNECTED) first.revision..last.revision else LongRange.EMPTY
+        } finally {
+            held = false
+        }
+    }
 }
 
 internal enum class MeasureTool(val title: Int) {
@@ -108,7 +164,7 @@ internal fun MeasureScreen(subscriptions: List<Subscription>, nodes: List<ProxyN
         val loaded = subscriptions.filter { it.enabled && it.hasRuntimePayload }.mapTo(hashSetOf()) { it.id }
         nodes.filter { it.subscriptionId in loaded }
     }
-    MeasureScreen(source, usable, runtime.state == ConnectionState.CONNECTED, runtime.revision, onDismiss)
+    MeasureScreen(source, usable, source.session.connected(runtime), source.session.of(runtime), onDismiss)
 }
 
 @Composable

@@ -226,7 +226,7 @@ class WeaveVpnService : VpnService() {
     private var latestStartId = -1
     @Volatile
     private var cachedLanguage: WeaveLanguage = WeaveLanguage.fromSystem()
-    private var probeSubscriptionId: String? = null
+    private var probeSubscriptionIds: Set<String> = emptySet()
     @Volatile private var pathCheckJob: Job? = null
     @Volatile private var networkRecoveryJob: Job? = null
     @Volatile
@@ -364,7 +364,7 @@ class WeaveVpnService : VpnService() {
             stopState.request()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
-            probeSubscriptionId = null
+            probeSubscriptionIds = emptySet()
             ++commandGeneration
         }
         automaticStart.changed()
@@ -406,7 +406,7 @@ class WeaveVpnService : VpnService() {
             else -> null
         }
         val automatic = resume != null || explicitSystemStart || systemManaged
-        val requestedProbe = if (reloading) intent?.getStringExtra(EXTRA_PROBE_SUBSCRIPTION_ID) else null
+        val requestedProbe = if (reloading) intent?.getStringArrayExtra(EXTRA_PROBE_SUBSCRIPTION_IDS) else null
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
             val state = VpnRuntimeState.snapshot.value.state
             val connected = lastSuccessfulRuntime != null && state == ConnectionState.CONNECTED
@@ -430,7 +430,7 @@ class WeaveVpnService : VpnService() {
                 return@synchronized -1
             }
             if (reloading) {
-                if (!requestedProbe.isNullOrBlank()) probeSubscriptionId = requestedProbe
+                if (!requestedProbe.isNullOrEmpty()) probeSubscriptionIds = requestedProbe.toSet()
                 // The active worker already owns the foreground notification. Queue before it
                 // can finish, without rebroadcasting a start for each save.
                 if (startInProgress) {
@@ -512,7 +512,7 @@ class WeaveVpnService : VpnService() {
             stopState.request()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
-            probeSubscriptionId = null
+            probeSubscriptionIds = emptySet()
             ++commandGeneration
         }
         Log.w(LOG_TAG, "Android revoked the VpnService authorization")
@@ -1175,14 +1175,14 @@ class WeaveVpnService : VpnService() {
     private fun prepareCurrentRuntime(): PreparedRuntime {
         // The fresh snapshot includes earlier saves (e.g. while waiting for Wi-Fi). Later
         // requests, including a new probe, belong to the next pass in finishOperation().
-        val probeId = synchronized(lifecycleLock) {
+        val probeIds = synchronized(lifecycleLock) {
             reloadPending = false
-            probeSubscriptionId.also { probeSubscriptionId = null }
+            probeSubscriptionIds.also { probeSubscriptionIds = emptySet() }
         }
-        return readRuntime(probeId)
+        return readRuntime(probeIds)
     }
 
-    private fun readRuntime(probeId: String?): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
+    private fun readRuntime(probeIds: Set<String>): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
         cachedLanguage = settingsStore.language()
         val (mode, defaultTarget, base) = settingsStore.runtimeRoutingSnapshot()
         val profiles = networkProfiles.read().profiles
@@ -1234,7 +1234,7 @@ class WeaveVpnService : VpnService() {
                     packageName to uid
                 },
                 networkPreferences = networkPreferences.copy(lanSharing = sharing),
-                additionalSubscriptionIds = setOfNotNull(probeId),
+                additionalSubscriptionIds = probeIds,
                 trustedShareAddresses = if (trust.restricted) trustedLink?.addresses.orEmpty() else null,
                 hotspotOnlyShare = trust.hotspotOnly,
                 profile = active,
@@ -1686,7 +1686,7 @@ class WeaveVpnService : VpnService() {
         private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROXY_DELETED = "proxy_deleted"
-        private const val EXTRA_PROBE_SUBSCRIPTION_ID = "probe_subscription_id"
+        private const val EXTRA_PROBE_SUBSCRIPTION_IDS = "probe_subscription_ids"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
         private const val LOG_TAG = "WeaveVpnService"
@@ -1806,12 +1806,10 @@ class WeaveVpnService : VpnService() {
             return true
         }
 
-        fun reload(context: android.content.Context, probeSubscriptionId: String? = null) {
+        fun reload(context: android.content.Context, probeSubscriptionIds: Set<String> = emptySet()) {
             val intent = Intent(context, WeaveVpnService::class.java)
                 .setAction(ACTION_RELOAD)
-            probeSubscriptionId
-                ?.takeIf(String::isNotBlank)
-                ?.let { intent.putExtra(EXTRA_PROBE_SUBSCRIPTION_ID, it) }
+            if (probeSubscriptionIds.isNotEmpty()) intent.putExtra(EXTRA_PROBE_SUBSCRIPTION_IDS, probeSubscriptionIds.toTypedArray())
             // A null component also means Android did not dispatch the request.
             checkNotNull(context.startService(intent)) { "VPN reload service unavailable" }
         }

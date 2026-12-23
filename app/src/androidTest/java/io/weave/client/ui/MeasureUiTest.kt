@@ -1,7 +1,9 @@
 package io.weave.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,12 +22,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
 import io.weave.client.core.diagnostics.*
+import io.weave.client.core.vpn.VpnRuntimeSnapshot
+import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,10 +52,16 @@ class MeasureUiTest {
 
     private class Fixture : MeasureSource {
         val calls = CopyOnWriteArrayList<String>()
+        val loads = CopyOnWriteArrayList<String>()
+        var onLoad: suspend () -> Unit = {}
         var hold = false
         val stopped = CompletableDeferred<Unit>()
         var problems = emptyList<TlsReport.Problem>()
 
+        override suspend fun load(lines: List<MeasureLine>) {
+            lines.filter { it.kind == MeasureLine.Kind.NODE }.takeIf { it.isNotEmpty() }?.let { nodes -> loads += nodes.joinToString { it.node } }
+            onLoad()
+        }
         override suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport {
             calls += "latency ${line.kind} ${line.node} ${target.host}"
             if (hold) try { awaitCancellation() } finally { stopped.complete(Unit) }
@@ -121,6 +132,7 @@ class MeasureUiTest {
         rows[0].assert(hasAnyDescendant(hasText("Fixture A")))
         rows[2].assert(hasAnyDescendant(hasText("Fixture B")))
         assertEquals(3, source.calls.size)
+        assertEquals("the chosen nodes load together, once", listOf("Fixture A, Fixture B"), source.loads.toList())
         assertTrue(source.calls.all { it.endsWith(MeasureEndpoints.LATENCY_HOST) })
     }
 
@@ -134,6 +146,35 @@ class MeasureUiTest {
         session.value = 2L
         compose.waitUntil(5_000) { source.stopped.isCompleted }
         compose.onAllNodesWithTag("compare-row").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    }
+
+    @Test fun loadingANodeKeepsTheOpenToolAcrossTheReconnect() {
+        val session = MeasureSession()
+        var runtime by mutableStateOf(VpnRuntimeSnapshot(ConnectionState.CONNECTED, revision = 4))
+        val source = Fixture()
+        source.onLoad = {
+            session.keep({ runtime }) {
+                runtime = VpnRuntimeSnapshot(ConnectionState.CONNECTING, revision = 5)
+                delay(300)
+                runtime = VpnRuntimeSnapshot(ConnectionState.CONNECTED, revision = 6)
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme { MeasureScreen(source, nodes, session.connected(runtime), session.of(runtime), onDismiss = {}) }
+            }
+        }
+        open("udp")
+        compose.onNodeWithTag("line-node").performClick()
+        waitFor("Fixture A")
+        compose.onNodeWithText("Fixture A").performClick()
+        run()
+        waitForTag("udp-result")
+        compose.onNodeWithText("Fixture A").assertExists()
+        assertEquals(listOf("Fixture A"), source.loads.toList())
+        // Any later reconnect still discards the results.
+        runtime = VpnRuntimeSnapshot(ConnectionState.CONNECTED, revision = 8)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("udp-result").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun ownSpeedServersReplaceTheDefaultOnes() {

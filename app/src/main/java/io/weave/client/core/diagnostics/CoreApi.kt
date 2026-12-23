@@ -327,6 +327,12 @@ class CoreApi(private val context: Context) {
     internal suspend fun pathMtu(node: MeasureLine?, host: String): MtuReport =
         MtuReport.parse(measure("mtu", node ?: MeasureLine.RULES, "host" to host))
 
+    /** The running configuration holds only the nodes its exits need. */
+    internal suspend fun nodeLoaded(line: MeasureLine): Boolean = withContext(Dispatchers.IO) {
+        proxyMetadata("/providers/proxies/" + encodeSegment(mihomoProviderName(line.subscriptionId), 128) + "/" +
+            encodeSegment(mihomoNodePrefix(line.subscriptionId) + line.node, 512)) != null
+    }
+
     private suspend fun measure(kind: String, line: MeasureLine, vararg query: Pair<String, String>): JSONObject =
         withContext(Dispatchers.IO) {
             val exit = when (line.kind) {
@@ -399,8 +405,9 @@ class CoreApi(private val context: Context) {
                     socket.outputStream.flush()
                     val reader = socket.inputStream.reader(Charsets.UTF_8)
                     val logLines = BoundedLogLineReader(reader, MAX_LOG_LINE)
-                    logLines.readHttpHeaders()
+                    // The core sends its headers together with the first row, so a quiet log looks unanswered.
                     socket.soTimeout = 0
+                    logLines.readHttpHeaders()
                     while (continuation.isActive) {
                         val line = logLines.readLine() ?: break
                         if (line.isEmpty()) continue
