@@ -70,6 +70,7 @@ class CoreSchemaTest {
         val written = CoreProtocol.entries.map(CoreProtocol::type).toSet()
         val nativeOnly = setOf(
             "direct", "dns", "reject", "rematch", "gost-relay", "masque", "openvpn", "shadowquic", "sudoku", "tailscale", "trusttunnel",
+            "easytier", "zerotier",
         )
         assertEquals(schema.obj("types")!!.keys, written + nativeOnly)
     }

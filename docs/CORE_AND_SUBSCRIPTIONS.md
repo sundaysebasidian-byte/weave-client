@@ -18,7 +18,7 @@
 
 ## 支持范围
 
-内核版本以 [`core-lock.properties`](../core-lock.properties) 的 `mihomo.version` 为准，当前 v1.19.29。
+内核版本以 [`core-lock.properties`](../core-lock.properties) 的 `mihomo.version` 为准，当前 v1.19.35。
 
 | 协议 | 分享链接 | sing-box | Xray / V2Ray | Clash YAML |
 |---|---|---|---|---|
@@ -31,14 +31,13 @@
 | WireGuard（另支持 `.conf`，含 AmneziaWG） | ✓ | ✓ | ✓ | ✓ |
 | SOCKS5、HTTP(S) | ✓ | ✓ | ✓ | ✓ |
 | Snell、Mieru | ✓ | | | ✓ |
-| 内核支持的其他类型 | | | | ✓ |
+| 内核支持的其他类型（含 EasyTier、ZeroTier） | | | | ✓ |
 
 另外支持 SIP008（Shadowsocks JSON）、上述内容的 Base64 包装，以及 `proxy-providers` 的筛选、改名、覆盖和自定义请求头。
 
 目前不支持，遇到时会跳过并说明原因：
 
 - **QUIC 传输、SOCKS4、sing-box 自定义 CA 证书、AnyTLS 加 REALITY**：当前内核没有对应能力，勉强导入会连不上或悄悄降级。
-- **Snell v6、EasyTier、ZeroTier**：需要更新的内核。
 - **节点集合的 `override-expr` 和 `file` 类型**：前者是内核内部的表达式语言，后者指向别的设备上的文件。
 
 Surge、Loon、Quantumult X 的配置文件不能识别。订阅地址只接受 HTTPS，且不接受写在地址里的用户名和密码。
@@ -78,12 +77,12 @@ go run -tags foss,with_gvisor,cmfa . schema | diff "$OLDPWD/app/src/test/resourc
 go run -tags foss,with_gvisor,cmfa . check "$OLDPWD/app/build/core-compat/nodes.yaml"
 ```
 
-差异里被删除或改名的字段需要处理，新增的协议和字段可以以后再接。v1.19.35 已按此核对过：现有样本全部被接受。
+差异里被删除或改名的字段需要处理，新增的协议和字段可以以后再接。
 
 确认后按顺序做：
 
 1. 按 [`CORE_PROVENANCE.md`](CORE_PROVENANCE.md) 审计源码，重新应用补丁，构建四个 ABI。
-2. 更新 `core-lock.properties` 的提交、`mihomo.version`、`cmfa.version` 和各项 SHA-256。应用内显示的内核版本和请求订阅时的客户端标识都从这里读取，不用另改。
+2. 更新 `core-lock.properties` 的提交、`mihomo.version`、`cmfa.version` 和各项 SHA-256。应用内显示的内核版本、运行中内核报告的提交号和请求订阅时的客户端标识都从这里读取，不用另改。
 3. 在 `tools/core-compat` 执行 `go get github.com/metacubex/mihomo@<版本> && go mod tidy`，再用 `schema` 的输出覆盖 `app/src/test/resources/core-schema.json`。
    依赖审查若指出上游固定的旧依赖有漏洞，在这里用 `go get <模块>@latest` 升级它；这只影响检查工具，不影响随包内核。
 4. 运行单元测试。版本不一致、字段消失、内核新增了可用的传输方式，都会在 `CoreSchemaTest` 里失败并写明位置，按提示改 `CoreProtocol`。

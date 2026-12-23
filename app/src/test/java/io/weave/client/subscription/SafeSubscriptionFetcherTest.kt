@@ -29,7 +29,7 @@ class SafeSubscriptionFetcherTest {
         assertEquals("https://example.test/final", fetcher.fetch("https://example.test/main").finalUri.toString())
         fetcher.fetch("https://example.test/provider?group=all", adaptMainSubscription = false)
         assertEquals(3, requests.size)
-        requests.forEach { assertEquals("ClashMetaForAndroid/2.11.32.Meta", it.header("User-Agent")) }
+        requests.forEach { assertEquals(SubscriptionClientIdentity.USER_AGENT, it.header("User-Agent")) }
         assertEquals("group=all", requests.last().url.encodedQuery)
     }
 

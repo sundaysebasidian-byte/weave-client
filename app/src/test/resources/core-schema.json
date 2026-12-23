@@ -108,6 +108,7 @@
     "alpn": "[]string",
     "certificate": "string",
     "client-fingerprint": "string",
+    "client-metadata": "string",
     "dialer-proxy": "string",
     "disable-reuse": "bool",
     "ech-opts": {
@@ -215,6 +216,62 @@
     "tfo": "bool"
    }
   },
+  "easytier": {
+   "options": {
+    "accept-dns": "bool",
+    "dhcp": "bool",
+    "dialer-proxy": "string",
+    "disable-kcp-input": "bool",
+    "disable-p2p": "bool",
+    "disable-quic-input": "bool",
+    "enable-encryption": "bool",
+    "enable-exit-node": "bool",
+    "enable-kcp-proxy": "bool",
+    "enable-quic-proxy": "bool",
+    "encryption-algorithm": "string",
+    "exit-nodes": "[]string",
+    "hostname": "string",
+    "instance-name": "string",
+    "interface-name": "string",
+    "ip-version": "DNSPrefer",
+    "ipv4": "string",
+    "latency-first": "bool",
+    "listeners": "[]string",
+    "local-private-key": "string",
+    "local-public-key": "string",
+    "mapped-listeners": "[]string",
+    "mptcp": "bool",
+    "mtu": "int",
+    "name": "string",
+    "network-name": "string",
+    "network-secret": "string",
+    "no-listener": "bool",
+    "peers": "[]string",
+    "private-mode": "bool",
+    "proxy-networks": "[]string",
+    "routing-mark": "int",
+    "secure-mode": "bool",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "state-dir": "string",
+    "tfo": "bool",
+    "tld-dns-zone": "string",
+    "udp": "bool"
+   }
+  },
   "gost-relay": {
    "options": {
     "certificate": "string",
@@ -253,7 +310,12 @@
     "tfo": "bool",
     "tls": "bool",
     "udp": "bool",
-    "username": "string"
+    "username": "string",
+    "ws": "bool",
+    "ws-opts": {
+     "headers": "map[string]string",
+     "path": "string"
+    }
    }
   },
   "http": {
@@ -363,6 +425,7 @@
      "query-server-name": "string"
     },
     "fingerprint": "string",
+    "handshake-timeout": "int",
     "hop-interval": "string",
     "initial-connection-receive-window": "uint64",
     "initial-stream-receive-window": "uint64",
@@ -433,6 +496,10 @@
     "handshake-timeout": "int",
     "interface-name": "string",
     "ip": "string",
+    "ip-stack": {
+     "congestion-controller": "string",
+     "mode": "string"
+    },
     "ip-version": "DNSPrefer",
     "ipv6": "string",
     "mptcp": "bool",
@@ -518,6 +585,10 @@
     "dns": "[]string",
     "handshake-timeout": "int",
     "interface-name": "string",
+    "ip-stack": {
+     "congestion-controller": "string",
+     "mode": "string"
+    },
     "ip-version": "DNSPrefer",
     "key": "string",
     "key-direction": "string",
@@ -552,6 +623,7 @@
     "tls-auth": "string",
     "tls-crypt": "string",
     "tls-crypt-v2": "string",
+    "tran-window": "int",
     "udp": "bool",
     "username": "string"
    }
@@ -662,6 +734,7 @@
     "dialer-proxy": "string",
     "interface-name": "string",
     "ip-version": "DNSPrefer",
+    "mode": "string",
     "mptcp": "bool",
     "name": "string",
     "obfs-opts": "map[string]any",
@@ -687,6 +760,7 @@
     },
     "tfo": "bool",
     "udp": "bool",
+    "userkey": "string",
     "version": "int"
    }
   },
@@ -1233,6 +1307,7 @@
        "password": "string",
        "username": "string"
       },
+      "max-receive-buffer-per-stream": "int",
       "name-cert-verify": "string",
       "path": "string",
       "port": "int",
@@ -1266,6 +1341,7 @@
      },
      "headers": "map[string]string",
      "host": "string",
+     "max-receive-buffer-per-stream": "int",
      "mode": "string",
      "no-grpc-header": "bool",
      "path": "string",
@@ -1480,10 +1556,13 @@
    "options": {
     "allowed-ips": "[]string",
     "amnezia-wg-option": {
+     "content-padding-addition": "string",
+     "disable-cookies": "bool",
      "h1": "string",
      "h2": "string",
      "h3": "string",
      "h4": "string",
+     "header-protection-key": "string",
      "i1": "string",
      "i2": "string",
      "i3": "string",
@@ -1496,15 +1575,26 @@
      "jc": "int",
      "jmax": "int",
      "jmin": "int",
+     "keepalive-timeout": "string",
+     "max-handshake-attempts": "string",
+     "random-trailers": "bool",
+     "reject-after-time": "string",
+     "rekey-after-time": "string",
+     "rekey-timeout": "string",
      "s1": "int",
      "s2": "int",
      "s3": "int",
-     "s4": "int"
+     "s4": "int",
+     "version": "int"
     },
     "dialer-proxy": "string",
     "dns": "[]string",
     "interface-name": "string",
     "ip": "string",
+    "ip-stack": {
+     "congestion-controller": "string",
+     "mode": "string"
+    },
     "ip-version": "DNSPrefer",
     "ipv6": "string",
     "mptcp": "bool",
@@ -1547,7 +1637,58 @@
     "udp": "bool",
     "workers": "int"
    }
+  },
+  "zerotier": {
+   "options": {
+    "dialer-proxy": "string",
+    "dns": "[]string",
+    "encrypted-hello": "bool",
+    "identity-secret": "string",
+    "interface-name": "string",
+    "ip-stack": {
+     "congestion-controller": "string",
+     "mode": "string"
+    },
+    "ip-version": "DNSPrefer",
+    "low-bandwidth": "bool",
+    "mptcp": "bool",
+    "mtu": "int",
+    "name": "string",
+    "network": "string",
+    "orbit": {
+     "seed": "string",
+     "world": "string"
+    },
+    "physical-mtu": "int",
+    "planet": "string",
+    "primary-port": "int",
+    "remote-dns-resolve": "bool",
+    "remote-trace-level": "uint64",
+    "remote-trace-target": "string",
+    "routing-mark": "int",
+    "secondary-port": "int",
+    "smux": {
+     "brutal-opts": {
+      "down": "string",
+      "enabled": "bool",
+      "up": "string"
+     },
+     "enabled": "bool",
+     "max-connections": "int",
+     "max-streams": "int",
+     "min-streams": "int",
+     "only-tcp": "bool",
+     "padding": "bool",
+     "protocol": "string",
+     "statistic": "bool"
+    },
+    "state-dir": "string",
+    "tcp-fallback-mode": "string",
+    "tcp-fallback-relay": "string",
+    "tfo": "bool",
+    "udp": "bool"
+   }
   }
  },
- "version": "v1.19.29"
+ "version": "v1.19.35"
 }

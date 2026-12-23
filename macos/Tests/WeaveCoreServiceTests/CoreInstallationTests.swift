@@ -184,7 +184,7 @@ struct CoreInstallationTests {
             let values: [String: Any] = ["schema": 1, "architecture": "arm64", "coreIdentifier": coreID,
                 "sourceCoreSHA256": sourceHash, "signedCoreSHA256": try hash(core), "coreCommit": commit]
             try JSONSerialization.data(withJSONObject: values).write(to: resources.appendingPathComponent("core-integrity.json"))
-            try "mihomo.darwin-arm64.sha256=\(sourceHash)\nmihomo.commit=\(commit)\n".write(to: resources.appendingPathComponent("core-lock.properties"), atomically: true, encoding: .utf8)
+            try "mihomo.darwin-arm64.sha256=\(sourceHash)\nmihomo.darwin-arm64.commit=\(commit)\n".write(to: resources.appendingPathComponent("core-lock.properties"), atomically: true, encoding: .utf8)
             try sign(app, identifier: appID)
             try body(app)
         }

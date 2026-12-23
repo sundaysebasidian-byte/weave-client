@@ -5,22 +5,23 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 
 | 输入 | 固定值 |
 |---|---|
-| CMFA | `82b73a4bca24f1606e4b443bc9574cf1758c9693` |
-| CMFA 版本 | `2.11.32` |
+| CMFA | `7d82b6ca8f35d16db7b19dcf5d6aded4e5f89088` |
+| CMFA 版本 | `2.11.38` |
 | Weave CMFA 补丁 | `core-patches/cmfa-weave-runtime.patch` |
 | 补丁 SHA-256 | 见 `core-lock.properties` |
 | Android Weave Share 补丁 | `core-patches/mihomo-weave-share.patch`，SHA-256 见 `core-lock.properties` |
-| Mihomo 版本 | `v1.19.29` |
-| Mihomo submodule | `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` |
-| Mihomo commit archive SHA-256 | `a75220bf11ab56ef0d304c14c4d4c407edffe700761cdcc5b06105dfd8305168` |
-| Go | `1.26.5` |
+| Mihomo 版本 | `v1.19.35` |
+| Mihomo submodule | `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0` |
+| Mihomo commit archive SHA-256 | `d30a404516000f336457e2e06af3b810b9296795e8ec5ff108da38fbb18b5715` |
+| Go | `1.26.12` |
 | Android NDK | `29.0.14206865` |
 | CMake | `3.31.6` |
 | build tags | `foss,with_gvisor,cmfa` |
 | 预期 native artifacts | `libclash.so`, `libbridge.so` |
+| macOS arm64 Mihomo（仍为 `v1.19.29`，Go 1.26.5） | `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` |
 | macOS arm64 Mihomo SHA-256 | `0cf93bb94fdb322e91120b8c6b67e35997a0962ba7cea7fe1f988a1c7060ee1a` |
 
-这些值来自 2026-07-29 对 CMFA 上游源码、submodule tree 和构建插件字节码的核对。Weave
+这些值来自 2026-12-22 对 CMFA 上游源码、submodule tree 和构建插件字节码的核对。Weave
 补丁包括：把 Android 已查询到的连接所有者 UID 写入 Mihomo `Metadata.Uid`；
 导出只解析、不应用配置的 `validateConfiguration`；在手动健康检查完成后释放跨语言回调
 对象；停止把运行时 DNS 配置逐行写入系统日志。Android Mihomo 补丁实现临时共享账户的原生限速与撤销，以及内核 DNS 测试解析路径。
@@ -29,7 +30,7 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 Weave 自行维护，只开放配置解析/加载、TUN、socket protect、UID 查询、运行组/健康检查和
 流量计数。
 
-macOS 版本不跟随 Mihomo 仓库当前默认分支。审计时该仓库默认分支的内容已与历史 Go
+macOS 内核单独升级，提交记录在 `mihomo.darwin-arm64.commit`。它不跟随 Mihomo 仓库当前默认分支。审计时该仓库默认分支的内容已与历史 Go
 内核无关，因此构建输入改为 GitHub 上按完整 commit 定位的不可变 archive，并同时核对
 CMFA 固定 commit 的 gitlink 确实指向该 Mihomo commit。archive 与最终 darwin/arm64
 可执行文件的 SHA-256 都记录在 `core-lock.properties`；任一不匹配，macOS 打包脚本都会拒绝。
@@ -53,6 +54,14 @@ GOPROXY=off bash tools/build-core.sh \
 SHA-256 不匹配的产物。构建参数与 CMFA
 1.0.4 构建插件一致：`c-shared`、`-trimpath`、`-s -w`、API 21 clang 以及
 `foss,with_gvisor,cmfa` tags。
+
+## 依赖漏洞核对
+
+2026-12-22 用 `govulncheck` 按 Android ARM64 和正式构建 tags 扫描过 `cfa/native`：
+
+- `golang.org/x/crypto` 仍为上游固定的 0.33.0。有公告的 `ssh`、`ssh/agent`、`openpgp` 等包没有编进 `libclash.so`；内核的 SSH 出站使用 `metacubex/ssh`，其中已有密钥交换队列上限。
+- Go 标准库的可达公告通过改用 Go 1.26.12 消除。
+- `golang.org/x/net` 0.35.0、`golang.org/x/text`、`gobwas/ws`、`andybalholm/brotli` 和 `klauspost/compress` 仍由上游固定，扫描器认为有可达路径，多为恶意服务器可触发的资源消耗。等上游升级，不在补丁里单独改依赖。
 
 ## 更新流程
 

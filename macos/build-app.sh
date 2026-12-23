@@ -64,7 +64,7 @@ host_identifier='io.weave.client.macos.core-service'
 codesign "${sign_flags[@]}" --identifier "$host_identifier" "$app_bundle/Contents/MacOS/WeaveCoreServiceHost"
 codesign "${sign_flags[@]}" --identifier "$core_identifier" "$app_bundle/Contents/Resources/mihomo"
 core_signed_sha="$(shasum -a 256 "$app_bundle/Contents/Resources/mihomo" | awk '{print $1}')"
-core_commit="$(sed -n 's/^mihomo.commit=//p' "$project_root/core-lock.properties")"
+core_commit="$(sed -n 's/^mihomo.darwin-arm64.commit=//p' "$project_root/core-lock.properties")"
 python3 - "$app_bundle/Contents/Resources/core-integrity.json" "$core_actual_sha" "$core_signed_sha" "$core_commit" "$core_identifier" <<'PY'
 import json,sys
 from pathlib import Path
