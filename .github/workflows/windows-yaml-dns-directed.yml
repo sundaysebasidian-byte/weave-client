@@ -1,0 +1,839 @@
+name: One-shot Windows YAML and loopback DNS
+
+on:
+  push:
+    branches: [ci/windows-mixed-recovery-v3-3144973]
+    paths: [.github/workflows/windows-yaml-dns-directed.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  yaml-dns:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event.forced == false && github.event.deleted == false && github.event.before == 'aad12d1f7d66eedf437353250b6847c4a9f5a3e7' && github.event.after == github.sha && github.run_attempt == 1 && github.ref == 'refs/heads/ci/windows-mixed-recovery-v3-3144973' }}
+    runs-on: windows-2022
+    timeout-minutes: 16
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Enforce exact single-file push
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'aad12d1f7d66eedf437353250b6847c4a9f5a3e7'
+          $manifest = '.github/workflows/windows-yaml-dns-directed.yml'
+          $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REPOSITORY -cne 'sundaysebasidian-byte/weave-client' -or
+              $event.repository.full_name -cne 'sundaysebasidian-byte/weave-client' -or
+              $env:GITHUB_EVENT_NAME -ne 'push' -or $event.forced -isnot [bool] -or $event.forced -ne $false -or
+              $event.deleted -isnot [bool] -or $event.deleted -ne $false -or
+              $event.before -ne $base -or $event.after -ne $env:GITHUB_SHA -or $event.ref -ne $env:GITHUB_REF) {
+            throw 'Unexpected exact repository or push event'
+          }
+          if ($env:GITHUB_REF -cne 'refs/heads/ci/windows-mixed-recovery-v3-3144973' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+              $event.created -isnot [bool] -or $event.created -ne $false) { throw 'Unexpected branch or attempt' }
+          $parents = (git rev-list --parents -n 1 HEAD).Trim().Split(' ')
+          if ($parents.Count -ne 2 -or $parents[0] -ne $env:GITHUB_SHA -or $parents[1] -ne $base) { throw 'Expected one direct child of the exact source head' }
+          $changes = @(git diff --name-status --no-renames $base HEAD)
+          if ($changes.Count -ne 1 -or $changes[0] -ne ("A" + [char]9 + $manifest)) { throw 'Expected exactly the added directed workflow' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 68910235ca015649620cb55f6f43bd61889f2b30
+          path: src-old
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 314497371880158f50d450a7b71e24e30c61810f
+          path: src-new
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/weave-yaml-dns-dotnet
+        with:
+          dotnet-version: 10.0.405
+      - name: Materialize exact YAML A/B test source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns-inputs'
+          if (Test-Path -LiteralPath $dir) { throw 'Expected fresh synthetic source directory' }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $file = Join-Path $dir 'yaml-ab.cs'
+          if (Test-Path -LiteralPath $file) { throw 'Synthetic input already exists' }
+          $abSource = @'
+          using System.Security.Cryptography;
+          using System.IO.Compression;
+          using System.Text;
+          using System.Text.Json;
+          using System.Text.RegularExpressions;
+          using YamlDotNet.RepresentationModel;
+          
+          namespace Weave.Windows.Core.Tests;
+          
+          // Standalone diagnostic. Compile this one identical source in both exact checkouts.
+          public sealed class WindowsYamlCompatibilityDiagnostic
+          {
+              private const string InlineSource = "inline://weave-yaml-ab";
+              private const string Main = """
+                  ignored-ui-setting: synthetic
+                  proxies:
+                    - {name: "fixture IPv4", type: http, server: 127.0.0.1, port: 18080, username: "fixture", password: "a:b #c", tls: false}
+                    - {name: "样例 IPv6", type: socks5, server: "::1", port: 18081, udp: true}
+                    - {name: "fixture hostname", type: http, server: upstream.invalid, port: 18082, sni: upstream.invalid}
+                  """;
+              private const string Merge = """
+                  fixture-default: &base
+                    type: http
+                    server: 127.0.0.1
+                    port: 18080
+                  proxies:
+                    - <<: *base
+                      name: merge override
+                      port: 18083
+                    - {name: merge second, type: http, server: upstream.invalid, port: 18084}
+                  """;
+              private const string Embedded = """
+                  proxy-providers:
+                    local:
+                      type: inline
+                      payload:
+                        - {name: embedded, type: socks5, server: "::1", port: 18085}
+                  """;
+          
+              public sealed record LegacyRow(string Key, SubscriptionRecord Record, string OriginalProviderSha256, Snapshot Evidence);
+              public sealed record Snapshot(string Catalog, string ProviderSemantic, string ProviderBytes, string Settings, string Selections);
+          
+              [Fact]
+              public void SameSyntheticFixturesAndOldPersistedRecordsHaveSameSelectedRuntimeSemantics()
+              {
+                  var role = Environment.GetEnvironmentVariable("WEAVE_YAML_AB_ROLE");
+                  Assert.True(role is "producer" or "compare", "Exact producer/compare lane is required.");
+                  var folder = Environment.GetEnvironmentVariable("WEAVE_YAML_AB_DIR");
+                  Assert.True(!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder));
+                  var expectedVersion = role == "producer" ? "16.3.0" : "18.1.2";
+                  VerifyLoadedPackage(expectedVersion);
+                  var name = Path.Combine(folder!, "synthetic-original-records.json");
+                  var archiveHash = Path.Combine(folder!, "synthetic-original-records.sha256");
+          
+                  using var importer = new SubscriptionImporter();
+                  var good = new[] { ("address-families", Main), ("merge", Merge), ("embedded", Embedded),
+                      ("bom-crlf", "\uFEFF" + Main.Replace("\n", "\r\n", StringComparison.Ordinal)),
+                      ("base64", Convert.ToBase64String(Encoding.UTF8.GetBytes(Main))) };
+                  var rows = new List<LegacyRow>();
+                  foreach (var (key, payload) in good)
+                  {
+                      var row = importer.ImportText(key, InlineSource + "/" + key, payload);
+                      AssertReferenceCatalog(key, row);
+                      var witness = Observe(row, folder!);
+                      rows.Add(new LegacyRow(key, row, Sha(row.ProviderYaml), witness));
+                  }
+          
+                  foreach (var malformed in new[]
+                  {
+                      "proxies: [{name: a, type: http, server: 127.0.0.1, server: ::1, port: 18080}]",
+                      "proxies: [{name: same, type: http, server: 127.0.0.1, port: 18080}, {name: same, type: http, server: upstream.invalid, port: 18081}]",
+                      "proxies: [{name: incomplete, type: http",
+                      "proxies: [{type: http, server: 127.0.0.1, port: 18080}]",
+                      "proxies: [{name: only, type: http, server: 127.0.0.1, port: 18080}]\n---\nproxies: []"
+                  })
+                      Assert.Throws<InvalidDataException>(() => importer.ImportText("malformed", InlineSource, malformed));
+          
+                  // Import itself does not enforce the entire provider capability schema. Builder must reject
+                  // malformed field shape and stale selection before producing a runtime directory.
+                  var invalidPort = importer.ImportText("vector-port", InlineSource,
+                      "proxies: [{name: vector, type: http, server: 127.0.0.1, port: [18080]}]");
+                  MustRejectBuild(invalidPort, invalidPort.Nodes[0].Id, folder!);
+                  MustRejectBuild(rows[0].Record, "not-a-catalog-id", folder!);
+          
+                  if (role == "producer")
+                  {
+                      var encoded = JsonSerializer.SerializeToUtf8Bytes(rows);
+                      using (var file = new FileStream(name, FileMode.CreateNew, FileAccess.Write)) file.Write(encoded);
+                      var disk = File.ReadAllBytes(name);
+                      Assert.Equal(ShaBytes(encoded), ShaBytes(disk));
+                      var copy = JsonSerializer.Deserialize<List<LegacyRow>>(disk);
+                      Assert.NotNull(copy);
+                      Assert.Equal(rows.Select(r => r.OriginalProviderSha256), copy!.Select(r => Sha(r.Record.ProviderYaml)));
+                      using var hashFile = new FileStream(archiveHash, FileMode.CreateNew, FileAccess.Write);
+                      hashFile.Write(Encoding.ASCII.GetBytes(ShaBytes(disk)));
+                      return;
+                  }
+          
+                  var input = File.ReadAllBytes(name);
+                  var expectedArchiveHash = File.ReadAllText(archiveHash).Trim();
+                  Assert.Equal(expectedArchiveHash, ShaBytes(input));
+                  var old = JsonSerializer.Deserialize<List<LegacyRow>>(input);
+                  Assert.NotNull(old);
+                  Assert.Equal(rows.Select(row => row.Key), old!.Select(row => row.Key));
+                  for (var i = 0; i < rows.Count; i++)
+                  {
+                      var expected = old[i].Evidence;
+                      Assert.Equal(old[i].OriginalProviderSha256, Sha(old[i].Record.ProviderYaml));
+                      AssertReferenceCatalog(old[i].Key, old[i].Record);
+                      // Compare both fresh import and the exact legacy persisted provider bytes,
+                      // avoiding false equivalence caused by first reserializing old data in the new library.
+                      var legacy = Observe(old[i].Record, folder!);
+                      Compare(expected, legacy);
+                      Compare(expected, rows[i].Evidence);
+                      Assert.Equal(old[i].OriginalProviderSha256, Sha(old[i].Record.ProviderYaml));
+                      Console.WriteLine($"YAML_AB {rows[i].Key}: semantic and generated settings equal; raw-provider-equal={expected.ProviderBytes == rows[i].Evidence.ProviderBytes}");
+                  }
+              }
+          
+              private static void AssertReferenceCatalog(string key, SubscriptionRecord record)
+              {
+                  (string Name, string Protocol, string Id, string Host, string Port)[] expected = key switch
+                  {
+                      "address-families" or "bom-crlf" or "base64" =>
+                      [
+                          ("fixture IPv4", "http", "2590e0c450f5", "127.0.0.1", "18080"),
+                          ("样例 IPv6", "socks5", "91432ae33926", "::1", "18081"),
+                          ("fixture hostname", "http", "14e968b45db2", "upstream.invalid", "18082")
+                      ],
+                      "merge" =>
+                      [
+                          ("merge override", "http", "6e725acb3221", "127.0.0.1", "18083"),
+                          ("merge second", "http", "7888c3942864", "upstream.invalid", "18084")
+                      ],
+                      "embedded" => [("embedded", "socks5", "d60adc6491dc", "::1", "18085")],
+                      _ => throw new InvalidDataException("Unknown synthetic row.")
+                  };
+                  Assert.Equal(expected.Length, record.Nodes.Count);
+                  var root = ClashPayloadParser.Read(record.ProviderYaml);
+                  var proxies = Assert.IsType<YamlSequenceNode>(ClashPayloadParser.Find(root, "proxies"));
+                  Assert.Equal(expected.Length, proxies.Children.Count);
+                  for (var i = 0; i < expected.Length; i++)
+                  {
+                      var e = expected[i]; var n = record.Nodes[i];
+                      Assert.Equal((e.Name,e.Protocol,e.Id,i), (n.RawName,n.Protocol,n.Id,n.Index));
+                      var row = Assert.IsType<YamlMappingNode>(proxies.Children[i]);
+                      Assert.Equal(e.Name, ClashPayloadParser.Scalar(row, "name"));
+                      Assert.Equal(e.Protocol, ClashPayloadParser.Scalar(row, "type"));
+                      Assert.Equal(e.Host, ClashPayloadParser.Scalar(row, "server"));
+                      Assert.Equal(e.Port, ClashPayloadParser.Scalar(row, "port"));
+                      if (key is "address-families" or "bom-crlf" or "base64")
+                      {
+                          if (i == 0)
+                          {
+                              Assert.Equal("fixture", ClashPayloadParser.Scalar(row, "username"));
+                              Assert.Equal("a:b #c", ClashPayloadParser.Scalar(row, "password"));
+                              Assert.Equal("false", ClashPayloadParser.Scalar(row, "tls"));
+                          }
+                          if (i == 1) Assert.Equal("true", ClashPayloadParser.Scalar(row, "udp"));
+                          if (i == 2) Assert.Equal("upstream.invalid", ClashPayloadParser.Scalar(row, "sni"));
+                      }
+                  }
+              }
+          
+              private static void VerifyLoadedPackage(string expectedVersion)
+              {
+                  var coreLock = Environment.GetEnvironmentVariable("WEAVE_YAML_AB_CORE_LOCK");
+                  var testsLock = Environment.GetEnvironmentVariable("WEAVE_YAML_AB_TESTS_LOCK");
+                  var cache = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
+                  Assert.True(!string.IsNullOrWhiteSpace(coreLock) && !string.IsNullOrWhiteSpace(testsLock) &&
+                      !string.IsNullOrWhiteSpace(cache), "Explicit scoped locks and package cache required.");
+                  using var core = JsonDocument.Parse(File.ReadAllBytes(coreLock!));
+                  using var tests = JsonDocument.Parse(File.ReadAllBytes(testsLock!));
+                  var yamlHash = RequirePins(core.RootElement, new Dictionary<string,string> { ["YamlDotNet"] = expectedVersion })["YamlDotNet"];
+                  RequirePins(tests.RootElement, new Dictionary<string,string>
+                  {
+                      ["Microsoft.NET.Test.Sdk"]="17.12.0", ["xunit"]="2.9.3", ["xunit.runner.visualstudio"]="3.0.0"
+                  });
+                  var package = Path.Combine(cache!, "yamldotnet", expectedVersion, $"yamldotnet.{expectedVersion}.nupkg");
+                  using (var metadata = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(package)!, ".nupkg.metadata"))))
+                      Assert.Equal(yamlHash, metadata.RootElement.GetProperty("contentHash").GetString());
+                  using (var bytes = File.OpenRead(package))
+                      Assert.Equal(File.ReadAllText(package + ".sha512").Trim(), Convert.ToBase64String(SHA512.HashData(bytes)));
+                  var loaded = typeof(YamlStream).Assembly;
+                  Assert.Equal("YamlDotNet", loaded.GetName().Name);
+                  var actual = ShaBytes(File.ReadAllBytes(loaded.Location));
+                  using var zip = ZipFile.OpenRead(package);
+                  Assert.Contains(zip.Entries.Where(e => e.FullName.StartsWith("lib/", StringComparison.Ordinal) &&
+                      e.FullName.EndsWith("/YamlDotNet.dll", StringComparison.Ordinal)), entry =>
+                  {
+                      using var bytes = entry.Open();
+                      return Convert.ToHexString(SHA256.HashData(bytes)) == actual;
+                  });
+                  Console.WriteLine($"YAML_AB package={expectedVersion}; loaded_assembly_sha256={actual}");
+              }
+          
+              private static Dictionary<string,string> RequirePins(JsonElement doc, Dictionary<string,string> expected)
+              {
+                  var net = doc.GetProperty("dependencies").GetProperty("net10.0");
+                  var direct = net.EnumerateObject().Where(p => p.Value.GetProperty("type").GetString() == "Direct").ToArray();
+                  Assert.Equal(expected.Count, direct.Length);
+                  var pins = new Dictionary<string,string>();
+                  foreach (var (id, version) in expected)
+                  {
+                      var match = Assert.Single(direct.Where(p => string.Equals(p.Name,id,StringComparison.OrdinalIgnoreCase)));
+                      Assert.Equal(version, match.Value.GetProperty("resolved").GetString());
+                      var hash = match.Value.GetProperty("contentHash").GetString();
+                      Assert.False(string.IsNullOrWhiteSpace(hash));
+                      pins[id] = hash!;
+                  }
+                  return pins;
+              }
+          
+              private static void Compare(Snapshot old, Snapshot next)
+              {
+                  Assert.Equal(old.Catalog, next.Catalog);
+                  Assert.Equal(old.ProviderSemantic, next.ProviderSemantic);
+                  Assert.Equal(old.Settings, next.Settings);
+                  Assert.Equal(old.Selections, next.Selections);
+              }
+          
+              private static void MustRejectBuild(SubscriptionRecord record, string selected, string folder)
+              {
+                  var dir = Path.Combine(folder, "reject-" + Guid.NewGuid().ToString("N"));
+                  Assert.Throws<InvalidDataException>(() => new MihomoConfigBuilder().Build([record], [], record.Id, selected,
+                      new() { EnableTun = false, RoutingMode = RoutingMode.Global }, dir));
+                  Assert.False(Directory.Exists(dir));
+              }
+          
+              private static Snapshot Observe(SubscriptionRecord record, string folder)
+              {
+                  var providerInput = ProxyProviderSecurity.Validate(record);
+                  var catalog = string.Join("\n", record.Nodes.Select(n => JsonSerializer.Serialize(new[] { n.Id, n.RawName, n.Protocol, n.Name })));
+                  var semantics = new List<string> { Semantic(providerInput) };
+                  var raw = new List<string> { Sha(providerInput) };
+                  var settings = new List<string>();
+                  var selections = new List<string>();
+                  foreach (var id in new string?[] { null, record.Nodes[0].Id })
+                  foreach (var ipv6 in new[] { false, true })
+                  {
+                      var dir = Path.Combine(folder, "config-" + Guid.NewGuid().ToString("N"));
+                      try
+                      {
+                          var bundle = new MihomoConfigBuilder().Build([record], [], record.Id, id,
+                              new() { EnableTun = false, Ipv6Enabled = ipv6, RoutingMode = RoutingMode.Global }, dir);
+                          Assert.False(bundle.RequiresTun);
+                          var yaml = File.ReadAllText(bundle.ConfigPath);
+                          yaml = ExactReplace(yaml, $"mixed-port: {bundle.MixedPort}", "mixed-port: <MIXED>");
+                          yaml = ExactReplace(yaml, $"external-controller: 127.0.0.1:{bundle.ControllerPort}", "external-controller: 127.0.0.1:<CONTROLLER>");
+                          yaml = ExactReplace(yaml, bundle.ControllerSecret, "<SESSION-SECRET>");
+                          yaml = ExactReplace(yaml, $"address: 127.0.0.1:{bundle.ReadinessListenPort}", "address: 127.0.0.1:<READY-LISTEN>");
+                          yaml = ExactReplace(yaml, $"target: 127.0.0.1:{bundle.ReadinessTargetPort}", "target: 127.0.0.1:<READY-TARGET>");
+                          settings.Add(Sha(yaml.Replace("\r\n", "\n", StringComparison.Ordinal)));
+                          selections.Add(JsonSerializer.Serialize(bundle.RequiredSelections.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray()));
+                          var emitted = File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(dir, "providers"), "*.yaml")));
+                          semantics.Add(Semantic(emitted));
+                          raw.Add(Sha(emitted));
+                      }
+                      finally { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+                  }
+                  return new Snapshot(Sha(catalog), Sha(string.Join("\n", semantics)), Sha(string.Join("\n", raw)),
+                      Sha(string.Join("\n", settings)), Sha(string.Join("\n", selections)));
+              }
+          
+              private static string ExactReplace(string text, string old, string next)
+              {
+                  Assert.Single(Regex.Matches(text, Regex.Escape(old)).Cast<Match>());
+                  return text.Replace(old, next, StringComparison.Ordinal);
+              }
+          
+              private static string Semantic(string yaml)
+              {
+                  var stream = new YamlStream();
+                  stream.Load(new StringReader(yaml));
+                  return JsonSerializer.Serialize(Project(Assert.Single(stream.Documents).RootNode));
+              }
+          
+              private static object Project(YamlNode node) => node switch
+              {
+                  YamlScalarNode s => new object?[] { "scalar", s.Value, s.Tag.ToString(), s.Style.ToString() },
+                  YamlSequenceNode q => new object[] { "seq", q.Children.Select(Project).ToArray() },
+                  YamlMappingNode m => new object[] { "map", m.Children.Select(kv => new object[] { Project(kv.Key), Project(kv.Value) })
+                      .OrderBy(kv => JsonSerializer.Serialize(kv[0]), StringComparer.Ordinal).ToArray() },
+                  _ => throw new InvalidDataException("Unexpected node kind in synthetic canonicalization.")
+              };
+          
+              private static string Sha(string value) => ShaBytes(Encoding.UTF8.GetBytes(value));
+              private static string ShaBytes(byte[] value) => Convert.ToHexString(SHA256.HashData(value));
+          }
+          '@
+          $abPin = 'd19124992502e9ee7522e750005058e36875d0019e351c83df8dc73d1f677783'
+          $source = $abSource.Replace("`r`n","`n").TrimEnd([char]10) + "`n"
+          [IO.File]::WriteAllText($file,$source,[Text.UTF8Encoding]::new($false))
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $abPin) { throw 'Embedded test source digest mismatch' }
+      - name: Materialize exact DNS test source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns-inputs'
+          $file = Join-Path $dir 'loopback-dns.cs'
+          if (Test-Path -LiteralPath $file) { throw 'Synthetic input already exists' }
+          $dnsSource = @'
+          using System.Buffers.Binary;
+          using System.Collections.Concurrent;
+          using System.Net;
+          using System.Net.Sockets;
+          using System.Runtime.ExceptionServices;
+          using System.Text;
+          using System.Text.RegularExpressions;
+          using Weave.Windows.TestFixtures;
+          
+          namespace Weave.Windows.Core.Tests;
+          
+          [Collection("Native data path")]
+          public sealed class LoopbackProxyBootstrapDnsTests
+          {
+              [Fact]
+              public async Task NumericControlAndHostnameBootstrapRequireLocalDnsAnswer()
+              {
+                  var exe = Environment.GetEnvironmentVariable("WEAVE_TEST_CORE");
+                  var required = Environment.GetEnvironmentVariable("WEAVE_REQUIRE_LOOPBACK_DNS") == "1";
+                  if (!required && string.IsNullOrWhiteSpace(exe)) return;
+                  Assert.True(!string.IsNullOrWhiteSpace(exe) && File.Exists(exe), "Pinned native core required.");
+          
+                  using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(195));
+                  using var fixtureStop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                  var nonce = Guid.NewGuid().ToString("N");
+                  var yes = $"yes-{nonce}.invalid";
+                  var no = $"no-{nonce}.invalid";
+                  using var dns = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                  using var upstream = new TcpListener(IPAddress.Loopback, 0);
+                  using var trap = new TcpListener(IPAddress.Loopback, 0);
+                  upstream.Start(); trap.Start();
+                  var upstreamPort = ((IPEndPoint)upstream.LocalEndpoint).Port;
+                  var dnsPort = ((IPEndPoint)dns.Client.LocalEndPoint!).Port;
+                  var target = $"127.0.0.1:{((IPEndPoint)trap.LocalEndpoint).Port}";
+                  var sent = new ConcurrentQueue<(string Name, ushort Type, ushort Tx, int Rcode, bool A)>();
+                  var seen = new ConcurrentQueue<string>();
+                  var dnsReceipt = new[] { yes, no }.ToDictionary(n => n,
+                      _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously), StringComparer.Ordinal);
+                  var httpReceipt = new[] { "numeric", "positive", "restored" }.ToDictionary(n => n,
+                      _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously), StringComparer.Ordinal);
+                  var dnsTask = ServeDnsAsync(dns, yes, no, sent, dnsReceipt, fixtureStop.Token);
+                  var httpTask = ServeHttpAsync(upstream, target, nonce, seen, httpReceipt, fixtureStop.Token);
+                  var failures = new List<Exception>();
+                  try
+                  {
+                      await PhaseAsync(exe!, "127.0.0.1", "numeric", true, nonce, target, upstreamPort, dnsPort, deadline.Token);
+                      await httpReceipt["numeric"].Task.WaitAsync(TimeSpan.FromSeconds(2), deadline.Token);
+                      Assert.Empty(sent);
+                      Assert.Equal(new[] { "numeric" }, seen.ToArray());
+          
+                      await PhaseAsync(exe!, yes, "positive", true, nonce, target, upstreamPort, dnsPort, deadline.Token);
+                      await httpReceipt["positive"].Task.WaitAsync(TimeSpan.FromSeconds(2), deadline.Token);
+                      await dnsReceipt[yes].Task.WaitAsync(TimeSpan.FromSeconds(2), deadline.Token);
+                      Assert.Contains(sent.ToArray(), e => e.Name == yes && e.Type == 1 && e.Rcode == 0 && e.A);
+                      Assert.Equal(new[] { "numeric", "positive" }, seen.ToArray());
+          
+                      await PhaseAsync(exe!, no, "negative", false, nonce, target, upstreamPort, dnsPort, deadline.Token);
+                      await dnsReceipt[no].Task.WaitAsync(TimeSpan.FromSeconds(2), deadline.Token);
+                      Assert.Contains(sent.ToArray(), e => e.Name == no && e.Type == 1 && e.Rcode == 3 && !e.A);
+                      Assert.Equal(new[] { "numeric", "positive" }, seen.ToArray());
+          
+                      await PhaseAsync(exe!, "127.0.0.1", "restored", true, nonce, target, upstreamPort, dnsPort, deadline.Token);
+                      await httpReceipt["restored"].Task.WaitAsync(TimeSpan.FromSeconds(2), deadline.Token);
+                      Assert.Equal(new[] { "numeric", "positive", "restored" }, seen.ToArray());
+                      Assert.All(sent, e => Assert.True(e.Name == yes || e.Name == no));
+                      Assert.False(trap.Pending(), "Unexpected direct synthetic target connection.");
+                  }
+                  catch (Exception error) { failures.Add(error); }
+                  var dnsCancel = !dnsTask.IsCompleted && !fixtureStop.IsCancellationRequested;
+                  var httpCancel = !httpTask.IsCompleted && !fixtureStop.IsCancellationRequested;
+                  try { await fixtureStop.CancelAsync(); } catch (Exception error) { failures.Add(error); }
+                  await JoinFixtureAsync(dnsTask, dnsCancel, fixtureStop.Token, failures);
+                  await JoinFixtureAsync(httpTask, httpCancel, fixtureStop.Token, failures);
+                  Report(failures);
+              }
+          
+              private static async Task JoinFixtureAsync(Task task, bool cancellingNow, CancellationToken token, List<Exception> failures)
+              {
+                  try { await task; }
+                  catch (OperationCanceledException error) when (cancellingNow && error.CancellationToken == token) { }
+                  catch (Exception error) { failures.Add(error); }
+              }
+          
+              private static void Report(List<Exception> failures)
+              {
+                  if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+                  if (failures.Count > 1) throw new AggregateException(failures);
+              }
+          
+              private static async Task PhaseAsync(string exe, string server, string phase, bool shouldWork, string nonce,
+                  string target, int upstreamPort, int dnsPort, CancellationToken token)
+              {
+                  var folder = Path.Combine(Path.GetTempPath(), "weave-bootstrap-dns-" + Guid.NewGuid().ToString("N"));
+                  var process = new MihomoProcess(exe);
+                  var failures = new List<Exception>();
+                  try
+                  {
+                      using var importer = new SubscriptionImporter();
+                      var sub = importer.ImportText("bootstrap-fixture", "inline://bootstrap-fixture",
+                          $"proxies: [{{name: localhost fixture, type: http, server: '{server}', port: {upstreamPort}}}]");
+                      var bundle = new MihomoConfigBuilder().Build([sub], [], sub.Id, sub.Nodes[0].Id,
+                          new() { EnableTun = false, RoutingMode = RoutingMode.Global, Ipv6Enabled = false }, folder);
+                      Assert.False(bundle.RequiresTun);
+                      Localize(bundle.ConfigPath, target, dnsPort);
+                      Assert.True((await process.ValidateConfigAsync(bundle, token)).IsValid);
+                      await process.StartAsync(bundle, token);
+                      Assert.True(process.IsReady);
+          
+                      using var client = new HttpClient(new SocketsHttpHandler
+                      {
+                          UseProxy = true, Proxy = new ForceProxy(new Uri($"http://127.0.0.1:{bundle.MixedPort}")),
+                          AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(4)
+                      }) { Timeout = TimeSpan.FromSeconds(12) };
+                      using var result = await client.GetAsync($"http://{target}/dns/{phase}/{nonce}", token);
+                      var body = await result.Content.ReadAsStringAsync(token);
+                      Assert.Equal(shouldWork ? HttpStatusCode.OK : HttpStatusCode.BadGateway, result.StatusCode);
+                      if (shouldWork) Assert.Equal($"dns-fixture:{phase}:{nonce}", body);
+                  }
+                  catch (Exception error) { failures.Add(error); }
+                  var stopped = false;
+                  try { await process.StopAsync(); Assert.False(process.IsRunning); stopped = true; }
+                  catch (Exception error) { failures.Add(error); }
+                  if (stopped)
+                  {
+                      try { await NativeSessionCleanup.DeleteAsync(folder); } catch (Exception error) { failures.Add(error); }
+                  }
+                  Report(failures);
+              }
+          
+              private static void Localize(string file, string target, int dnsPort)
+              {
+                  var text = File.ReadAllText(file);
+                  var count = 0;
+                  text = Regex.Replace(text, @"https?://[^\s'""\]]+", m =>
+                  {
+                      count++;
+                      return m.Value switch
+                      {
+                          "https://www.gstatic.com/generate_204" => $"http://{target}/unexpected-health",
+                          "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query" or
+                          "https://dns.alidns.com/dns-query" or "https://doh.pub/dns-query" => $"udp://127.0.0.1:{dnsPort}",
+                          _ => throw new InvalidDataException("Unexpected external option in isolated fixture.")
+                      };
+                  });
+                  Assert.Equal(8, count);
+                  Assert.Single(Regex.Matches(text, @"(?m)^  respect-rules: true\r?$").Cast<Match>());
+                  text = Regex.Replace(text, @"(?m)^  respect-rules: true\r?$",
+                      "  respect-rules: false\n  use-hosts: false\n  use-system-hosts: false");
+                  File.WriteAllText(file, text);
+              }
+          
+              private sealed class ForceProxy(Uri proxy) : IWebProxy
+              {
+                  public ICredentials? Credentials { get; set; }
+                  public Uri GetProxy(Uri destination) => proxy;
+                  public bool IsBypassed(Uri host) => false;
+              }
+          
+              private static async Task ServeHttpAsync(TcpListener upstream, string target, string nonce,
+                  ConcurrentQueue<string> seen, IReadOnlyDictionary<string, TaskCompletionSource<bool>> receipts, CancellationToken token)
+              {
+                  while (true)
+                  {
+                      using var peer = await upstream.AcceptTcpClientAsync(token);
+                      await using var stream = peer.GetStream();
+                      var header = await SyntheticUpstream.ReadHeaderAsync(stream, token, allowEmptyProbe: true);
+                      if (header.Length == 0) continue;
+                      if (!header.StartsWith($"CONNECT {target} ", StringComparison.Ordinal))
+                          throw new InvalidDataException("Unexpected fixture connection target.");
+                      await stream.WriteAsync("HTTP/1.1 200 Connection established\r\n\r\n"u8.ToArray(), token);
+                      await stream.FlushAsync(token);
+                      var first = (await SyntheticUpstream.ReadHeaderAsync(stream, token)).Split("\r\n", 2, StringSplitOptions.None)[0];
+                      var phase = new[] { "numeric", "positive", "restored" }.SingleOrDefault(p =>
+                          first == $"GET /dns/{p}/{nonce} HTTP/1.1" ||
+                          first == $"GET http://{target}/dns/{p}/{nonce} HTTP/1.1");
+                      if (phase is null) throw new InvalidDataException("Unexpected fixture phase.");
+                      var body = $"dns-fixture:{phase}:{nonce}";
+                      await stream.WriteAsync(Encoding.ASCII.GetBytes(
+                          $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"), token);
+                      await stream.FlushAsync(token);
+                      seen.Enqueue(phase);
+                      receipts[phase].SetResult(true);
+                  }
+              }
+          
+              private static async Task ServeDnsAsync(UdpClient dns, string yes, string no,
+                  ConcurrentQueue<(string, ushort, ushort, int, bool)> sent,
+                  IReadOnlyDictionary<string, TaskCompletionSource<bool>> receipts, CancellationToken token)
+              {
+                  while (true)
+                  {
+                      var packet = await dns.ReceiveAsync(token);
+                      if (!IPAddress.IsLoopback(packet.RemoteEndPoint.Address)) throw new InvalidDataException("Non-loopback DNS.");
+                      var (response, name, type, tx, rcode, a) = Answer(packet.Buffer, yes, no);
+                      await dns.SendAsync(response, packet.RemoteEndPoint, token);
+                      sent.Enqueue((name, type, tx, rcode, a));
+                      if (type == 1) receipts[name].TrySetResult(true);
+                  }
+              }
+          
+              private static (byte[] Packet, string Name, ushort Type, ushort Tx, int Rcode, bool A) Answer(byte[] query, string yes, string no)
+              {
+                  if (query.Length < 17 || (query[2] & 0xf8) != 0 ||
+                      BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(4)) != 1)
+                      throw new InvalidDataException("Unexpected DNS request header.");
+                  var p = 12;
+                  var labels = new List<string>();
+                  while (p < query.Length && query[p] != 0)
+                  {
+                      var len = query[p++];
+                      if (len > 63 || p + len > query.Length) throw new InvalidDataException("Unexpected DNS label.");
+                      labels.Add(Encoding.ASCII.GetString(query, p, len));
+                      p += len;
+                  }
+                  p++;
+                  if (p + 4 > query.Length) throw new InvalidDataException("Truncated DNS question.");
+                  var type = BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(p));
+                  if (BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(p + 2)) != 1) throw new InvalidDataException("Unexpected DNS class.");
+                  var name = string.Join(".", labels).ToLowerInvariant();
+                  var rcode = name == no ? 3 : name == yes ? 0 : throw new InvalidDataException("Unexpected DNS question name.");
+                  var a = rcode == 0 && type == 1;
+                  var tx = BinaryPrimitives.ReadUInt16BigEndian(query);
+                  var bytes = new byte[p + 4 + (a ? 16 : 0)];
+                  bytes[0] = query[0]; bytes[1] = query[1]; bytes[2] = 0x81; bytes[3] = (byte)(0x80 | rcode);
+                  bytes[5] = 1; bytes[7] = (byte)(a ? 1 : 0);
+                  query.AsSpan(12, p - 8).CopyTo(bytes.AsSpan(12));
+                  if (a) new byte[] { 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 127, 0, 0, 1 }.CopyTo(bytes, p + 4);
+                  return (bytes, name, type, tx, rcode, a);
+              }
+          }
+          '@
+          $dnsPin = 'f2b46c9c9652a84cf6d81432b68ac314ad6f317c478715670acbf23e514110ca'
+          $source = $dnsSource.Replace("`r`n","`n").TrimEnd([char]10) + "`n"
+          [IO.File]::WriteAllText($file,$source,[Text.UTF8Encoding]::new($false))
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $dnsPin) { throw 'Embedded test source digest mismatch' }
+      - name: Run exact synthetic YAML and loopback DNS tests
+        id: native
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns'
+          if (Test-Path -LiteralPath $root) { throw 'Expected fresh runner scope' }
+          $receipts = Join-Path $root 'receipts'
+          New-Item -ItemType Directory -Path $receipts | Out-Null
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          $dotnet = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns-dotnet/dotnet.exe'
+          $project = 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/Weave.Windows.Core.Tests.csproj'
+          $nuget = Join-Path $root 'nuget.config'
+          [IO.File]::WriteAllText($nuget,'<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>',$utf8)
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $env:DOTNET_NOLOGO = '1'
+          $env:WEAVE_YAML_AB_DIR = Join-Path $root 'synthetic-transfer'
+          New-Item -ItemType Directory -Path $env:WEAVE_YAML_AB_DIR | Out-Null
+          Remove-Item Env:WEAVE_TEST_CORE,Env:WEAVE_TEST_TUN,Env:WEAVE_ISOLATED_SERVICE_TEST,Env:WEAVE_ISOLATED_INSTALLER_TEST -ErrorAction SilentlyContinue
+          function Hash($path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+          function Run-Dotnet($stage, [string[]]$argv) {
+            $output = Join-Path $root "$stage.log"
+            & $dotnet @argv *> $output
+            if ($LASTEXITCODE -ne 0) { throw "Native command failed: $stage (output retained runner-local)" }
+          }
+          function Put-Overlay($destination, $body, $sha) {
+            if (Test-Path -LiteralPath $destination) { throw 'Refusing to replace committed source' }
+            $body = $body.Replace("`r`n","`n").TrimEnd([char]10) + "`n"
+            [IO.File]::WriteAllText($destination,$body,$utf8)
+            if ((Hash $destination) -cne $sha) { throw 'Exact embedded test source digest mismatch' }
+          }
+          $abPin = 'd19124992502e9ee7522e750005058e36875d0019e351c83df8dc73d1f677783'
+          $abFile = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns-inputs/yaml-ab.cs'
+          if ((Hash $abFile) -cne $abPin) { throw 'Materialized test bytes changed' }
+          $abSource = [IO.File]::ReadAllText($abFile)
+          $dnsPin = 'f2b46c9c9652a84cf6d81432b68ac314ad6f317c478715670acbf23e514110ca'
+          $dnsFile = Join-Path $env:RUNNER_TEMP 'weave-yaml-dns-inputs/loopback-dns.cs'
+          if ((Hash $dnsFile) -cne $dnsPin) { throw 'Materialized test bytes changed' }
+          $dnsSource = [IO.File]::ReadAllText($dnsFile)
+          $checks = [Collections.Generic.List[object]]::new()
+          $pins = [ordered]@{}
+          function Test-One($label,$class,$method,[switch]$ReuseBuild) {
+            $directory = Join-Path $root "trx-$label"
+            $arguments = @('test',$project,'-c','Release','--no-restore','--filter',"FullyQualifiedName=$class.$method",'--logger','trx;LogFileName=one.trx','--results-directory',$directory)
+            if ($ReuseBuild) { $arguments += '--no-build' }
+            Run-Dotnet "$label-test" $arguments
+            $file = Join-Path $directory 'one.trx'
+            [xml]$trx = Get-Content -LiteralPath $file -Raw
+            $results = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='Results']/*[local-name()='UnitTestResult']"))
+            $defs = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='TestDefinitions']/*[local-name()='UnitTest']"))
+            $counts = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='ResultSummary']/*[local-name()='Counters']"))
+            if ($results.Count -ne 1 -or $defs.Count -ne 1 -or $counts.Count -ne 1) { throw "Missing exact single result: $label" }
+            $m = @($defs[0].SelectNodes("./*[local-name()='TestMethod']"))
+            $id = [Guid]::Empty
+            $resultId = $results[0].GetAttribute('testId')
+            $assembly = 'Weave.Windows.Core.Tests.dll'
+            if (-not [Guid]::TryParse($resultId,[ref]$id) -or $id -eq [Guid]::Empty -or
+                $defs[0].GetAttribute('id') -cne $resultId -or $m.Count -ne 1 -or
+                $m[0].GetAttribute('className') -cne $class -or $m[0].GetAttribute('name') -cne $method -or
+                -not [string]::Equals([IO.Path]::GetFileName($m[0].GetAttribute('codeBase')), $assembly, [StringComparison]::OrdinalIgnoreCase) -or
+                -not [string]::Equals([IO.Path]::GetFileName($defs[0].GetAttribute('storage')), $assembly, [StringComparison]::OrdinalIgnoreCase) -or
+                $results[0].GetAttribute('outcome') -cne 'Passed' -or
+                @('executed','passed','total').Where({$counts[0].GetAttribute($_) -cne '1'}).Count -ne 0) {
+              throw "Exact named test did not pass: $label"
+            }
+            $checks.Add([ordered]@{ lane=$label; name="$class.$method"; outcome='Passed'; finishUtc=[DateTimeOffset]::UtcNow.ToString('o') })
+          }
+          function Confirm-ReceiptFiles($directory, [string[]]$names) {
+            $dirInfo = Get-Item -LiteralPath $directory -Force
+            if (-not $dirInfo.PSIsContainer -or ($dirInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Unexpected receipt directory' }
+            foreach ($file in $names) {
+              $item = Get-Item -LiteralPath (Join-Path $directory $file) -Force
+              if ($item -isnot [IO.FileInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+                  $item.Length -le 0 -or $item.Length -gt 1MB) { throw 'Unexpected allowlisted receipt' }
+            }
+          }
+          $lanes = @(
+            @{ Name='new'; Sha='314497371880158f50d450a7b71e24e30c61810f'; Yaml='18.1.2'; Role='compare' },
+            @{ Name='old'; Sha='68910235ca015649620cb55f6f43bd61889f2b30'; Yaml='16.3.0'; Role='producer' }
+          )
+          $coreArchivePin = '8b81fe2c5cd04ca6deb61eec6075150b44cc5ad13ab867750642e2422f7c1278'
+          foreach ($lane in $lanes) {
+            $dir = Join-Path $env:GITHUB_WORKSPACE ('src-' + $lane.Name)
+            Push-Location -LiteralPath $dir
+            try {
+              if ((git rev-parse HEAD).Trim() -cne $lane.Sha -or $LASTEXITCODE -ne 0 -or
+                  @(git status --porcelain --untracked-files=all).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Unexpected source checkout' }
+              [IO.File]::WriteAllText((Join-Path $dir 'global.json'),'{"sdk":{"version":"10.0.405","rollForward":"disable"}}',$utf8)
+              if ((& $dotnet --version).Trim() -cne '10.0.405' -or $LASTEXITCODE -ne 0) { throw 'Unexpected .NET SDK' }
+              $testDir = Split-Path -Parent $project
+              $absoluteTestDir = Join-Path $dir $testDir
+              Put-Overlay (Join-Path $absoluteTestDir 'WindowsYamlCompatibilityDiagnostic.cs') $abSource $abPin
+              if ($lane.Name -ceq 'new') {
+                Put-Overlay (Join-Path $absoluteTestDir 'LoopbackProxyBootstrapDnsTests.cs') $dnsSource $dnsPin
+              }
+              $lockFiles = @('windows/src/Weave.Windows.Core/packages.lock.json', (Join-Path $testDir 'packages.lock.json'))
+              $hashes = @()
+              $directPins = @(
+                @{ 'YamlDotNet'=$lane.Yaml },
+                @{ 'Microsoft.NET.Test.Sdk'='17.12.0'; 'xunit'='2.9.3'; 'xunit.runner.visualstudio'='3.0.0' }
+              )
+              foreach ($pass in 'first','verify') {
+                $prefix = "$($lane.Name)-$pass"
+                $env:NUGET_PACKAGES = Join-Path $root "$prefix-packages"
+                $env:NUGET_HTTP_CACHE_PATH = Join-Path $root "$prefix-http"
+                if ((Test-Path -LiteralPath $env:NUGET_PACKAGES) -or (Test-Path -LiteralPath $env:NUGET_HTTP_CACHE_PATH)) {
+                  throw 'Restore scope not fresh'
+                }
+                $argsRestore = @('restore',$project,'--no-http-cache','--configfile',$nuget)
+                if ($pass -ceq 'first') {
+                  foreach ($lock in $lockFiles) { if (Test-Path -LiteralPath $lock) { throw 'Unexpected installed lock baseline' } }
+                  Run-Dotnet "$prefix-restore" ($argsRestore + '--use-lock-file')
+                } else {
+                  Run-Dotnet "$prefix-restore" ($argsRestore + @('--locked-mode','--force'))
+                }
+                for ($i=0; $i -lt 2; $i++) {
+                  $lock = $lockFiles[$i]
+                  $hash = Hash $lock
+                  if ($pass -ceq 'verify') {
+                    if ($hash -cne $hashes[$i]) { throw 'Lock drift after fresh locked restore' }
+                    continue
+                  }
+                  $data = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json -AsHashtable
+                  $framework = $data.dependencies['net10.0']
+                  if ($null -eq $framework) { throw 'Missing net10.0 closure' }
+                  $expected = $directPins[$i]
+                  $direct = @($framework.Keys | Where-Object { $framework[$_].type -ceq 'Direct' })
+                  if ($direct.Count -ne $expected.Count) { throw 'Unexpected direct package count' }
+                  foreach ($id in $expected.Keys) {
+                    $match = @($direct | Where-Object { $_ -eq $id })
+                    if ($match.Count -ne 1 -or $framework[$match[0]].resolved -cne $expected[$id]) { throw 'Exact direct package mismatch' }
+                  }
+                  foreach ($tfm in $data.dependencies.Values) {
+                    foreach ($entry in $tfm.Values) {
+                      if ($entry.type -cne 'Project' -and $entry.resolved -and [string]::IsNullOrWhiteSpace($entry.contentHash)) { throw 'Unhashed resolved package' }
+                    }
+                  }
+                  $hashes += $hash
+                }
+              }
+              $env:WEAVE_YAML_AB_ROLE = $lane.Role
+              $env:WEAVE_YAML_AB_CORE_LOCK = Join-Path $dir $lockFiles[0]
+              $env:WEAVE_YAML_AB_TESTS_LOCK = Join-Path $dir $lockFiles[1]
+              $pins[$lane.Name] = [ordered]@{ source=$lane.Sha; yaml=$lane.Yaml; coreLockSha256=$hashes[0]; testsLockSha256=$hashes[1] }
+              if ($lane.Name -ceq 'new') {
+                $newPackageDir = $env:NUGET_PACKAGES
+                $newHttpCache = $env:NUGET_HTTP_CACHE_PATH
+                $archive = Join-Path $root 'mihomo.zip'
+                $binDir = Join-Path $root 'mihomo'
+                Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/mihomo-windows-amd64-v1-v1.19.30.zip' -OutFile $archive
+                if ((Hash $archive) -cne $coreArchivePin) { throw 'Mihomo archive identity mismatch' }
+                Expand-Archive -LiteralPath $archive -DestinationPath $binDir
+                $bins = @(Get-ChildItem -LiteralPath $binDir -Recurse -File -Filter '*.exe')
+                if ($bins.Count -ne 1) { throw 'Unexpected pinned core extraction inventory' }
+                $env:WEAVE_TEST_CORE = $bins[0].FullName
+                $env:WEAVE_REQUIRE_LOOPBACK_DNS = '1'
+                Test-One 'dns' 'Weave.Windows.Core.Tests.LoopbackProxyBootstrapDnsTests' 'NumericControlAndHostnameBootstrapRequireLocalDnsAnswer'
+                $dnsReceipts = Join-Path $root 'dns-receipts'
+                if (Test-Path -LiteralPath $dnsReceipts) { throw 'Expected fresh DNS evidence directory' }
+                New-Item -ItemType Directory -Path $dnsReceipts | Out-Null
+                foreach ($i in 0,1) {
+                  $name = @('core','tests')[$i]
+                  $copy = Join-Path $dnsReceipts "new-$name.lock.json"
+                  Copy-Item -LiteralPath $lockFiles[$i] -Destination $copy
+                  if ((Hash $copy) -cne $hashes[$i]) { throw 'DNS lock copy mismatch' }
+                }
+                $dnsEvidence = [ordered]@{
+                  schema='weave-windows-loopback-dns-only-v1'; workflowHead=$env:GITHUB_SHA;
+                  sdk='10.0.405'; packageSource='https://api.nuget.org/v3/index.json';
+                  mihomoZipSha256=$coreArchivePin; dnsSourceSha256=$dnsPin;
+                  candidate=$pins['new']; test=$checks[0]; yamlComparison='not asserted by this receipt'
+                }
+                [IO.File]::WriteAllText((Join-Path $dnsReceipts 'dns-receipt.json'),($dnsEvidence | ConvertTo-Json -Depth 6),$utf8)
+                Confirm-ReceiptFiles $dnsReceipts @('dns-receipt.json','new-core.lock.json','new-tests.lock.json')
+                'dns_receipts_ready=true' | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+                Remove-Item Env:WEAVE_TEST_CORE,Env:WEAVE_REQUIRE_LOOPBACK_DNS
+              } else {
+                Test-One 'old' 'Weave.Windows.Core.Tests.WindowsYamlCompatibilityDiagnostic' 'SameSyntheticFixturesAndOldPersistedRecordsHaveSameSelectedRuntimeSemantics'
+              }
+            } finally { Pop-Location }
+          }
+          $candidateDir = Join-Path $env:GITHUB_WORKSPACE 'src-new'
+          Push-Location -LiteralPath $candidateDir
+          try {
+            $env:NUGET_PACKAGES = $newPackageDir
+            $env:NUGET_HTTP_CACHE_PATH = $newHttpCache
+            $env:WEAVE_YAML_AB_ROLE = 'compare'
+            $env:WEAVE_YAML_AB_CORE_LOCK = Join-Path $candidateDir 'windows/src/Weave.Windows.Core/packages.lock.json'
+            $env:WEAVE_YAML_AB_TESTS_LOCK = Join-Path $candidateDir 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/packages.lock.json'
+            if ((Hash $env:WEAVE_YAML_AB_CORE_LOCK) -cne $pins['new'].coreLockSha256 -or
+                (Hash $env:WEAVE_YAML_AB_TESTS_LOCK) -cne $pins['new'].testsLockSha256) { throw 'Candidate locked closure changed before comparison' }
+            Test-One 'new' 'Weave.Windows.Core.Tests.WindowsYamlCompatibilityDiagnostic' 'SameSyntheticFixturesAndOldPersistedRecordsHaveSameSelectedRuntimeSemantics' -ReuseBuild
+          } finally { Pop-Location }
+          if ($checks.Count -ne 3 -or (($checks | ForEach-Object { $_['lane'] }) -join ',') -cne 'dns,old,new') { throw 'Exactly three complete execution receipts required in order' }
+          $summary = [ordered]@{
+            schema='weave-windows-yaml-dns-directed-v1'; workflowHead=$env:GITHUB_SHA; sdk='10.0.405';
+            packageSource='https://api.nuget.org/v3/index.json'; lockProvenance='fresh official resolution with independent locked re-restore, not historical';
+            sourceOverlays=[ordered]@{ yamlSha256=$abPin; dnsSha256=$dnsPin }; mihomoZipSha256=$coreArchivePin;
+            lanes=$pins; tests=$checks
+          }
+          foreach ($lane in $lanes) {
+            $paths = @('windows/src/Weave.Windows.Core/packages.lock.json','windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/packages.lock.json')
+            for ($i=0; $i -lt 2; $i++) {
+              $name = @('core','tests')[$i]
+              $lock = Join-Path (Join-Path $env:GITHUB_WORKSPACE ('src-' + $lane.Name)) $paths[$i]
+              $copy = Join-Path $receipts "$($lane.Name)-$name.lock.json"
+              Copy-Item -LiteralPath $lock -Destination $copy
+              if ((Hash $copy) -cne $pins[$lane.Name]["$($name)LockSha256"]) { throw 'Archived lock digest mismatch' }
+            }
+          }
+          [IO.File]::WriteAllText((Join-Path $receipts 'receipt.json'),($summary | ConvertTo-Json -Depth 6),$utf8)
+          $allowed = @('receipt.json','old-core.lock.json','old-tests.lock.json','new-core.lock.json','new-tests.lock.json')
+          Confirm-ReceiptFiles $receipts $allowed
+          'receipts_ready=true' | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+      - name: Archive separately verified DNS only
+        if: always() && steps.native.outputs.dns_receipts_ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-loopback-dns-only-sanitized
+          path: |
+            ${{ runner.temp }}/weave-yaml-dns/dns-receipts/dns-receipt.json
+            ${{ runner.temp }}/weave-yaml-dns/dns-receipts/new-core.lock.json
+            ${{ runner.temp }}/weave-yaml-dns/dns-receipts/new-tests.lock.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Archive complete three-test result and package closures
+        if: always() && steps.native.outputs.receipts_ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-yaml-dns-sanitized
+          path: |
+            ${{ runner.temp }}/weave-yaml-dns/receipts/receipt.json
+            ${{ runner.temp }}/weave-yaml-dns/receipts/old-core.lock.json
+            ${{ runner.temp }}/weave-yaml-dns/receipts/old-tests.lock.json
+            ${{ runner.temp }}/weave-yaml-dns/receipts/new-core.lock.json
+            ${{ runner.temp }}/weave-yaml-dns/receipts/new-tests.lock.json
+          if-no-files-found: error
+          retention-days: 1
