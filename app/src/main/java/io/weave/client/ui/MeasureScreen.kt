@@ -76,6 +76,7 @@ import io.weave.client.domain.Subscription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -224,7 +225,8 @@ internal class MeasureRun(private val scope: CoroutineScope) {
         failure = null
         job = scope.launch {
             try {
-                block()
+                // Lines measured side by side are part of the run; it ends with the last one.
+                coroutineScope { block() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

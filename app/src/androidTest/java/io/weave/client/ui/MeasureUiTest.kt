@@ -143,6 +143,9 @@ class MeasureUiTest {
         open("compare")
         run()
         compose.waitUntil(5_000) { source.calls.isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("compare-row").assertExists()
+        compose.onNodeWithTag("measure-run").assert(hasText(localizeWeaveText("取消", WeaveLanguage.SIMPLIFIED_CHINESE)))
         session.value = 2L
         compose.waitUntil(5_000) { source.stopped.isCompleted }
         compose.onAllNodesWithTag("compare-row").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
