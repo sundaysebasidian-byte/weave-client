@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -17,10 +16,8 @@ import io.weave.client.domain.*
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import org.junit.runners.model.Statement
 import java.io.File
 
 /** EMULATOR ONLY: changes this virtual device's actual display/font configuration before launch. */
@@ -33,36 +30,7 @@ class NativeNodeLayoutMatrixTest(private val width: Int, private val scale: Floa
         }
     }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private fun shell(command: String): String =
-        instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText().trim() }
-        }
-    @get:Rule(order = 0) val display = TestRule { base, _ -> object : Statement() {
-        override fun evaluate() {
-            assertTrue("Refuse display changes on a real phone", Build.HARDWARE == "ranchu" && Build.MODEL.startsWith("sdk_gphone"))
-            val previousSize = Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
-            val previousFont = shell("settings get system font_scale").toFloatOrNull()
-            try {
-                shell("wm size ${width}x1080")
-                shell("settings put system font_scale $scale")
-                val deadline = System.currentTimeMillis() + 10_000
-                do {
-                    instrumentation.waitForIdleSync()
-                    val config = instrumentation.targetContext.resources.configuration
-                    if (config.screenWidthDp == width && kotlin.math.abs(config.fontScale - scale) < 0.01f) break
-                    Thread.sleep(50)
-                } while (System.currentTimeMillis() < deadline)
-                val config = instrumentation.targetContext.resources.configuration
-                assertEquals("Actual Android viewport", width, config.screenWidthDp)
-                assertEquals("Actual Android font scale", scale, config.fontScale, 0.01f)
-                base.evaluate()
-            } finally {
-                if (previousFont == null) shell("settings delete system font_scale")
-                else shell("settings put system font_scale $previousFont")
-                shell("wm size ${previousSize ?: "reset"}")
-            }
-        }
-    } }
+    @get:Rule(order = 0) val display = EmulatorDisplayRule(width, scale)
     @get:Rule(order = 1) val compose = createComposeRule()
     private val node = ProxyNode("fixture", "hysteria2", "", "fixture-sub", "hysteria2", null)
     private val health = NodeHealthSnapshot(node.name, node.protocol, null, samples = 3, successfulSamples = 0)
