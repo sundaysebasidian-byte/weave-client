@@ -1,0 +1,392 @@
+name: One-shot Windows no-TUN mixed forwarding
+
+on:
+  push:
+    branches: [ci/windows-mixed-recovery-v3-3144973]
+    paths: [.github/workflows/windows-mixed-recovery-v3-directed.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mixed-recovery:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event.forced == false && github.event.deleted == false && github.event.before == '314497371880158f50d450a7b71e24e30c61810f' && github.event.after == github.sha && github.run_attempt == 1 && github.ref == 'refs/heads/ci/windows-mixed-recovery-v3-3144973' }}
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Enforce exact one-file branch scope and prepare test overlay
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '314497371880158f50d450a7b71e24e30c61810f'
+          $manifest = '.github/workflows/windows-mixed-recovery-v3-directed.yml'
+          $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REPOSITORY -cne 'sundaysebasidian-byte/weave-client' -or
+              $event.repository.full_name -cne 'sundaysebasidian-byte/weave-client' -or
+              $env:GITHUB_EVENT_NAME -ne 'push' -or $event.forced -isnot [bool] -or $event.forced -ne $false -or
+              $event.deleted -isnot [bool] -or $event.deleted -ne $false -or
+              $event.before -ne $base -or $event.after -ne $env:GITHUB_SHA -or $event.ref -ne $env:GITHUB_REF) {
+            throw 'Unexpected exact repository or push event'
+          }
+          $parents = (git rev-list --parents -n 1 HEAD).Trim().Split(' ')
+          if ($parents.Count -ne 2 -or $parents[0] -ne $env:GITHUB_SHA -or $parents[1] -ne $base) { throw 'Expected one direct child of the exact source head' }
+          $changes = @(git diff --name-status --no-renames $base HEAD)
+          if ($changes.Count -ne 1 -or $changes[0] -ne ("A" + [char]9 + $manifest)) { throw 'Expected exactly the added directed workflow' }
+          git checkout --detach $base
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD).Trim() -ne $base) { throw 'Exact checkout failed' }
+          $patch = @'
+          diff --git a/windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/MixedForwardingRecoveryTests.cs b/windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/MixedForwardingRecoveryTests.cs
+          new file mode 100644
+          --- /dev/null
+          +++ b/windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/MixedForwardingRecoveryTests.cs
+          @@ -0,0 +1,170 @@
+          +using System.Net;
+          +using System.Net.Sockets;
+          +using System.Runtime.ExceptionServices;
+          +using System.Text.RegularExpressions;
+          +using System.Text;
+          +using Weave.Windows.TestFixtures;
+          +
+          +namespace Weave.Windows.Core.Tests;
+          +
+          +[Collection("Native data path")]
+          +public sealed class MixedForwardingRecoveryTests
+          +{
+          +    [Fact]
+          +    public async Task SameCoreRemainsReadyThroughObservedUpstream503AndRecovery()
+          +    {
+          +        var executable = Environment.GetEnvironmentVariable("WEAVE_TEST_CORE");
+          +        var required = Environment.GetEnvironmentVariable("WEAVE_REQUIRE_MIXED_RECOVERY") == "1";
+          +        if (!required && string.IsNullOrWhiteSpace(executable)) return;
+          +        Assert.True(!string.IsNullOrWhiteSpace(executable) && File.Exists(executable),
+          +            "The native acceptance command requires the pinned WEAVE_TEST_CORE binary.");
+          +
+          +        var phases = new[] { new Phase("healthy", 200), new Phase("rejected", 503), new Phase("recovered", 200) };
+          +        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+          +        using var upstream = new TcpListener(IPAddress.Loopback, 0);
+          +        using var directTrap = new TcpListener(IPAddress.Loopback, 0);
+          +        upstream.Start();
+          +        directTrap.Start();
+          +        var port = ((IPEndPoint)upstream.LocalEndpoint).Port;
+          +        var target = $"127.0.0.1:{((IPEndPoint)directTrap.LocalEndpoint).Port}";
+          +        using var serveCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+          +        var serving = ServeAsync(upstream, target, phases, serveCancellation.Token);
+          +        var folder = Path.Combine(Path.GetTempPath(), "weave-mixed-recovery-" + Guid.NewGuid().ToString("N"));
+          +        var process = new MihomoProcess(executable!);
+          +        var failures = new List<Exception>();
+          +        try
+          +        {
+          +            using var importer = new SubscriptionImporter();
+          +            var subscription = importer.ImportText("mixed-recovery", "inline://mixed-recovery",
+          +                $"proxies: [{{name: fixture, type: http, server: 127.0.0.1, port: {port}}}]");
+          +            var bundle = new MihomoConfigBuilder().Build([subscription], [], subscription.Id, subscription.Nodes[0].Id,
+          +                new() { EnableTun = false, RoutingMode = RoutingMode.Global, Ipv6Enabled = false }, folder);
+          +            Assert.False(bundle.RequiresTun);
+          +            LocalizeFixtureUrls(bundle.ConfigPath, target);
+          +            Assert.True((await process.ValidateConfigAsync(bundle, deadline.Token)).IsValid);
+          +            await process.StartAsync(bundle, deadline.Token);
+          +
+          +            foreach (var phase in phases)
+          +            {
+          +                Assert.True(process.IsReady);
+          +                // Do not translate transport failures, cancellations, timeout, or generic HTTP errors
+          +                // into a successful negative control. All phases require an exact client response.
+          +                using var client = new HttpClient(new SocketsHttpHandler
+          +                {
+          +                    UseProxy = true, Proxy = new RequiredLoopbackProxy(new Uri($"http://127.0.0.1:{bundle.MixedPort}")),
+          +                    AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(3)
+          +                }) { Timeout = TimeSpan.FromSeconds(6) };
+          +                using var response = await client.GetAsync("http://" + target + phase.Path, deadline.Token);
+          +                var body = await response.Content.ReadAsStringAsync(deadline.Token);
+          +                Assert.Equal(phase.Status, (int)response.StatusCode);
+          +                Assert.Equal(phase.Marker, body);
+          +                // A request count is not a write receipt: wait independently for complete write + flush.
+          +                Assert.True(await phase.Flushed.Task.WaitAsync(deadline.Token));
+          +                Assert.Equal(1, Volatile.Read(ref phase.Received));
+          +                Assert.True(process.IsRunning);
+          +                Assert.True(process.IsReady);
+          +                Assert.True(await CoreReadinessProbe.IsMixedProxyListeningAsync(bundle.MixedPort, deadline.Token));
+          +            }
+          +        }
+          +        catch (Exception error) { failures.Add(error); }
+          +
+          +        var stopped = false;
+          +        try
+          +        {
+          +            await process.StopAsync(); // DisposeAsync delegates to this same operation.
+          +            Assert.False(process.IsRunning);
+          +            stopped = true;
+          +        }
+          +        catch (Exception error) { failures.Add(error); }
+          +
+          +        // Only ignore cancellation that this cleanup actually requested, not a prior fixture timeout.
+          +        var cleanupCancels = !serving.IsCompleted && !serveCancellation.IsCancellationRequested;
+          +        await serveCancellation.CancelAsync();
+          +        try { await serving; }
+          +        catch (OperationCanceledException error) when (cleanupCancels && error.CancellationToken == serveCancellation.Token) { }
+          +        catch (Exception error) { failures.Add(error); }
+          +        if (stopped)
+          +        {
+          +            try { await NativeSessionCleanup.DeleteAsync(folder); }
+          +            catch (Exception error) { failures.Add(error); }
+          +        }
+          +        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+          +        if (failures.Count > 1) throw new AggregateException(failures);
+          +        Assert.False(directTrap.Pending(), "The requested loopback origin was reached directly rather than through the fixture.");
+          +
+          +        foreach (var phase in phases)
+          +        {
+          +            Assert.Equal(1, phase.Received);
+          +            Assert.True(phase.Flushed.Task.IsCompletedSuccessfully);
+          +        }
+          +    }
+          +
+          +    private static void LocalizeFixtureUrls(string configPath, string target)
+          +    {
+          +        // Private disposable config only: block the pinned builder's default external URL paths.
+          +        // Keep selected route, actual readiness tunnel, local ports and parser behavior unchanged.
+          +        var config = File.ReadAllText(configPath);
+          +        var count = 0;
+          +        config = Regex.Replace(config, @"https?://[^\s'""\]]+", match =>
+          +        {
+          +            count++;
+          +            return match.Value switch
+          +            {
+          +                "https://www.gstatic.com/generate_204" => $"http://{target}/unexpected-health-probe",
+          +                "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query" or
+          +                "https://dns.alidns.com/dns-query" or "https://doh.pub/dns-query" => target,
+          +                _ => throw new InvalidDataException("Unrecognized URL in the pinned synthetic config.")
+          +            };
+          +        });
+          +        Assert.Equal(8, count);
+          +        File.WriteAllText(configPath, config);
+          +    }
+          +
+          +    private sealed class RequiredLoopbackProxy(Uri proxy) : IWebProxy
+          +    {
+          +        public ICredentials? Credentials { get; set; }
+          +        public Uri GetProxy(Uri destination) => proxy;
+          +        public bool IsBypassed(Uri host) => false;
+          +    }
+          +
+          +    private static async Task ServeAsync(TcpListener upstream, string target, Phase[] phases, CancellationToken token)
+          +    {
+          +        while (true)
+          +        {
+          +            using var peer = await upstream.AcceptTcpClientAsync(token);
+          +            await using var stream = peer.GetStream();
+          +            var connect = await SyntheticUpstream.ReadHeaderAsync(stream, token, allowEmptyProbe: true);
+          +            if (connect.Length == 0) continue; // TCP-only health probe.
+          +            if (!connect.StartsWith($"CONNECT {target} ", StringComparison.Ordinal))
+          +                throw new InvalidDataException("Unexpected request or CONNECT target at the synthetic upstream.");
+          +
+          +            // Establish the tunnel in every phase. The test's 503 is a specific HTTP response
+          +            // inside that tunnel, not a failed proxy CONNECT or a locally synthesized error.
+          +            await stream.WriteAsync("HTTP/1.1 200 Connection established\r\n\r\n"u8.ToArray(), token);
+          +            await stream.FlushAsync(token);
+          +            var request = await SyntheticUpstream.ReadHeaderAsync(stream, token);
+          +            var first = request.Split("\r\n", 2, StringSplitOptions.None)[0];
+          +            var phase = phases.SingleOrDefault(p => first == $"GET {p.Path} HTTP/1.1" ||
+          +                first == $"GET http://{target}{p.Path} HTTP/1.1");
+          +            if (phase is null) throw new InvalidDataException("Unexpected tunneled fixture request.");
+          +            if (Interlocked.Increment(ref phase.Received) != 1)
+          +                throw new InvalidDataException("Duplicate tunneled request for one fixture phase.");
+          +
+          +            var reason = phase.Status == 503 ? "Service Unavailable" : "OK";
+          +            await stream.WriteAsync(Encoding.ASCII.GetBytes(
+          +                $"HTTP/1.1 {phase.Status} {reason}\r\nContent-Length: {phase.Marker.Length}\r\nConnection: close\r\n\r\n{phase.Marker}"), token);
+          +            await stream.FlushAsync(token);
+          +            phase.Flushed.SetResult(true);
+          +        }
+          +    }
+          +
+          +    private sealed class Phase(string name, int status)
+          +    {
+          +        private readonly string _nonce = Guid.NewGuid().ToString("N");
+          +        public string Path => $"/weave-mixed-recovery/{name}/{_nonce}";
+          +        public string Marker => $"weave-mixed-recovery:{name}:{_nonce}";
+          +        public int Status { get; } = status;
+          +        public int Received;
+          +        public TaskCompletionSource<bool> Flushed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+          +    }
+          +}
+          '@
+          $patch = $patch.Replace([string][char]13 + [char]10,[string][char]10).TrimEnd([char]10) + [char]10
+          $patchFile = Join-Path $env:RUNNER_TEMP 'mixed-recovery-v3.patch'
+          [IO.File]::WriteAllText($patchFile,$patch,[Text.UTF8Encoding]::new($false))
+          if ((Get-FileHash $patchFile -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f939b8d9c6f770b7e15af00a4b044b7175d4c53ca682f51b77045bd179d075aa') { throw 'V3 patch mismatch' }
+          git apply --check $patchFile
+          if ($LASTEXITCODE -ne 0) { throw 'V3 patch not applicable' }
+          git apply $patchFile
+          if ($LASTEXITCODE -ne 0) { throw 'V3 patch failed' }
+          [IO.File]::WriteAllText('global.json','{"sdk":{"version":"10.0.405","rollForward":"disable"}}',[Text.UTF8Encoding]::new($false))
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/weave-directed-dotnet
+        with:
+          dotnet-version: 10.0.405
+      - name: Execute exact no-TUN fixture
+        id: native
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dotnet = Join-Path $env:RUNNER_TEMP 'weave-directed-dotnet/dotnet.exe'
+          if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) { throw 'Exact runner-temp SDK missing' }
+          if ((& $dotnet --version).Trim() -ne '10.0.405' -or $LASTEXITCODE -ne 0) { throw 'SDK is not the verified exact version' }
+          $zip = Join-Path $env:RUNNER_TEMP 'mihomo.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'mihomo-verified'
+          Invoke-WebRequest 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/mihomo-windows-amd64-v1-v1.19.30.zip' -OutFile $zip
+          $binaryPin = '8b81fe2c5cd04ca6deb61eec6075150b44cc5ad13ab867750642e2422f7c1278'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $binaryPin) { throw 'Mihomo archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $bins = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.exe')
+          if ($bins.Count -ne 1) { throw 'Unexpected extracted binary inventory' }
+          $env:WEAVE_TEST_CORE = $bins[0].FullName
+          $env:WEAVE_REQUIRE_MIXED_RECOVERY = '1'
+          Remove-Item Env:WEAVE_TEST_TUN,Env:WEAVE_ISOLATED_SERVICE_TEST,Env:WEAVE_ISOLATED_INSTALLER_TEST -ErrorAction SilentlyContinue
+          & $env:WEAVE_TEST_CORE -v
+          if ($LASTEXITCODE -ne 0) { throw 'Mihomo startup preflight failed' }
+          $xml = '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>'
+          $source = Join-Path $env:RUNNER_TEMP 'directed.nuget.config'
+          [IO.File]::WriteAllText($source,$xml,[Text.UTF8Encoding]::new($false))
+          $env:NUGET_PACKAGES = Join-Path $env:RUNNER_TEMP 'directed-packages-first'
+          $env:NUGET_HTTP_CACHE_PATH = Join-Path $env:RUNNER_TEMP 'directed-http-first'
+          if (Test-Path -LiteralPath $env:NUGET_PACKAGES) { throw 'First restore package path must be fresh' }
+          $project = 'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/Weave.Windows.Core.Tests.csproj'
+          # Generate a fresh closure from the exact project with only official NuGet.org.
+          # The original repository does not contain a trusted pre-existing lock baseline.
+          & $dotnet restore $project --use-lock-file --no-http-cache --configfile $source
+          if ($LASTEXITCODE -ne 0) { throw 'Initial official-source restore failed' }
+          $locks = @(
+            'windows/src/Weave.Windows.Core/packages.lock.json',
+            'windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/packages.lock.json'
+          )
+          $receiptDir = Join-Path $env:RUNNER_TEMP 'windows-mixed-sanitized-receipts'
+          New-Item -ItemType Directory -Path $receiptDir -ErrorAction Stop | Out-Null
+          $pins = @()
+          $receiptNames = @('core.packages.lock.json','tests.packages.lock.json')
+          $directPins = @(
+            @{ 'YamlDotNet'='18.1.2' },
+            @{ 'Microsoft.NET.Test.Sdk'='17.12.0'; 'xunit'='2.9.3'; 'xunit.runner.visualstudio'='3.0.0' }
+          )
+          foreach ($i in 0,1) {
+            if (-not (Test-Path -LiteralPath $locks[$i] -PathType Leaf)) { throw 'Expected generated NuGet lock missing' }
+            $data = Get-Content -LiteralPath $locks[$i] -Raw | ConvertFrom-Json -AsHashtable
+            if (-not $data.Contains('dependencies') -or -not $data.Contains('version')) { throw 'Unexpected NuGet lock document' }
+            $net = $data.dependencies['net10.0']
+            if ($null -eq $net) { throw 'Expected net10.0 package closure missing' }
+            $expected = $directPins[$i]
+            $direct = @($net.Keys | Where-Object { $net[$_].type -ceq 'Direct' })
+            if ($direct.Count -ne $expected.Count) { throw 'Unexpected direct dependency count' }
+            foreach ($id in $expected.Keys) {
+              $match = @($direct | Where-Object { $_ -eq $id })
+              if ($match.Count -ne 1 -or $net[$match[0]].resolved -cne $expected[$id]) { throw 'Declared package version is not resolved exactly' }
+            }
+            foreach ($framework in $data.dependencies.Values) {
+              foreach ($package in $framework.Values) {
+                if ($package.type -cne 'Project' -and $package.resolved -and [string]::IsNullOrWhiteSpace($package.contentHash)) {
+                  throw 'Resolved package lacks content hash'
+                }
+              }
+            }
+            $pins += (Get-FileHash -LiteralPath $locks[$i] -Algorithm SHA256).Hash.ToLowerInvariant()
+            Copy-Item -LiteralPath $locks[$i] -Destination (Join-Path $receiptDir $receiptNames[$i])
+          }
+          $manifest = [ordered]@{
+            source = '314497371880158f50d450a7b71e24e30c61810f'
+            patchSha256 = 'f939b8d9c6f770b7e15af00a4b044b7175d4c53ca682f51b77045bd179d075aa'
+            sdk = '10.0.405'
+            coreArchiveSha256 = $binaryPin
+            packageSource = 'https://api.nuget.org/v3/index.json'
+            coreLockSha256 = $pins[0]
+            testsLockSha256 = $pins[1]
+            lockProvenance = 'resolved in this run; not a historical baseline'
+          }
+          $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $receiptDir 'resolution-manifest.json') -Encoding utf8
+          $env:NUGET_PACKAGES = Join-Path $env:RUNNER_TEMP 'directed-packages-second'
+          $env:NUGET_HTTP_CACHE_PATH = Join-Path $env:RUNNER_TEMP 'directed-http-second'
+          if (Test-Path -LiteralPath $env:NUGET_PACKAGES) { throw 'Locked restore package path must be fresh' }
+          & $dotnet restore $project --locked-mode --force --no-http-cache --configfile $source
+          if ($LASTEXITCODE -ne 0) { throw 'Locked second restore failed' }
+          foreach ($i in 0,1) {
+            if ((Get-FileHash -LiteralPath $locks[$i] -Algorithm SHA256).Hash.ToLowerInvariant() -cne $pins[$i]) { throw 'Closure changed on locked restore' }
+          }
+          $name = 'Weave.Windows.Core.Tests.MixedForwardingRecoveryTests.SameCoreRemainsReadyThroughObservedUpstream503AndRecovery'
+          $rawDir = Join-Path $env:RUNNER_TEMP 'private-native-trx'
+          & $dotnet test $project -c Release --no-restore --filter "FullyQualifiedName=$name" --logger 'trx;LogFileName=directed.trx' --results-directory $rawDir
+          $testExit = $LASTEXITCODE
+          $raw = Join-Path $rawDir 'directed.trx'
+          $outcome = 'NotExecuted'
+          $verifiedPass = $false
+          if (Test-Path -LiteralPath $raw) {
+            [xml]$trx = Get-Content -LiteralPath $raw -Raw
+            $results = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='Results']/*[local-name()='UnitTestResult']"))
+            $definitions = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='TestDefinitions']/*[local-name()='UnitTest']"))
+            $counters = @($trx.SelectNodes("/*[local-name()='TestRun']/*[local-name()='ResultSummary']/*[local-name()='Counters']"))
+            $assembly = 'Weave.Windows.Core.Tests.dll'
+            $class = 'Weave.Windows.Core.Tests.MixedForwardingRecoveryTests'
+            $method = 'SameCoreRemainsReadyThroughObservedUpstream503AndRecovery'
+            if ($results.Count -eq 1 -and $definitions.Count -eq 1) {
+              $resultId = $results[0].GetAttribute('testId')
+              $definition = $definitions[0]
+              $m = @($definition.SelectNodes("./*[local-name()='TestMethod']"))
+              $id = [Guid]::Empty
+              $validId = [Guid]::TryParse($resultId,[ref]$id) -and $id -ne [Guid]::Empty
+              if ($validId -and $definition.GetAttribute('id') -eq $resultId -and $m.Count -eq 1 -and
+                  $m[0].GetAttribute('className') -ceq $class -and $m[0].GetAttribute('name') -ceq $method -and
+                  [IO.Path]::GetFileName($m[0].GetAttribute('codeBase')) -eq $assembly -and
+                  [IO.Path]::GetFileName($definition.GetAttribute('storage')) -eq $assembly) {
+                $status = $results[0].GetAttribute('outcome')
+                if ($status -cin @('Failed','NotExecuted','Timeout','Aborted')) { $outcome = $status }
+                $verifiedPass = $testExit -eq 0 -and $status -ceq 'Passed' -and $counters.Count -eq 1 -and
+                  $counters[0].GetAttribute('executed') -eq '1' -and $counters[0].GetAttribute('passed') -eq '1' -and
+                  $counters[0].GetAttribute('total') -eq '1'
+                if ($verifiedPass) { $outcome = 'Passed' }
+              }
+            }
+          }
+          # Derived exact result only. Never upload raw TRX, logs, exceptions, run folder or installer.
+          $receipt = Join-Path $receiptDir 'windows-mixed-native-sanitized.trx'
+          $utc = [DateTimeOffset]::UtcNow.ToString('o')
+          $safe = '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010" name="Weave directed sanitized receipt"><Times finish="' + $utc + '"/><Results><UnitTestResult testName="' + $name + '" outcome="' + $outcome + '"/></Results></TestRun>'
+          [IO.File]::WriteAllText($receipt,$safe,[Text.UTF8Encoding]::new($false))
+          $receiptRoot = Get-Item -LiteralPath $receiptDir -Force
+          if (-not $receiptRoot.PSIsContainer -or
+              ($receiptRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Invalid receipt directory' }
+          $receiptSpecs = @(
+            @{ Name='core.packages.lock.json'; Max=1MB; Sha=$pins[0] },
+            @{ Name='tests.packages.lock.json'; Max=1MB; Sha=$pins[1] },
+            @{ Name='resolution-manifest.json'; Max=16KB; Sha=$null },
+            @{ Name='windows-mixed-native-sanitized.trx'; Max=16KB; Sha=$null }
+          )
+          foreach ($spec in $receiptSpecs) {
+            $file = Join-Path $receiptDir $spec.Name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Required allowlisted receipt missing' }
+            $item = Get-Item -LiteralPath $file -Force
+            if ($item -isnot [IO.FileInfo] -or $item.PSIsContainer -or
+                ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+                $item.Length -le 0 -or $item.Length -gt $spec.Max) { throw 'Invalid allowlisted receipt file' }
+            if ($null -ne $spec.Sha -and
+                (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $spec.Sha) {
+              throw 'Copied lock no longer matches verified lock digest'
+            }
+          }
+          'receipts_ready=true' | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          if (-not $verifiedPass) { throw 'Exact named native test did not pass' }
+      - name: Archive only allowlisted result and package closure
+        if: always() && steps.native.outputs.receipts_ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-mixed-recovery-v3-sanitized
+          path: |
+            ${{ runner.temp }}/windows-mixed-sanitized-receipts/core.packages.lock.json
+            ${{ runner.temp }}/windows-mixed-sanitized-receipts/tests.packages.lock.json
+            ${{ runner.temp }}/windows-mixed-sanitized-receipts/resolution-manifest.json
+            ${{ runner.temp }}/windows-mixed-sanitized-receipts/windows-mixed-native-sanitized.trx
+          if-no-files-found: error
+          retention-days: 1
