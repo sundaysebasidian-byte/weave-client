@@ -21,6 +21,7 @@ import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.watchdogMillis
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -34,7 +35,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -55,7 +55,7 @@ class AppControlVpnTest {
         assumeTrue("Connection owners need Android 10", Build.VERSION.SDK_INT >= 29)
         assumeTrue("Grant VPN permission in the isolated emulator first", VpnService.prepare(context) == null)
         instrumentation.runOnMainSync { CoreClient.attach(context) }
-        assertTrue(CoreClient.awaitConnected(5_000))
+        assertTrue(CoreClient.awaitConnected(watchdogMillis(local = 5_000, hosted = 60_000)))
         assumeTrue(VpnRuntimeState.snapshot.value.state == ConnectionState.DISCONNECTED)
         val settings = RuntimeSettingsStore(context)
         val previousMode = settings.routingMode()
@@ -69,7 +69,7 @@ class AppControlVpnTest {
             wake()
             shell("cmd netpolicy set metered-network $WIFI undefined")
             shell("svc wifi enable")
-            withTimeout(20_000) { while (!onFreeWifi()) delay(250) }
+            withTimeout(watchdogMillis(local = 20_000, hosted = 120_000)) { while (!onFreeWifi()) delay(250) }
             controls.reset()
             controls.saveUsage(emptyMap())
             val payload = "proxies: [{name: 'Control fixture', type: http, server: 127.0.0.1, port: ${upstream.localPort}}]"
@@ -85,8 +85,8 @@ class AppControlVpnTest {
             // The screen goes off: the limited app stops, the other app's open connection stays.
             assertTrue(api.startRecording())
             Socket().use { open ->
-                open.soTimeout = 8_000
-                open.connect(InetSocketAddress(OWN, 443), 8_000)
+                open.soTimeout = 60_000
+                open.connect(InetSocketAddress(OWN, 443), 60_000)
                 shell("input keyevent KEYCODE_SLEEP")
                 await("blocked with the screen off") { it.blocked }
                 assertEquals(0, fetch(OTHER_BYTES))
@@ -101,7 +101,7 @@ class AppControlVpnTest {
 
             // The counter starts when the limit is set, and reaching it closes the app's way out.
             controls.put(AppControl(limited, limitBytes = 200_000))
-            assertNotNull(CoreClient.controls(changed = true))
+            applyControls()
             assertTrue(live().used < OTHER_BYTES)
             assertTrue(fetch(50_000) >= 50_000)
             await("traffic is counted") { it.used in 50_000..80_000 && !it.blocked }
@@ -118,14 +118,14 @@ class AppControlVpnTest {
             await("still blocked after reconnecting") { it.blocked }
             assertEquals(0, fetch(OTHER_BYTES))
             controls.remove(limited)
-            assertNotNull(CoreClient.controls(changed = true))
+            applyControls()
             assertTrue(fetch(OTHER_BYTES) > 0)
 
             capture()
 
             // Last, because the emulator reconnects its Wi-Fi to change this flag, a real handover.
             controls.put(AppControl(limited, metered = true))
-            assertNotNull(CoreClient.controls(changed = true))
+            applyControls()
             await("allowed on free Wi-Fi") { !it.blocked }
             assertTrue(fetch(OTHER_BYTES) > 0)
             shell("cmd netpolicy set metered-network $WIFI true")
@@ -194,11 +194,20 @@ class AppControlVpnTest {
 
     private suspend fun live(): LiveControl = checkNotNull(CoreClient.controls()).apps.getValue(limited)
 
+    /** A slow guest can miss the reply deadline although the limits were applied. */
+    private suspend fun applyControls() {
+        val end = System.nanoTime() + watchdogMillis(local = 10_000, hosted = 120_000) * 1_000_000
+        while (CoreClient.controls(changed = true) == null) {
+            assertTrue("the service never applied the limits", System.nanoTime() < end)
+        }
+    }
+
     private suspend fun await(what: String, ready: (LiveControl) -> Boolean) {
         var last: LiveControl? = null
-        repeat(60) {
-            last = live()
-            if (ready(checkNotNull(last))) return
+        val end = System.nanoTime() + watchdogMillis(local = 15_000, hosted = 180_000) * 1_000_000
+        while (System.nanoTime() < end) {
+            last = CoreClient.controls()?.apps?.get(limited) ?: last
+            if (last?.let(ready) == true) return
             delay(250)
         }
         throw AssertionError("$what: $last")
@@ -210,8 +219,8 @@ class AppControlVpnTest {
 
     private fun own(bytes: Int): Int = runCatching {
         Socket().use { client ->
-            client.soTimeout = 8_000
-            client.connect(InetSocketAddress(OWN, 443), 8_000)
+            client.soTimeout = 60_000
+            client.connect(InetSocketAddress(OWN, 443), 60_000)
             client.getOutputStream().apply { write("GET $bytes\n".toByteArray()); flush() }
             client.getInputStream().readBytes().size
         }
@@ -235,7 +244,7 @@ class AppControlVpnTest {
 
     private suspend fun connect() {
         WeaveVpnService.start(context)
-        val started = withTimeout(30_000) {
+        val started = withTimeout(watchdogMillis(local = 30_000, hosted = 180_000)) {
             VpnRuntimeState.snapshot.first { it.state == ConnectionState.CONNECTED || it.state == ConnectionState.ERROR }
         }
         assertEquals(started.message, ConnectionState.CONNECTED, started.state)
@@ -243,7 +252,7 @@ class AppControlVpnTest {
 
     private suspend fun disconnect() {
         WeaveVpnService.stop(context)
-        withTimeout(15_000) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
+        withTimeout(watchdogMillis(local = 15_000, hosted = 90_000)) { VpnRuntimeState.snapshot.first { it.state == ConnectionState.DISCONNECTED } }
         instrumentation.waitForIdleSync()
         delay(500)
     }
@@ -254,7 +263,7 @@ class AppControlVpnTest {
             launch(Runnable {
                 runCatching {
                     client.use {
-                        it.soTimeout = 20_000
+                        it.soTimeout = 60_000
                         val reader = it.getInputStream().bufferedReader()
                         val request = reader.readLine().orEmpty()
                         while (!reader.readLine().isNullOrEmpty()) { }

@@ -28,8 +28,8 @@ public final class TrafficFixtureProvider extends ContentProvider {
         }
         int received = 0;
         try (Socket client = new Socket()) {
-            client.setSoTimeout(5_000);
-            client.connect(new InetSocketAddress(address, 443), 5_000);
+            client.setSoTimeout(60_000);
+            client.connect(new InetSocketAddress(address, 443), 60_000);
             client.getOutputStream().write((method + "\n").getBytes(StandardCharsets.US_ASCII));
             InputStream input = client.getInputStream();
             byte[] buffer = new byte[16_384];

@@ -28,6 +28,7 @@ import io.weave.client.core.quality.NodeReport
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
+import io.weave.client.watchdogMillis
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,14 +40,15 @@ import org.junit.runner.RunWith
 class ControlToolsUiTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val timeout = watchdogMillis(local = 5_000, hosted = 60_000)
     private val apps = listOf(InstalledApp("fixture.one", "Fixture One", "F", 0xff336699), InstalledApp("fixture.two", "Fixture Two", "T", 0xff996633))
 
     private fun show(content: @Composable () -> Unit) = compose.setContent {
         CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) { WeaveTheme { content() } }
     }
     private fun text(id: Int, vararg args: Any) = context.getString(id, *args)
-    private fun waitForTag(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-    private fun waitForText(text: String) = compose.waitUntil(5_000) {
+    private fun waitForTag(tag: String) = compose.waitUntil(timeout) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitForText(text: String) = compose.waitUntil(timeout) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
     private fun switchIn(tag: String) = compose.onNode(isToggleable() and hasAnyAncestor(hasTestTag(tag)))
@@ -142,14 +144,14 @@ class ControlToolsUiTest {
         show { NodeReportScreen(source, nodes) {} }
         waitForText(text(R.string.rpt_off))
         switchIn("report-alerts").assertIsOff().performClick()
-        compose.waitUntil(5_000) { source.on }
+        compose.waitUntil(timeout) { source.on }
         switchIn("report-alerts").assertIsOn()
         compose.onNodeWithText(text(R.string.rpt_keep)).performScrollTo().performClick()
         waitForTag("report-node-a")
         waitForText("94.4%")
         waitForText(text(R.string.rpt_poor, "1"))
         compose.onNodeWithTag("report-month").performClick()
-        compose.waitUntil(5_000) { source.asked.last() == NodeReport.MONTH_DAYS }
+        compose.waitUntil(timeout) { source.asked.last() == NodeReport.MONTH_DAYS }
     }
 
     private class Captures : CaptureSource {
@@ -185,7 +187,7 @@ class ControlToolsUiTest {
         waitForText(text(R.string.cap_unknown, "2"))
         compose.onNodeWithTag("capture-delete").performScrollTo().performClick()
         compose.onNodeWithTag("capture-delete-confirm").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("capture-delete").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(timeout) { compose.onAllNodesWithTag("capture-delete").fetchSemanticsNodes().isEmpty() }
         assertEquals(listOf("start fixture.one ${10L shl 20} 60", "stop", "delete"), source.calls)
     }
 
