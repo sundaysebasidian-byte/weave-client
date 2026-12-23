@@ -19,6 +19,15 @@ class ExitMonogramTest {
     }
 
     @Test
+    fun `indonesia is not read as india`() {
+        for (name in listOf("印度尼西亚 01", "印度尼西亞-雅加達", "印尼 IEPL", "Indonesia Jakarta")) {
+            assertEquals(name, "ID", ExitMonogram.of(name))
+        }
+        assertEquals("IN", ExitMonogram.of("印度 孟买 01"))
+        assertEquals("IN", ExitMonogram.of("India 02"))
+    }
+
+    @Test
     fun `latin keywords match whole words only`() {
         assertNull(ExitMonogram.of("Jerusalem relay"))
         assertNull(ExitMonogram.of("Indiana 1"))

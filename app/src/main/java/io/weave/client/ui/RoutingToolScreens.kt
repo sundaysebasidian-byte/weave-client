@@ -109,17 +109,16 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun RuleSetsScreen(
     state: RuleSetState,
-    onSave: (RemoteRuleSet) -> Unit,
+    onSave: (RemoteRuleSet, (Boolean) -> Unit) -> Unit,
     onRefreshAll: () -> Unit,
     onAutoRefresh: (String, Boolean) -> Unit,
     onRestore: (String, String?) -> Unit,
-    onRotate: (RemoteRuleSet) -> Unit,
+    onRotate: (RemoteRuleSet, (Boolean) -> Unit) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf<RemoteRuleSet?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<RuleSetEditing?>(null) }
     val largestSet = remember(state.sets) { state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1 }
     WeaveToolScreen(
         title = "远程规则集",
@@ -128,7 +127,7 @@ internal fun RuleSetsScreen(
         actions = {
             HeaderActionButton(Icons.Rounded.Refresh, localizedContentDescription("全部刷新"), onRefreshAll,
                 enabled = !state.running && state.sets.isNotEmpty())
-            HeaderActionButton(Icons.Rounded.Add, localizedContentDescription("添加规则集"), { creating = true },
+            HeaderActionButton(Icons.Rounded.Add, localizedContentDescription("添加规则集"), { editor = RuleSetEditing(null) },
                 enabled = !state.running)
         },
     ) {
@@ -169,7 +168,7 @@ internal fun RuleSetsScreen(
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
-                LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { editing = set }) {
+                LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,17 +214,23 @@ internal fun RuleSetsScreen(
             }
         }
     }
-    val active = state.sets.firstOrNull { it.id == editing?.id }
-    if (creating || active != null) {
+    val open = editor
+    val active = open?.setId?.let { id -> state.sets.firstOrNull { it.id == id } }
+    if (open != null && (open.setId == null || active != null)) {
+        val submit = { save: ((Boolean) -> Unit) -> Unit ->
+            editor = open.copy(saveFailed = false)
+            save { saved -> editor = editor.afterSave(open, saved) }
+        }
         RuleSetEditorDialog(
             initial = active,
-            onRotate = { onRotate(it); editing = null },
+            onRotate = { submit { done -> onRotate(it, done) } },
             onAutoRefresh = active?.let { set -> { enabled -> onAutoRefresh(set.id, enabled) } },
-            onRestore = active?.let { set -> { onRestore(set.id, set.revision); editing = null } },
+            onRestore = active?.let { set -> { onRestore(set.id, set.revision); editor = null } },
             running = state.running,
-            onDismiss = { creating = false; editing = null },
-            onSave = { onSave(it); creating = false; editing = null },
-            onDelete = active?.let { set -> { onDelete(set.id); editing = null } },
+            error = state.error?.takeIf { open.saveFailed },
+            onDismiss = { editor = null },
+            onSave = { submit { done -> onSave(it, done) } },
+            onDelete = active?.let { set -> { onDelete(set.id); editor = null } },
         )
     }
 }
@@ -294,6 +299,7 @@ internal fun RuleSetEditorDialog(
     onDismiss: () -> Unit,
     onSave: (RemoteRuleSet) -> Unit,
     onDelete: (() -> Unit)?,
+    error: String? = null,
 ) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var url by remember { mutableStateOf(initial?.url.orEmpty()) }
@@ -317,6 +323,10 @@ internal fun RuleSetEditorDialog(
                 modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (running) Text("正在下载并校验", fontSize = 13.sp)
+                else error?.let {
+                    WeaveNotice(icon = Icons.Rounded.Warning, message = it, tone = WeaveStatusTone.CRITICAL)
+                }
                 OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
