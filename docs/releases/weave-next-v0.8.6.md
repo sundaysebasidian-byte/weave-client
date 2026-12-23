@@ -8,7 +8,7 @@
 - 断开 VPN 时热点一起关闭。Weave 或授权进程意外退出时，热点设备不会改走手机的原始网络。
 - 热点设备不能访问手机自身的本地服务。
 
-热点直连已在 Android 模拟器上用第二台模拟设备联网测试过，还没有在各品牌真机上逐一验证。热点设备的下载速度会低于不经过 Weave 的热点。
+热点直连已在 Android 模拟器上用第二台模拟设备联网测试过，还没有在各品牌真机上逐一验证。
 
 ## Improvements
 
@@ -18,4 +18,4 @@
 - The hotspot turns off when you disconnect the VPN. If Weave or its helper stops unexpectedly, devices on the hotspot do not fall back to the phone's own network.
 - Devices on the hotspot cannot reach local services on the phone itself.
 
-This was tested on Android emulators with a second emulated device using the hotspot, not on individual phone brands. Downloads are slower than on a hotspot that does not go through Weave.
+This was tested on Android emulators with a second emulated device using the hotspot, not on individual phone brands.
