@@ -26,6 +26,7 @@ import io.weave.client.subscription.SafeSubscriptionFetcher
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.transfer.BackupCodec
 import io.weave.client.transfer.WeaveBackup
+import io.weave.client.watchdogMillis
 import java.net.InetAddress
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -92,8 +93,7 @@ class SavedReloadIntegrationTest {
             }
             runBlocking {
                 withContext(Dispatchers.Main) {
-                    // Catches a hang; the hosted emulator can be dozens of times slower than a local one.
-                    withTimeout(60_000) {
+                    withTimeout(watchdogMillis(local = 60_000, hosted = 240_000)) {
                         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
                         val model = ViewModelProvider(owner, factory)[AppViewModel::class.java]
                         model.awaitReady()

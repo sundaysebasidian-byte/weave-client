@@ -375,19 +375,6 @@ internal fun MeasureLine.label(): String = when (kind) {
     MeasureLine.Kind.NODE -> NodeDisplayName.core(node)
 }
 
-private val NODE_PREFIX = Regex("^weave:[^:]{1,8}:")
-
-/** The path the core really used, from the rule's group down to the node. */
-@Composable
-internal fun chainText(chain: List<String>): String {
-    val direct = MeasureLine.DIRECT.label()
-    return remember(chain, direct) {
-        ConnectionRowLabel.format("", chain.map { hop ->
-            if (hop == "DIRECT" || hop == "WEAVE-DIRECT") direct else NodeDisplayName.core(hop.replace(NODE_PREFIX, ""))
-        })
-    }
-}
-
 /** A chip for each chosen node plus one that adds more. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

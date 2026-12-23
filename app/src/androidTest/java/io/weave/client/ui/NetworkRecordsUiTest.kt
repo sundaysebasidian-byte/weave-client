@@ -38,7 +38,8 @@ class NetworkRecordsUiTest {
         override suspend fun record() = if (!recording) NetworkRecord() else NetworkRecord(
             enabled = true,
             requests = listOf(
-                RecordedRequest(2, 2_000, 5_000, 5_000, "tcp", "slow.fixture", 443, 0, "app.fixture", "Match", listOf("NODE"), 0, 0,
+                RecordedRequest(2, 2_000, 5_000, 5_000, "tcp", "slow.fixture", 443, 0, "app.fixture", "Match",
+                    listOf("weave:0a1b2c3d:NODE", "group.fixture", "DEFAULT"), 0, 0,
                     RecordedRequest.Outcome.FAILED, FailureReason.TIMEOUT),
                 RecordedRequest(1, 1_000, 700, 40, "tcp", "fine.fixture", 443, 0, "app.fixture", "Match", listOf("DIRECT"), 10, 20,
                     RecordedRequest.Outcome.CLOSED, null),
@@ -59,7 +60,10 @@ class NetworkRecordsUiTest {
     }
 
     private fun show(source: Fixture, diagnose: Boolean = false, connected: () -> Boolean = { true }) = compose.setContent {
-        CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+        CompositionLocalProvider(
+            LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE,
+            LocalExitNames provides { exit -> "My group".takeIf { exit == "group.fixture" } },
+        ) {
             WeaveTheme { NetworkRecordsScreen(source, emptyList(), diagnose, connected(), 1L, onDismiss = {}) }
         }
     }
@@ -76,6 +80,7 @@ class NetworkRecordsUiTest {
         compose.onNodeWithTag("record-start").performClick()
         waitFor("slow.fixture")
         compose.onNodeWithText("fine.fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Match · 默认出口 → My group → NODE", substring = true).assertExists()
         compose.onNodeWithTag("record-failures").performClick()
         compose.onNodeWithText("fine.fixture", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("record-stop").performClick()

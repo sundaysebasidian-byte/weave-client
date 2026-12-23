@@ -213,7 +213,7 @@ internal fun SpeedScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismis
                 Text(reasonText(it), color = weaveToneColor(WeaveStatusTone.CRITICAL), fontSize = 13.sp, translate = false)
             }
             if (reports.isNotEmpty()) {
-                StepRow(stringResource(R.string.mt_line), chainText(reports.first().chain), WeaveStatusTone.NEUTRAL)
+                StepRow(stringResource(R.string.mt_line), exitPath("", reports.first().chain), WeaveStatusTone.NEUTRAL)
                 WeaveInsetDivider()
                 StepRow(stringResource(R.string.mt_used), TrafficFormat.bytes(reports.sumOf { it.bytes }), WeaveStatusTone.NEUTRAL)
             }
@@ -269,7 +269,7 @@ internal fun UdpScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
 @Composable
 private fun UdpResult(result: UdpReport) {
     WeaveToolSection(modifier = Modifier.testTag("udp-result")) {
-        StepRow(stringResource(R.string.mt_line), chainText(result.chain), WeaveStatusTone.NEUTRAL)
+        StepRow(stringResource(R.string.mt_line), exitPath("", result.chain), WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
         if (!result.supported) {
             StepRow("UDP", stringResource(R.string.mt_udp_off), WeaveStatusTone.CAUTION)
@@ -342,7 +342,7 @@ private fun TlsResult(result: TlsReport) {
         modifier = Modifier.testTag("tls-verdict").semantics { liveRegion = LiveRegionMode.Polite },
     )
     WeaveToolSection {
-        StepRow(stringResource(R.string.mt_line), chainText(result.chain), WeaveStatusTone.NEUTRAL)
+        StepRow(stringResource(R.string.mt_line), exitPath("", result.chain), WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
         StepRow(stringResource(R.string.mt_protocol), listOf(result.version, result.alpn).filter { it.isNotEmpty() }.joinToString(" · "),
             if (result.version == "TLS 1.0" || result.version == "TLS 1.1") WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
