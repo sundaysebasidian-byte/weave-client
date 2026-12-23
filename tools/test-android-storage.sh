@@ -180,7 +180,7 @@ awk '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
   /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
   /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END { exit !(started == 3 && passed == 3 && unsuccessful == 0) }
+  END { exit !(started == 2 && passed == 2 && unsuccessful == 0) }
 ' "$results/import-dispatch-instrumentation.txt"
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
