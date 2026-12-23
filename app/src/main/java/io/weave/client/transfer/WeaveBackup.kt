@@ -1,5 +1,10 @@
 package io.weave.client.transfer
 
+import io.weave.client.core.engine.ConfigOverride
+import io.weave.client.core.engine.ConfigOverrideStore
+import io.weave.client.routing.ServiceExitCodec
+import io.weave.client.routing.ServiceExitStore
+import io.weave.client.routing.ServiceExits
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import io.weave.client.BuildConfig
@@ -76,6 +81,8 @@ class WeaveBackup(
     private val ruleSets = RemoteRuleSetStore(context)
     private val groups = CustomProxyGroupStore(context)
     private val policies = PolicyPackStore(context)
+    private val serviceExits = ServiceExitStore(context)
+    private val override = ConfigOverrideStore(context)
 
     internal class Content(val preview: BackupPreview, val subscriptions: List<TransferSubscription>,
         val groups: List<CustomProxyGroup>, val localRules: List<LocalRouteRule>,
@@ -228,11 +235,17 @@ class WeaveBackup(
         coroutine.ensureActive()
         val content = plan.content
         var profiles = NetworkProfiles()
+        var exits: ServiceExits = emptyMap()
+        var ownConfig: ConfigOverrideStore.Saved? = null
         ProfileStorage.restore(context, plan.fingerprint, afterEpoch = {
             if (profiles != NetworkProfiles()) scenes.save(scenes.read(), profiles)
+            serviceExits.save(exits)
+            override.save(ownConfig)
         }) applyRestore@ {
             if (scope != Scope.ALL) {
                 profiles = scenes.read().profiles
+                exits = serviceExits.read()
+                ownConfig = override.read()
                 val existing = groups.snapshot()
                 val merging = scope == Scope.MERGE_LOCAL || scope == Scope.MERGE_BACKUP
                 val preferBackup = scope == Scope.MERGE_BACKUP
@@ -254,6 +267,8 @@ class WeaveBackup(
                 return@applyRestore
             }
             profiles = content.settings.optJSONObject("networkProfiles")?.let(NetworkProfileCodec::decode) ?: NetworkProfiles()
+            exits = content.settings.optJSONObject("serviceExits")?.let(ServiceExitCodec::decode).orEmpty()
+            ownConfig = content.settings.optJSONObject("configOverride")?.let(ConfigOverrideStore::decode)
             plan.transfer?.let { repository.commitTransfer(it, coroutine) }
             validateReferences(content)
             groups.save(content.groups)
@@ -319,6 +334,9 @@ class WeaveBackup(
             .put("dnsRoutingMode", prefs.dnsRoutingMode.name)
             .put("customDns", prefs.customDnsEndpoint)
             .put("fakeIp", prefs.fakeIp)
+            .put("mergeDuplicates", prefs.mergeDuplicates)
+            .put("serviceExits", serviceExits.read().takeIf { it.isNotEmpty() }?.let(ServiceExitCodec::encode))
+            .put("configOverride", override.read()?.let(ConfigOverrideStore::encode))
             .put("ipv6Mode", prefs.ipv6Mode.name)
             .put("blockUdpStun", prefs.blockUdpStun)
             .put("domesticDirect", prefs.domesticDirect)
@@ -342,6 +360,7 @@ class WeaveBackup(
         value("dnsTransport", DnsTransport.presets.toTypedArray())?.let(settings::setDnsTransport)
         if (json.has("customDns")) settings.setCustomDnsEndpoint(json.getString("customDns"))
         if (json.has("fakeIp")) settings.setFakeIp(json.getBoolean("fakeIp"))
+        if (json.has("mergeDuplicates")) settings.setMergeDuplicates(json.getBoolean("mergeDuplicates"))
         value("dnsProfile", DnsProfile.entries.toTypedArray())?.let(settings::setDnsProfile)
         value("dnsRoutingMode", DnsRoutingMode.entries.toTypedArray())?.let(settings::setDnsRoutingMode)
         value("ipv6Mode", Ipv6Mode.entries.toTypedArray())?.let(settings::setIpv6Mode)
@@ -370,7 +389,7 @@ class WeaveBackup(
         enum("ipv6Mode", Ipv6Mode.entries)
         enum("palette", WeavePalette.entries)
         enum("bootstrapDns", BootstrapDns.entries)
-        for (key in listOf("blockUdpStun", "domesticDirect", "autoUpdateUnmetered", "bypassDirectApps", "fakeIp")) {
+        for (key in listOf("blockUdpStun", "domesticDirect", "autoUpdateUnmetered", "bypassDirectApps", "fakeIp", "mergeDuplicates")) {
             if (json.has(key)) boolean(json, key)
         }
         if (json.has("autoUpdateHours")) {
@@ -389,6 +408,8 @@ class WeaveBackup(
             val profile = NetworkProfileCodec.decode(json.getJSONObject("networkProfiles"))
             require(profile.appRules.none { it.until != 0L })
         }
+        if (json.has("serviceExits")) ServiceExitCodec.decode(json.getJSONObject("serviceExits"))
+        if (json.has("configOverride")) ConfigOverride.parse(ConfigOverrideStore.decode(json.getJSONObject("configOverride")).text)
         if (json.has("favorites")) {
             val favorites = json.getJSONArray("favorites")
             require(favorites.length() <= 512 && (0 until favorites.length()).all { favorites.get(it) is String })
@@ -414,7 +435,7 @@ class WeaveBackup(
         val UUID_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         val PACKAGE_NAME = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
         val SETTINGS_KEYS = setOf("routingMode", "defaultTarget", "automaticStrategy", "strategyScope", "dnsTransport", "dnsProfile",
-            "dnsRoutingMode", "customDns", "fakeIp", "ipv6Mode", "blockUdpStun", "domesticDirect", "palette", "autoUpdateHours",
+            "dnsRoutingMode", "customDns", "fakeIp", "mergeDuplicates", "serviceExits", "configOverride", "ipv6Mode", "blockUdpStun", "domesticDirect", "palette", "autoUpdateHours",
             "autoUpdateUnmetered", "bypassDirectApps", "bootstrapDns", "favorites", "networkProfiles")
     }
 }

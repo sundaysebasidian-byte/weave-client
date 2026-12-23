@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.5) | 2026-12-24 | 新增服务分流、配置覆写、重复节点合并和 OpenVPN 文件导入：可为 AI、流媒体等六类服务分别指定出口，自己写的 YAML 在更新订阅后保留。 |
 | [v0.8.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.4) | 2026-12-24 | 新增应用联网与限额、节点异常提醒、节点稳定性报告和按应用抓包：可按锁屏、后台或计费网络禁止单个应用联网，设置流量限额，并导出 PCAP。 |
 | [v0.8.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.3) | 2026-12-23 | 网络记录、一键排查、网络测量和实时连接改为显示策略组和节点的名称，不再显示内部 ID。 |
 | [v0.8.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.2) | 2026-12-23 | 新增网络测量：线路对比、上传和下载测速、UDP/QUIC/NAT 检测、TLS 证书检查、路由跟踪和 MTU。 |

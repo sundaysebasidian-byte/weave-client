@@ -11,6 +11,7 @@
 | Windows 版本检查与下载 | `https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/main/windows/releases/stable.txt`；经签名指向同仓库 `windows-v*` 发行附件及其允许的 GitHub CDN | 开关默认启用。窗口打开且未最小化或隐藏到托盘时，启动约 20 秒后自动检查，最长每 12 小时一次。可在设置关闭自动检查，仍可手动检查。安装须用户确认 | 匿名 HTTPS；GitHub 看到常规请求信息，不上传订阅、规则、设备标识或诊断数据。客户端验证更新清单签名及安装包长度和摘要；发布端另验证安装包签名，Windows 仍执行自己的确认与信任判断 |
 | 订阅 | 用户粘贴或扫描的 `https://` URL | 用户导入、手动更新；启用自动更新后按所选周期在后台更新（默认关闭） | 由订阅 URL 决定；请求使用 HTTPS，响应只在本机解析、审计和加密保存 |
 | 订阅节点集合 | 导入配置中明确列出的 HTTPS `proxy-providers` 地址 | 导入或更新该订阅时，一次最多 16 个集合；重复 URL 只取一次 | 同样执行 HTTPS、重定向、私网地址和大小检查；只展开节点，不下载 rule-providers。任何子集合失败都不覆盖旧订阅；启动 VPN 不重新下载这些文件 |
+| 服务分类数据 | `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/` 下固定名称的列表 | 用户在「服务分流」点按「更新」 | 匿名 HTTPS 请求；GitHub 可见出口 IP 及常规 HTTP 信息，不发送所选分类和出口。逐条校验后保存在本机，保留上一版 |
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |
 | 加密 DNS | 用户选择的 DoH/DoT 端点（内置预设或自定义） | VPN 运行期间的 DNS 查询 | 加密 DNS 查询；自定义端点不会写入日志或诊断包。内置 DoH：`dns.alidns.com/dns-query`、`doh.pub/dns-query`、`cloudflare-dns.com/dns-query`、`dns.google/dns-query`、`dns.quad9.net/dns-query`、`dns.mullvad.net/dns-query`、`dns.adguard-dns.com/dns-query`、`family.adguard-dns.com/dns-query`；DoT 使用相同主机名（`doh.pub` 对应 `dot.pub`） |
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |

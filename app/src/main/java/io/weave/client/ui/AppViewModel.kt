@@ -1,5 +1,11 @@
 package io.weave.client.ui
 
+import io.weave.client.routing.ServiceExitStore
+import io.weave.client.routing.ServiceCategory
+import io.weave.client.routing.ServiceCatalogStore
+import io.weave.client.routing.LocalRouteRuleStore
+import io.weave.client.core.engine.MihomoConfigAssembler
+import io.weave.client.core.engine.ConfigOverrideStore
 import android.app.Application
 import io.weave.client.R
 import io.weave.client.routing.ClashOverlayStore
@@ -806,6 +812,10 @@ class AppViewModel internal constructor(
             onComplete,
         )
     }
+
+    fun setMergeDuplicates(enabled: Boolean) = saveNetworkPreferences(
+        "正在应用新的自动节点策略", { it.copy(mergeDuplicates = enabled) }, { settingsStore.setMergeDuplicates(enabled) },
+    )
 
     fun setFakeIp(enabled: Boolean) = saveNetworkPreferences(
         "正在应用解析策略", { it.copy(fakeIp = enabled) }, { settingsStore.setFakeIp(enabled) },
@@ -2359,6 +2369,51 @@ class AppViewModel internal constructor(
                 pendingRestore = null
                 mutableBackupState.value = BackupState(error = it.message ?: "无法读取备份")
             }
+        }
+    }
+
+    /** Saves something that only the generated configuration depends on, then applies it to a running VPN. */
+    private suspend fun <T> editConfiguration(write: suspend () -> T): T {
+        val result = profileOwner.withLock { withContext(Dispatchers.IO) { write() } }
+        reloadAfterSave("正在安全应用新规则", reportProgress = false)
+        return result
+    }
+
+    internal val serviceRoutes: ServiceRouteSource by lazy {
+        object : ServiceRouteSource {
+            private val exits = ServiceExitStore(getApplication())
+            private val catalogs = ServiceCatalogStore(getApplication())
+            private val rules = LocalRouteRuleStore(getApplication())
+
+            override suspend fun load() = withContext(Dispatchers.IO) {
+                val lists = catalogs.read()
+                ServiceRoutes(exits.read(), lists.catalog, lists.downloaded, rules.snapshot())
+            }
+            override suspend fun setExit(category: ServiceCategory, target: RouteTarget?) = editConfiguration {
+                val current = exits.read()
+                exits.save(if (target == null) current - category else current + (category to target))
+            }
+            override suspend fun update() {
+                // The download may take a while and must not hold up other edits.
+                withContext(Dispatchers.IO) { catalogs.update() }
+                reloadAfterSave("正在安全应用新规则", reportProgress = false)
+            }
+            override suspend fun rollBack() { editConfiguration { catalogs.rollBack() } }
+        }
+    }
+
+    internal val configOverride: OverrideSource by lazy {
+        object : OverrideSource {
+            private val store = ConfigOverrideStore(getApplication())
+            override suspend fun load() = withContext(Dispatchers.IO) { store.read() }
+            override suspend fun save(value: ConfigOverrideStore.Saved) = editConfiguration { store.save(value) }
+        }
+    }
+
+    internal suspend fun duplicateNodes(): List<DuplicateRow> = withContext(Dispatchers.IO) {
+        val names = subscriptionRepository.loadMetadata().associate { it.id to it.name }
+        MihomoConfigAssembler(getApplication()).duplicateNodes().map {
+            DuplicateRow(names[it.keptSubscription].orEmpty(), it.keptName, names[it.subscription].orEmpty(), it.name)
         }
     }
 

@@ -9,7 +9,7 @@
 | 对外入口 | `subscription/SubscriptionImport.kt`、`SubscriptionPreparation.kt` |
 | 格式清单与 Base64 拆包 | `subscription/convert/NodeDocuments.kt` 的 `FORMATS` |
 | 分享链接协议清单 | `subscription/convert/ShareLinkReader.kt` 的 `CONVERTERS` |
-| 各 JSON、配置格式 | `convert/SingBoxReader.kt`、`XrayReader.kt`、`OtherReaders.kt` |
+| 各 JSON、配置格式 | `convert/SingBoxReader.kt`、`XrayReader.kt`、`OpenVpnReader.kt`、`OtherReaders.kt` |
 | **内核接受什么**（协议名、字段拼写、传输方式） | `convert/CoreProtocol.kt`，只有这里写内核专有的拼法 |
 | TLS、传输层、XHTTP | `convert/TlsSettings.kt`、`Transport.kt`、`XhttpOptions.kt` |
 | 节点集合的筛选和覆盖 | `convert/ProviderRules.kt` |
@@ -31,7 +31,9 @@
 | WireGuard（另支持 `.conf`，含 AmneziaWG） | ✓ | ✓ | ✓ | ✓ |
 | SOCKS5、HTTP(S) | ✓ | ✓ | ✓ | ✓ |
 | Snell、Mieru | ✓ | | | ✓ |
-| 随包内核支持的其他类型 | | | | ✓ |
+| OpenVPN（`.ovpn` 文件，证书须内嵌） | | | | ✓ |
+| Tailscale | | ✓ | | ✓ |
+| MASQUE 等随包内核支持的其他类型 | | | | ✓ |
 
 另外支持 SIP008（Shadowsocks JSON）、上述内容的 Base64 包装，以及 `proxy-providers` 的筛选、改名、覆盖和自定义请求头。
 
@@ -40,6 +42,11 @@
 - **QUIC 传输、SOCKS4、sing-box 自定义 CA 证书、AnyTLS 加 REALITY**：当前内核没有对应能力，勉强导入会连不上或悄悄降级。
 - **EasyTier、ZeroTier**：随包内核构建时去掉了这两个出站，内核会拒绝这类节点，连接时单独排除。原因见 [`CORE_PROVENANCE.md`](CORE_PROVENANCE.md)。
 - **节点集合的 `override-expr` 和 `file` 类型**：前者是内核内部的表达式语言，后者指向别的设备上的文件。
+
+OpenVPN、Tailscale 和 MASQUE 只验证到内核接受转换后的配置，没有账号做过真实连接。补充说明：
+
+- **OpenVPN**：由 `OpenVpnReader` 转换。引用外部证书文件、TAP、压缩（LZO 除外）、代理和混淆补丁会拒绝并写明选项。缺用户名和密码时在导入时询问，随订阅加密保存。内核只用 CA 验证服务器，不检查 `verify-x509-name` 和 `remote-cert-tls`。
+- **Tailscale**：每个节点使用独立的状态目录，删除订阅时一并删除。
 
 Surge、Loon、Quantumult X 的配置文件不能识别。订阅地址只接受 HTTPS，且不接受写在地址里的用户名和密码。
 

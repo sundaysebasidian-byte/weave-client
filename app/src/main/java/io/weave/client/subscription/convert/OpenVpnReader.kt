@@ -30,6 +30,8 @@ internal object OpenVpnReader {
     /** Obfuscation patches, outer proxies and static keys that the core cannot reproduce. */
     private val UNSUPPORTED = setOf("scramble", "http-proxy", "socks-proxy", "secret", "pkcs11-id", "fragment")
     private const val CREDENTIALS = "auth-user-pass"
+    /** Followed by the option as the profile spells it. */
+    const val UNSUPPORTED_OPTION = "随包内核不支持这份 OpenVPN 配置里的选项"
 
     private class Remote(val host: String, val port: Int?, val proto: String?)
 
@@ -87,7 +89,7 @@ internal object OpenVpnReader {
     private fun node(name: String, remote: Remote, options: Map<String, List<String>>, blocks: Map<String, String>) =
         ProxyNode(name, CoreProtocol.OPENVPN).apply {
             fun first(key: String) = options[key]?.firstOrNull()
-            fun unsupported(what: String): Nothing = reject(SkipReason.OPTION, "随包内核不支持这份 OpenVPN 配置里的 $what")
+            fun unsupported(what: String): Nothing = reject(SkipReason.OPTION, "$UNSUPPORTED_OPTION · $what")
 
             UNSUPPORTED.firstOrNull { it in options || it in blocks }?.let(::unsupported)
             val device = first("dev-type") ?: first("dev")
@@ -103,7 +105,7 @@ internal object OpenVpnReader {
             val missing = FILE_KEYS.firstOrNull { key ->
                 key !in blocks && options[key]?.firstOrNull()?.let { it != "[inline]" } == true
             }
-            if (missing != null) reject(SkipReason.INCOMPLETE, "OpenVPN 配置引用了外部文件（$missing），请导入证书已内嵌的配置")
+            if (missing != null) reject(SkipReason.INCOMPLETE, "OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置")
             if ("pkcs12" in blocks) unsupported("pkcs12")
             require("ca", pem(blocks["ca"]), "OpenVPN 配置缺少 CA 证书")
             this["cert"] = pem(blocks["cert"])

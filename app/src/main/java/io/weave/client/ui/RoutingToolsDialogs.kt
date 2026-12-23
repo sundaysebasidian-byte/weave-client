@@ -295,6 +295,7 @@ internal fun RouteLensDialog(
     localRules: List<LocalRouteRule>,
     onDismiss: () -> Unit,
     usableGroups: Map<String, String> = emptyMap(),
+    services: ServiceRoutes? = null,
 ) {
     var packageName by remember { mutableStateOf(routes.firstOrNull()?.packageName.orEmpty()) }
     var appName by remember { mutableStateOf(routes.firstOrNull()?.appName.orEmpty()) }
@@ -303,7 +304,7 @@ internal fun RouteLensDialog(
     var port by remember { mutableStateOf("443") }
     var protocol by remember { mutableStateOf(RouteLensTransport.TCP) }
     // An explanation belongs to one query and one version of the rules being explained.
-    var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules, usableGroups) {
+    var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules, usableGroups, services) {
         mutableStateOf<RouteLensSubmission?>(null)
     }
     val error = (submission as? RouteLensSubmission.Invalid)?.message
@@ -382,7 +383,7 @@ internal fun RouteLensDialog(
                                 else -> copy(result.target)
                             }
                             Text(
-                                "${copy(result.matchedRule)} → $target",
+                                "${copy(result.matchedRule)}${result.service?.let { " · " + stringResource(it.title) }.orEmpty()} → $target",
                                 translate = false,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontSize = 13.sp,
@@ -453,6 +454,8 @@ internal fun RouteLensDialog(
                                     preferences = preferences,
                                     localRules = localRules,
                                     usableGroups = usableGroups,
+                                    serviceExits = services?.exits.orEmpty(),
+                                    serviceCatalog = services?.catalog,
                                 )
                             }
                             reveal++

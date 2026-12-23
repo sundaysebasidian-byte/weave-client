@@ -176,6 +176,7 @@ internal fun SettingsScreen(
     onOpenRecords: (diagnose: Boolean) -> Unit = {},
     onOpenMeasure: () -> Unit = {},
     onOpenControl: (ControlTool) -> Unit = {},
+    onOpenRoutingTool: (RoutingTool) -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenRuleSets: () -> Unit = {},
     onOpenCustomGroups: () -> Unit = {},
@@ -425,10 +426,12 @@ internal fun SettingsScreen(
     var showNetworkProfiles by rememberSaveable { mutableStateOf(false) }
     val sceneTitle = stringResource(R.string.network_profiles)
     val sceneTerms = stringResource(R.string.net_scene_terms)
-    val routingSection = remember(sceneTitle, sceneTerms,
+    val routingTools = RoutingTool.entries.associateWith { stringResource(it.title) }
+    val routingSection = remember(sceneTitle, sceneTerms, routingTools, onOpenRoutingTool,
         preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
         onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
     ) {
+        fun link(tool: RoutingTool) = LinkEntry(tool.icon, routingTools.getValue(tool), null, keywords = tool.keywords) { onOpenRoutingTool(tool) }
         SettingsSection(
             key = "routing",
             title = "路由与规则",
@@ -446,9 +449,12 @@ internal fun SettingsScreen(
                 LinkEntry(Icons.Rounded.Language, sceneTitle, null,
                     keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
                 LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
+                link(RoutingTool.SERVICES),
                 LinkEntry(WeaveIcons.CloudDown, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
                 LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
                 LinkEntry(WeaveIcons.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
+                link(RoutingTool.DUPLICATES),
+                link(RoutingTool.OVERRIDE),
             ),
         )
     }
@@ -997,14 +1003,18 @@ internal fun SettingsScreen(
         )
     }
     if (showRoutingDetails) {
+        val copy = rememberAppOwnedCopy()
         InformationDialog(
             title = "路由优先级",
             sections = listOf(
-                "1 · 应用规则" to "固定节点、自动策略、直连或阻止。应用选择始终优先。",
-                "2 · 本地域名 / IP" to "本机加密保存的域名、关键词和 CIDR 规则；不联网、不上传，可由路由解释预览。",
-                "3 · 远程规则集" to "你添加的 HTTPS 规则集，下载后逐条校验并记录 SHA-256；只在手动刷新时联网。",
-                "4 · 国内智能直连" to "默认使用 APK 内固定并校验哈希的 GeoIP / GeoSite 数据；关闭后恢复全量代理，不静默联网更新。",
-                "5 · 默认出口" to "未命中前面规则的流量使用连接页选择的订阅、节点或自定义策略组。",
+                copy("应用规则") to "固定节点、自动策略、直连或阻止。应用选择始终优先。",
+                stringResource(R.string.ovr_title) to stringResource(R.string.ovr_info),
+                copy("本地域名 / IP 规则") to "本机加密保存的域名、关键词和 CIDR 规则；不联网、不上传，可由路由解释预览。",
+                stringResource(R.string.svc_title) to stringResource(R.string.svc_info),
+                copy("远程规则集") to "你添加的 HTTPS 规则集，下载后逐条校验并记录 SHA-256；只在手动刷新时联网。",
+                copy("国内智能直连") to "默认使用 APK 内固定并校验哈希的 GeoIP / GeoSite 数据；关闭后恢复全量代理，不静默联网更新。",
+                copy("默认出口") to "未命中前面规则的流量使用连接页选择的订阅、节点或自定义策略组。",
+            ).mapIndexed { index, (title, detail) -> "${index + 1} · $title" to detail } + listOf(
                 "变更安全" to "候选配置先由内核解析验证；失败时保留上一份可用配置。",
             ),
             onDismiss = { showRoutingDetails = false },

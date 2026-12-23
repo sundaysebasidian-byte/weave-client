@@ -146,7 +146,7 @@ routing_classes+=,io.weave.client.ui.SubscriptionAutoUpdateLayoutTest
 routing_classes+=,io.weave.client.ui.LocalizedSettingsLayoutTest
 routing_classes+=,io.weave.client.ui.VpnShortcutConfirmationIntegrationTest
 routing_classes+=,io.weave.client.core.engine.MihomoProviderIntegrationTest#chainedProfileTransfersBytesThroughThreeIndependentRelays
-routing_classes+=,io.weave.client.core.engine.WeaveNetworkingIntegrationTest,io.weave.client.core.engine.ShareGrantNativeIntegrationTest
+routing_classes+=,io.weave.client.core.engine.WeaveNetworkingIntegrationTest,io.weave.client.core.engine.RoutingExtrasConfigTest,io.weave.client.core.engine.ShareGrantNativeIntegrationTest
 routing_classes+=,io.weave.client.core.engine.DnsPathNativeIntegrationTest
 routing_classes+=,io.weave.client.core.engine.MihomoStartupConfigurationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
@@ -155,7 +155,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=46
+expected_routing_tests=50
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -185,6 +185,12 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.RoutingExtrasUiTest#aServiceGetsItsExitAndShowsWhatOverridesIt
+  io.weave.client.ui.RoutingExtrasUiTest#aDomainIsLookedUpAndListsAreUpdatedAndRolledBack
+  io.weave.client.ui.RoutingExtrasUiTest#duplicatesAreListedBeforeTheyAreMerged
+  io.weave.client.ui.RoutingExtrasUiTest#anOverrideIsCheckedBeforeItCanBeSaved
+  io.weave.client.ui.RoutingExtrasUiTest#aBrokenOverrideCanStillBeTurnedOffOrRemoved
+  io.weave.client.ui.RoutingExtrasUiTest#anOpenVpnFileAsksForItsAccount
   'io.weave.client.ui.PowerToolsUiTest#packagePlanRequiresExplicitDestinationAndExcludesUnknownApps'
   'io.weave.client.ui.PowerToolsUiTest#groupSpansSubscriptionsOnlyAfterReview'
   'io.weave.client.ui.PowerToolsUiTest#failedSubscriptionRetriesWithoutReplayingSuccess'

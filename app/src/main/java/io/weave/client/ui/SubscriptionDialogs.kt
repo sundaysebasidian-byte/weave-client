@@ -343,7 +343,7 @@ internal fun ImportSubscriptionDialog(
 
 /** Neither field may reach the Activity's saved state. */
 @Composable
-private fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String, password: String) -> Unit) {
+internal fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String, password: String) -> Unit) {
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     WeaveDialog(

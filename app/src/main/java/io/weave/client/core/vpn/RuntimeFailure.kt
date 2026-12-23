@@ -27,6 +27,7 @@ enum class RuntimeFailure(val code: String, val message: String) {
     DNS_CONFIGURATION("dns_configuration_failed", "DNS 配置未通过校验，请检查自定义 DNS 地址或重新选择预设"),
     LOCAL_RULE_CONFIGURATION("local_rule_configuration_failed", "无法读取本地路由规则。请检查存储空间，或从备份恢复。"),
     RULE_SET_CONFIGURATION("rule_set_configuration_failed", "远程规则集无法校验，已停止应用配置；请重新下载、停用损坏规则或从备份恢复"),
+    OVERRIDE_CONFIGURATION("override_configuration_failed", "配置覆写未通过校验，已停止应用配置；请修改或停用配置覆写"),
     VPN_ROUTE_NOT_READY("system_vpn_route_not_ready", "系统 VPN 路由尚未就绪，请关闭其他 VPN 后重新连接"),
     VPN_INTERFACE("vpn_interface_failed", "系统拒绝建立 VPN，请重新授权后再试"),
     UNDERLYING_NETWORK("underlying_network_unavailable", "没有可用的 Wi‑Fi 或移动数据网络"),

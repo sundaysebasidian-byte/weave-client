@@ -5,17 +5,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.routing.CustomProxyGroup
+import io.weave.client.routing.ServiceRuleCompiler
 
 /** Finds what the user called a saved group or node behind one of the core's own names. */
 internal val LocalExitNames = staticCompositionLocalOf<(String) -> String?> { { null } }
 
 private const val GROUP = "group."
 private const val NODE = "node."
-private val NODE_PREFIX = Regex("^(chain:[^:]+:)?(weave:[^:]+:)?")
+private val NODE_PREFIX = Regex("^(own\\.)?(chain:[^:]+:)?(weave:[^:]+:)?")
 
 internal fun exitNames(groups: List<CustomProxyGroup>, nodes: List<ProxyNode>): (String) -> String? = { exit ->
     when {
@@ -70,5 +72,6 @@ internal fun exitText(exit: String): String {
 internal fun exitPath(rule: String, chain: List<String>): String {
     val words = exitWords()
     val names = LocalExitNames.current
-    return remember(rule, chain, words, names) { ConnectionRowLabel.format(rule, readableChain(chain, words, names)) }
+    val service = ServiceRuleCompiler.category(rule.substringAfter(" · "))?.let { stringResource(it.title) }
+    return remember(rule, chain, words, names, service) { ConnectionRowLabel.format(service ?: rule, readableChain(chain, words, names)) }
 }

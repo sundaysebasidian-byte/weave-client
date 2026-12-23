@@ -1206,7 +1206,7 @@ class WeaveVpnService : VpnService() {
         return readRuntime(probeIds)
     }
 
-    private fun readRuntime(probeIds: Set<String>): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
+    private fun readRuntime(probeIds: Set<String>, withOverride: Boolean = true): PreparedRuntime = io.weave.client.data.ProfileStorage.access(this) {
         cachedLanguage = settingsStore.language()
         val (mode, defaultTarget, base) = settingsStore.runtimeRoutingSnapshot()
         val profiles = networkProfiles.read().profiles
@@ -1264,6 +1264,7 @@ class WeaveVpnService : VpnService() {
                 trustedShareAddresses = if (trust.restricted) trustedLink?.addresses.orEmpty() else null,
                 hotspotOnlyShare = trust.hotspotOnly,
                 profile = active,
+                withOverride = withOverride,
             ),
             installedApps = installedApps,
             // Only explicit per-app DIRECT rules in rule mode; global/direct modes route every app
@@ -1301,6 +1302,10 @@ class WeaveVpnService : VpnService() {
     private suspend fun validatedRuntime(prepared: PreparedRuntime, onStage: (String) -> Unit = {}): PreparedRuntime {
         onStage("S03")
         val failure = engine.validate(prepared.assembled.yaml).exceptionOrNull() ?: return prepared
+        // Say so when it is the user's own configuration that the core refuses. Never start without it.
+        if (prepared.assembled.overridden && engine.validate(readRuntime(emptySet(), withOverride = false).assembled.yaml).isSuccess) {
+            fail(RuntimeFailure.OVERRIDE_CONFIGURATION)
+        }
         if (RuntimeFailure.of(failure) != RuntimeFailure.NODE_CONFIGURATION ||
             !configAssembler.excludeRefusedNodes(prepared.assembled, engine::validate)
         ) throw failure

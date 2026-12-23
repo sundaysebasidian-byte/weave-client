@@ -93,6 +93,9 @@ may store the file.
 When used, Weave connects to parties outside this project:
 
 - subscription URLs imported by the user;
+- public lists for Service routing, downloaded from the `MetaCubeX/meta-rules-dat` repository on
+  GitHub only when you tap Update. GitHub can see your exit IP and ordinary HTTP metadata, but not
+  the categories or exits you chose. The lists that ship with the app need no download;
 - HTTPS node-provider URLs explicitly referenced by an imported subscription, fetched only
   during import/update (at most 16 providers and 5 MiB combined); rule-provider URLs are not
   fetched, and a failed child fetch leaves the previous encrypted subscription untouched;
