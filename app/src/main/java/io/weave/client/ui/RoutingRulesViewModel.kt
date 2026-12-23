@@ -269,11 +269,13 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     }
 
     /** Adds a new set or re-downloads an existing one, then hot-reloads a running tunnel. */
-    fun saveRuleSet(candidate: io.weave.client.routing.RemoteRuleSet) = updateRuleSet(candidate, rotate = false)
+    fun saveRuleSet(candidate: io.weave.client.routing.RemoteRuleSet, onResult: (Boolean) -> Unit) =
+        updateRuleSet(candidate, rotate = false, onResult)
 
-    fun rotateRuleSetSigner(candidate: io.weave.client.routing.RemoteRuleSet) = updateRuleSet(candidate, rotate = true)
+    fun rotateRuleSetSigner(candidate: io.weave.client.routing.RemoteRuleSet, onResult: (Boolean) -> Unit) =
+        updateRuleSet(candidate, rotate = true, onResult)
 
-    private fun updateRuleSet(candidate: io.weave.client.routing.RemoteRuleSet, rotate: Boolean) {
+    private fun updateRuleSet(candidate: io.weave.client.routing.RemoteRuleSet, rotate: Boolean, onResult: (Boolean) -> Unit) {
         if (mutableRuleSetState.value.running) return
         mutableRuleSetState.update { it.copy(running = true, error = null) }
         viewModelScope.launch {
@@ -286,10 +288,12 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                     .onSuccess { sets ->
                         ruleSetSnapshotOrder.localWritePublished()
                         mutableRuleSetState.value = RuleSetState(sets = sets)
+                        onResult(true)
                         reloadAfterSave("正在应用远程规则集")
                     }
                     .onFailure { error ->
                         mutableRuleSetState.update { it.copy(running = false, error = error.message ?: "规则集更新失败") }
+                        onResult(false)
                     }
             }
         }

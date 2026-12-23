@@ -217,8 +217,8 @@ class WeaveVpnService : VpnService() {
     private var startInProgress = false
     @Volatile
     private var reloadPending = false
-    @Volatile
-    private var shutdownRequested = false
+    private val stopState = VpnStopState()
+    private val shutdownRequested: Boolean get() = stopState.requested
     @Volatile
     private var commandGeneration = 0L
     @Volatile
@@ -356,8 +356,11 @@ class WeaveVpnService : VpnService() {
         val stopGeneration = synchronized(lifecycleLock) {
             queuedStartAfterStop = null
             latestStartId = startId
-            if (shutdownRequested) return START_NOT_STICKY
-            shutdownRequested = true
+            if (shutdownRequested) {
+                if (stopState.idle) stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            stopState.request()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
             probeSubscriptionId = null
@@ -381,6 +384,7 @@ class WeaveVpnService : VpnService() {
         val platform = platformAlwaysOn()
         val explicitSystemStart = intent?.action == SERVICE_INTERFACE
         val systemManaged = synchronized(lifecycleLock) {
+            if ((explicitSystemStart || intent?.action == ACTION_START) && stopState.reopen()) revocationInProgress = false
             if (!shutdownRequested) startOwnership.observeStart(explicitSystemStart)
             startOwnership.isSystemManaged(platform)
         }
@@ -437,7 +441,6 @@ class WeaveVpnService : VpnService() {
                 if (connected || startInProgress || (state == ConnectionState.CONNECTING && lastSuccessfulRuntime != null)) {
                     return@synchronized 0
                 }
-                shutdownRequested = false
                 ++commandGeneration
             }
             startInProgress = true
@@ -445,7 +448,7 @@ class WeaveVpnService : VpnService() {
         }
         if (alreadyRunningOrDone == -1) {
             // A settings write can finish after a disconnect. Never turn its reload into a start.
-            if (!shutdownRequested) stopSelf(startId)
+            if (stopState.idle) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (alreadyRunningOrDone == 0) return START_STICKY
@@ -505,7 +508,7 @@ class WeaveVpnService : VpnService() {
             revocationInProgress = true
             startOwnership.clear()
             queuedStartAfterStop = null
-            shutdownRequested = true
+            stopState.request()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
             probeSubscriptionId = null
@@ -540,7 +543,7 @@ class WeaveVpnService : VpnService() {
         cancelDisconnect()
         synchronized(lifecycleLock) {
             startOwnership.clear()
-            shutdownRequested = true
+            stopState.request()
             VpnRuntimeState.reportInstalledTunIpMode(null)
         }
         if (screenReceiverRegistered) {
@@ -1617,10 +1620,8 @@ class WeaveVpnService : VpnService() {
                     startInProgress = false
                     uidAttributionCache.clear()
                     VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
-                    if (pending != null) {
-                        shutdownRequested = false
-                        revocationInProgress = false
-                    }
+                    stopState.finish(restarting = pending != null)
+                    if (pending != null) revocationInProgress = false
                     pending
                 }
                 if (restart == null) {

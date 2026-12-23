@@ -21,6 +21,7 @@ import io.weave.client.core.ipc.CoreIpc.lockdown
 import io.weave.client.core.vpn.ConnectionGuard
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.domain.ConnectionState
+import io.weave.client.subscription.withRefreshBinding
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -186,7 +188,20 @@ object CoreClient {
             ?.getOrNull()
             ?.let(CoreIpc::decodeHealth)
 
-    suspend fun healthCheckSubscription(subscriptionId: String): Result<List<NodeHealthSnapshot>> {
+    /**
+     * Keeps the binding for the bounded length of the test. Leaving the app otherwise drops the
+     * reply of a test that still runs in `:vpn` and reports the VPN process as stopped.
+     */
+    suspend fun healthCheckSubscription(subscriptionId: String): Result<List<NodeHealthSnapshot>> =
+        withContext(Dispatchers.Main.immediate) {
+            val context = connection?.context
+                ?: return@withContext Result.failure(IllegalStateException("节点检测失败，已保留上次结果"))
+            withRefreshBinding(Dispatchers.Main.immediate, Dispatchers.IO, { attach(context) }, ::detach) {
+                requestHealthCheck(subscriptionId)
+            }
+        }
+
+    private suspend fun requestHealthCheck(subscriptionId: String): Result<List<NodeHealthSnapshot>> {
         val response = request(
             CoreIpc.MSG_RUN_HEALTH_CHECK,
             subscriptionBundle(subscriptionId),

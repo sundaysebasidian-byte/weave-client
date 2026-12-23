@@ -52,6 +52,8 @@ object ExitMonogram {
             "NL" to listOf("荷兰", "荷蘭", "netherlands", "amsterdam"),
             "CA" to listOf("加拿大", "canada"),
             "AU" to listOf("澳大利亚", "澳洲", "australia", "sydney"),
+            // Before India: the Chinese name of Indonesia starts with that of India.
+            "ID" to listOf("印度尼西亚", "印度尼西亞", "印尼", "雅加达", "雅加達", "indonesia", "jakarta"),
             "IN" to listOf("印度", "india"),
             "MO" to listOf("澳门", "澳門", "macau", "macao"),
         )
