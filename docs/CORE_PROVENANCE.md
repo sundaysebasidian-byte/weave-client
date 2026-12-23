@@ -16,7 +16,7 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 | Go | `1.26.12` |
 | Android NDK | `29.0.14206865` |
 | CMake | `3.31.6` |
-| build tags | `foss,with_gvisor,cmfa` |
+| build tags | `foss,with_gvisor,cmfa,no_easytier,no_zerotier` |
 | 预期 native artifacts | `libclash.so`, `libbridge.so` |
 | macOS arm64 Mihomo（仍为 `v1.19.29`，Go 1.26.5） | `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` |
 | macOS arm64 Mihomo SHA-256 | `0cf93bb94fdb322e91120b8c6b67e35997a0962ba7cea7fe1f988a1c7060ee1a` |
@@ -53,7 +53,10 @@ GOPROXY=off bash tools/build-core.sh \
 脚本会核对两个 Git commit、补丁及其 SHA-256、Go/NDK 版本，并拒绝未应用补丁或
 SHA-256 不匹配的产物。构建参数与 CMFA
 1.0.4 构建插件一致：`c-shared`、`-trimpath`、`-s -w`、API 21 clang 以及
-`foss,with_gvisor,cmfa` tags。
+`foss,with_gvisor,cmfa,no_easytier,no_zerotier` tags。
+
+`no_easytier` 和 `no_zerotier` 是上游提供的标签。Weave 不提供这两种协议；EasyTier 出站还内嵌一份
+Rust 编译的 wasm，带上它每个 ABI 增加约 12 MB，并且要一起分发对应的 Rust 源码。
 
 ## 依赖漏洞核对
 

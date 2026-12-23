@@ -31,13 +31,14 @@
 | WireGuard（另支持 `.conf`，含 AmneziaWG） | ✓ | ✓ | ✓ | ✓ |
 | SOCKS5、HTTP(S) | ✓ | ✓ | ✓ | ✓ |
 | Snell、Mieru | ✓ | | | ✓ |
-| 内核支持的其他类型（含 EasyTier、ZeroTier） | | | | ✓ |
+| 随包内核支持的其他类型 | | | | ✓ |
 
 另外支持 SIP008（Shadowsocks JSON）、上述内容的 Base64 包装，以及 `proxy-providers` 的筛选、改名、覆盖和自定义请求头。
 
 目前不支持，遇到时会跳过并说明原因：
 
 - **QUIC 传输、SOCKS4、sing-box 自定义 CA 证书、AnyTLS 加 REALITY**：当前内核没有对应能力，勉强导入会连不上或悄悄降级。
+- **EasyTier、ZeroTier**：随包内核构建时去掉了这两个出站，内核会拒绝这类节点，连接时单独排除。原因见 [`CORE_PROVENANCE.md`](CORE_PROVENANCE.md)。
 - **节点集合的 `override-expr` 和 `file` 类型**：前者是内核内部的表达式语言，后者指向别的设备上的文件。
 
 Surge、Loon、Quantumult X 的配置文件不能识别。订阅地址只接受 HTTPS，且不接受写在地址里的用户名和密码。
@@ -61,7 +62,7 @@ Surge、Loon、Quantumult X 的配置文件不能识别。订阅地址只接受 
 
    ```bash
    cd tools/core-compat
-   go run -tags foss,with_gvisor,cmfa . check ../../app/build/core-compat/nodes.yaml
+   go run -tags foss,with_gvisor,cmfa,no_easytier,no_zerotier . check ../../app/build/core-compat/nodes.yaml
    ```
 
 CI 每次都会执行第 4、5 步。
@@ -73,8 +74,8 @@ CI 每次都会执行第 4、5 步。
 ```bash
 cp -r tools/core-compat /tmp/next-core && cd /tmp/next-core
 go get github.com/metacubex/mihomo@v1.19.XX && go mod tidy
-go run -tags foss,with_gvisor,cmfa . schema | diff "$OLDPWD/app/src/test/resources/core-schema.json" -
-go run -tags foss,with_gvisor,cmfa . check "$OLDPWD/app/build/core-compat/nodes.yaml"
+go run -tags foss,with_gvisor,cmfa,no_easytier,no_zerotier . schema | diff "$OLDPWD/app/src/test/resources/core-schema.json" -
+go run -tags foss,with_gvisor,cmfa,no_easytier,no_zerotier . check "$OLDPWD/app/build/core-compat/nodes.yaml"
 ```
 
 差异里被删除或改名的字段需要处理，新增的协议和字段可以以后再接。
