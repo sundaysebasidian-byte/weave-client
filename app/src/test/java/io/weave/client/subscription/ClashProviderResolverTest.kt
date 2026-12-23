@@ -159,16 +159,22 @@ class ClashProviderResolverTest {
         assertEquals(normalized, parser.normalizeForMihomo(normalized))
     }
 
-    @Test fun `legacy compatibility never skips malformed node data or mixed sequences`() {
+    @Test fun `malformed node data is reported while old rule lines are not`() {
         val node = "{name: good, type: socks5, server: localhost, port: 1080}"
-        for (body in listOf(
-            "proxies: [$node, null]",
-            "proxies: [$node, 'socks5://private.example']",
-            "proxies: [$node, 'DOMAIN-SUFFIX,example.com,DIRECT', $node]",
-            "proxies: [$node, 'DOMAIN-SUFFIX,missing-action']",
-            "proxies: ['MATCH,DIRECT']",
-            "proxies: [{type: socks5}, 'MATCH,DIRECT']",
-        )) assertThrows(SubscriptionImportException::class.java) { parser.normalizeForMihomo(body) }
+        for ((body, skipped) in listOf(
+            "proxies: [$node, null]" to 1,
+            "proxies: [$node, 'socks5://private.example']" to 1,
+            "proxies: [$node, 'DOMAIN-SUFFIX,example.com,DIRECT', $node]" to 0,
+            "proxies: [$node, 'DOMAIN-SUFFIX,missing-action']" to 1,
+            "proxies: [$node, {type: socks5}, 'MATCH,DIRECT']" to 1,
+        )) {
+            val parsed = parser.parse(body)
+            assertEquals(body, skipped, parsed.skipped.size)
+            assertEquals(setOf("good"), parsed.nodes.map { it.name }.toSet())
+            assertEquals(parsed.nodes, parser.parse(parser.normalizeForMihomo(body)).nodes)
+        }
+        assertThrows(SubscriptionImportException::class.java) { parser.normalizeForMihomo("proxies: [{type: socks5}, 'MATCH,DIRECT']") }
+        assertEquals(0, parser.parse("proxies: ['MATCH,DIRECT']").nodeCount)
         // Inline providers are not legacy persisted top-level documents: keep them strict.
         assertThrows(SubscriptionImportException::class.java) {
             ClashYamlCodec.nodeList(listOf(mapOf("name" to "good"), "MATCH,DIRECT"))

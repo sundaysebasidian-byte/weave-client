@@ -174,7 +174,9 @@ internal object CanonicalClashYaml {
             if (spaces && out.length - lineStart + value.length * 2 + 2 > PREFERRED_WIDTH) throw Unsupported
             if (first == '0' && value.length > 1 && value.all { it in '0'..'9' || it == '_' }) throw Unsupported
             if (!quote) {
-                quote = if (first in '0'..'9' || first == '+') numeric(value) else resolvesToConstant(value)
+                quote = if (first in '0'..'9' || first == '+') {
+                    numeric(value) || ClashYamlCodec.TYPED_IN_CORE.matcher(value).matches()
+                } else resolvesToConstant(value)
             }
             if (!quote) {
                 out.append(value)

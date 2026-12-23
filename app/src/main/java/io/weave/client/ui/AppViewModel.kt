@@ -2060,7 +2060,9 @@ class AppViewModel internal constructor(
                 save = { startupJob.join(); importer() },
                 refresh = { subscription ->
                     refreshSubscriptionsAndReferences(subscription.id)
-                    mutableDashboard.update { it.copy(statusMessage = "已安全导入「${subscription.name}」") }
+                    mutableDashboard.update { it.copy(statusMessage =
+                        subscription.skippedAtImport?.copy(subscription = subscription.name)?.encode()
+                            ?: "已安全导入「${subscription.name}」") }
                     reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { subscription, refreshed ->

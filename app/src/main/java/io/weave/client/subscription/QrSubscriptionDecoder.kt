@@ -16,7 +16,7 @@ sealed interface QrSubscriptionInput {
  */
 class QrSubscriptionDecoder {
     fun isRemoteLink(value: String): Boolean = runCatching {
-        val uri = URI(value.trimImportText())
+        val uri = URI(escapedSubscriptionUrl(value.trimImportText()))
         !WeaveShareQr.isInlineHttp(uri) && uri.scheme?.lowercase(java.util.Locale.ROOT).let {
             it == "https" || it == "http" || it in WRAPPER_SCHEMES
         }
@@ -27,7 +27,7 @@ class QrSubscriptionDecoder {
         require(value.isNotEmpty()) { "二维码内容为空" }
         require(value.length <= MAX_QR_PAYLOAD_LENGTH) { "二维码内容过大" }
 
-        val uri = runCatching { URI(value) }.getOrNull()
+        val uri = runCatching { URI(escapedSubscriptionUrl(value)) }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
         if (uri != null && WeaveShareQr.isInlineHttp(uri)) return QrSubscriptionInput.InlinePayload(value)
         if (scheme == "http") {
@@ -44,6 +44,6 @@ class QrSubscriptionDecoder {
 
     private companion object {
         const val MAX_QR_PAYLOAD_LENGTH = 32 * 1024
-        val WRAPPER_SCHEMES = ExternalImportParser.LINK_SCHEMES
+        val WRAPPER_SCHEMES = ExternalImportParser.PASTED_SCHEMES
     }
 }

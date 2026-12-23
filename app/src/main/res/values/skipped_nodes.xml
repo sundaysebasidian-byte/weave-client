@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">Imported “%1$s”. Nodes skipped: %2$s</string>
+    <string name="skipped_connected">Nodes left out because the core does not accept them: %1$s</string>
+    <string name="skipped_total">Nodes skipped: %1$d</string>
+    <string name="skipped_malformed">Unreadable</string>
+    <string name="skipped_protocol">Unsupported protocol</string>
+    <string name="skipped_incomplete">Missing details</string>
+    <string name="skipped_option">Unsupported option</string>
+</resources>

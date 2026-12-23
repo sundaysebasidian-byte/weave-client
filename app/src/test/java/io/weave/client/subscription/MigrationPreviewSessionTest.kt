@@ -1,5 +1,7 @@
 package io.weave.client.subscription
 
+import io.weave.client.subscription.convert.SkipReason
+import io.weave.client.subscription.convert.SkippedNode
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
@@ -99,10 +101,12 @@ class MigrationPreviewSessionTest {
         }
     }
 
-    @Test fun `mixed unsupported links are rejected rather than silently dropping nodes`() = runBlocking<Unit> {
-        assertThrowsSuspending(SubscriptionImportException::class.java) {
-            prepared("socks5://example.test:1080#fixture\nunsupported://example.test:443#lost")
-        }
+    @Test fun `mixed unsupported links are counted rather than silently dropped`() = runBlocking<Unit> {
+        val result = prepared("socks5://example.test:1080#fixture\nunsupported://example.test:443#lost")
+        assertEquals(listOf("fixture"), result.second.nodes.map { it.name })
+        assertEquals(listOf(SkippedNode("lost", SkipReason.PROTOCOL)), result.skipped)
+        assertEquals(mapOf(SkipReason.PROTOCOL to 1), result.counts.skipped)
+        assertThrowsSuspending(SubscriptionImportException::class.java) { prepared("unsupported://example.test:443#lost") }
     }
 
     @Test fun `standard sing box shadowsocks alias converts and is counted exactly`() = runBlocking<Unit> {
@@ -124,7 +128,7 @@ class MigrationPreviewSessionTest {
     }
 
     @Test fun `unmapped transport and missing credentials fail before normalization succeeds`() = runBlocking<Unit> {
-        val outbound = """{"outbounds":[{"type":"vless","tag":"fixture","server":"example.test","server_port":443,"uuid":"00000000-0000-0000-0000-000000000001","transport":{"type":"httpupgrade"}}]}"""
+        val outbound = """{"outbounds":[{"type":"vless","tag":"fixture","server":"example.test","server_port":443,"uuid":"00000000-0000-0000-0000-000000000001","transport":{"type":"quic"}}]}"""
         assertThrowsSuspending(SubscriptionImportException::class.java) { prepared(outbound) }
         assertThrowsSuspending(SubscriptionImportException::class.java) { prepared(outbound.replace("\"uuid\":\"00000000-0000-0000-0000-000000000001\",", "")) }
     }
@@ -136,11 +140,14 @@ class MigrationPreviewSessionTest {
         assertEquals("example.test", node["sni"])
     }
 
-    @Test fun `v2ray multiple servers and users cannot silently discard entries`() = runBlocking<Unit> {
+    @Test fun `v2ray multiple servers and users each become a node`() = runBlocking<Unit> {
         val server = """{"address":"example.test","port":1080}"""
         val multipleServers = """{"outbounds":[{"protocol":"socks","settings":{"servers":[$server,$server]}}]}"""
         val multipleUsers = """{"outbounds":[{"protocol":"socks","settings":{"servers":[{"address":"example.test","port":1080,"users":[{"user":"one","pass":"one"},{"user":"two","pass":"two"}]}]}}]}"""
-        for (body in listOf(multipleServers, multipleUsers)) assertThrowsSuspending(SubscriptionImportException::class.java) { prepared(body) }
+        for (body in listOf(multipleServers, multipleUsers)) {
+            assertEquals(listOf("socks 节点 1 1", "socks 节点 1 2"), prepared(body).second.nodes.map { it.name })
+        }
+        assertEquals(listOf("one", "two"), ClashYamlCodec.nodes(ClashYamlCodec.read(prepared(multipleUsers).first)).map { it["username"] })
     }
 
     @Test fun `unmapped v2ray transports fail before preview can be saved`() = runBlocking<Unit> {

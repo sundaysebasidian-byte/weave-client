@@ -13,12 +13,27 @@ internal fun URI.resolveSubscriptionReference(reference: String): URI = when {
     else -> resolve(reference)
 }
 
+/**
+ * Provider addresses are often pasted with characters that a URI must escape, such as the `|`
+ * between several addresses of a converter. Escape just those and leave everything else alone.
+ */
+internal fun escapedSubscriptionUrl(raw: String): String {
+    val value = raw.trim()
+    if (value.none { it in UNESCAPED }) return value
+    return buildString { value.forEach { if (it in UNESCAPED) append('%').append("%02X".format(it.code)) else append(it) } }
+}
+
+private const val UNESCAPED = " \"<>\\^`{|}"
+
 class SubscriptionUrlPolicy(
     private val allowPrivateNetwork: Boolean = false,
 ) {
     fun validate(rawUrl: String): URI {
         if (rawUrl.toByteArray(Charsets.UTF_8).size > 8_192) throw SubscriptionImportException("订阅地址过长")
-        val uri = runCatching { URI(rawUrl.trim()) }
+        val uri = runCatching {
+            // A label after # is for people. It is never sent, so it is no reason to refuse either.
+            URI(escapedSubscriptionUrl(rawUrl).substringBefore('#'))
+        }
             .getOrElse { throw SubscriptionImportException("订阅地址格式无效") }
 
         if (!uri.scheme.equals("https", ignoreCase = true)) {
@@ -26,9 +41,6 @@ class SubscriptionUrlPolicy(
         }
         if (uri.rawUserInfo != null) {
             throw SubscriptionImportException("请勿把用户名或密码写入订阅地址")
-        }
-        if (uri.rawFragment != null) {
-            throw SubscriptionImportException("订阅地址不能包含片段")
         }
         if (uri.port != -1 && uri.port !in 1..65535) throw SubscriptionImportException("订阅端口无效")
 

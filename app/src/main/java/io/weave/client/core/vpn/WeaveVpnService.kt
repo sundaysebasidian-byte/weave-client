@@ -36,6 +36,7 @@ import io.weave.client.routing.NetworkProfiles
 import io.weave.client.routing.LinkClass
 import java.time.ZonedDateTime
 import io.weave.client.data.RuntimeSettingsStore
+import io.weave.client.domain.SkippedNodeNotice
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.RetainedConfiguration
 import io.weave.client.domain.RoutingMode
@@ -849,18 +850,18 @@ class WeaveVpnService : VpnService() {
                     val refresh = synchronized(lifecycleLock) {
                         if (pendingRoute != null) false else reloadPending.also { reloadPending = false }
                     }
-                    val next = NetworkRecoveryPolicy.runtimeForRetry(
+                    val next = validatedRuntime(NetworkRecoveryPolicy.runtimeForRetry(
                         runtime,
                         refresh || index > 0 || runtime.lanSharing || runtime.sharePolicy.restricted || runtime.profiles != NetworkProfiles(),
                         ::prepareCurrentRuntime,
-                    )
+                    ))
                     val replacing = Replacement(::mayReplace) {
                         installed = true
                         pendingRoute = null
                         notifyStatus("正在恢复代理连接")
                         VpnRuntimeState.update(ConnectionState.CONNECTING, "正在恢复代理连接（第 ${index + 1} 次）")
                     }
-                    if (!launchPreparedRuntime(next, replacement = replacing)) {
+                    if (!launchPreparedRuntime(next, alreadyValidated = true, replacement = replacing)) {
                         finishOperation()
                         return@launch
                     }
@@ -938,8 +939,8 @@ class WeaveVpnService : VpnService() {
                 stopPartial = { engine.stop() },
             ) {
                 startupStage = "S02"
-                val runtime = prepareCurrentRuntime()
-                launchPreparedRuntime(runtime) { startupStage = it }
+                val runtime = validatedRuntime(prepareCurrentRuntime()) { startupStage = it }
+                launchPreparedRuntime(runtime, alreadyValidated = true) { startupStage = it }
                 runtime
             }
             // Re-check consent and opt-in after a long offline wait, before opening a TUN.
@@ -970,7 +971,7 @@ class WeaveVpnService : VpnService() {
             runCatching { settingsStore.setResumableConnection(true, ::current) }
             guard.connected(::current, updated = resume == ResumeTrigger.UPDATE)
             recoveryVault.recordHealthy("${prepared.assembled.usableSubscriptions} subscriptions")
-            publishConnected(prepared, null, tunGeneration)
+            publishConnected(prepared, prepared.assembled.refusedNodes.notice(), tunGeneration)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -1016,10 +1017,8 @@ class WeaveVpnService : VpnService() {
         var recoverOnNewNetwork = false
         try {
             val candidate = try {
-                prepareCurrentRuntime().also { prepared ->
-                    // All providers are inline; validation does not modify the running core.
-                    engine.validate(prepared.assembled.yaml).getOrThrow()
-                }
+                // All providers are inline; validation does not modify the running core.
+                validatedRuntime(prepareCurrentRuntime())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -1061,7 +1060,8 @@ class WeaveVpnService : VpnService() {
             if (candidateFailure == null) {
                 lastSuccessfulRuntime = candidate
                 recoveryVault.recordHealthy("${candidate.assembled.usableSubscriptions} subscriptions")
-                publishConnected(candidate, "新配置已安全生效", tunGeneration)
+                publishConnected(candidate,
+                    candidate.assembled.refusedNodes.notice() ?: "新配置已安全生效", tunGeneration)
                 return
             }
 
@@ -1268,6 +1268,18 @@ class WeaveVpnService : VpnService() {
         val mayEstablish: () -> Boolean,
         val installed: () -> Unit,
     )
+
+    private fun List<String>.notice(): String? = SkippedNodeNotice.of(size, this)?.encode()
+
+    /** A node that the core refuses costs that node, not the connection. */
+    private suspend fun validatedRuntime(prepared: PreparedRuntime, onStage: (String) -> Unit = {}): PreparedRuntime {
+        onStage("S03")
+        val failure = engine.validate(prepared.assembled.yaml).exceptionOrNull() ?: return prepared
+        if (RuntimeFailure.of(failure) != RuntimeFailure.NODE_CONFIGURATION ||
+            !configAssembler.excludeRefusedNodes(prepared.assembled, engine::validate)
+        ) throw failure
+        return prepareCurrentRuntime().also { engine.validate(it.assembled.yaml).getOrThrow() }
+    }
 
     private suspend fun launchPreparedRuntime(
         prepared: PreparedRuntime,

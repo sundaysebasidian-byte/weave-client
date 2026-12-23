@@ -10,6 +10,7 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 | Weave CMFA 补丁 | `core-patches/cmfa-weave-runtime.patch` |
 | 补丁 SHA-256 | 见 `core-lock.properties` |
 | Android Weave Share 补丁 | `core-patches/mihomo-weave-share.patch`，SHA-256 见 `core-lock.properties` |
+| Mihomo 版本 | `v1.19.29` |
 | Mihomo submodule | `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` |
 | Mihomo commit archive SHA-256 | `a75220bf11ab56ef0d304c14c4d4c407edffe700761cdcc5b06105dfd8305168` |
 | Go | `1.26.5` |
@@ -61,6 +62,7 @@ SHA-256 不匹配的产物。构建参数与 CMFA
 4. 记录每个 ABI 的 SHA-256、ELF build ID、Go build info 和 SBOM。
 5. 运行连接、DNS/IPv6 泄漏、包名路由、休眠唤醒和 100 次重连测试。
 6. 两名维护者复核后更新 `core-lock.properties`。
+7. 按 [`CORE_AND_SUBSCRIPTIONS.md`](CORE_AND_SUBSCRIPTIONS.md) 核对节点字段与新内核是否一致。
 
 联网环境可执行：
 

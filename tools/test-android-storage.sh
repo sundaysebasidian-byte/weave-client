@@ -155,7 +155,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=45
+expected_routing_tests=46
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true

@@ -57,7 +57,7 @@ class ClashSubscriptionDocumentTest {
 
     @Test fun `wrapped BOM Clash and generic Base64 lists keep the same parser results`() {
         val clash = "\uFEFFproxies: [{name: '🚊', type: socks5, server: example.test, port: 1080}]"
-        val plain = "ss://secret@example.test:443#one\nvless://uuid@example.test:8443#two"
+        val plain = "ss://aes-128-gcm:secret@example.test:443#one\nvless://uuid@example.test:8443#two"
         val wrap = { encoded: String -> encoded.chunked(9).joinToString(" \u2007\r\n\t") }
 
         val standardClash = Base64.getEncoder().encodeToString(clash.toByteArray())

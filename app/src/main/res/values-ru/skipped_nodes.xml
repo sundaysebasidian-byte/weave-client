@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">Импортировано: «%1$s». Пропущено узлов: %2$s</string>
+    <string name="skipped_connected">Узлы, которые ядро не принимает, исключены: %1$s</string>
+    <string name="skipped_total">Пропущено узлов: %1$d</string>
+    <string name="skipped_malformed">Не удалось прочитать</string>
+    <string name="skipped_protocol">Протокол не поддерживается</string>
+    <string name="skipped_incomplete">Не хватает данных</string>
+    <string name="skipped_option">Параметр не поддерживается</string>
+</resources>

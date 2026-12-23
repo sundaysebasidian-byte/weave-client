@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">「%1$s」を取り込みました。スキップしたノード：%2$s</string>
+    <string name="skipped_connected">コアが受け付けないノードを除外しました：%1$s</string>
+    <string name="skipped_total">スキップしたノード：%1$d</string>
+    <string name="skipped_malformed">読み取れない形式</string>
+    <string name="skipped_protocol">未対応のプロトコル</string>
+    <string name="skipped_incomplete">必要な情報の不足</string>
+    <string name="skipped_option">未対応のオプション</string>
+</resources>

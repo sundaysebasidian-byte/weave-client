@@ -1,6 +1,12 @@
 package io.weave.client.subscription
 
 import io.weave.client.data.utf8SizeUpTo
+import io.weave.client.subscription.convert.ClashNodes
+import io.weave.client.subscription.convert.ConvertedNodes
+import io.weave.client.subscription.convert.NodeDocuments
+import io.weave.client.subscription.convert.ProviderRules
+import io.weave.client.subscription.convert.SkipReason
+import io.weave.client.subscription.convert.SkippedNode
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -25,12 +31,15 @@ import org.yaml.snakeyaml.resolver.Resolver
 internal class ClashProviderResolver(
     private val fetch: suspend (String) -> SubscriptionFetchResult,
     private val urlPolicy: SubscriptionUrlPolicy = SubscriptionUrlPolicy(),
+    /** Collections may ask for their own request headers, which only their own host may see. */
+    private val fetchWithHeaders: suspend (String, Map<String, List<String>>) -> SubscriptionFetchResult = { url, _ -> fetch(url) },
 ) {
     class Expansion(
         val nodes: List<Map<String, Any?>>,
         val rootNodes: Int,
         val providerNodes: Int,
         val collections: Int,
+        val skipped: List<SkippedNode>,
     )
 
     suspend fun resolve(input: String, source: String): String {
@@ -48,31 +57,32 @@ internal class ClashProviderResolver(
             ?: throw SubscriptionImportException("订阅节点集合格式无效")
         if (providers.isEmpty()) return null
         requireImport(providers.size <= MAX_PROVIDERS, "订阅引用的节点集合过多")
-        val rootRows = ClashYamlCodec.nodes(root)
+        val rootNodes = ClashNodes.usable(ClashYamlCodec.nodeEntries(root), mayBeEmpty = true)
+        val rootRows = rootNodes.nodes
+        val skipped = rootNodes.skipped.toMutableList()
         requireImport(rootRows.size <= MAX_NODES, "订阅节点数量超过限制")
         // Count every row toward the cap, even when duplicate declarations collapse.
         var remainingNodes = MAX_NODES - rootRows.size
         val output = rootRows.toCollection(LinkedHashSet(rootRows.size * 4 / 3 + 1))
         val uniqueRootCount = output.size
-        val downloaded = mutableMapOf<URI, List<Map<String, Any?>>>()
+        val downloaded = mutableMapOf<Pair<URI, Map<String, List<String>>>, ConvertedNodes>()
         var remainingBytes = MAX_TOTAL_BYTES - (utf8SizeUpTo(document, MAX_TOTAL_BYTES)
             ?: throw SubscriptionImportException("节点集合总大小超过限制"))
+        var unusable: SubscriptionImportException? = null
 
-        providers.values.forEach { value ->
+        providers.forEach { (key, value) ->
             currentCoroutineContext().ensureActive()
             val provider = value as? Map<*, *>
                 ?: throw SubscriptionImportException("订阅节点集合格式无效")
-            // These need native regexp/override semantics. Do not silently alter the selected
-            // node set or copy arbitrary control-plane options into individual proxies.
-            requireImport(
-                listOf("filter", "exclude-filter", "exclude-type").none {
-                    provider[it]?.toString()?.isNotBlank() == true
-                },
-                "节点集合带有导入过滤条件，请使用不含过滤条件的节点订阅",
-            )
-            requireImport((provider["header"] as? Map<*, *>)?.isNotEmpty() != true,
-                "节点集合需要自定义请求头，请导入完整节点文件")
-            val nodes = when (provider["type"]?.toString()?.lowercase()) {
+            val rules = try {
+                ProviderRules.read(provider)
+            } catch (unsupported: SubscriptionImportException) {
+                // Retrying cannot help, unlike a failed download, so the rest is still imported.
+                unusable = unsupported
+                skipped += SkippedNode(key?.toString(), SkipReason.OPTION)
+                return@forEach
+            }
+            val converted = when (provider["type"]?.toString()?.lowercase()) {
                 "http" -> {
                     val url = provider["url"] as? String
                         ?: throw SubscriptionImportException("节点集合缺少 HTTPS 地址")
@@ -80,50 +90,32 @@ internal class ClashProviderResolver(
                         .getOrElse { throw SubscriptionImportException("节点集合地址格式无效") }
                     val uri = urlPolicy.validate(resolved)
                     requireImport(uri.toString() != source, "节点集合不能引用订阅自身")
-                    downloaded.getOrPut(uri) {
-                        val response = fetch(uri.toString())
+                    downloaded.getOrPut(uri to rules.headers) {
+                        val response = if (rules.headers.isEmpty()) fetch(uri.toString())
+                            else fetchWithHeaders(uri.toString(), rules.headers)
                         remainingBytes -= utf8SizeUpTo(response.body, remainingBytes)
                             ?: throw SubscriptionImportException("节点集合总大小超过限制")
-                        // Providers may wrap the YAML/JSON node file in Base64, just like main
-                        // subscriptions. Resolve that envelope before reading the data map.
-                        val child = ClashYamlCodec.read(ClashSubscriptionDocument.unwrap(response.body))
-                        requireImport(!child.containsKey("proxy-providers"), "不支持循环或多层节点集合")
-                        ClashYamlCodec.nodes(child).also {
-                            requireImport(it.isNotEmpty(), "节点集合未返回可用节点，原订阅已保留")
-                        }
+                        readChild(response.body)
                     }
                 }
-                "inline" -> ClashYamlCodec.nodeList(provider["payload"]).also {
-                    // A usable root must not hide a missing child and replace the old subscription.
-                    requireImport(it.isNotEmpty(), "节点集合未返回可用节点，原订阅已保留")
+                "inline" -> {
+                    val payload = provider["payload"] ?: emptyList<Any>()
+                    ClashNodes.usable(payload as? List<*> ?: throw SubscriptionImportException("节点列表格式无效"))
                 }
-                else -> throw SubscriptionImportException("仅支持 HTTPS 或内嵌节点集合，请导入完整节点文件")
-            }
-            requireImport(nodes.size <= remainingNodes, "订阅节点数量超过限制")
-            remainingNodes -= nodes.size
-            val overrides = when (val value = provider["override"]) {
-                null -> emptyMap<Any, Any>()
-                is Map<*, *> -> value
-                else -> throw SubscriptionImportException("节点集合包含暂不支持的覆盖字段，请导入完整节点文件")
-            }
-            requireImport(overrides.keys.all { it in ALLOWED_OVERRIDES }, "节点集合包含暂不支持的覆盖字段，请导入完整节点文件")
-            val namePrefix = overrides["additional-prefix"]?.toString().orEmpty()
-            val nameSuffix = overrides["additional-suffix"]?.toString().orEmpty()
-            val flags = NODE_FLAG_OVERRIDES.filter { overrides.containsKey(it) }
-            val overridesNodes = namePrefix.isNotEmpty() || nameSuffix.isNotEmpty() || flags.isNotEmpty()
-            for (original in nodes) {
-                val name = original["name"] ?: throw SubscriptionImportException("节点集合中有节点缺少名称")
-                if (!overridesNodes && name is String) {
-                    output.add(original)
-                } else {
-                    val node = original.toMutableMap()
-                    node["name"] = namePrefix + name + nameSuffix
-                    for (key in flags) node[key] = overrides[key]
-                    output.add(node)
+                else -> {
+                    unusable = SubscriptionImportException("仅支持 HTTPS 或内嵌节点集合，请导入完整节点文件")
+                    skipped += SkippedNode(key?.toString(), SkipReason.OPTION)
+                    return@forEach
                 }
             }
+            // A usable root must not hide a missing child and replace the old subscription.
+            requireImport(converted.nodes.isNotEmpty(), "节点集合未返回可用节点，原订阅已保留")
+            requireImport(converted.nodes.size <= remainingNodes, "订阅节点数量超过限制")
+            remainingNodes -= converted.nodes.size
+            skipped += converted.skipped
+            output += rules.apply(converted.nodes)
         }
-        requireImport(output.isNotEmpty(), "订阅中没有可用节点")
+        if (output.isEmpty()) throw unusable ?: SubscriptionImportException("订阅中没有可用节点")
         // Same child URL may be used by several identical provider declarations. Deduplicate
         // exact objects only; preserve distinct nodes instead of merging by display name.
         return Expansion(
@@ -131,7 +123,15 @@ internal class ClashProviderResolver(
             uniqueRootCount,
             output.size - uniqueRootCount,
             providers.size,
+            skipped,
         )
+    }
+
+    /** A collection may be written in any format that a subscription may. */
+    private fun readChild(body: String): ConvertedNodes {
+        val root = ClashSubscriptionDocument.readRoot(ClashSubscriptionDocument.unwrap(body))
+        requireImport(root?.containsKey("proxy-providers") != true, "不支持循环或多层节点集合")
+        return if (root?.containsKey("proxies") == true) ClashNodes.read(root) else NodeDocuments.read(body).second
     }
 
     private fun requireImport(value: Boolean, message: String) {
@@ -139,8 +139,6 @@ internal class ClashProviderResolver(
     }
 
     private companion object {
-        val NODE_FLAG_OVERRIDES = listOf("udp", "skip-cert-verify", "ip-version")
-        val ALLOWED_OVERRIDES = NODE_FLAG_OVERRIDES.toSet() + setOf("additional-prefix", "additional-suffix")
         const val MAX_PROVIDERS = 16
         const val MAX_NODES = 10_000
         const val MAX_TOTAL_BYTES = 5 * 1024 * 1024
@@ -151,7 +149,13 @@ internal class ClashProviderResolver(
 internal object ClashYamlCodec {
     private val STRICT_BOOL_PATTERN: Pattern = Pattern.compile("^(?:true|True|TRUE|false|False|FALSE)$")
 
-    private fun yaml(onAnchor: (() -> Unit)? = null): Yaml {
+    /**
+     * Plain text that is a string here but an octal number or a date to the core's YAML library.
+     * Written without quotes, a password of this form would arrive as something else.
+     */
+    internal val TYPED_IN_CORE: Pattern = Pattern.compile("[-+]?0[oO][0-7_]+|[0-9]{4}-[0-9].*")
+
+    private fun yaml(onAnchor: (() -> Unit)? = null, writing: Boolean = false): Yaml {
         val loader = LoaderOptions().apply {
             isAllowDuplicateKeys = false
             // A large legitimate subscription can merge the same defaults into hundreds of
@@ -182,6 +186,7 @@ internal object ClashYamlCodec {
                 addImplicitResolver(Tag.NULL, EMPTY, null)
             }
         }
+        if (writing) resolver.addImplicitResolver(Tag.TIMESTAMP, TYPED_IN_CORE, "-+0123456789")
         // Subscription converters protect all-digit secrets as `!<str> 123456`.
         val constructor = object : SafeConstructor(loader) {
             init { yamlConstructors[Tag("str")] = ConstructYamlStr() }
@@ -231,30 +236,19 @@ internal object ClashYamlCodec {
         }
     }
 
-    fun nodes(root: Map<String, Any?>): List<Map<String, Any?>> {
-        val value = root["proxies"]
-        val list = value as? List<*> ?: return nodeList(value)
-        val tail = list.indexOfFirst { it !is Map<*, *> }
-        // read() already detached this list; scanning it proved every element is a map.
-        // The legacy sublist below must still be copied so the discarded rule tail can be freed.
-        @Suppress("UNCHECKED_CAST")
-        if (tail < 0) return list as List<Map<String, Any?>>
-        if (tail == 0) return nodeList(value)
+    /** Every member of `proxies`, usable or not; see [ClashNodes][io.weave.client.subscription.convert.ClashNodes]. */
+    fun nodeEntries(root: Map<String, Any?>): List<Any?> {
+        val value = root["proxies"] ?: return emptyList()
+        val list = value as? List<*> ?: throw SubscriptionImportException("节点列表格式无效")
         // Pre-alpha70's line-based sanitizer removed an unindented `rules:` heading but
         // retained its `- DOMAIN,...` lines. YAML then attached thousands of rule strings to
-        // the preceding proxies sequence. Old metadata skipped them; strict startup rejected
-        // the whole subscription, including unrelated app routes/default exits.
-        // Recover only that precise shape: complete node maps followed exclusively by known
-        // rule strings. Never execute the tail, drop arbitrary malformed nodes, or modify the
-        // encrypted source. Current normalization writes only these actual proxy objects.
-        val nodes = list.subList(0, tail)
-        if (nodes.all { item ->
-                val node = item as Map<*, *>
-                return@all !node["name"]?.toString().isNullOrBlank() && !node["type"]?.toString().isNullOrBlank()
-            } && list.subList(tail, list.size).all(::isLegacyRuleLine)
-        ) return nodeList(nodes)
-        return nodeList(value)
+        // the preceding proxies sequence. They were never nodes, so they are not reported as
+        // skipped ones either. Current normalization writes only actual proxy objects.
+        // Copy the rest so the discarded tail can be freed.
+        return if (list.any(::isLegacyRuleLine)) list.filterNot(::isLegacyRuleLine) else list
     }
+
+    fun nodes(root: Map<String, Any?>): List<Map<String, Any?>> = nodeList(nodeEntries(root))
 
     private fun isLegacyRuleLine(value: Any?): Boolean {
         if (value !is String) return false
@@ -298,5 +292,5 @@ internal object ClashYamlCodec {
     fun write(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String =
         CanonicalClashYaml.write(value) ?: writeGeneral(value, onAnchor)
 
-    internal fun writeGeneral(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String = yaml(onAnchor).dump(value)
+    internal fun writeGeneral(value: Map<String, Any?>, onAnchor: (() -> Unit)? = null): String = yaml(onAnchor, writing = true).dump(value)
 }

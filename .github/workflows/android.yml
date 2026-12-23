@@ -40,6 +40,13 @@ jobs:
           python3 tools/test-android-test-code.py
           python3 tools/check-android-compose-locales.py --release
           ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+      # The pinned core's own parser judges the nodes that the unit tests converted.
+      - name: Core compatibility
+        working-directory: tools/core-compat
+        run: |
+          go build -tags foss,with_gvisor,cmfa -o "$RUNNER_TEMP/core-compat" .
+          "$RUNNER_TEMP/core-compat" schema | diff ../../app/src/test/resources/core-schema.json -
+          "$RUNNER_TEMP/core-compat" check ../../app/build/core-compat/nodes.yaml
       - name: Android lint
         timeout-minutes: 15
         run: ./gradlew lintDebug --no-daemon --no-configuration-cache

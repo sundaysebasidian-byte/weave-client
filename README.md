@@ -72,6 +72,7 @@ Weave 不要求注册账号，不运营代理中继，也不收集遥测数据�
 |---|---|
 | Android 构建 | [docs/BUILD_ANDROID.md](docs/BUILD_ANDROID.md) |
 | Windows / macOS / iOS | [windows](windows/README.md) · [macos](macos/README.md) · [ios](ios/README.md) |
+| 内核升级与订阅格式 | [docs/CORE_AND_SUBSCRIPTIONS.md](docs/CORE_AND_SUBSCRIPTIONS.md) |
 | 架构 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 发布流程 | [docs/RELEASING.md](docs/RELEASING.md) |
 | 贡献指南 | [CONTRIBUTING.md](CONTRIBUTING.md) |

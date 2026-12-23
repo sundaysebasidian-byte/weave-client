@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">“%1$s” आयात हुआ। छोड़े गए नोड: %2$s</string>
+    <string name="skipped_connected">कोर द्वारा अस्वीकृत नोड छोड़ दिए गए: %1$s</string>
+    <string name="skipped_total">छोड़े गए नोड: %1$d</string>
+    <string name="skipped_malformed">पढ़ा नहीं जा सका</string>
+    <string name="skipped_protocol">असमर्थित प्रोटोकॉल</string>
+    <string name="skipped_incomplete">ज़रूरी जानकारी नहीं है</string>
+    <string name="skipped_option">असमर्थित विकल्प</string>
+</resources>

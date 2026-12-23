@@ -35,10 +35,18 @@ object ExternalImportParser {
     /** Client URL schemes whose `install-config`/`import` links carry a subscription URL. */
     val LINK_SCHEMES = setOf(
         "clash", "clashmeta", "clash-verge", "clashmi", "flclash", "karing", "sing-box", "hiddify", "weave",
+        "mihomo",
     )
 
+    /**
+     * Schemes that belong to other installed apps. Weave does not register for them, but accepts
+     * such a link when the user pastes or scans it here.
+     */
+    private val FOREIGN_SCHEMES = setOf("sub", "v2rayng", "v2raytun", "shadowrocket", "stash", "surge", "happ", "sn")
+    internal val PASTED_SCHEMES = LINK_SCHEMES + FOREIGN_SCHEMES
+
     fun fromLink(raw: String): ExternalImport? {
-        val value = raw.trimImportText()
+        val value = escapedSubscriptionUrl(raw.trimImportText())
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
             "https" -> remote(value, null)
@@ -52,14 +60,40 @@ object ExternalImportParser {
                     val source = if (uri.rawQuery == null) path else "$path?${uri.rawQuery}"
                     remote(source, fragmentName(uri))
                 } else {
+                    unescapedUrl(uri)?.let { (source, name) -> return remote(source, name) }
                     val query = queryParameters(uri.rawQuery)
                     val source = if (path.isNotEmpty()) decodeUriComponent(path) else query["url"] ?: return null
                     remote(source, query["name"] ?: fragmentName(uri))
                 }
             }
+            in FOREIGN_SCHEMES -> foreignLink(value.substringAfter("://"), uri)
             else -> null
         }
     }
+
+    /** `add/https://…`, `sub://<Base64 address>` or the usual `?url=`. */
+    private fun foreignLink(body: String, uri: URI): ExternalImport? {
+        val inner = WRAPPED_LINK.find(body)?.value
+        if (inner != null) return fromLink(inner)
+        unescapedUrl(uri)?.let { (source, name) -> return remote(source, name) }
+        val query = queryParameters(uri.rawQuery)
+        val encoded = if (uri.scheme.equals("sub", true)) body.substringBefore('#').substringBefore('?') else null
+        val source = query["url"] ?: runCatching { decodeSubscriptionEnvelope(encoded.orEmpty()).trim() }.getOrNull() ?: return null
+        return remote(source, query["name"] ?: query["remarks"] ?: query["remark"] ?: fragmentName(uri))
+    }
+
+    /**
+     * Many sites forget to encode the address, so its own parameters look like the link's. Only an
+     * address with a query of its own is ambiguous; a name after it still belongs to the link.
+     */
+    private fun unescapedUrl(uri: URI): Pair<String, String?>? {
+        val source = UNESCAPED_URL.find(uri.rawQuery ?: return null)?.groupValues?.get(1) ?: return null
+        val name = source.substringAfterLast("&name=", "").takeIf { it.isNotEmpty() && '&' !in it }
+        return if (name == null) source to fragmentName(uri) else source.removeSuffix("&name=$name") to decode(name)
+    }
+
+    private val WRAPPED_LINK = Regex("(?<=^|/)(?:https|sub)://.+$", RegexOption.IGNORE_CASE)
+    private val UNESCAPED_URL = Regex("(?:^|&)url=(https://[^?]+\\?.+)$", RegexOption.IGNORE_CASE)
 
     /** Shared plain text: a link if it is one, otherwise inline subscription content. */
     fun fromSharedText(text: String): ExternalImport? {
@@ -71,7 +105,7 @@ object ExternalImportParser {
         for (raw in value.lineSequence()) {
             val line = raw.trimImportText()
             if (!line.startsWith("https://", ignoreCase = true) &&
-                LINK_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
+                PASTED_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
             val remote = fromLink(line) ?: continue
             if (ClashSubscriptionDocument.hasNodeSectionLine(value)) break
             return remote
@@ -80,11 +114,12 @@ object ExternalImportParser {
     }
 
     private fun remote(url: String, name: String?): ExternalImport.Remote? {
-        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+        val address = escapedSubscriptionUrl(url)
+        val uri = runCatching { URI(address) }.getOrNull() ?: return null
         if (uri.scheme?.lowercase(Locale.ROOT) != "https") return null
         val host = uri.host?.takeIf(String::isNotBlank) ?: return null
         return ExternalImport.Remote(
-            url.trim().substringBefore('#'), host.lowercase(Locale.ROOT), cleanName(name) ?: cleanName(fragmentName(uri)),
+            address.substringBefore('#'), host.lowercase(Locale.ROOT), cleanName(name) ?: cleanName(fragmentName(uri)),
         )
     }
 

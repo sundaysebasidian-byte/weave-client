@@ -90,6 +90,7 @@
                 <data android:scheme="sing-box" />
                 <data android:scheme="hiddify" />
                 <data android:scheme="weave" />
+                <data android:scheme="mihomo" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

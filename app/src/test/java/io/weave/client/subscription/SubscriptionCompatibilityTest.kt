@@ -1,5 +1,7 @@
 package io.weave.client.subscription
 
+import io.weave.client.subscription.convert.SkipReason
+import io.weave.client.subscription.convert.SkippedNode
 import java.util.Base64
 import org.junit.Assert.*
 import org.junit.Test
@@ -47,7 +49,9 @@ class SubscriptionCompatibilityTest {
         assertEquals(listOf("Paris", "http 节点 3"), parser.parse(json).nodes.map { it.name })
     }
     @Test fun malformedMemberCannotDisappearFromMetadata() {
-        assertThrows(SubscriptionImportException::class.java) { parser.parse("http://example.invalid:80\nnot a link") }
+        val parsed = parser.parse("http://example.invalid:80\nnot a link")
+        assertEquals(1, parsed.nodeCount)
+        assertEquals(listOf(SkippedNode(null, SkipReason.MALFORMED)), parsed.skipped)
     }
     @Test fun respectsDisabledRealityAndCaseInsensitiveWsHostname() {
         val raw = """{"outbounds":[{"type":"vless","server":"example.invalid","server_port":443,"uuid":"fixture","tls":{"enabled":true,"reality":{"enabled":false,"public_key":"unused"}},"transport":{"type":"ws","headers":{"host":"cdn.invalid"}}}]}"""

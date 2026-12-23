@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">已匯入「%1$s」，略過節點：%2$s</string>
+    <string name="skipped_connected">核心不接受的節點已略過：%1$s</string>
+    <string name="skipped_total">已略過節點：%1$d</string>
+    <string name="skipped_malformed">無法辨識</string>
+    <string name="skipped_protocol">不支援的通訊協定</string>
+    <string name="skipped_incomplete">缺少必要資訊</string>
+    <string name="skipped_option">不支援的選項</string>
+</resources>

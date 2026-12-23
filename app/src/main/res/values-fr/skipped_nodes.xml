@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">« %1$s » importé. Nœuds ignorés : %2$s</string>
+    <string name="skipped_connected">Nœuds écartés car le noyau ne les accepte pas : %1$s</string>
+    <string name="skipped_total">Nœuds ignorés : %1$d</string>
+    <string name="skipped_malformed">Illisible</string>
+    <string name="skipped_protocol">Protocole non pris en charge</string>
+    <string name="skipped_incomplete">Informations manquantes</string>
+    <string name="skipped_option">Option non prise en charge</string>
+</resources>

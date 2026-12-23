@@ -64,11 +64,11 @@ Android 连接映射到包名。该语义仍必须在真机矩阵验证，不能
 
 ## 当前格式边界
 
-- Clash YAML 会作为 app-private `file` proxy-provider 加载。
-- 每个 provider 使用独立名称前缀，避免不同订阅出现同名节点。
-- URI/Base64、sing-box JSON 和基础 V2Ray JSON 在导入边界转换成临时 Clash provider；复杂或
-  缺字段的协议会 fail closed。旧版本留下的原始 payload 在运行时也会经过同一转换器，不会
-  因历史记录绕过校验。
+- 每个订阅作为一个内联 proxy-provider 加载，使用独立名称前缀，避免不同订阅出现同名节点。
+- 各种订阅格式都在导入时转换成内核的节点写法，不能用的节点逐条跳过并说明原因。
+- 内核拒绝某个节点时，`CoreNodeScreen` 找出并排除它，其余节点照常连接；指向它的分流被阻断。
+- 支持的格式、协议，以及新增协议和升级内核的步骤见
+  [`CORE_AND_SUBSCRIPTIONS.md`](CORE_AND_SUBSCRIPTIONS.md)。
 
 ## 测试清单
 

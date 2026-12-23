@@ -1,0 +1,9 @@
+<resources>
+    <string name="skipped_imported">تم استيراد «%1$s». العُقد المتخطاة: %2$s</string>
+    <string name="skipped_connected">عُقد مستبعدة لأن النواة لا تقبلها: %1$s</string>
+    <string name="skipped_total">العُقد المتخطاة: %1$d</string>
+    <string name="skipped_malformed">تعذرت القراءة</string>
+    <string name="skipped_protocol">بروتوكول غير مدعوم</string>
+    <string name="skipped_incomplete">بيانات ناقصة</string>
+    <string name="skipped_option">خيار غير مدعوم</string>
+</resources>

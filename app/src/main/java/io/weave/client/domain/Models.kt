@@ -285,6 +285,8 @@ data class Subscription(
     val enabled: Boolean = true,
     val hasRuntimePayload: Boolean = true,
     val manualNode: Boolean = false,
+    /** Set only on the result of an import, to tell the user about it once. */
+    val skippedAtImport: SkippedNodeNotice? = null,
 )
 
 @Immutable

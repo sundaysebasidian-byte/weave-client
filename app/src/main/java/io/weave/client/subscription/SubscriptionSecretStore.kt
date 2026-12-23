@@ -291,7 +291,7 @@ class SubscriptionSecretStore(
         val encryptedPayload = secretBox.encrypt(entry.payload.toByteArray(Charsets.UTF_8), "${entry.id}:payload".toByteArray(Charsets.UTF_8))
         val nodes = entry.historicalIds ?: run {
             val reusable = HashMap<String, ArrayDeque<StoredNode>>()
-            for (node in old?.nodes.orEmpty()) {
+            for (node in old?.nodes.orEmpty().numberedAs(entry.parsed.nodes)) {
                 reusable.getOrPut(nodeKey(node.name, node.protocol)) { ArrayDeque() }.addLast(node)
             }
             val occurrences = mutableMapOf<String, Int>()
@@ -336,7 +336,7 @@ class SubscriptionSecretStore(
             .putBoolean(key(entry.id, "manual_node"), entry.source.isManualSource())
             .putString(key(entry.id, "url"), encryptedSource)
             .putInt(key(entry.id, "nodes"), entry.parsed.nodeCount)
-            .putString(key(entry.id, "import_counts"), entry.counts?.let { "${it.root},${it.providers},${it.collections},${it.imported}" })
+            .putString(key(entry.id, "import_counts"), entry.counts?.encode())
             .putString(key(entry.id, "format"), entry.parsed.format.name)
             .putString(key(entry.id, "node_metadata_encrypted"), encryptedNodes)
             .putInt(key(entry.id, "node_index_version"), NODE_INDEX_VERSION)
@@ -375,7 +375,7 @@ class SubscriptionSecretStore(
             return@locked true
         }
         val edit = p.edit().putLong(key(id, "updated_at"), System.currentTimeMillis())
-            .putString(key(id, "import_counts"), "${counts.root},${counts.providers},${counts.collections},${counts.imported}")
+            .putString(key(id, "import_counts"), counts.encode())
         writeRemoteMetadata(edit, id, metadata)
         check(edit.commit()) { "Unable to persist subscription metadata" }
         false
@@ -508,12 +508,8 @@ class SubscriptionSecretStore(
 
     fun importCounts(id: String): SubscriptionImportCounts? = locked { importCounts(id, preferences) }
 
-    private fun importCounts(id: String, snapshot: SharedPreferences): SubscriptionImportCounts? {
-        val values = snapshot.getString(key(id, "import_counts"), null)?.split(',')
-            ?.map { it.toIntOrNull() ?: return null } ?: return null
-        if (values.size != 4 || values.any { it < 0 }) return null
-        return SubscriptionImportCounts(values[0], values[1], values[2], values[3])
-    }
+    private fun importCounts(id: String, snapshot: SharedPreferences): SubscriptionImportCounts? =
+        snapshot.getString(key(id, "import_counts"), null)?.let(SubscriptionImportCounts::decode)
 
     internal fun readEditor(id: String): Triple<StoredSubscription, String, SubscriptionImportCounts?>? = locked {
         val snapshot = preferences
