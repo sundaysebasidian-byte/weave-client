@@ -170,7 +170,7 @@ private fun DiagnosisResult(result: ConnectionDiagnosis) {
         WeaveInsetDivider()
         StepRow("DNS", stepText(result.dns), stepTone(result.dns))
         WeaveInsetDivider()
-        StepRow(stringResource(R.string.diag_rule), ConnectionRowLabel.format(result.rule, result.chain),
+        StepRow(stringResource(R.string.diag_rule), exitPath(result.rule, result.chain),
             if (result.exit == ConnectionDiagnosis.Exit.REJECT) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
         StepRow(stringResource(R.string.diag_node), stepText(result.node), stepTone(result.node))

@@ -399,7 +399,7 @@ private fun RequestRow(row: RecordedRequest, app: String, onClick: () -> Unit) {
         title = row.destination, state = state, tone = tone,
         lines = listOf(
             joined(app, row.network.uppercase(), clock(row.at)),
-            remember(row) { ConnectionRowLabel.format(row.rule, row.chain) },
+            exitPath(row.rule, row.chain),
             joined(
                 stringResource(R.string.rec_duration, elapsedText(row.durationMs)),
                 if (closed && row.dialMs > 0) stringResource(R.string.rec_dial, elapsedText(row.dialMs)) else "",
@@ -465,7 +465,7 @@ private fun RuleRow(row: RuleUse) {
     RecordRow(
         title = row.label, state = "#${row.index + 1}", tone = WeaveStatusTone.NEUTRAL,
         lines = listOf(
-            row.exit,
+            exitText(row.exit),
             when {
                 row.hits > 0 -> joined(stringResource(R.string.rec_hits, row.hits.toString()),
                     if (row.hitAt > 0) stringResource(R.string.rec_last, clock(row.hitAt)) else "")
