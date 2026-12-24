@@ -1386,7 +1386,8 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-        val columns = if (maxWidth >= 280.dp && density.fontScale <= 1.16f) 2 else 1
+        // Below this width long words would break inside a two-column tile.
+        val columns = if (maxWidth >= 300.dp && density.fontScale <= 1.16f) 2 else 1
         val compact = maxWidth < 330.dp || tileHeight < 68.dp
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             entries.chunked(columns).forEach { group ->

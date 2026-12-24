@@ -2,7 +2,6 @@
     <string name="settings_cat_connection">إصدار IP وDNS التمهيدي وتجاوز التطبيقات ووكيل النظام</string>
     <string name="settings_cat_routing">ترتيب القواعد والإعدادات المسبقة ومجموعات القواعد والمجموعات وحزم السياسات</string>
     <string name="settings_cat_diagnostics">الاتصالات المباشرة وسجلات النواة والاسترداد والأتمتة</string>
-    <string name="settings_cat_about">الأدلة والتحديثات والتراخيص والشيفرة المصدرية</string>
     <string name="share_flow_guest">جهاز الضيف</string>
     <string name="share_flow_exit">المخرج</string>
     <string name="share_copied">تم النسخ</string>

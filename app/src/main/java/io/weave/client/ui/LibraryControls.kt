@@ -175,10 +175,16 @@ internal fun LibraryHeader(
     Layout(
         modifier = modifier.padding(start = 24.dp, end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack),
         content = {
-            Text(
-                title,
-                style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleLarge
+            // A long title beside the buttons gets smaller; it must never break inside a word.
+            val large = LocalDensity.current.fontScale >= 1.5f
+            androidx.compose.material3.Text(
+                rememberAppOwnedCopy()(title),
+                style = if (large) MaterialTheme.typography.titleLarge
                     else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
+                maxLines = if (large) Int.MAX_VALUE else 1,
+                autoSize = if (large) null else androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displaySmall.fontSize, stepSize = 1.sp,
+                ),
                 modifier = Modifier.semantics { heading() },
             )
             Box { pill() }

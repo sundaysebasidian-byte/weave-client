@@ -2,7 +2,6 @@
     <string name="settings_cat_connection">Versión de IP, DNS de arranque, omisión de apps y proxy del sistema</string>
     <string name="settings_cat_routing">Orden de reglas, ajustes, conjuntos de reglas, grupos y paquetes</string>
     <string name="settings_cat_diagnostics">Conexiones en vivo, registros del núcleo, recuperación y automatización</string>
-    <string name="settings_cat_about">Guías, actualizaciones, licencias y código fuente</string>
     <string name="share_flow_guest">Dispositivo invitado</string>
     <string name="share_flow_exit">Salida</string>
     <string name="share_copied">Copiado</string>

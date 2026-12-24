@@ -6,47 +6,27 @@ import androidx.compose.ui.res.stringResource
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.webkit.WebSettings
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.net.toUri
 import io.weave.client.domain.WeaveLanguage
-import io.weave.client.core.ipquality.IpAddressValidator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -75,197 +55,6 @@ internal data class BrowserPrivacyResult(
     val stunAsked: Boolean = false,
     val generatedAtEpochMillis: Long = System.currentTimeMillis(),
 )
-
-@Composable
-internal fun BrowserPrivacyLabDialog(
-    exitProbe: IpQualityProbeState,
-    onCompleted: (BrowserPrivacyResult) -> Unit = {},
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val language = LocalWeaveLanguage.current
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var result by remember { mutableStateOf<BrowserPrivacyResult?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var probeRunId by remember { mutableIntStateOf(0) }
-
-    fun localized(source: String): String = localizeWeaveText(source, language)
-    fun openExternal(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-    }
-
-    DisposableEffect(webView) {
-        // Capture the instance owned by this effect. Reading the mutable state in onDispose
-        // destroys the newly created WebView when onCreated() triggers the first recomposition.
-        val ownedWebView = webView
-        onDispose {
-            releasePrivacyProbeWebView(ownedWebView)
-        }
-    }
-
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(WeaveIcons.Shield, contentDescription = null) },
-        title = { Text(localized("浏览器隐私实验室")) },
-        text = {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 590.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item {
-                    Text(
-                        stringResource(R.string.privacy_local_probe),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                    )
-                }
-                item {
-                    key(probeRunId) {
-                        PrivacyProbeWebView(
-                            onCreated = { webView = it },
-                            onResult = {
-                                releasePrivacyProbeWebView(webView)
-                                webView = null
-                                failure = null
-                                result = it
-                                onCompleted(it)
-                            },
-                            onError = {
-                                releasePrivacyProbeWebView(webView)
-                                webView = null
-                                failure = it
-                            },
-                        )
-                    }
-                }
-                if (result == null && failure == null) {
-                    item {
-                        Row {
-                            CircularProgressIndicator(
-                                modifier = Modifier.height(18.dp).width(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(9.dp))
-                            Text(localized("正在收集本机浏览器表面与 ICE 候选…"), fontSize = 12.sp)
-                        }
-                    }
-                }
-                failure?.let { message ->
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                localized(message),
-                                color = MaterialTheme.colorScheme.error,
-                                fontSize = 12.sp,
-                            )
-                            TextButton(
-                                onClick = {
-                                    failure = null
-                                    result = null
-                                    probeRunId++
-                                },
-                            ) {
-                                Text(localized("重新检测"))
-                            }
-                        }
-                    }
-                }
-                result?.let { report ->
-                    item { BrowserIdentitySummary(report, language) }
-                    item { WebRtcExitCrossCheck(report, exitProbe, language) }
-                    item {
-                        Text(
-                            localized("WebRTC 候选"),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    if (!report.webrtcSupported) {
-                        item { Text(localized("当前 WebView 不支持 RTCPeerConnection，结果未知。"), fontSize = 12.sp) }
-                    } else if (report.candidates.isEmpty()) {
-                        item {
-                            Text(
-                                stringResource(R.string.privacy_no_candidates),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                            )
-                        }
-                    } else {
-                        items(
-                            items = report.candidates,
-                            contentType = { "ice-candidate" },
-                        ) { candidate ->
-                            Text(
-                                "${candidate.type.ifBlank { "unknown" }} · ${candidate.protocol.ifBlank { "—" }} · ${candidate.address.ifBlank { "mDNS / hidden" }}",
-                                fontSize = 12.sp,
-                            )
-                        }
-                        item {
-                            Text(
-                                localized("host 数字地址会暴露本地网络表面；srflx 通常是当前 WebRTC 公网出口，必须与 VPN 出口对照后才能判断泄漏。"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                                lineHeight = 17.sp,
-                            )
-                        }
-                    }
-                    report.error?.let { message ->
-                        item { Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-                item {
-                    Text(
-                        localized("在真实浏览器中复核"),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                }
-                item {
-                    Text(
-                        stringResource(R.string.privacy_external_browser),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 17.sp,
-                    )
-                }
-                item {
-                    Text(
-                        stringResource(R.string.privacy_dns_external),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 17.sp,
-                    )
-                }
-                item {
-                    Text(
-                        stringResource(R.string.privacy_external_route_scope),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        translate = false,
-                    )
-                }
-                items(
-                    items = listOf(
-                        "DNS 泄漏测试" to "https://www.dnsleaktest.com/",
-                        "WebRTC 泄漏测试" to "https://browserleaks.com/webrtc",
-                        "浏览器身份表面" to "https://browserleaks.com/javascript",
-                    ),
-                    key = { it.second },
-                    contentType = { "external-privacy-test" },
-                ) { (label, url) ->
-                    TextButton(
-                        onClick = { openExternal(url) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(localized(label), modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = null)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(localized("完成")) } },
-    )
-}
 
 @Composable
 internal fun BrowserIdentitySummary(result: BrowserPrivacyResult, language: WeaveLanguage) {

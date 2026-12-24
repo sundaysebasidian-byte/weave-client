@@ -141,7 +141,7 @@ internal class HotspotSystem {
             fun read(target: Any, name: String) = target.javaClass.getMethod(name).invoke(target)
             val addresses = (read(client, "getAddresses") as List<*>).filterNotNull()
             Bundle().apply {
-                putString(HotspotWire.MAC, read(client, "getMacAddress").toString())
+                putString(HotspotWire.MAC, read(client, "getMacAddress")?.toString())
                 putString(HotspotWire.NAME, addresses.firstNotNullOfOrNull { read(it, "getHostname") as? String })
                 putString(HotspotWire.ADDRESS, addresses.firstNotNullOfOrNull {
                     (read(it, "getAddress") as LinkAddress).address.hostAddress

@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -662,16 +661,6 @@ private fun DrawScope.drawCheck(center: Offset, radius: Float, color: Color, wid
 // region Shared pieces
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelLarge,
-    )
-}
-
-@Composable
 private fun GuidePanel(content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -683,15 +672,6 @@ private fun GuidePanel(content: @Composable () -> Unit) {
     ) {
         Column { content() }
     }
-}
-
-@Composable
-private fun PanelDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal),
-        thickness = WeaveUiTokens.panelBorderWidth,
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
 }
 
 /** Icon tile, title and a line of copy. Text wraps freely; nothing here has a fixed height. */

@@ -154,6 +154,11 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
     override val isAvailable: Boolean
         get() = NativeBridge.isInstalled(appContext)
 
+    /** Loads the core ahead of [validate], which reports any failure and tries again. */
+    internal suspend fun warmUp() {
+        if (isAvailable) lifecycleMutex.withLock { NativeBridge.initialize(appContext) }
+    }
+
     override suspend fun validate(config: String): Result<Unit> = lifecycleMutex.withLock {
         // A failed replacement must invalidate the previous validation token.
         validatedConfig = null

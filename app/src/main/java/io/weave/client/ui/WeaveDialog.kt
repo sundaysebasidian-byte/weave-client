@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
@@ -28,7 +28,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -113,57 +112,52 @@ internal fun WeaveDialog(
             }
         }
     val surfaceColor = if (graphite) Graphite.floating else colors.surface
-    if (adaptiveViewport) {
-        // Keep one window and the same body composition as the IME resizes it.
-        BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = dialogModifier, properties = properties) {
-            Surface(shape = shape, color = surfaceColor) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val tight = maxHeight < 176.dp
-                    Column(
-                        Modifier.fillMaxWidth().padding(
-                            horizontal = if (tight) 12.dp else 24.dp,
-                            vertical = if (tight) 4.dp else 24.dp,
-                        ),
-                    ) {
-                        if (!tight && titleContent != null) {
-                            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-                                titleContent()
-                            }
-                            Spacer(Modifier.height(16.dp))
+    // Keep one window and the same body composition as the keyboard resizes it.
+    BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = dialogModifier, properties = properties) {
+        Surface(shape = shape, color = surfaceColor) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // A picker that opted in puts its actions inside the body when nothing else fits.
+                val tight = adaptiveViewport && maxHeight < 176.dp
+                // On a short screen with the keyboard open the title gives its room to the field
+                // being edited; otherwise the header and actions alone would fill the window.
+                val cramped = tight || !adaptiveViewport && maxHeight < 240.dp
+                Column(
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = if (tight) 12.dp else if (cramped) 18.dp else 24.dp,
+                        vertical = if (tight) 4.dp else if (cramped) 10.dp else 24.dp,
+                    ),
+                ) {
+                    if (!cramped && titleContent != null) {
+                        CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                            titleContent()
                         }
-                        Box(Modifier.weight(1f, fill = false)) {
-                            CompositionLocalProvider(
-                                LocalWeaveDialogTightViewport provides tight,
-                                LocalContentColor provides colors.onSurfaceVariant,
-                            ) {
-                                ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
-                            }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                    Box(Modifier.weight(1f, fill = false)) {
+                        CompositionLocalProvider(
+                            LocalWeaveDialogTightViewport provides tight,
+                            LocalContentColor provides colors.onSurfaceVariant,
+                        ) {
+                            ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
                         }
-                        if (!tight) {
-                            Spacer(Modifier.height(24.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                dismissButton?.invoke()
-                                confirmButton()
+                    }
+                    if (!tight) {
+                        Spacer(Modifier.height(if (cramped) 4.dp else 24.dp))
+                        CompositionLocalProvider(LocalContentColor provides colors.primary) {
+                            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                                FlowRow(
+                                    Modifier.align(Alignment.End),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    verticalArrangement = Arrangement.spacedBy(if (cramped) 0.dp else 12.dp),
+                                ) {
+                                    dismissButton?.invoke()
+                                    confirmButton()
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        return
     }
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        properties = properties,
-        modifier = dialogModifier,
-        shape = shape,
-        containerColor = surfaceColor,
-        tonalElevation = 0.dp,
-        titleContentColor = colors.onSurface,
-        textContentColor = colors.onSurfaceVariant,
-        title = titleContent,
-        text = { ProvideTextStyle(MaterialTheme.typography.bodyMedium, text) },
-        dismissButton = dismissButton,
-        confirmButton = confirmButton,
-    )
 }

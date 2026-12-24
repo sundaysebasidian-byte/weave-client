@@ -56,6 +56,7 @@ import io.weave.client.subscription.ExternalImport
 import io.weave.client.subscription.ExternalImportParser
 import io.weave.client.ui.AppViewModel
 import io.weave.client.ui.StartupProfile
+import io.weave.client.ui.preloadTranslations
 import io.weave.client.ui.ExternalRequest
 import io.weave.client.ui.WeaveApp
 import io.weave.client.ui.LocalWeaveLanguage
@@ -263,6 +264,8 @@ class MainActivity : ComponentActivity() {
                 val factory = viewModelFactory { initializer { AppViewModel(application, initialProfile) } }
                 val model = ViewModelProvider(this@MainActivity, factory)[AppViewModel::class.java]
                 model.syncObservedLanguage(initialProfile.settings.explicitLanguage)
+                // The first screen needs the whole table; build it while the start check runs.
+                launch(Dispatchers.Default) { preloadTranslations(model.language.value) }
                 ReadyProfile(model, releasedLocale)
             } catch (cancelled: CancellationException) {
                 throw cancelled

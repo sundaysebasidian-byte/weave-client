@@ -2,7 +2,6 @@
     <string name="settings_cat_connection">IP-Version, Bootstrap-DNS, App-Umgehung und System-Proxy</string>
     <string name="settings_cat_routing">Regelreihenfolge, Vorlagen, Regelsätze, Gruppen und Richtlinienpakete</string>
     <string name="settings_cat_diagnostics">Live-Verbindungen, Kernprotokolle, Wiederherstellung und Automatisierung</string>
-    <string name="settings_cat_about">Anleitungen, Updates, Lizenzen und Quellcode</string>
     <string name="share_flow_guest">Gastgerät</string>
     <string name="share_flow_exit">Ausgang</string>
     <string name="share_copied">Kopiert</string>

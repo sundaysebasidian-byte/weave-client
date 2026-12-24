@@ -5,7 +5,6 @@
     <string name="net_seen">Seen</string>
     <string name="net_not_seen">Not seen</string>
     <string name="net_dns_count">Configured DNS servers: %1$s</string>
-    <string name="net_link_scope">VPN indicates the transport type; IPv4 and IPv6 indicate local addresses. These settings do not prove which resolver or proxy a request used.</string>
     <string name="net_download_scope">One 1 MiB HTTPS download from Cloudflare. The rate covers reading the response body. HTTPS response time is shown separately.</string>
     <string name="net_download_phases">To response headers: %1$d ms · Read body: %2$d ms</string>
     <string name="net_latency_scope">Three HTTPS 204 requests per site. With three samples P95 is the slowest success; jitter is the mean change between adjacent successful requests. A failed request is not a lost packet.</string>

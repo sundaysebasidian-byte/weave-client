@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
@@ -51,6 +50,9 @@ class RoutingExtrasUiTest {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** A small screen composes only the rows it shows. */
+    private fun reveal(tag: String) = compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
+
     private class Services : ServiceRouteSource {
         @Volatile var exits: ServiceExits = emptyMap()
         @Volatile var downloaded = false
@@ -76,14 +78,16 @@ class RoutingExtrasUiTest {
                 LaunchedEffect(key) { done(true, if (selected == null) RouteTarget(RouteKind.FIXED, "Fixture node", "s", "n") else null) }
             }
         }
-        waitForTag("service-games")
+        waitForTag("service-host")
         compose.onNodeWithText(text(R.string.svc_rule_mode)).assertExists()
-        compose.onNodeWithText(text(R.string.svc_games)).performScrollTo().performClick()
+        reveal("service-games")
+        compose.onNodeWithText(text(R.string.svc_games)).performClick()
         waitForText("Fixture node")
         assertEquals("n", source.exits.getValue(ServiceCategory.GAMES).nodeId)
         waitForText(text(R.string.svc_conflict, text(R.string.svc_ai), 1, "shared.example"))
+        reveal("service-games")
         compose.onNodeWithText(text(R.string.svc_conflict, text(R.string.svc_local_rules), 1, "games.example")).assertExists()
-        compose.onNodeWithText(text(R.string.svc_games)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.svc_games)).performClick()
         compose.waitUntil(timeout) { ServiceCategory.GAMES !in source.exits }
     }
 

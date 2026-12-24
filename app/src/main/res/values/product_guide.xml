@@ -1,7 +1,6 @@
 <resources>
     <string name="usage_guide">User guide</string>
     <string name="diag_overview">Overview</string>
-    <string name="share_pair">Pair</string>
     <string name="share_devices">Devices</string>
     <string name="share_off">Sharing is off.</string>
     <string name="share_connect_first">Connect Weave to start sharing.</string>

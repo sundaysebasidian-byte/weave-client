@@ -5,7 +5,6 @@
     <string name="net_seen">あり</string>
     <string name="net_not_seen">なし</string>
     <string name="net_dns_count">設定済みの DNS サーバー：%1$s</string>
-    <string name="net_link_scope">VPN はネットワーク種別、IPv4・IPv6 はローカルアドレスの有無です。実際の DNS やプロキシの経路は示しません。</string>
     <string name="net_download_scope">Cloudflare から 1 MiB の HTTPS サンプルを取得します。速度は本文の読み取り時間で算出し、HTTPS 応答時間は別に表示します。</string>
     <string name="net_download_phases">応答ヘッダーまで：%1$d ms · 本文の読み取り：%2$d ms</string>
     <string name="net_latency_scope">各サイトに HTTPS 204 を 3 回要求します。少数標本の P95 は成功時の最大値、ジッターは連続して成功した要求の所要時間の差の平均です。要求失敗はパケット損失ではありません。</string>

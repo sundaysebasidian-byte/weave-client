@@ -12,7 +12,6 @@
     <string name="tile_connected">متصل</string>
     <string name="tile_disconnected">متوقف</string>
     <string name="tile_connecting">جارٍ الاتصال…</string>
-    <string name="tile_needs_app">افتح Weave للسماح باتصال VPN</string>
     <string name="shortcut_connect_short">اتصال</string>
     <string name="shortcut_connect_long">الاتصال عبر Weave</string>
     <string name="shortcut_disconnect_short">قطع الاتصال</string>
@@ -46,16 +45,10 @@
     <string name="app_picker_empty">لا توجد تطبيقات مطابقة في مشغّل التطبيقات</string>
     <string name="app_picker_add">إضافة ⁨%1$s⁩</string>
     <string name="app_picker_close">إغلاق</string>
-    <string name="about_github_description">اعرض المشروع وادعمه بنجمة</string>
     <string name="about_github_unavailable">لا يوجد تطبيق يمكنه فتح رابط GitHub هذا</string>
     <string name="migration_paste">لصق واستيراد</string>
     <string name="migration_paste_description">انسخ رابط الاشتراك أو ملف التهيئة من التطبيق المصدر، ثم اضغط على لصق واستيراد.</string>
     <string name="migration_empty_clipboard">لا تحتوي الحافظة على نص مدعوم</string>
-    <string name="home_speed_test">اختبار سرعة الشبكة</string>
-    <string name="home_latency_measured">زمن استجابة HTTPS</string>
-    <string name="home_download_measured">عينة سرعة التنزيل</string>
-    <string name="home_measurement_starting">جارٍ بدء القياس…</string>
-    <string name="privacy_check_external_requests">يرسل الاختبار طلبات إلى الخدمات الموضّحة.</string>
     <string name="backup_read_legacy_password">قراءة نسخة احتياطية قديمة باستخدام أول 128 حرفًا فقط من كلمة المرور</string>
     <string name="group_editor_unlisted_members">العُقد المحددة غير الموجودة في القائمة الحالية</string>
     <string name="backup_picker_interrupted">توقفت عملية النسخ الاحتياطي. أدخل كلمة المرور واختر الملف مرة أخرى.</string>
