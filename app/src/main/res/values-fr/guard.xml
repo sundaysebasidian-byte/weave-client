@@ -25,6 +25,6 @@
     <string name="guard_huawei">Gérez le lancement de Weave manuellement. Autorisez le démarrage automatique et l’activité en arrière-plan.</string>
     <string name="guard_samsung">Ajoutez Weave aux applications jamais mises en veille dans les limites d’utilisation en arrière-plan.</string>
     <string name="guard_android">Activez le VPN permanent pour Weave. À défaut, autorisez la batterie en arrière-plan.</string>
-    <string name="guard_limits">Vérifiez les options du fabricant. Depuis Android 14, Weave tente une reconnexion après une interruption confirmée par une mise à jour. Seul le blocage système des connexions sans VPN empêche le trafic direct.</string>
+    <string name="guard_limits">Vérifiez les options du fabricant. Weave tente une reconnexion après une interruption confirmée par une mise à jour. Seul le blocage système des connexions sans VPN empêche le trafic direct.</string>
     <string name="guard_no_settings">Recherchez Weave dans les réglages système</string>
 </resources>

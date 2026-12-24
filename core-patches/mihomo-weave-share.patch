@@ -1,3 +1,18 @@
+diff --git a/adapter/outbound/base.go b/adapter/outbound/base.go
+index d6942ba..acdd6e7 100644
+--- a/adapter/outbound/base.go
++++ b/adapter/outbound/base.go
+@@ -172,6 +172,10 @@ func (b *Base) DialOptions() (opts []dialer.Option) {
+ 		opts = append(opts, dialer.WithMPTCP(true))
+ 	}
+ 
++	if b.tp != C.Direct {
++		opts = append(opts, dialer.WithOwner(b.name))
++	}
++
+ 	return opts
+ }
+ 
 diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
 index 57653b7..357e025 100644
 --- a/adapter/outbound/direct.go
@@ -31,6 +46,34 @@ index 57653b7..357e025 100644
  	packetDialer := dialer.NewDialer(d.DialOptions()...)
  	pc, err := packetDialer.ListenPacket(ctx, "udp", "", metadata.AddrPort())
  	if err != nil {
+diff --git a/adapter/outboundgroup/urltest.go b/adapter/outboundgroup/urltest.go
+index 64e4def..d2f935a 100644
+--- a/adapter/outboundgroup/urltest.go
++++ b/adapter/outboundgroup/urltest.go
+@@ -94,6 +94,23 @@ func (u *URLTest) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
+ 	return u.fast(touch)
+ }
+ 
++// Reconsider drops the cached choice after one of the nodes was measured again. When no node is left
++// all of them are measured.
++func (u *URLTest) Reconsider(node string) {
++	member, alive := false, false
++	for _, proxy := range u.GetProxies(false) {
++		member = member || proxy.Name() == node
++		alive = alive || proxy.AliveForTestUrl(u.testUrl)
++	}
++	if !member {
++		return
++	}
++	u.fastSingle.Reset()
++	if !alive {
++		go u.healthCheck()
++	}
++}
++
+ func (u *URLTest) healthCheck() {
+ 	u.fastSingle.Reset()
+ 	u.GroupBase.healthCheck()
 diff --git a/component/auth/auth.go b/component/auth/auth.go
 index 11078a0..618a0e8 100644
 --- a/component/auth/auth.go
@@ -52,6 +95,194 @@ index 11078a0..618a0e8 100644
  }
  
  func (au *inMemoryAuthenticator) Users() []string { return au.usernames }
+diff --git a/component/dialer/dialer.go b/component/dialer/dialer.go
+index 6a05c8b..6b126fb 100644
+--- a/component/dialer/dialer.go
++++ b/component/dialer/dialer.go
+@@ -83,7 +83,11 @@ func ListenPacket(ctx context.Context, network, address string, rAddrPort netip.
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return lc.ListenPacket(ctx, network, address)
++	pc, err := lc.ListenPacket(ctx, network, address)
++	if err == nil {
++		own(opt.owner, pc)
++	}
++	return pc, err
+ }
+ 
+ // Listen creates a TCP listener with the same socket policy as ListenPacket.
+@@ -188,7 +192,11 @@ func dialContext(ctx context.Context, network string, destination netip.Addr, po
+ 		}
+ 	}
+ 
+-	return dialer.DialContext(ctx, network, address)
++	conn, err := dialer.DialContext(ctx, network, address)
++	if err == nil && strings.HasPrefix(network, "udp") {
++		own(opt.owner, conn)
++	}
++	return conn, err
+ }
+ 
+ func ICMPControl(destination netip.Addr) func(network, address string, conn syscall.RawConn) error {
+diff --git a/component/dialer/options.go b/component/dialer/options.go
+index c1c622d..8b0039c 100644
+--- a/component/dialer/options.go
++++ b/component/dialer/options.go
+@@ -41,6 +41,7 @@ type option struct {
+ 	mpTcp         bool
+ 	resolver      resolver.Resolver
+ 	netDialer     NetDialer
++	owner         string
+ }
+ 
+ type Option func(opt *option)
+diff --git a/component/dialer/weave_owned.go b/component/dialer/weave_owned.go
+new file mode 100644
+index 0000000..cae0da9
+--- /dev/null
++++ b/component/dialer/weave_owned.go
+@@ -0,0 +1,87 @@
++package dialer
++
++import (
++	"io"
++	"sync"
++	"syscall"
++)
++
++// The UDP sockets of each node, so that a dead session can be dropped. QUIC and WireGuard keep their
++// sessions in different ways, but all of them give it up when the socket below them closes. TCP does
++// not need this: the kernel reports a peer that restarted, and an idle connection may well survive a
++// short gap in the signal.
++//
++// The sockets are not wrapped, because QUIC needs the real type. Closed ones are swept out as new
++// ones arrive.
++var (
++	ownedMutex sync.Mutex
++	ownedBy    = map[string]*ownedSet{}
++)
++
++type ownedSet struct {
++	sockets []ownedSocket
++	sweepAt int
++}
++
++type ownedSocket interface {
++	io.Closer
++	syscall.Conn
++}
++
++const ownedSweep = 16
++
++// WithOwner names the node that a socket belongs to.
++func WithOwner(name string) Option {
++	return func(opt *option) { opt.owner = name }
++}
++
++func own(name string, conn any) {
++	socket, ok := conn.(ownedSocket)
++	if name == "" || !ok {
++		return
++	}
++	ownedMutex.Lock()
++	defer ownedMutex.Unlock()
++	set := ownedBy[name]
++	if set == nil {
++		set = &ownedSet{sweepAt: ownedSweep}
++		ownedBy[name] = set
++	}
++	if len(set.sockets) >= set.sweepAt {
++		live := set.sockets[:0]
++		for _, s := range set.sockets {
++			if open(s) {
++				live = append(live, s)
++			}
++		}
++		for i := len(live); i < len(set.sockets); i++ {
++			set.sockets[i] = nil
++		}
++		set.sockets = live
++		set.sweepAt = ownedSweep + 2*len(live)
++	}
++	set.sockets = append(set.sockets, socket)
++}
++
++func open(s ownedSocket) bool {
++	raw, err := s.SyscallConn()
++	return err == nil && raw.Control(func(uintptr) {}) == nil
++}
++
++// CloseOwned closes every UDP socket of one node and returns how many were still open.
++func CloseOwned(name string) int {
++	ownedMutex.Lock()
++	set := ownedBy[name]
++	delete(ownedBy, name)
++	ownedMutex.Unlock()
++	if set == nil {
++		return 0
++	}
++	closed := 0
++	for _, s := range set.sockets {
++		if s.Close() == nil {
++			closed++
++		}
++	}
++	return closed
++}
+diff --git a/component/dialer/weave_owned_test.go b/component/dialer/weave_owned_test.go
+new file mode 100644
+index 0000000..6770561
+--- /dev/null
++++ b/component/dialer/weave_owned_test.go
+@@ -0,0 +1,47 @@
++package dialer
++
++import (
++	"context"
++	"net"
++	"net/netip"
++	"testing"
++)
++
++func TestOnlyTheSocketsOfOneNodeAreClosed(t *testing.T) {
++	server, err := net.ListenPacket("udp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer server.Close()
++	target := server.LocalAddr().(*net.UDPAddr).AddrPort()
++	listen := func(owner string) net.PacketConn {
++		pc, err := ListenPacket(context.Background(), "udp", "", netip.AddrPortFrom(target.Addr(), target.Port()), WithOwner(owner))
++		if err != nil {
++			t.Fatal(err)
++		}
++		return pc
++	}
++	mine, other, direct := listen("a"), listen("b"), listen("")
++	defer other.Close()
++	defer direct.Close()
++	for i := 0; i < 500; i++ {
++		_ = listen("a").Close()
++	}
++	if n := len(ownedBy["a"].sockets); n > 2*ownedSweep+2 {
++		t.Fatal("closed sockets are kept:", n)
++	}
++	if n := CloseOwned("a"); n != 1 {
++		t.Fatal("closed", n)
++	}
++	if _, err := mine.WriteTo([]byte("x"), server.LocalAddr()); err == nil {
++		t.Fatal("still open")
++	}
++	for _, pc := range []net.PacketConn{other, direct} {
++		if _, err := pc.WriteTo([]byte("x"), server.LocalAddr()); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if CloseOwned("a") != 0 {
++		t.Fatal("closed twice")
++	}
++}
 diff --git a/config/config.go b/config/config.go
 index a993c15..997a277 100644
 --- a/config/config.go
@@ -81,18 +312,19 @@ index a993c15..997a277 100644
  
  	return dnsCfg, nil
 diff --git a/dns/resolver.go b/dns/resolver.go
-index eb3f356..f69781f 100644
+index eb3f356..7cdc310 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
-@@ -12,6 +12,7 @@ import (
+@@ -12,6 +12,8 @@ import (
  	"github.com/metacubex/mihomo/component/resolver"
  	"github.com/metacubex/mihomo/component/trie"
  	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/internal/weavestall"
  	"github.com/metacubex/mihomo/log"
  
  	D "github.com/miekg/dns"
-@@ -37,6 +38,7 @@ type result struct {
+@@ -37,6 +39,7 @@ type result struct {
  }
  
  type Resolver struct {
@@ -100,7 +332,7 @@ index eb3f356..f69781f 100644
  	ipv6                  bool
  	ipv6Timeout           time.Duration
  	main                  []dnsClient
-@@ -168,6 +170,7 @@ func (r *Resolver) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.Msg, e
+@@ -168,6 +171,7 @@ func (r *Resolver) ExchangeContext(ctx context.Context, m *D.Msg) (msg *D.Msg, e
  	domain := msgToDomain(m)
  	msg, expireTime, hit := getMsgFromCache(r.cache, q)
  	if hit {
@@ -108,7 +340,7 @@ index eb3f356..f69781f 100644
  		log.Debugln("[DNS] cache hit %s --> %s, expire at %s", domain, msgToLogString(msg), expireTime.Format("2006-01-02 15:04:05"))
  		now := time.Now()
  		if expireTime.Before(now) {
-@@ -216,7 +219,7 @@ func (r *Resolver) exchangeWithoutCache(ctx context.Context, m *D.Msg) (msg *D.M
+@@ -216,7 +220,7 @@ func (r *Resolver) exchangeWithoutCache(ctx context.Context, m *D.Msg) (msg *D.M
  			result, cache, err = batchExchange(ctx, matched, m)
  			return
  		}
@@ -117,7 +349,7 @@ index eb3f356..f69781f 100644
  		return
  	}
  
-@@ -309,7 +312,11 @@ func (r *Resolver) ipExchange(ctx context.Context, m *D.Msg) (msg *D.Msg, err er
+@@ -309,7 +313,11 @@ func (r *Resolver) ipExchange(ctx context.Context, m *D.Msg) (msg *D.Msg, err er
  		return res.Msg, res.Error
  	}
  
@@ -130,7 +362,12 @@ index eb3f356..f69781f 100644
  
  	if r.fallback == nil { // directly return if no fallback servers are available
  		res := <-msgCh
-@@ -402,6 +409,7 @@ func (r *Resolver) ResetConnection() {
+@@ -398,10 +406,12 @@ func (r *Resolver) ClearCache() {
+ 
+ func (r *Resolver) ResetConnection() {
+ 	if r != nil {
++		weavestall.Moved()
+ 		// The network changed: lookups still in flight went out on the old network and may never be
  		// answered. Forget them before resetting the clients, which can block (DoH waits for clientMu),
  		// so new requests start a fresh lookup right away instead of joining the old ones.
  		r.group.Reset()
@@ -138,7 +375,7 @@ index eb3f356..f69781f 100644
  		for _, c := range r.main {
  			c.ResetConnection()
  		}
-@@ -486,6 +494,7 @@ type Config struct {
+@@ -486,6 +496,7 @@ type Config struct {
  	FallbackIPFilter     []C.IpMatcher
  	FallbackDomainFilter []C.DomainMatcher
  	FallbackLazyQuery    bool
@@ -146,7 +383,7 @@ index eb3f356..f69781f 100644
  	Policy               []Policy
  	ProxyServerPolicy    []Policy
  	CacheAlgorithm       string
-@@ -640,6 +649,20 @@ func NewResolver(config Config) (rs Resolvers) {
+@@ -640,6 +651,20 @@ func NewResolver(config Config) (rs Resolvers) {
  		r.fallbackLazyQuery = config.FallbackLazyQuery
  	}
  
@@ -5057,6 +5294,327 @@ index 0000000..fdd0f78
 +		t.Fatalf("old relay was not closed on network loss: %v", err)
 +	}
 +}
+diff --git a/internal/weavestall/stall.go b/internal/weavestall/stall.go
+new file mode 100644
+index 0000000..1eb222b
+--- /dev/null
++++ b/internal/weavestall/stall.go
+@@ -0,0 +1,196 @@
++// Package weavestall notices a node whose path died without an error, from the connections apps make
++// anyway. A QUIC session, or a TCP connection shared by many streams, can stay "open" for half a
++// minute after the server restarted or the phone moved to another network, and everything sent
++// through it disappears. The package only decides when to look closer; the tunnel does the looking.
++package weavestall
++
++import (
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	// A first answer normally takes a few round trips. Slower nodes only cost one extra check.
++	patience = 2500 * time.Millisecond
++	// Apps give up on their own as well. Shorter attempts say nothing about the node.
++	minimum = 1500 * time.Millisecond
++	// Silences further apart than this do not describe the same outage.
++	window = 15 * time.Second
++	// Right after a network change one silent connection is enough.
++	hurry    = 15 * time.Second
++	maxNodes = 1024
++	minPause = 5 * time.Second
++	maxPause = 60 * time.Second
++)
++
++type Node struct {
++	name     string
++	mutex    sync.Mutex
++	answered atomic.Int64 // the last data from this node, on the monotonic clock
++	silent   int
++	since    time.Duration
++	checking bool
++	pause    time.Duration
++	next     time.Duration
++}
++
++var (
++	mutex  sync.Mutex
++	nodes  = map[string]*Node{}
++	moved  atomic.Int64
++	action atomic.Pointer[func(*Node)]
++	start  = time.Now()
++)
++
++func now() time.Duration { return time.Since(start) }
++
++func init() { moved.Store(int64(-time.Hour)) }
++
++// OnSuspect sets what happens when a node looks dead. It runs on its own goroutine, once per node at
++// a time, and must call Done.
++func OnSuspect(check func(*Node)) { action.Store(&check) }
++
++// Moved tells that the phone changed networks.
++func Moved() {
++	moved.Store(int64(now()))
++	mutex.Lock()
++	defer mutex.Unlock()
++	for _, n := range nodes {
++		n.mutex.Lock()
++		n.pause, n.next = 0, 0
++		n.mutex.Unlock()
++	}
++}
++
++func of(name string) *Node {
++	mutex.Lock()
++	defer mutex.Unlock()
++	n := nodes[name]
++	if n == nil {
++		if len(nodes) >= maxNodes {
++			nodes = map[string]*Node{} // names of removed subscriptions; live connections keep theirs
++		}
++		n = &Node{name: name}
++		n.answered.Store(-1 << 62)
++		nodes[name] = n
++	}
++	return n
++}
++
++func (n *Node) Name() string { return n.name }
++
++// Conn is one connection through a node. A nil Conn is one that is not watched.
++type Conn struct {
++	node   *Node
++	opened time.Duration
++	state  atomic.Int32
++	timer  *time.Timer
++	sent   func() bool
++}
++
++const (
++	waiting = iota
++	settled // answered, or already counted as silent
++)
++
++// Open watches a new connection until its first answer. sent tells whether the app has sent anything:
++// a connection on which nobody has spoken yet is not silent.
++func Open(name string, sent func() bool) *Conn {
++	if name == "" || action.Load() == nil {
++		return nil
++	}
++	c := &Conn{node: of(name), opened: now(), sent: sent}
++	c.timer = time.AfterFunc(patience, c.expire)
++	return c
++}
++
++// Received is called for every read, so the common case is two atomic operations.
++func (c *Conn) Received() {
++	if c == nil {
++		return
++	}
++	c.node.answered.Store(int64(now()))
++	if c.state.Load() == waiting && c.state.CompareAndSwap(waiting, settled) {
++		c.timer.Stop()
++	}
++}
++
++func (c *Conn) Closed() {
++	if c == nil || !c.state.CompareAndSwap(waiting, settled) {
++		return
++	}
++	c.timer.Stop()
++	if now()-c.opened >= minimum && c.sent() {
++		c.node.missed(c.opened)
++	}
++}
++
++func (c *Conn) expire() {
++	if c.sent() && c.state.CompareAndSwap(waiting, settled) {
++		c.node.missed(c.opened)
++	}
++}
++
++// Failed counts a connection that the node did not even open.
++func Failed(name string, after time.Duration) {
++	if name == "" || action.Load() == nil || after < minimum {
++		return // an immediate error is already handled by the group
++	}
++	of(name).missed(now() - after)
++}
++
++// AnsweredSince tells whether any connection received data after the given moment.
++func (n *Node) AnsweredSince(at time.Duration) bool { return time.Duration(n.answered.Load()) >= at }
++
++// Since is when the current silence began.
++func (n *Node) Since() time.Duration {
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	return n.since
++}
++
++func (n *Node) missed(opened time.Duration) {
++	at := now()
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	if n.AnsweredSince(opened) { // the node works; this one destination does not
++		n.silent = 0
++		return
++	}
++	if n.silent == 0 || at-n.since > window || n.AnsweredSince(n.since) {
++		n.silent, n.since = 0, opened
++	}
++	n.silent++
++	enough := 2
++	if at-time.Duration(moved.Load()) < hurry {
++		enough = 1
++	}
++	if n.silent < enough || n.checking || at < n.next {
++		return
++	}
++	check := action.Load()
++	if check == nil {
++		return
++	}
++	n.checking = true
++	go (*check)(n)
++}
++
++// Done ends a check. A node that stays dead is checked less and less often.
++func (n *Node) Done(alive bool) {
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	n.checking, n.silent = false, 0
++	if alive {
++		n.pause, n.next = 0, 0
++		return
++	}
++	n.pause *= 2
++	if n.pause < minPause {
++		n.pause = minPause
++	} else if n.pause > maxPause {
++		n.pause = maxPause
++	}
++	n.next = now() + n.pause
++}
+diff --git a/internal/weavestall/stall_test.go b/internal/weavestall/stall_test.go
+new file mode 100644
+index 0000000..19a5f5f
+--- /dev/null
++++ b/internal/weavestall/stall_test.go
+@@ -0,0 +1,113 @@
++package weavestall
++
++import (
++	"testing"
++	"time"
++)
++
++func fresh(t *testing.T) chan *Node {
++	t.Helper()
++	nodes = map[string]*Node{}
++	moved.Store(int64(-time.Hour))
++	seen := make(chan *Node, 8)
++	OnSuspect(func(n *Node) { seen <- n })
++	return seen
++}
++
++func expect(t *testing.T, seen chan *Node, want bool) *Node {
++	t.Helper()
++	select {
++	case n := <-seen:
++		if !want {
++			t.Fatal("unexpected check of", n.Name())
++		}
++		return n
++	case <-time.After(50 * time.Millisecond):
++		if want {
++			t.Fatal("no check")
++		}
++		return nil
++	}
++}
++
++func yes() bool { return true }
++
++func silent(name string) {
++	c := Open(name, yes)
++	c.opened -= 2 * time.Second
++	c.Closed()
++}
++
++func TestTwoSilentConnectionsAskForACheck(t *testing.T) {
++	seen := fresh(t)
++	silent("a")
++	expect(t, seen, false)
++	silent("b")
++	expect(t, seen, false)
++	silent("a")
++	n := expect(t, seen, true)
++	silent("a")
++	silent("a")
++	expect(t, seen, false) // one at a time
++	n.Done(false)
++	silent("a")
++	silent("a")
++	expect(t, seen, false) // and not again right away
++	Moved()
++	silent("a")
++	expect(t, seen, true)
++}
++
++func TestAnAnswerElsewhereMeansTheDestinationIsSilent(t *testing.T) {
++	seen := fresh(t)
++	good := Open("a", yes)
++	for i := 0; i < 5; i++ {
++		c := Open("a", yes)
++		c.opened -= 2 * time.Second
++		good.Received()
++		c.Closed()
++	}
++	expect(t, seen, false)
++}
++
++func TestShortOrIdleConnectionsSayNothing(t *testing.T) {
++	seen := fresh(t)
++	for i := 0; i < 5; i++ {
++		Open("a", yes).Closed()
++		c := Open("a", func() bool { return false })
++		c.opened -= time.Minute
++		c.Closed()
++		Failed("a", 100*time.Millisecond)
++	}
++	expect(t, seen, false)
++	Failed("a", 5*time.Second)
++	Failed("a", 5*time.Second)
++	expect(t, seen, true)
++}
++
++func TestAfterAMoveOneIsEnoughAndNilIsSafe(t *testing.T) {
++	seen := fresh(t)
++	Moved()
++	silent("a")
++	expect(t, seen, true).Done(true)
++	var none *Conn
++	none.Received()
++	none.Closed()
++	if Open("", yes) != nil {
++		t.Fatal("a direct connection must not be watched")
++	}
++}
++
++func TestAnAnswerEndsTheSilenceBefore(t *testing.T) {
++	seen := fresh(t)
++	silent("a")
++	time.Sleep(time.Millisecond)
++	Open("a", yes).Received()
++	time.Sleep(time.Millisecond)
++	c := Open("a", yes)
++	c.node.missed(c.opened)
++	expect(t, seen, false)
++	if c.node.Since() != c.opened {
++		t.Fatal("the new silence starts with this connection")
++	}
++}
 diff --git a/internal/weavewatch/watch.go b/internal/weavewatch/watch.go
 new file mode 100644
 index 0000000..8e8035d
@@ -5803,10 +6361,10 @@ index 2fbb1cf..4c4f7ec 100644
  }
 diff --git a/tunnel/statistic/weave_control.go b/tunnel/statistic/weave_control.go
 new file mode 100644
-index 0000000..fba9ef7
+index 0000000..92bb8fd
 --- /dev/null
 +++ b/tunnel/statistic/weave_control.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,67 @@
 +package statistic
 +
 +import (
@@ -5815,6 +6373,7 @@ index 0000000..fba9ef7
 +
 +	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/internal/weavecontrol"
++	"github.com/metacubex/mihomo/internal/weavestall"
 +	"github.com/metacubex/mihomo/internal/weavewatch"
 +)
 +
@@ -5823,6 +6382,7 @@ index 0000000..fba9ef7
 +	owner atomic.Int64 // zero until known; see Owner
 +	meter atomic.Pointer[weavecontrol.Meter]
 +	node  *weavewatch.Node // set before the tracker is shared
++	stall atomic.Pointer[weavestall.Conn]
 +}
 +
 +func (c *control) count(size int64) {
@@ -5835,6 +6395,7 @@ index 0000000..fba9ef7
 +	c.count(size)
 +	if size > 0 {
 +		c.node.Answered()
++		c.stall.Load().Received()
 +	}
 +}
 +
@@ -5860,7 +6421,13 @@ index 0000000..fba9ef7
 +
 +func (t *TrackerInfo) Control() *control { return &t.control }
 +
++// WatchStall follows the connection of an app until its node answers.
++func (t *TrackerInfo) WatchStall(node string) {
++	t.control.stall.Store(weavestall.Open(node, func() bool { return t.UploadTotal.Load() > 0 }))
++}
++
 +func watchClosed(info *TrackerInfo) {
++	info.control.stall.Load().Closed()
 +	if info.Metadata.NetWork == C.TCP && info.UploadTotal.Load() > 0 && info.DownloadTotal.Load() == 0 {
 +		info.control.node.Silent(info.Metadata.String(), time.Since(info.Start))
 +	}
@@ -5907,7 +6474,7 @@ index 0000000..22e0909
 +	}
 +}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe5..b034134 100644
+index 9821fe5..7ef7a9d 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -6006,7 +6573,7 @@ index 9821fe5..b034134 100644
  			if err != nil {
  				return
  			}
-@@ -615,20 +650,27 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -615,20 +650,28 @@ func handleTCPConn(connCtx C.ConnContext) {
  		logMetadataErr(metadata, rule, proxy, err)
  	})
  	if err != nil {
@@ -6019,6 +6586,7 @@ index 9821fe5..b034134 100644
 +	dialElapsed := time.Since(dialStart)
 +	tracker := statistic.NewTCPTracker(remoteConn, statistic.DefaultManager, metadata, rule, int64(peekLen), 0, true)
 +	tracker.SetDialMillis(dialElapsed)
++	watchStall(tracker.Info())
 +	remoteConn = tracker
  	defer func(remoteConn C.Conn) {
  		_ = remoteConn.Close()
@@ -7121,10 +7689,10 @@ index 0000000..47ea3c0
 +}
 diff --git a/tunnel/weave_record.go b/tunnel/weave_record.go
 new file mode 100644
-index 0000000..dd83955
+index 0000000..5a76ada
 --- /dev/null
 +++ b/tunnel/weave_record.go
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,197 @@
 +package tunnel
 +
 +import (
@@ -7139,6 +7707,7 @@ index 0000000..dd83955
 +	"github.com/metacubex/mihomo/component/resolver"
 +	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/internal/weaverecord"
++	"github.com/metacubex/mihomo/internal/weavestall"
 +	"github.com/metacubex/mihomo/internal/weavewatch"
 +	"github.com/metacubex/mihomo/tunnel/statistic"
 +
@@ -7159,6 +7728,9 @@ index 0000000..dd83955
 +func recordFailure(metadata *C.Metadata, rule C.Rule, proxy C.Proxy, start time.Time, err error) {
 +	if chain := outboundChain(proxy, metadata); len(chain) > 0 {
 +		weavewatch.Of(chain[0]).Failed(metadata.String())
++		if metadata.NetWork == C.TCP && watched(chain[0]) {
++			weavestall.Failed(chain[0], time.Since(start))
++		}
 +	}
 +	if !weaverecord.Enabled() {
 +		return
@@ -7435,4 +8007,266 @@ index 0000000..0590d10
 +	if failed.Outcome != weaverecord.Failed || failed.Reason != "timeout" || failed.UID != 10123 || failed.Host != "a.test" || failed.Rule != "IPCIDR" {
 +		t.Fatalf("failed: %+v", failed)
 +	}
++}
+diff --git a/tunnel/weave_stall.go b/tunnel/weave_stall.go
+new file mode 100644
+index 0000000..fbd3d46
+--- /dev/null
++++ b/tunnel/weave_stall.go
+@@ -0,0 +1,142 @@
++package tunnel
++
++import (
++	"context"
++	"encoding/json"
++	"time"
++
++	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/component/dialer"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavestall"
++	"github.com/metacubex/mihomo/log"
++	"github.com/metacubex/mihomo/tunnel/statistic"
++)
++
++const (
++	oldSessionTimeout = 2500 * time.Millisecond // apps have already waited
++	newSessionTimeout = 5 * time.Second
++)
++
++var stallStatus, _ = utils.NewUnsignedRanges[uint16]("204")
++
++func init() { weavestall.OnSuspect(examine) }
++
++// watched tells whether the first name of a chain is a node. Names that are not listed belong to a
++// provider, which only holds nodes; looking through all of them for each connection would be slow.
++func watched(name string) bool {
++	configMux.RLock()
++	proxy := proxies[name]
++	configMux.RUnlock()
++	return proxy == nil || isNode(proxy)
++}
++
++func isNode(proxy C.Proxy) bool {
++	switch proxy.Type() {
++	case C.Direct, C.Reject, C.RejectDrop, C.Compatible, C.Pass, C.Dns:
++		return false
++	}
++	return true
++}
++
++// nodeNamed also finds the nodes of providers. It returns nil for anything that is not a node.
++func nodeNamed(name string) C.Proxy {
++	configMux.RLock()
++	proxy, all := proxies[name], providers
++	configMux.RUnlock()
++	if proxy != nil {
++		if isNode(proxy) {
++			return proxy
++		}
++		return nil
++	}
++	for _, provider := range all {
++		for _, proxy := range provider.Proxies() {
++			if proxy.Name() == name && isNode(proxy) {
++				return proxy
++			}
++		}
++	}
++	return nil
++}
++
++func watchStall(info *statistic.TrackerInfo) {
++	if len(info.Chain) > 0 && info.Metadata.Type != C.INNER && watched(info.Chain[0]) {
++		info.WatchStall(info.Chain[0])
++	}
++}
++
++type choosing interface{ Reconsider(node string) }
++
++// examine measures a silent node. When the node does not answer on its present session either, the
++// session is dropped and the node gets one chance on a new one. Automatic groups then choose again,
++// so apps move on instead of waiting for the old session to time out.
++func examine(node *weavestall.Node) {
++	alive := true // also when the node was removed meanwhile
++	defer func() { node.Done(alive) }()
++	proxy := nodeNamed(node.Name())
++	if proxy == nil {
++		return
++	}
++	since := node.Since()
++	groups, url := groupsOf(node.Name())
++	measure := func(timeout time.Duration) bool {
++		ctx, cancel := context.WithTimeout(context.Background(), timeout)
++		defer cancel()
++		_, err := proxy.URLTest(ctx, url, stallStatus)
++		return err == nil
++	}
++	if alive = measure(oldSessionTimeout); alive {
++		return
++	}
++	for _, group := range groups {
++		group.Reconsider(node.Name())
++	}
++	if node.AnsweredSince(since) { // the test address is unreachable through it, but apps are served
++		alive = true
++		return
++	}
++	closed := dialer.CloseOwned(node.Name())
++	alive = measure(newSessionTimeout)
++	log.Infoln("[Stall] dropped %d sockets of a silent node, answers now: %t", closed, alive)
++	for _, group := range groups {
++		group.Reconsider(node.Name())
++	}
++}
++
++// groupsOf finds the automatic groups that contain a node, and the address they are measured with.
++func groupsOf(node string) (groups []choosing, url string) {
++	configMux.RLock()
++	all := proxies // replaced as a whole, never changed
++	configMux.RUnlock()
++	for _, proxy := range all {
++		group, ok := proxy.Adapter().(interface {
++			Proxies() []C.Proxy
++			MarshalJSON() ([]byte, error)
++		})
++		if !ok {
++			continue
++		}
++		for _, member := range group.Proxies() {
++			if member.Name() != node {
++				continue
++			}
++			if g, ok := proxy.Adapter().(choosing); ok {
++				groups = append(groups, g)
++			}
++			if url == "" {
++				var state struct {
++					TestURL string `json:"testUrl"`
++				}
++				if data, err := group.MarshalJSON(); err == nil && json.Unmarshal(data, &state) == nil {
++					url = state.TestURL
++				}
++			}
++			break
++		}
++	}
++	if url == "" {
++		url = C.DefaultTestURL
++	}
++	return groups, url
++}
+diff --git a/tunnel/weave_stall_test.go b/tunnel/weave_stall_test.go
+new file mode 100644
+index 0000000..851bcfb
+--- /dev/null
++++ b/tunnel/weave_stall_test.go
+@@ -0,0 +1,108 @@
++package tunnel_test
++
++import (
++	"context"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"net/netip"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/adapter"
++	"github.com/metacubex/mihomo/adapter/outbound"
++	"github.com/metacubex/mihomo/adapter/outboundgroup"
++	"github.com/metacubex/mihomo/adapter/provider"
++	"github.com/metacubex/mihomo/component/dialer"
++	C "github.com/metacubex/mihomo/constant"
++	P "github.com/metacubex/mihomo/constant/provider"
++	"github.com/metacubex/mihomo/tunnel"
++)
++
++// sessionNode sends everything over one session, which can die without an error like a QUIC session.
++type sessionNode struct {
++	*outbound.Base
++	target  string
++	mutex   sync.Mutex
++	dead    atomic.Bool
++	session atomic.Pointer[net.UDPConn]
++	opened  atomic.Int32
++}
++
++func (n *sessionNode) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	n.mutex.Lock()
++	defer n.mutex.Unlock()
++	if s := n.session.Load(); s == nil || s.SetDeadline(time.Time{}) != nil {
++		pc, err := dialer.ListenPacket(ctx, "udp", "127.0.0.1:0", netip.AddrPort{}, n.DialOptions()...)
++		if err != nil {
++			return nil, err
++		}
++		n.session.Store(pc.(*net.UDPConn))
++		n.dead.Store(false)
++		n.opened.Add(1)
++	}
++	if n.dead.Load() {
++		client, server := net.Pipe()
++		go func() { // swallows everything
++			buffer := make([]byte, 1024)
++			for {
++				if _, err := server.Read(buffer); err != nil {
++					return
++				}
++			}
++		}()
++		return outbound.NewConn(client, n), nil
++	}
++	conn, err := net.Dial("tcp", n.target)
++	if err != nil {
++		return nil, err
++	}
++	return outbound.NewConn(conn, n), nil
++}
++
++func TestADeadSessionIsReplacedWhileAppsKeepTrying(t *testing.T) {
++	running(t)
++	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
++	t.Cleanup(page.Close)
++	node := &sessionNode{Base: outbound.NewBase(outbound.BaseOption{Name: "node", Type: C.Hysteria2}), target: page.Listener.Addr().String()}
++	// Weave keeps the nodes of a subscription in a provider, outside the list of proxies.
++	members, err := provider.NewCompatibleProvider("subscription", []C.Proxy{adapter.NewProxy(node)}, provider.NewHealthCheck(nil, "", 0, 0, true, nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	group, err := outboundgroup.NewSelector(outboundgroup.GroupCommonOption{Name: "GLOBAL", URL: page.URL}, outboundgroup.SelectorOption{},
++		adapter.NewProxy(outbound.NewCompatible()), []P.ProxyProvider{members})
++	if err != nil {
++		t.Fatal(err)
++	}
++	tunnel.UpdateProxies(map[string]C.Proxy{"GLOBAL": adapter.NewProxy(group)}, map[string]P.ProxyProvider{"subscription": members})
++	before := tunnel.Mode()
++	tunnel.SetMode(tunnel.Global)
++	t.Cleanup(func() { tunnel.SetMode(before); tunnel.UpdateProxies(map[string]C.Proxy{}, nil) })
++
++	target := page.Listener.Addr().(*net.TCPAddr).AddrPort()
++	answers := func(port uint16) bool {
++		conn := open(t, target, port, C.TUN, "172.19.0.1")
++		defer conn.Close()
++		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
++		_, _ = conn.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n"))
++		_, err := conn.Read(make([]byte, 64))
++		return err == nil
++	}
++	if !answers(40001) || node.opened.Load() != 1 {
++		t.Fatal("the node must work first")
++	}
++	node.dead.Store(true)
++	died := time.Now()
++	for port := uint16(40002); !answers(port); port++ {
++		if time.Since(died) > 15*time.Second {
++			t.Fatal("the dead session was kept")
++		}
++	}
++	if node.opened.Load() != 2 {
++		t.Fatal("sessions opened:", node.opened.Load(), "after", time.Since(died))
++	}
++	t.Log("back after", time.Since(died))
 +}

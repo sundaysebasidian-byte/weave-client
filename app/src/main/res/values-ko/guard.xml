@@ -25,6 +25,6 @@
     <string name="guard_huawei">Weave 시작을 수동으로 관리하고 자동 시작과 백그라운드 활동을 허용하세요.</string>
     <string name="guard_samsung">백그라운드 사용 제한에서 Weave를 절전 예외 앱에 추가하세요.</string>
     <string name="guard_android">VPN 설정에서 Weave의 상시 연결을 켜세요. 옵션이 없으면 백그라운드 배터리 사용을 허용하세요.</string>
-    <string name="guard_limits">제조사 설정은 직접 확인하세요. Android 14 이상에서 업데이트로 인한 중단이 확인되면 다시 연결을 시도합니다. 직접 통신을 막으려면 시스템에서 VPN 없는 연결을 차단하세요.</string>
+    <string name="guard_limits">제조사 설정은 직접 확인하세요. 업데이트로 인한 중단이 확인되면 다시 연결을 시도합니다. 직접 통신을 막으려면 시스템에서 VPN 없는 연결을 차단하세요.</string>
     <string name="guard_no_settings">시스템 설정에서 Weave를 찾으세요</string>
 </resources>

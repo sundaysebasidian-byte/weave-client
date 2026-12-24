@@ -91,7 +91,9 @@ internal fun NextUpdateUi(
             val launchIntent = android.content.Intent(confirmIntent).apply {
                 if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            runCatching { io.weave.client.core.vpn.WeaveVpnService.pauseForUpdate(context) }
             val launched = runCatching { context.startActivity(launchIntent) }.isSuccess
+            if (!launched) runCatching { io.weave.client.core.vpn.WeaveVpnService.resumeAfterFailedUpdate(context) }
             controller.consumePendingConfirm(sessionId, launched)
         }
     }

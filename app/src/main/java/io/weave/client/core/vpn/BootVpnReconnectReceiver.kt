@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
-import android.os.Build
 import android.util.Log
 import io.weave.client.data.RuntimeSettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -50,26 +49,28 @@ class BootVpnReconnectReceiver : BroadcastReceiver() {
 
     internal companion object {
         @Suppress("DEPRECATION") // Android still exposes networks visible to this UID.
-        suspend fun tryResume(app: Context, trigger: ResumeTrigger) {
+        suspend fun tryResume(app: Context, trigger: ResumeTrigger): Boolean {
             try {
                 val store = RuntimeSettingsStore(app)
                 val guard = ConnectionGuard(app)
-                val manager = app.getSystemService(ConnectivityManager::class.java) ?: return
+                val manager = app.getSystemService(ConnectivityManager::class.java) ?: return false
                 fun ready(): Boolean = guard.permitsResume(trigger) && manager.allNetworks.none {
                     manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 }
                 val allowed = when (trigger) {
-                    ResumeTrigger.UPDATE -> Build.VERSION.SDK_INT >= 34 &&
-                        awaitUpgradeHandoff(store::hasResumableConnection, ::ready)
+                    ResumeTrigger.UPDATE -> awaitUpgradeHandoff(store::hasResumableConnection, ::ready)
                     ResumeTrigger.BOOT -> store.canResumeAfterBoot() && ready()
                     ResumeTrigger.RECREATE -> store.hasResumableConnection() && ready()
                 }
-                if (allowed && VpnService.prepare(app) == null) WeaveVpnService.resume(app, trigger)
+                if (!allowed || VpnService.prepare(app) != null) return false
+                WeaveVpnService.resume(app, trigger)
+                return true
             } catch (_: IllegalStateException) {
                 Log.i("ConnectionGuard", "System declined background start")
             } catch (_: SecurityException) {
                 Log.i("ConnectionGuard", "VPN or background permission unavailable")
             }
+            return false
         }
     }
 }

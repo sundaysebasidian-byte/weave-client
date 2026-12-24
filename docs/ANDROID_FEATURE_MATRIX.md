@@ -3,7 +3,7 @@
 这份矩阵用于约束 Android 客户端不出现“写了入口但运行时没接通”的能力。`已实现`表示 UI、
 持久化、配置编译和现有 CMFA/Mihomo 数据面已经形成闭环；`后续`不会在当前界面伪装成可用。
 
-| 能力 | 0.8.6 状态 | 实现边界 |
+| 能力 | 0.8.7 状态 | 实现边界 |
 |---|---|---|
 | Clash YAML 协议节点 | 已实现 | Mihomo provider 可承载 VLESS/Reality、VMess、Trojan、Hysteria/Hysteria2、TUIC、WireGuard、Shadowsocks/SSR、SOCKS5、HTTP、AnyTLS 与 OpenVPN；实际字段兼容性由锁定的内核版本决定 |
 | URI / Base64 / sing-box / Xray JSON / SIP008 / WireGuard / OpenVPN | 已实现 | 导入、二维码、粘贴文本和文件统一转换为本地 Clash provider；写错或不支持的节点会跳过，并列出数量、名称和原因，全部不可用时拒绝导入；内核拒绝的节点在连接时排除，指向它的分流会被阻断 |
@@ -30,7 +30,7 @@
 | IPv6 | 已实现 | 双栈或仅 IPv4；仅 IPv4 会关闭内核/DNS IPv6，并在 TUN 中拒绝 IPv6 |
 | 按网络切换 | 已实现 | Wi-Fi、蜂窝、可信和计费网络可分别设置节点策略、DNS、国内直连与测速间隔 |
 | 速度优化 | 部分实现 | `tcp-concurrent`、`unified-delay` 与懒测速已启用；未宣称未经设备矩阵验证的 TCP Fast Open |
-| 后台稳定 | 已实现基础 | Android 前台 `VpnService`、`START_STICKY`、非 VPN 底层网络监听；Android 10+ 只用 `protect()` 让核心 socket 跟随系统换网，Android 8/9 保留 underlying-network 元数据和 2.5 秒去抖恢复；晚到的出站保护失败按退避重建上一份健康配置，无上游时保持 fail-closed，仍需真机长时测试 |
+| 后台稳定 | 已实现，模拟器场景测试通过 | Android 前台 `VpnService`、`START_STICKY`、非 VPN 底层网络监听；Android 10+ 只用 `protect()` 让核心 socket 跟随系统换网，Android 8/9 保留 underlying-network 元数据和 2.5 秒去抖恢复；晚到的出站保护失败按退避重建上一份健康配置，无上游时保持 fail-closed，节点静默失联时由内核复测并只重建该节点的 UDP 会话（QUIC、WireGuard）；亮屏时每 20 秒在本机检查隧道是否还有应答，没有就换新；故障会一直低频重试；VPN 进程崩溃后由界面进程立即接回，两个进程都不在时由 15 分钟一次的系统任务接回（系统可能不允许后台启动）。`tools/tests/connection-recovery` 覆盖十种中断场景，仍需真机长时测试 |
 | 配置热重载 | 已实现事务回退 | 候选配置只解析不应用；校验失败保留旧 TUN，启动失败恢复旧配置/provider；进程崩溃测试仍待设备矩阵 |
 | Recovery Vault 恢复中心 | 已实现 | 只持久化失败与快照元数据；候选和回滚均失败时进入安全模式，用户主动解除后才能重新连接 |
 | Kill Switch | 已实现系统入口 | 打开 Android Always-on / Block connections without VPN 设置，不复制不可靠的应用内假开关 |
