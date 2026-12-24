@@ -924,7 +924,7 @@ internal fun SettingsScreen(
         val activeLanNodes = lanNodesProvider?.invoke() ?: lanNodes
         val activeLanGroups = lanGroupsProvider?.invoke() ?: lanGroups
         DisposableEffect(Unit) { onDispose(onHideLanCredentials) }
-        LanProxySharingDialog(
+        WeaveShareScreen(
             enabled = preferences.lanSharing,
             credentials = activeLanCredentials,
             onToggle = onLanSharingChanged,
@@ -1267,7 +1267,7 @@ internal fun SettingsSearchRow(
 }
 
 @Composable
-private fun SettingsGroup(
+internal fun SettingsGroup(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -1425,7 +1425,7 @@ private val SettingsRowIconBox = 24.dp
 private val SettingsRowIconGap = 14.dp
 
 @Composable
-private fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
+internal fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
     HorizontalDivider(
         modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + inset, end = WeaveUiTokens.rowHorizontal),
         thickness = 0.5.dp,
@@ -1453,6 +1453,7 @@ internal fun LinkSetting(
     subtitle: String?,
     translateSubtitle: Boolean = true,
     rowHeight: Dp = WeaveUiTokens.rowMinHeight,
+    translateTitle: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1481,12 +1482,12 @@ internal fun LinkSetting(
         SettingRowIcon(icon)
         Spacer(Modifier.width(SettingsRowIconGap))
         if (subtitle == null) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = translateTitle, modifier = Modifier.weight(1f))
         } else {
             androidx.compose.ui.layout.Layout(
                 modifier = Modifier.weight(1f),
                 content = {
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = translateTitle)
                     Text(
                         subtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1532,7 +1533,7 @@ internal fun LinkSetting(
 }
 
 @Composable
-private fun ToggleSetting(
+internal fun ToggleSetting(
     icon: ImageVector,
     title: String,
     subtitle: String?,
@@ -1540,6 +1541,7 @@ private fun ToggleSetting(
     onCheckedChange: (Boolean) -> Unit,
     forceShowSubtitle: Boolean = false,
     rowHeight: Dp = WeaveUiTokens.rowMinHeight,
+    translateSubtitle: Boolean = true,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
@@ -1573,6 +1575,7 @@ private fun ToggleSetting(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
+                    translate = translateSubtitle,
                 )
             }
         }

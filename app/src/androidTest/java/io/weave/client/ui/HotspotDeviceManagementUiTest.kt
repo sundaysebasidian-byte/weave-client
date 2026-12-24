@@ -26,15 +26,12 @@ class HotspotDeviceManagementUiTest {
         try {
             trust.pinHotspot()
             compose.setContent { WeaveTheme {
-                LanProxySharingDialog(false, null, {}, {}, onDismiss = {})
+                WeaveShareScreen(false, null, {}, {}, onDismiss = {})
             } }
-            compose.onNodeWithTag("share-devices").performClick()
-            val open = app.getString(R.string.share_manage_devices)
-            compose.waitUntil(10_000) { compose.onAllNodesWithText(open).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(open).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Fixture tablet").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Fixture tablet").performClick()
             val revoke = app.getString(R.string.share_revoke)
             compose.waitUntil(10_000) { compose.onAllNodesWithText(revoke).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Fixture tablet", substring = true).assertExists()
             compose.onNodeWithText(fixture.password, substring = true).assertDoesNotExist()
             compose.onNodeWithText(revoke).performClick()
             compose.waitUntil(10_000) { store.active().none { it.user == fixture.user } }

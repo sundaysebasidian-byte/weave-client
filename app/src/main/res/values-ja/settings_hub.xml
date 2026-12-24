@@ -6,8 +6,6 @@
     <string name="share_flow_exit">出口</string>
     <string name="share_copied">コピーしました</string>
     <string name="share_address_label">アドレス</string>
-    <string name="share_grant_timer">残り %1$s · %2$s</string>
-    <string name="share_traffic_split">デバイス別ダウンロード</string>
     <string name="privacy_coverage">%2$d 項目中 %1$d 項目に最新の結果があります</string>
     <string name="privacy_run_browser">ブラウザを確認</string>
     <string name="privacy_sites_verified">確認済み</string>

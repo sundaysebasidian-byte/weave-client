@@ -6,8 +6,6 @@
     <string name="share_flow_exit">출구</string>
     <string name="share_copied">복사됨</string>
     <string name="share_address_label">주소</string>
-    <string name="share_grant_timer">%1$s 남음 · %2$s</string>
-    <string name="share_traffic_split">기기별 다운로드</string>
     <string name="privacy_coverage">%2$d개 영역 중 %1$d개에 최신 결과가 있습니다</string>
     <string name="privacy_run_browser">브라우저 점검</string>
     <string name="privacy_sites_verified">확인됨</string>

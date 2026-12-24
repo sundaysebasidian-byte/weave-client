@@ -41,13 +41,13 @@
     <string name="hs_ready">핫스팟이 꺼져 있음</string>
     <string name="hs_starting">핫스팟 켜는 중</string>
     <string name="hs_turn_on">핫스팟 켜기</string>
-    <string name="hs_android13">Android 13 이상이 필요합니다. 대신 프록시를 사용하세요.</string>
+    <string name="hs_android13">Android 13 이상이 필요합니다.</string>
     <string name="hs_no_access">핫스팟 경로를 바꾸려면 Shizuku 또는 루트가 필요합니다.</string>
     <string name="hs_get_shizuku">Shizuku 받기</string>
     <string name="hs_open_shizuku">Shizuku 시작</string>
     <string name="hs_not_allowed">Weave가 아직 허용되지 않았습니다.</string>
     <string name="hs_allow">허용</string>
-    <string name="hs_unsupported">이 휴대전화의 시스템에서 지원하지 않습니다. 대신 프록시를 사용하세요.</string>
+    <string name="hs_unsupported">이 휴대전화의 시스템에서 지원하지 않습니다.</string>
     <string name="hs_failed">핫스팟을 켜지 못했습니다(%1$d).</string>
     <string name="hs_bypassed">시스템이 계속 Weave를 우회해 핫스팟을 껐습니다.</string>
     <string name="hs_stuck">핫스팟을 끄지 못했습니다. 시스템 설정에서 꺼 주세요.</string>
@@ -63,5 +63,4 @@
     <string name="hs_unblock">다시 허용</string>
     <string name="hs_blocked">차단한 기기</string>
     <string name="hs_block_failed">이 휴대전화에서는 개별 기기를 차단할 수 없습니다.</string>
-    <string name="hs_proxy_tab">프록시</string>
 </resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">Add device</string>
+    <string name="sp_how">How will it connect?</string>
+    <string name="sp_web">Set up in a browser</string>
+    <string name="sp_web_for">Computers and iPhones, no app needed</string>
+    <string name="sp_app">It has a proxy app</string>
+    <string name="sp_app_for">Scan a code to add a node</string>
+    <string name="sp_hot">Just join the hotspot</string>
+    <string name="sp_hot_for">TVs and consoles · needs Shizuku or root</string>
+    <string name="sp_using">Devices in use: %1$d</string>
+    <string name="sp_ready">Ready for devices</string>
+    <string name="sp_online">Connected</string>
+    <string name="sp_offline">Not connected</string>
+    <string name="sp_left">%1$s left</string>
+    <string name="sp_none">No devices yet</string>
+    <string name="sp_scope">Where to share</string>
+    <string name="sp_any">Any local network</string>
+    <string name="sp_locked">Turn sharing off to widen this.</string>
+</resources>

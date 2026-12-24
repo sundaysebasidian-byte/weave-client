@@ -1,5 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.R
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,11 +38,12 @@ class ShareGrantPickerUiTest {
                 ShareGrantDialog("192.0.2.1", nodes, emptyList(), connected = true, onDismiss = {})
             }
         }
-        val open = hasText("临时授权") and hasClickAction()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val make = hasText(app.getString(R.string.share_make_code)) and hasClickAction()
         compose.waitUntil("The read-only grant listing has loaded", 10_000) {
-            runCatching { compose.onNode(open).assertIsEnabled(); true }.getOrDefault(false)
+            runCatching { compose.onNode(make).assertIsEnabled(); true }.getOrDefault(false)
         }
-        compose.onNode(open).performClick()
+        compose.onNodeWithTag("share-options").performClick()
         val search = compose.onNode(hasSetTextAction() and hasText("搜索节点"))
         search.performTextReplacement("Rare Start")
         search.performTextReplacement("Rare End")

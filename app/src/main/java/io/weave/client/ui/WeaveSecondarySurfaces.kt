@@ -224,6 +224,7 @@ internal fun WeaveActionRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
+    translateTitle: Boolean = true,
     translateSupporting: Boolean = true,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -246,7 +247,7 @@ internal fun WeaveActionRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled, translate = translateTitle)
             if (!supporting.isNullOrBlank()) {
                 Text(
                     supporting,

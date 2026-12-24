@@ -6,14 +6,12 @@
     <string name="share_connect_first">Connect Weave to start sharing.</string>
     <string name="share_wait_trust">Waiting for the trusted Wi-Fi.</string>
     <string name="share_wait_ip">Waiting for a LAN address.</string>
-    <string name="share_address_ready">LAN address available. Test the proxy on the receiving device.</string>
     <string name="share_trust_api">Trusted Wi-Fi requires Android 12 or later.</string>
     <string name="share_show_pairing">Show pairing code and credentials</string>
-    <string name="share_hide_pairing">Hide pairing details</string>
     <string name="guide_connect">Import a subscription, choose an exit on the connection screen, then connect and approve the Android VPN prompt.</string>
     <string name="guide_routes">In rule mode, hold a category to add an app. Hold an existing app to reuse its exact exit. Tap an app to edit its rule.</string>
     <string name="guide_privacy">Connect, run a full check and tap a category. Retest after switching networks or nodes.</string>
-    <string name="guide_share">Join the same Wi-Fi and connect Weave on the host. For a guest, create a temporary grant. In a compatible proxy client, scan its QR code or enter the host, port, username and password.</string>
+    <string name="guide_share">Join the same Wi-Fi or this phone’s hotspot, connect Weave here, then tap Add device and choose how the other device will connect.</string>
     <string name="guide_dns">The core queries example.com with its active resolvers. The result applies to that query only.</string>
     <string name="settings_help_category">Help</string>
 </resources>

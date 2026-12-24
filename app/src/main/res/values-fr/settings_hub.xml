@@ -6,8 +6,6 @@
     <string name="share_flow_exit">Sortie</string>
     <string name="share_copied">Copié</string>
     <string name="share_address_label">Adresse</string>
-    <string name="share_grant_timer">%1$s restant · %2$s</string>
-    <string name="share_traffic_split">Téléchargement par appareil</string>
     <string name="privacy_coverage">%1$d zones sur %2$d ont un résultat à jour</string>
     <string name="privacy_run_browser">Tester le navigateur</string>
     <string name="privacy_sites_verified">Vérifié</string>

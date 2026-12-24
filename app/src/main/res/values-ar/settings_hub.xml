@@ -6,8 +6,6 @@
     <string name="share_flow_exit">المخرج</string>
     <string name="share_copied">تم النسخ</string>
     <string name="share_address_label">العنوان</string>
-    <string name="share_grant_timer">متبقٍ %1$s · %2$s</string>
-    <string name="share_traffic_split">التنزيل حسب الجهاز</string>
     <string name="privacy_coverage">%1$d من %2$d مجالات لها نتائج حديثة</string>
     <string name="privacy_run_browser">فحص المتصفح</string>
     <string name="privacy_sites_verified">تم التحقق</string>

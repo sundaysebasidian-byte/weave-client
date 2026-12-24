@@ -2,7 +2,6 @@
     <string name="share_grant_label">Имя (необязательно)</string>
     <string name="share_grant_rename">Переименовать</string>
     <string name="share_active_bytes">Активные соединения: %1$d · ↑ %2$s · ↓ %3$s</string>
-    <string name="share_counter_scope">Только текущие соединения, без завершённых сеансов. — означает неполные данные.</string>
     <string name="share_observation_incomplete">Список соединений неполон. Чтобы полностью остановить общий доступ, выключите Weave Share.</string>
     <string name="tun_ip_saved">Сохранённая настройка: %1$s</string>
     <string name="tun_ip_installed">Применено в Android VPN: %1$s</string>

@@ -228,7 +228,7 @@ quality_cases=(
   io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected
   io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun
   io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask
-  io.weave.client.ui.ProductGuideUiTest#disabledShareHasInstructionsAndNoPairingSecrets
+  io.weave.client.ui.ProductGuideUiTest#disabledShareStatesItAndShowsNoPairingSecrets
   io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate
   io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker

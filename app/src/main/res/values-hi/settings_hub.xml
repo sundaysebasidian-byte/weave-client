@@ -6,8 +6,6 @@
     <string name="share_flow_exit">निकास</string>
     <string name="share_copied">कॉपी किया गया</string>
     <string name="share_address_label">पता</string>
-    <string name="share_grant_timer">%1$s बाकी · %2$s</string>
-    <string name="share_traffic_split">डिवाइस के अनुसार डाउनलोड</string>
     <string name="privacy_coverage">%2$d में से %1$d क्षेत्रों के ताज़ा परिणाम हैं</string>
     <string name="privacy_run_browser">ब्राउज़र जाँचें</string>
     <string name="privacy_sites_verified">सत्यापित</string>

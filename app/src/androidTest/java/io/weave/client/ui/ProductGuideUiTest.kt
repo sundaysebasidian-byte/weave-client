@@ -25,23 +25,23 @@ class ProductGuideUiTest {
 
     @Test fun guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials() {
         compose.setContent { WeaveTheme {
-            ShareGrantDialog("192.0.2.1", emptyList(), emptyList(), connected = false, startCreating = true, onDismiss = {})
+            ShareGrantDialog("192.0.2.1", emptyList(), emptyList(), connected = false, onDismiss = {})
         } }
-        compose.onNodeWithText("保存").assertIsNotEnabled()
+        compose.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.share_make_code)).assertIsNotEnabled()
         compose.onNodeWithText("二维码").assertDoesNotExist()
     }
 
-    @Test fun disabledShareHasInstructionsAndNoPairingSecrets() {
+    @Test fun disabledShareStatesItAndShowsNoPairingSecrets() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         compose.setContent { WeaveTheme {
-            LanProxySharingDialog(false, "fixture-user" to "fixture-pass", {}, {}, onDismiss = {})
+            WeaveShareScreen(false, "fixture-user" to "fixture-pass", {}, {}, onDismiss = {})
         } }
-        compose.onNodeWithTag("share-pair").performClick()
-        compose.onNodeWithText(context.getString(R.string.guide_share)).assertExists()
-        compose.onNodeWithTag("share-devices").performClick()
         compose.onNodeWithText(context.getString(R.string.share_off)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.sp_none)).assertIsDisplayed()
         compose.onNodeWithText("fixture-pass", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("share-pair").performClick()
-        compose.onNodeWithText(context.getString(R.string.guide_share)).assertExists()
+        compose.onNodeWithTag("share-scope").performClick()
+        compose.onNodeWithTag("share-fixed").performClick()
+        compose.onNodeWithText(context.getString(R.string.share_credentials_warning)).assertIsDisplayed()
+        compose.onNodeWithText("fixture-pass", substring = true).assertDoesNotExist()
     }
 }

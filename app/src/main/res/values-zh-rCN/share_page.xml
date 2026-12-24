@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">添加设备</string>
+    <string name="sp_how">对方怎么连接？</string>
+    <string name="sp_web">用浏览器设置</string>
+    <string name="sp_web_for">电脑、iPhone，不用装应用</string>
+    <string name="sp_app">已有代理应用</string>
+    <string name="sp_app_for">扫码添加节点</string>
+    <string name="sp_hot">连上热点就能用</string>
+    <string name="sp_hot_for">电视、游戏机 · 需要 Shizuku 或 root</string>
+    <string name="sp_using">正在使用的设备：%1$d</string>
+    <string name="sp_ready">可以添加设备</string>
+    <string name="sp_online">已连接</string>
+    <string name="sp_offline">未连接</string>
+    <string name="sp_left">剩余 %1$s</string>
+    <string name="sp_none">暂无设备</string>
+    <string name="sp_scope">共享范围</string>
+    <string name="sp_any">所有本地网络</string>
+    <string name="sp_locked">关闭共享后才能扩大范围。</string>
+</resources>
