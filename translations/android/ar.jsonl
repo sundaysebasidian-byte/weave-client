@@ -1428,6 +1428,7 @@
 {"id":"OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置","text":"يشير ملف OpenVPN هذا إلى ملفات خارجية. استورد ملفًا يحتوي على شهاداته."}
 {"id":"OpenVPN 配置缺少 CA 证书","text":"لا يحتوي ملف OpenVPN على شهادة CA"}
 {"id":"OpenVPN 配置缺少客户端证书","text":"لا يحتوي ملف OpenVPN على شهادة العميل"}
+{"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","text":"ما زال Android يحظر شبكة Weave بعد التحديث. أعد تشغيل الهاتف."}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} ⁦[{code}]⁩"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"الحماية من تجاوز DNS"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

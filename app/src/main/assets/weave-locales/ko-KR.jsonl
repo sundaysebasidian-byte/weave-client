@@ -1428,6 +1428,7 @@
 {"id":"OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置","text":"이 OpenVPN 프로필은 외부 파일을 참조합니다. 인증서가 포함된 프로필을 가져오세요."}
 {"id":"OpenVPN 配置缺少 CA 证书","text":"OpenVPN 프로필에 CA 인증서가 없습니다"}
 {"id":"OpenVPN 配置缺少客户端证书","text":"OpenVPN 프로필에 클라이언트 인증서가 없습니다"}
+{"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","text":"업데이트 후에도 Android가 Weave의 네트워크를 차단하고 있습니다. 휴대전화를 다시 시작하세요."}
 {"id": "dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose", "text": "{message} [{code}]"}
 {"id": "dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1", "text": "DNS 우회 방지"}
 {"id": "dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose", "text": "{transport} · {profile} · {explanation}"}
@@ -1574,4 +1575,3 @@
 {"id": "dynamic:v2:^每个策略组最多 (\\d+) 个节点$", "text": "그룹마다 노드를 최대 {first}개까지 추가할 수 있습니다"}
 {"id": "dynamic:v2:^没有比当前 Build ${RELEASE_BUILD_CAPTURE} 更新的适用版本。$", "text": "현재 빌드({first})보다 최신인 호환 버전이 없습니다."}
 {"id": "dynamic:v2:^规则集条目超过 (\\d+) 条上限$", "text": "규칙 세트의 항목 수가 {first}개 제한을 초과했습니다"}
-{"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","text":"업데이트 후에도 Android가 Weave의 네트워크를 차단하고 있습니다. 휴대전화를 다시 시작하세요."}
