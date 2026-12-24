@@ -102,10 +102,13 @@ internal fun RouteLensDialog(
         if (reveal == 0) return@LaunchedEffect
         val answer = if (options) (if (routes.isEmpty()) 4 else 5) else 0
         listState.scrollToItem(answer)
-        // The keyboard leaves and the answer takes its height a frame later; until then the end of
-        // the list stops the scroll short.
+        // The answer takes its height a frame later; until then the end of the list stops the scroll short.
         androidx.compose.runtime.withFrameNanos {}
-        listState.scrollToItem(answer)
+        // The keyboard comes and goes on its own time and would leave the answer below the fold.
+        kotlinx.coroutines.withTimeoutOrNull(1_000) {
+            androidx.compose.runtime.snapshotFlow { listState.layoutInfo.viewportSize to listState.layoutInfo.totalItemsCount }
+                .collect { listState.scrollToItem(answer) }
+        }
     }
     // Opening the offline form never mounts the live recorder. Back returns to the same draft.
     if (showLive) {

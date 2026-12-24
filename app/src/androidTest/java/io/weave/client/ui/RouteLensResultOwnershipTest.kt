@@ -77,7 +77,8 @@ class RouteLensResultOwnershipTest {
         list.performScrollToKey("lens-feedback")
         explanation.assertDoesNotExist()
         run(list)
-        explanation.assertIsDisplayed()
+        // The keyboard opened by the edit above may still be on its way.
+        compose.waitUntil(5_000) { runCatching { explanation.assertIsDisplayed() }.isSuccess }
     }
 
     @Test fun errorsAndRepeatedSubmissionsAreBroughtIntoViewAndLiveDataIsSeparate() {
