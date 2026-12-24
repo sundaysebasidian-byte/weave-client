@@ -44,7 +44,6 @@
     <string name="net_speed_label">ダウンロード計測</string>
     <string name="net_speed_off">ネットワーク別設定でダウンロード計測が無効になっています。</string>
     <string name="net_quotas">サブスクリプション使用量</string>
-    <string name="net_source_data">提供元の数値です。更新時はヘッダーのみ取得します。リセット日を設定すると残り日数を推定できます。</string>
     <string name="net_refresh_usage">使用量を更新</string>
     <string name="net_reset_day">毎月のリセット日</string>
     <string name="net_estimate">残り約 %1$d 日 · %2$s にリセット</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">更新済み</string>
     <string name="net_manual">手動ノード</string>
     <string name="net_manual_add">新規ノード</string>
-    <string name="net_copy_node">%1$s を端末にコピー</string>
     <string name="net_copy_short">ローカルコピー</string>
     <string name="net_copy_invalid">一部の設定をコピーできません。</string>
     <string name="net_manual_note">有効にするまで自動選択の対象外です。</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">バックアップ全体</string>
     <string name="restore_rules_scope">ローカルルールのみ</string>
     <string name="restore_apps_scope">アプリ別ルーティングのみ</string>
-    <string name="restore_only_note">選択した部分のみを置き換えます。参照するノードとグループは端末に必要です。</string>
-    <string name="backup_scenes_note">ネットワーク別設定とドメイン別設定を含みます。一時的な例外と信頼済み Wi-Fi の識別子は移行しません。</string>
     <string name="net_select">手動選択</string>
     <string name="overlay_title">Clash のルートを取り込む</string>
     <string name="overlay_instructions">ノードの取り込み後に YAML を貼り付けてください。重複のない名前で照合し、既存のルールを優先します。外部参照とスクリプトは無視します。</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">同期時は両方のパスワードを端末で暗号化し変更を送信します。受信分は確認後に復元します。</string>
     <string name="dav_pending">受信したバックアップを確認</string>
     <string name="dav_stop">同期停止・認証情報を削除</string>
-    <string name="dav_info">バックアップと WebDAV に別のパスワードを使用してください。手動転送では認証情報を保存しません。</string>
     <string name="dns_watch">連続観測 · 10 秒間隔で12回</string>
     <string name="dns_changes">応答の変化 · %1$d 回</string>
     <string name="dn_stop">停止</string>

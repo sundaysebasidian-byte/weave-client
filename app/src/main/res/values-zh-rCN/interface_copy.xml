@@ -1,20 +1,12 @@
 <resources>
     <string name="privacy_view_scope">检测范围：Weave 内置浏览器</string>
-    <string name="privacy_external_browser">在系统浏览器中检查它的 DNS 和 WebRTC 设置。</string>
-    <string name="privacy_local_probe">浏览器检测会像网页一样访问 stun.cloudflare.com。结果只保留在内存中。</string>
     <string name="privacy_no_candidates">未取得 WebRTC 候选地址，无法判断是否泄漏。</string>
     <string name="privacy_route_retest">换节点或网络后请重测。刷新时显示上次结果。</string>
     <string name="privacy_site_prompt">运行完整检测，查看哪些站点可达。</string>
-    <string name="privacy_report_storage">报告只保存在内存中，不上传。地区、ASN、代理和浏览器识别结果仅供参考。</string>
     <string name="privacy_redirect">收到重定向，目标站点未验证</string>
-    <string name="privacy_dns_external">用外部 DNS 测试查看对方收到的查询来自哪个解析器。</string>
     <string name="import_connect_check">导入后连接，检查出口是否可用。</string>
     <string name="trace_retry">无法读取活动连接。请先连接 VPN，再重试。</string>
-    <string name="trace_scope">Android 10 及以上。切换应用时仍采样应用、协议和端口，不保存地址。短连接可能漏记，配置出口仅供参考。两分钟后或退出此页即停止并清空。</string>
     <string name="profile_recovery_hint">配置和恢复记录已保留。检查剩余空间后重试；若仍失败，请勿清除应用数据。</string>
-    <string name="subscription_probe_loss">仅统计本轮 HTTP 请求；未测网络丢包率。</string>
-    <string name="subscription_probe_blank">「—」表示未测量。</string>
-    <string name="routing_chain_path">本机 → 入口节点 → 成员节点 → 网站。创建后可选作默认出口或用于应用分流。</string>
     <string name="share_credentials_warning">仅在可信网络共享。代理登录不会加密局域网连接；用完请关闭。</string>
     <string name="qr_scan_hint">对准二维码，轻点对焦。不会保存图片。</string>
     <string name="settings_vpn_lock">在 Android 的 VPN 设置中开启「始终开启」和「阻止无 VPN 连接」。</string>

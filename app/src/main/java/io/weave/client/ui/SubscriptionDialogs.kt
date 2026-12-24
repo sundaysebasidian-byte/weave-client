@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
@@ -403,22 +404,14 @@ internal fun LanTransferDialog(
     val statusIsError = state.error != null || scannerError != null
     val transferNotice = rememberDialogNotice()
 
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = {
-            Text("订阅互传", fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
-                ))
-        },
-        text = {
+    WeaveToolScreen(title = "订阅互传", onDismiss = { if (!state.running) onDismiss() }, secure = true) {
+        Box(Modifier.weight(1f)) {
             DialogNoticeHost(transferNotice) {
                 LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 560.dp)
+                        .fillMaxSize()
                         .testTag("lan-transfer-list"),
+                    contentPadding = WeavePagePadding,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "mode", contentType = "lan-transfer-mode") {
@@ -434,15 +427,7 @@ internal fun LanTransferDialog(
                         item(key = "export-heading", contentType = "lan-transfer-heading") {
                             AdaptiveHeadingAction(
                                 heading = { headingModifier ->
-                                    Column(modifier = headingModifier) {
-                                        Text("导出到另一台设备", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            "只分享勾选的订阅，未勾选的不会包含在二维码或链接中。",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 12.sp,
-                                            lineHeight = 17.sp,
-                                        )
-                                    }
+                                    Text("导出到另一台设备", headingModifier, fontWeight = FontWeight.SemiBold)
                                 },
                                 action = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,12 +507,6 @@ internal fun LanTransferDialog(
                                     Spacer(Modifier.width(8.dp))
                                     Text("导出所选 ${selectedIds.size} 个订阅")
                                 }
-                                Text(
-                                    "选择要同步的订阅；同一订阅会先经过安全审计，再原位更新，不会重复堆叠副本。",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    lineHeight = 16.sp,
-                                )
                             }
                         }
                     }
@@ -684,13 +663,8 @@ internal fun LanTransferDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, enabled = !state.running) {
-                Text("关闭")
-            }
-        },
-    )
+        }
+    }
 }
 
 private enum class LanTransferMode { EXPORT, IMPORT }

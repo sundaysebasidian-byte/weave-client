@@ -216,8 +216,6 @@ internal fun AppControlScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("control-add")) {
                         Text(stringResource(R.string.ctl_add), translate = false)
                     }
-                    Text(stringResource(R.string.ctl_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall, translate = false)
                 }
             }
         }

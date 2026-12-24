@@ -44,7 +44,6 @@
     <string name="net_speed_label">Тест загрузки</string>
     <string name="net_speed_off">Замеры загрузки отключены в сетевых профилях.</string>
     <string name="net_quotas">Расход по подписке</string>
-    <string name="net_source_data">Данные провайдера. При обновлении запрашиваются только заголовки. Для прогноза укажите день сброса.</string>
     <string name="net_refresh_usage">Обновить расход</string>
     <string name="net_reset_day">День ежемесячного сброса</string>
     <string name="net_estimate">Осталось около %1$d дн. · сброс %2$s</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">Обновлено</string>
     <string name="net_manual">Узел вручную</string>
     <string name="net_manual_add">Новый узел</string>
-    <string name="net_copy_node">Создать локальную копию %1$s</string>
     <string name="net_copy_short">Локальная копия</string>
     <string name="net_copy_invalid">Параметры нельзя скопировать без потерь.</string>
     <string name="net_manual_note">Исключён из автовыбора до включения.</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">Вся копия</string>
     <string name="restore_rules_scope">Только локальные правила</string>
     <string name="restore_apps_scope">Только маршруты приложений</string>
-    <string name="restore_only_note">Будет заменён только выбранный раздел. Нужные узлы и группы уже должны быть на устройстве.</string>
-    <string name="backup_scenes_note">Включает сетевые профили и правила доменов. Временные исключения и идентификаторы доверенных сетей Wi-Fi не переносятся.</string>
     <string name="net_select">Вручную</string>
     <string name="overlay_title">Импорт маршрутов Clash</string>
     <string name="overlay_instructions">После импорта узлов вставьте YAML. Сопоставление по уникальным именам. Местные правила имеют приоритет. Внешние ссылки и скрипты пропускаются.</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">Оба пароля хранятся на устройстве в зашифрованном виде. Изменения отправляются автоматически. Восстановление после проверки.</string>
     <string name="dav_pending">Просмотр загруженной копии</string>
     <string name="dav_stop">Остановить и удалить данные входа</string>
-    <string name="dav_info">Используйте разные пароли. При ручной передаче данные входа не сохраняются.</string>
     <string name="dns_watch">Наблюдать · 12 × 10 с</string>
     <string name="dns_changes">Изменения ответа · %1$d</string>
     <string name="dn_stop">Стоп</string>

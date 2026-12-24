@@ -26,7 +26,6 @@
     <string name="ctl_off">Les limites ne s’appliquent que lorsque Weave est connecté</string>
     <string name="ctl_shared">S’applique aussi à ces applis qui partagent son identifiant système : %1$s</string>
     <string name="ctl_system">Cette appli ne peut pas être limitée : elle partage son identifiant système avec Android ou n’est plus installée.</string>
-    <string name="ctl_note">Seul le trafic passant par Weave est limité et compté, à partir de la définition de la limite. Les requêtes DNS, les pings et les fichiers du service de téléchargement d’Android ne peuvent pas être rattachés à une appli. Une appli est en arrière-plan quand aucun de ses écrans n’est visible ; les widgets, fenêtres flottantes et lectures en arrière-plan ne comptent pas comme visibles. Un changement s’applique en une seconde environ.</string>
     <string name="ctl_alerts_off">Les notifications sont désactivées : aucun rappel ne s’affichera</string>
     <string name="ctl_alerts_open">Paramètres de notification</string>
     <string name="ctl_channel">Limites des applis et alertes de nœuds</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">7 derniers jours</string>
     <string name="rpt_month">30 derniers jours</string>
     <string name="rpt_alert">M’avertir quand un nœud échoue de façon répétée</string>
-    <string name="rpt_alert_note">Utilise uniquement les connexions déjà établies par vos applis. Weave n’envoie aucun test supplémentaire.</string>
     <string name="rpt_off">L’historique des tests est désactivé</string>
     <string name="rpt_keep">Conserver 31 jours</string>
     <string name="rpt_short">Jours d’historique conservés : %1$s. Le rapport ne couvre que ces jours.</string>
     <string name="rpt_empty">Aucun test manuel sur cette période</string>
-    <string name="rpt_source">D’après vos tests manuels. Jours avec données : %1$s sur %2$s.</string>
     <string name="rpt_few">Trop peu de tests</string>
     <string name="rpt_median">Latence médiane %1$s ms</string>
     <string name="rpt_spread">variation %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">L’action n’a pas pu aboutir</string>
     <string name="cap_delete">Supprimer la capture</string>
     <string name="cap_delete_ask">La capture sera supprimée de ce téléphone. Les fichiers enregistrés ailleurs sont conservés.</string>
-    <string name="cap_note">Le fichier montre les adresses contactées par l’appli et tout contenu non chiffré. Il reste sur ce téléphone jusqu’à sa suppression. HTTPS n’est pas déchiffré. Les requêtes DNS n’y figurent pas et, avec Fake-IP, les adresses distantes sont des adresses Fake-IP. Les applis partageant un identifiant système sont capturées ensemble.</string>
+    <string name="cap_note">Le fichier montre les adresses contactées par l’appli et tout contenu non chiffré.</string>
 </resources>

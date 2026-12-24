@@ -5,9 +5,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
@@ -77,8 +75,6 @@ import io.weave.client.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
@@ -358,22 +354,16 @@ internal fun WeaveShareScreen(
             hotspotOnly = trust.hotspotOnly, addresses = selectable, onAddress = { selectedAddress = it },
             waiting = waiting?.let { stringResource(it) }, onDismiss = { pairing = null; pairedGrant = null })
     }
-    if (direct.opened) WeaveDialog(
-        onDismissRequest = { direct.opened = false },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(stringResource(R.string.hs_tab), translate = false, fontWeight = FontWeight.Bold) },
-        text = {
-            DialogNoticeHost {
-                LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    hotspotSharePage(direct, connected) { settings ->
-                        if (settings.node == null && settings.groupId == null) stringResource(R.string.hs_follow)
-                        else exitName(settings.node, settings.groupId, nodes, groups)
-                    }
-                }
+    if (direct.opened) WeaveToolScreen(
+        title = stringResource(R.string.hs_tab), translateTitle = false, onDismiss = { direct.opened = false }, secure = true,
+    ) {
+        LazyColumn(Modifier.weight(1f), contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            hotspotSharePage(direct, connected) { settings ->
+                if (settings.node == null && settings.groupId == null) stringResource(R.string.hs_follow)
+                else exitName(settings.node, settings.groupId, nodes, groups)
             }
-        },
-        confirmButton = { TextButton(onClick = { direct.opened = false }) { Text("完成") } },
-    )
+        }
+    }
     if (direct.choosingExit) direct.settings?.let { current ->
         HotspotExitDialog(current, nodes, groups, onDismiss = { direct.choosingExit = false }) { node, group ->
             direct.choosingExit = false
@@ -514,11 +504,7 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, onChoose: (SharePairing?) -> 
 private fun ShareScopeDialog(
     trust: TrustedLanPolicy, currentWifi: TrustedWifiId?, locationGranted: Boolean, enabled: Boolean, loaded: Boolean,
     onLocation: () -> Unit, onSelect: (TrustedLanPolicy) -> Unit, onFixed: (() -> Unit)?, onDismiss: () -> Unit,
-) = WeaveDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.sp_scope), translate = false, fontWeight = FontWeight.Bold) },
-    text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+) = WeaveSheet(onDismiss, title = stringResource(R.string.sp_scope), translateTitle = false) {
             // Widening the scope under running connections is not offered; narrowing it is.
             val pinnedWifi = trust.restricted && !trust.hotspotOnly
             WeaveChoiceRow(stringResource(R.string.sp_any), loaded && !trust.restricted, { onSelect(TrustedLanPolicy(false)) },
@@ -539,10 +525,7 @@ private fun ShareScopeDialog(
                 WeaveInsetDivider()
                 WeaveActionRow(WeaveIcons.Lock, stringResource(R.string.share_show_pairing), onFixed, Modifier.testTag("share-fixed"), translateTitle = false)
             }
-        }
-    },
-    confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-)
+}
 
 /** The owner's own user name and password: they do not expire and work on every device at once. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -560,37 +543,27 @@ private fun FixedCredentialsDialog(
         qr = null
         if (payload != null) qr = payload to withContext(Dispatchers.Default) { QrCodeGenerator.create(payload).asImageBitmap() }
     }
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(stringResource(R.string.share_show_pairing), translate = false, fontWeight = FontWeight.Bold) },
-        text = {
-            DialogNoticeHost {
-                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (address == null) waiting?.let { WeaveStatusPill(it, WeaveStatusTone.CAUTION, translate = false) }
-                    if (payload != null && address != null && credentials != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (addresses.size > 1) addresses.forEach { candidate ->
-                                FilterChip(candidate == address, { onAddress(candidate) }, { Text(candidate, translate = false) })
-                            }
-                            listOf("socks5" to "SOCKS5", "http" to "HTTP", GUIDE to stringResource(R.string.sg_page)).forEach { (scheme, label) ->
-                                FilterChip(protocol == scheme, { protocol = scheme }, { Text(label, translate = false) })
-                            }
-                        }
-                        ShareCode(qr?.takeIf { it.first == payload }?.second)
-                        if (protocol == GUIDE) ShareCopyRow(stringResource(R.string.sg_page), payload, monospace = true) else {
-                            val host = if (':' in address) "[$address]" else address
-                            ShareCopyRow(stringResource(R.string.share_address_label), "$host:${MihomoConfigAssembler.MIXED_PORT}", monospace = true)
-                            ShareCopyRow(copy("用户名"), credentials.first)
-                            ShareCopyRow(copy("密码"), credentials.second, monospace = true)
-                        }
-                    }
-                    Text(stringResource(R.string.share_credentials_warning), translate = false, style = MaterialTheme.typography.bodySmall)
+    WeavePage(title = stringResource(R.string.share_show_pairing), translateTitle = false, onDismiss = onDismiss, secure = true) {
+        if (address == null) waiting?.let { WeaveStatusPill(it, WeaveStatusTone.CAUTION, translate = false) }
+        if (payload != null && address != null && credentials != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (addresses.size > 1) addresses.forEach { candidate ->
+                    FilterChip(candidate == address, { onAddress(candidate) }, { Text(candidate, translate = false) })
+                }
+                listOf("socks5" to "SOCKS5", "http" to "HTTP", GUIDE to stringResource(R.string.sg_page)).forEach { (scheme, label) ->
+                    FilterChip(protocol == scheme, { protocol = scheme }, { Text(label, translate = false) })
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+            ShareCode(qr?.takeIf { it.first == payload }?.second)
+            if (protocol == GUIDE) ShareCopyRow(stringResource(R.string.sg_page), payload, monospace = true) else {
+                val host = if (':' in address) "[$address]" else address
+                ShareCopyRow(stringResource(R.string.share_address_label), "$host:${MihomoConfigAssembler.MIXED_PORT}", monospace = true)
+                ShareCopyRow(copy("用户名"), credentials.first)
+                ShareCopyRow(copy("密码"), credentials.second, monospace = true)
+            }
+        }
+        Text(stringResource(R.string.share_credentials_warning), translate = false, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
@@ -628,60 +601,54 @@ private fun ShareDeviceDialog(
         else -> emptyList()
     }
     val grant = (device as? ShareDevice.Guest)?.grant
-    WeaveDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(device.name(), translate = false, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val name = renaming
-                if (grant != null && name != null) {
-                    OutlinedTextField(name, { if (GrantDisplayName.accepts(it)) renaming = it }, singleLine = true, enabled = !busy,
-                        label = { Text(stringResource(R.string.share_grant_label), translate = false) }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    WeaveStatusPill(device.state(now), if (device.inUse) WeaveStatusTone.PROGRESS else WeaveStatusTone.NEUTRAL, translate = false)
-                    if (live.isNotEmpty()) WeaveHopChain(listOf("Weave") + live.flatMap { it.exits }.distinct().take(4).ifEmpty { listOf("—") })
-                    Column {
-                        val address = when (device) {
-                            is ShareDevice.Hotspot -> device.device.address
-                            else -> live.joinToString("\n") { it.address }.ifEmpty { null }
-                        }
-                        if (address != null) ShareFact(stringResource(R.string.share_address_label), address)
-                        if (device is ShareDevice.Hotspot && device.device.name != null) ShareFact("MAC", device.device.mac)
-                        if (grant != null) {
-                            ShareFact(copy("出口"), exitName(grant.node, grant.groupId, nodes, groups))
-                            ShareFact(stringResource(R.string.hs_limit), leftToRight(grantRate(grant.maxBytesPerSec / 1024)))
-                        }
-                        if (live.isNotEmpty()) {
-                            val up = if (live.all { it.uploadComplete }) format(live.sumOf { it.uploaded }) else "—"
-                            val down = if (live.all { it.downloadComplete }) format(live.sumOf { it.downloaded }) else "—"
-                            Text(stringResource(R.string.share_active_bytes, live.sumOf { it.connectionIds.size }, up, down), translate = false,
-                                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), modifier = Modifier.padding(top = 6.dp))
-                        }
+    WeaveSheet({ if (!busy) onDismiss() }, title = device.name(), translateTitle = false, secure = true) {
+        Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val name = renaming
+            if (grant != null && name != null) {
+                OutlinedTextField(name, { if (GrantDisplayName.accepts(it)) renaming = it }, singleLine = true, enabled = !busy,
+                    label = { Text(stringResource(R.string.share_grant_label), translate = false) }, modifier = Modifier.fillMaxWidth())
+            } else {
+                WeaveStatusPill(device.state(now), if (device.inUse) WeaveStatusTone.PROGRESS else WeaveStatusTone.NEUTRAL, translate = false)
+                if (live.isNotEmpty()) WeaveHopChain(listOf("Weave") + live.flatMap { it.exits }.distinct().take(4).ifEmpty { listOf("—") })
+                Column {
+                    val address = when (device) {
+                        is ShareDevice.Hotspot -> device.device.address
+                        else -> live.joinToString("\n") { it.address }.ifEmpty { null }
                     }
-                    if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
-                    Column {
-                        @Composable fun action(icon: ImageVector, title: String, enabled: Boolean = true, onClick: () -> Unit) =
-                            WeaveActionRow(icon, title, onClick, enabled = enabled && !busy, translateTitle = false)
-                        if (grant != null) {
-                            action(Icons.Rounded.QrCode, copy("二维码"), canPair) { onPair(grant.user) }
-                            action(Icons.Rounded.Edit, stringResource(R.string.share_grant_rename)) { renaming = grant.label }
-                        }
-                        if (live.isNotEmpty()) action(Icons.Rounded.LinkOff, copy("断开"), canDisconnect) { act { onDisconnect(live) } }
-                        if (grant != null) action(Icons.Rounded.Block, stringResource(R.string.share_revoke)) { act(close = true) { onRevoke(grant.user) } }
-                        if (device is ShareDevice.Hotspot) action(Icons.Rounded.Block, stringResource(R.string.hs_block)) { onBlock(device.device.mac, true); onDismiss() }
-                        if (device is ShareDevice.Blocked) action(Icons.Rounded.RestartAlt, stringResource(R.string.hs_unblock)) { onBlock(device.mac, false); onDismiss() }
+                    if (address != null) ShareFact(stringResource(R.string.share_address_label), address)
+                    if (device is ShareDevice.Hotspot && device.device.name != null) ShareFact("MAC", device.device.mac)
+                    if (grant != null) {
+                        ShareFact(copy("出口"), exitName(grant.node, grant.groupId, nodes, groups))
+                        ShareFact(stringResource(R.string.hs_limit), leftToRight(grantRate(grant.maxBytesPerSec / 1024)))
+                    }
+                    if (live.isNotEmpty()) {
+                        val up = if (live.all { it.uploadComplete }) format(live.sumOf { it.uploaded }) else "—"
+                        val down = if (live.all { it.downloadComplete }) format(live.sumOf { it.downloaded }) else "—"
+                        Text(stringResource(R.string.share_active_bytes, live.sumOf { it.connectionIds.size }, up, down), translate = false,
+                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+                if (failed) Text("请求失败", color = MaterialTheme.colorScheme.error)
+                Column {
+                    @Composable fun action(icon: ImageVector, title: String, enabled: Boolean = true, onClick: () -> Unit) =
+                        WeaveActionRow(icon, title, onClick, enabled = enabled && !busy, translateTitle = false)
+                    if (grant != null) {
+                        action(Icons.Rounded.QrCode, copy("二维码"), canPair) { onPair(grant.user) }
+                        action(Icons.Rounded.Edit, stringResource(R.string.share_grant_rename)) { renaming = grant.label }
+                    }
+                    if (live.isNotEmpty()) action(Icons.Rounded.LinkOff, copy("断开"), canDisconnect) { act { onDisconnect(live) } }
+                    if (grant != null) action(Icons.Rounded.Block, stringResource(R.string.share_revoke)) { act(close = true) { onRevoke(grant.user) } }
+                    if (device is ShareDevice.Hotspot) action(Icons.Rounded.Block, stringResource(R.string.hs_block)) { onBlock(device.device.mac, true); onDismiss() }
+                    if (device is ShareDevice.Blocked) action(Icons.Rounded.RestartAlt, stringResource(R.string.hs_unblock)) { onBlock(device.mac, false); onDismiss() }
+                }
             }
-        },
-        confirmButton = {
-            val name = renaming
-            if (grant != null && name != null) TextButton(enabled = !busy, onClick = { act { onRename(grant.user, name).also { if (it) renaming = null } } }) { Text("保存") }
-            else TextButton(enabled = !busy, onClick = onDismiss) { Text("完成") }
-        },
-        dismissButton = if (renaming == null) null else { { TextButton(enabled = !busy, onClick = { renaming = null }) { Text("返回") } } },
-    )
+        }
+        val name = renaming
+        if (grant != null && name != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(enabled = !busy, onClick = { renaming = null }) { Text("返回") }
+            TextButton(enabled = !busy, onClick = { act { onRename(grant.user, name).also { if (it) renaming = null } } }) { Text("保存") }
+        }
+    }
 }
 
 @Composable

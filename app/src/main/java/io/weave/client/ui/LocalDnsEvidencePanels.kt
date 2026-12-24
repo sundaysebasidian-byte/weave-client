@@ -80,7 +80,6 @@ import kotlinx.coroutines.launch
     val available = ResolverJournal.retained(measured, System.currentTimeMillis())
     val already = available.firstOrNull()?.let { current -> rows.any { it.at == current.at } } == true
     Column {
-        Text(stringResource(R.string.local_dns_scope), style = MaterialTheme.typography.bodySmall, translate = false)
         Row {
             TextButton(enabled = !busy && !error && !already && available.isNotEmpty(),
                 onClick = { busy = true; scope.launch { read(available) } }, modifier = Modifier.testTag("resolver-history-save")) {

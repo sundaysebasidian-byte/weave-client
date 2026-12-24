@@ -26,7 +26,6 @@
     <string name="ctl_off">限制只在 Weave 已連線時生效</string>
     <string name="ctl_shared">以下應用程式與它共用系統 ID，會一起受限：%1$s</string>
     <string name="ctl_system">這個應用程式無法限制：它與 Android 系統共用 ID，或已解除安裝。</string>
-    <string name="ctl_note">只限制和統計經過 Weave 的流量，從設定限額時算起。DNS 查詢、ping 和由 Android 下載服務代為下載的檔案無法歸到特定應用程式。應用程式沒有任何畫面顯示時就算在背景；小工具、懸浮視窗和背景播放不算顯示。切換後約 1 秒生效。</string>
     <string name="ctl_alerts_off">通知已關閉，提醒不會顯示</string>
     <string name="ctl_alerts_open">通知設定</string>
     <string name="ctl_channel">應用程式限額與節點提醒</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">最近 7 天</string>
     <string name="rpt_month">最近 30 天</string>
     <string name="rpt_alert">節點持續失敗時提醒我</string>
-    <string name="rpt_alert_note">只看應用程式原本就有的連線，Weave 不會額外發起檢測。</string>
     <string name="rpt_off">測速歷史未開啟</string>
     <string name="rpt_keep">保留 31 天</string>
     <string name="rpt_short">目前只保留 %1$s 天的記錄，報告只涵蓋這幾天。</string>
     <string name="rpt_empty">這段時間沒有手動測速記錄</string>
-    <string name="rpt_source">依據你的手動測速結果。%2$s 天裡有 %1$s 天有資料。</string>
     <string name="rpt_few">測速次數太少</string>
     <string name="rpt_median">延遲中位數 %1$s ms</string>
     <string name="rpt_spread">波動 %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">操作未完成</string>
     <string name="cap_delete">刪除擷取檔案</string>
     <string name="cap_delete_ask">會刪除手機上的擷取檔案，已匯出到他處的不受影響。</string>
-    <string name="cap_note">檔案中能看到應用程式存取的位址和未加密的內容，在你刪除前一直留在手機上。不解密 HTTPS。不含 DNS 查詢；使用 Fake-IP 時，對端顯示的是 Fake-IP 位址。共用系統 ID 的應用程式會一起被擷取。</string>
+    <string name="cap_note">檔案中能看到應用程式存取的位址和未加密的內容，在你刪除前一直留在手機上。</string>
 </resources>

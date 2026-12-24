@@ -44,7 +44,6 @@
     <string name="net_speed_label">下载测速</string>
     <string name="net_speed_off">网络场景中已关闭下载采样。</string>
     <string name="net_quotas">订阅用量</string>
-    <string name="net_source_data">按服务商数据展示。刷新仅读取响应头，设置每月重置日后可估算余量。</string>
     <string name="net_refresh_usage">刷新用量</string>
     <string name="net_reset_day">每月重置日</string>
     <string name="net_estimate">预计可用 %1$d 天 · %2$s 重置</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">已更新</string>
     <string name="net_manual">手动节点</string>
     <string name="net_manual_add">新建节点</string>
-    <string name="net_copy_node">创建 %1$s 的本地副本</string>
     <string name="net_copy_short">本地副本</string>
     <string name="net_copy_invalid">当前参数无法完整复制</string>
     <string name="net_manual_note">默认不参与自动选择</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">全部</string>
     <string name="restore_rules_scope">仅本地规则</string>
     <string name="restore_apps_scope">仅应用分流</string>
-    <string name="restore_only_note">仅替换所选部分。引用的节点和策略组必须已在本机存在。</string>
-    <string name="backup_scenes_note">包含网络场景与域名策略，不迁移临时例外和受信任 Wi-Fi 标识。</string>
     <string name="net_select">手动选择</string>
     <string name="overlay_title">导入 Clash 路由</string>
     <string name="overlay_instructions">先导入节点，再粘贴 YAML。按唯一名称匹配，保留本机规则优先级。忽略远程引用与脚本。</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">同步会在本机加密保存两项密码，自动上传变更。收到的备份由你确认后恢复。</string>
     <string name="dav_pending">预览已下载的备份</string>
     <string name="dav_stop">停用同步并清除本机凭据</string>
-    <string name="dav_info">备份和 WebDAV 请用不同密码，手动传输不保存凭据。</string>
     <string name="dns_watch">连续观察 · 12 次，间隔 10 秒</string>
     <string name="dns_changes">解析结果变化 · %1$d 次</string>
     <string name="dn_stop">停止</string>

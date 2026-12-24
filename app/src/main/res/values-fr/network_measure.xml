@@ -12,7 +12,6 @@
     <string name="mt_latency">Latence</string>
     <string name="mt_jitter">Gigue</string>
     <string name="mt_failed">Échecs</string>
-    <string name="mt_compare_note">Envoie %1$s requêtes HTTPS sur chaque ligne en même temps.</string>
     <string name="mt_contacts">Se connecte à %1$s.</string>
     <string name="mt_own_server">Mon serveur</string>
     <string name="mt_down">Téléchargement</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">Clé publique</string>
     <string name="mt_signature">Signature</string>
     <string name="mt_node_server">Serveur du nœud</string>
-    <string name="mt_path_note">Mesure le chemin direct depuis le réseau local. Le chemin à l’intérieur d’un proxy n’est pas visible.</string>
     <string name="mt_mtu_path">MTU du chemin</string>
     <string name="mt_mtu_link">MTU locale</string>
     <string name="mt_mtu_unknown">La cible ne répond pas au ping, mesure impossible</string>

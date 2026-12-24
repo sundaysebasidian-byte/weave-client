@@ -118,7 +118,7 @@
           <ol>
             <li data-r>{{先确认手机运行 Android 8.0 或更高版本，并支持 64 位 ARM 应用。在|Check that your phone runs Android 8.0 or later and supports 64-bit ARM apps. On the }}<a href="index.html#get-android">{{下载页|download page}}</a>{{找到 Android，点「下载 APK」，文件名应以 |, choose Android and select Download APK. The file should end in }}<code>arm64-v8a.apk</code>{{。|.}}</li>
             <li data-r>{{在|On }}<a href="https://github.com/sundaysebasidian-byte/weave-client/releases">{{GitHub 发布页|GitHub Releases}}</a>{{找到相同版本，核对文件的 SHA-256。打开 APK，按系统提示安装。如需「允许来自此来源的应用」，只给打开文件的应用授权，装好后可关掉。|, find the same version and compare the SHA-256 digest. Open the APK. If Android asks, allow installs only for the app opening the file. You can turn that permission off afterwards.}}</li>
-            <li data-r>{{打开 Weave Next。已有新版应用的用户，可在「设置 → 关于 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。|Open Weave Next. To update an existing installation, go to Settings → About → App updates, check for updates, choose Download and install, then confirm in Android.}}</li>
+            <li data-r>{{打开 Weave Next。已有新版应用的用户，可在「设置 → 帮助 → 应用更新」点「检查更新」，再点「下载并安装」，最后在系统窗口确认。|Open Weave Next. To update an existing installation, go to Settings → Help → App updates, check for updates, choose Download and install, then confirm in Android.}}</li>
           </ol>
           <details data-r><summary>{{装不上，或提示签名不同？|Installation failed or signature mismatch?}}</summary>
             <p>{{保留当前应用和数据，核对来源、架构、版本和签名。旧包名 Weave 与 Weave Next 可以并存，请先按文末步骤迁移备份。|Keep the installed app and its data. Verify the source, ABI, version and signature. Legacy Weave and Weave Next can coexist. Transfer a backup before removing the old app.}}</p>
@@ -133,15 +133,15 @@
           <p data-r>{{请准备自己的订阅，Weave 不提供节点。点底部「订阅」再添加，任选一种方式，名称可以留空。|Weave does not provide nodes. Open Subscriptions in the bottom bar and add a source. Pick one method. A name is optional.}}</p>
           <div class="fx-grid">
             <article class="fx-card" data-r><span class="os">{{icon:g-link}}</span><h3>{{链接或文本|Link or text}}</h3><p>{{粘贴服务方给你的完整 HTTPS 订阅地址或兼容的节点文本。不要复制账号登录页或付款页。|Paste the full HTTPS subscription URL from your provider or compatible node text. A sign-in or payment page will not work.}}</p></article>
-            <article class="fx-card" data-r><span class="os">{{icon:g-qr}}</span><h3>{{二维码|QR code}}</h3><p>{{另一台设备上有二维码时选「扫描二维码」。图片已存到本机时选「识别图片」。|Scan a QR code on another screen, or choose the image recognition option for a saved picture.}}</p></article>
+            <article class="fx-card" data-r><span class="os">{{icon:g-qr}}</span><h3>{{二维码|QR code}}</h3><p>{{另一台设备上有二维码时选「扫码」。图片已存到本机时选「图片」。|Choose Scan for a QR code on another screen, or Image for a saved picture.}}</p></article>
             <article class="fx-card" data-r><span class="os">{{icon:g-file}}</span><h3>{{配置文件|File}}</h3><p>{{点「选择文件」，选 Clash/Mihomo YAML 或兼容 JSON。第三方配置可能只导入节点快照，自动更新地址、规则和 DNS 要单独核对。|Choose a file such as Clash/Mihomo YAML or compatible JSON. Some imports contain only a node snapshot. Check update URLs, routing and DNS separately.}}</p></article>
           </div>
-          <p data-r class="check">{{导入后打开订阅，确认节点数大于零。点节点图案可按名称或协议查找。|Open the imported subscription. Confirm it has nodes, then tap the orbit to search by name or protocol.}}</p>
+          <p data-r class="check">{{导入后打开订阅，确认节点数大于零。用列表上方的搜索框可按名称或协议查找。|Open the imported subscription. Confirm it has nodes. Use the search field above the list to find one by name or protocol.}}</p>
           <details data-r><summary>{{只有服务器参数，或想从旧客户端搬过来？|Only have server details, or moving from another client?}}</summary>
             <p>{{在「添加订阅」里手动新建节点。先选协议，再按服务方资料填写地址、端口和认证信息。已有 Clash、CMFA 或 Karing 配置时，优先导入兼容的配置文件，逐项核对节点、分流和 DNS。|Create a node in Add subscription. Choose a protocol and enter the host, port and credentials from your provider. For Clash, CMFA or Karing, import a compatible configuration file and check nodes, routing and DNS individually.}}</p>
           </details>
           <details data-r><summary>{{如何更新订阅、查看余量？|Refresh a subscription or check its quota}}</summary>
-            <p>{{在「设置 → DNS 与连接 → 自动更新订阅」选择更新间隔。在「数据管理 → 订阅用量」查看已启用订阅的用量与到期信息。服务方没返回额度时，以服务方记录为准。连接页圆环只统计本次会话。|Choose a refresh interval in Settings → DNS &amp; connection → Auto-update subscriptions. Open Data management → Subscription usage for provider quotas and expiry. Check with your provider if a quota is missing. The ring on Connect counts the current session only.}}</p>
+            <p>{{在「设置 → 连接进阶 → 自动更新订阅」选择更新间隔。在「数据管理 → 订阅用量」查看已启用订阅的用量与到期信息。服务方没返回额度时，以服务方记录为准。连接页圆环只统计本次会话。|Choose a refresh interval in Settings → More connection options → Auto-update subscriptions. Open Data management → Subscription usage for provider quotas and expiry. Check with your provider if a quota is missing. The ring on Connect counts the current session only.}}</p>
           </details>
           <a class="continue" href="#connect">{{已导入，去选出口|Imported · Choose an exit}}{{icon:i-right}}</a>
         </div>
@@ -191,10 +191,10 @@
               <span aria-hidden="true">{{直连模式下，两款应用都使用原网络。|In Direct, both apps use the original network.}}</span>
             </p>
           </div>
-          <p data-r>{{例如，只想让阅读器直连。先选「规则」，在「分流」长按直连类别，添加阅读器。轻点已添加的应用可更改动作，长按可沿用它的具体出口。回到阅读器重新打开页面，验证实际效果。|For example, to send a reader app directly, select Rule, open Routing and hold the Direct category to add your reader. Tap an existing app to edit its action or hold it to reuse its exit. Reload a page in the reader to verify the result.}}</p>
+          <p data-r>{{例如，只想让阅读器直连。先选「规则」，在「分流」点直连列里的加号，添加阅读器。长按图标拖到另一列可换走法，轻点图标可指定出口。回到阅读器重新打开页面，验证实际效果。|For example, to send a reader app directly, select Rule, open Routing and tap + in the Direct column to add your reader. Hold an icon and drag it to another column to change its route, or tap it to choose its exit. Reload a page in the reader to verify the result.}}</p>
           <p data-r>{{全局和直连模式不执行应用分流。固定节点失效时，请重新选择出口。检查被阻止的应用，避免误把原来的阻止规则改成直连。|Global and Direct ignore per-app rules. If a pinned node disappears, choose a new exit. Review blocked apps before changing a block to direct access.}}</p>
           <details data-r><summary>{{同一个应用命中多条规则，哪条生效？|Which rule wins?}}</summary>
-            <p>{{在「设置 → 路由与规则 → 高级路由」查看优先级。先看应用有没有被单独指定动作，再从上到下检查。第一次命中就停止。|Open Settings → Routing &amp; rules → Advanced routing. Check whether the app has its own action, then follow the list until the first match.}}</p>
+            <p>{{在「设置 → 路由与规则 → 路由优先级」查看顺序。从上到下检查，第一次命中就停止。|Open Settings → Routing &amp; rules → Routing priority. Follow the list from top to bottom until the first match.}}</p>
             <ol class="priority">
               <li>{{应用规则|App rule}}</li><li>{{本地域名或 IP|Local domain or IP}}</li><li>{{远程规则集|Remote rule set}}</li><li>{{国内智能直连|Smart direct routing for China}}</li><li>{{默认出口|Default exit}}</li>
             </ol>
@@ -234,17 +234,17 @@
             <p>{{少量站点用「本地域名 / IP 规则」，填域名、关键词或 CIDR，再选动作。已有 HTTPS 规则列表时用「远程规则集」，手动刷新后检查校验结果。离线文件可在「离线策略包」中管理。|For individual sites, open Local domain / IP rules, enter a domain, keyword or CIDR and choose an action. For HTTPS lists, use Remote rule sets and check the result after a manual refresh. Manage offline files in Offline policy packs.}}</p>
           </details>
           <details data-r><summary>{{按用途选出口、调 DNS 与 IPv6|Choose an exit, DNS or IPv6 mode}}</summary>
-            <p>{{在「DNS 与连接 → 自动节点策略」选择适合的策略。游戏看抖动，视频看下载采样，AI 服务可参考 HTTPS 响应。需要加密解析时进入 DNS。只有确认网络支持后，才在「连接进阶 → IPv4 / IPv6」切换到仅 IPv6。|Select an automatic node policy in DNS &amp; connection. Check jitter for gaming, download samples for video and HTTPS responses for AI services. Open DNS to choose encrypted resolution. If the network supports it, select IPv6 only under Advanced connection → IPv4 / IPv6.}}</p>
+            <p>{{在「连接进阶 → 自动节点策略」选择适合的策略。游戏看抖动，视频看下载采样，AI 服务可参考 HTTPS 响应。需要加密解析时进入 DNS。只有确认网络支持后，才在「连接进阶 → IPv4 / IPv6」切换到仅 IPv6。|Select an automatic node policy in More connection options. Check jitter for gaming, download samples for video and HTTPS responses for AI services. Open DNS to choose encrypted resolution. If the network supports it, select IPv6 only under More connection options → IPv4 / IPv6.}}</p>
           </details>
           <details data-r><summary>{{切换主题、语言和页面|Change the theme, language or page}}</summary>
-            <p>{{在四个主页面或设置分区左右滑动，也可以直接点图标。「外观与语言」可切换极简风、艺术风、配色和语言。|Swipe across the four main pages or settings sections, or tap an icon. In Appearance &amp; language, choose a minimalist or artistic style, a colour scheme and the display language.}}</p>
+            <p>{{在四个主页面或设置分区左右滑动，也可以直接点图标。「外观与语言」可切换配色和语言。|Swipe across the four main pages or settings sections, or tap an icon. In Appearance &amp; language, choose a colour scheme and the display language.}}</p>
           </details>
         </div>
       </section>
       <section class="fx-sec" id="share" aria-labelledby="h-share">
         <header class="fx-side" data-r><span class="fx-no">06</span><h2 id="h-share">{{让另一台设备使用连接|Share a connection}}</h2></header>
         <div class="fx-body">
-          <div class="trail" data-r>{{设置|Settings}} <i>›</i> {{DNS 与连接|DNS &amp; connection}} <i>›</i> Weave Share</div>
+          <div class="trail" data-r>{{设置|Settings}} <i>›</i> {{连接进阶|More connection options}} <i>›</i> Weave Share</div>
           <div class="delivery diagram fx-vis" data-r>
             <div>{{icon:i-android}}<strong>{{手机|Phone}}</strong><small>Weave Share</small></div>
             <span></span><div>{{icon:g-qr}}<strong>{{配对|Pair}}</strong><small>{{临时授权|Grant}}</small></div>

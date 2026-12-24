@@ -26,7 +26,6 @@
     <string name="ctl_off">Limits apply only while Weave is connected</string>
     <string name="ctl_shared">Also applies to these apps, which share its system ID: %1$s</string>
     <string name="ctl_system">This app cannot be limited because it shares a system ID with Android itself or is no longer installed.</string>
-    <string name="ctl_note">Only traffic carried by Weave is limited and counted, starting when the limit is set. DNS lookups, ping and files fetched by Android’s download service cannot be tied to an app. An app is in the background when none of its screens is visible; widgets, floating windows and background playback do not count as visible. Switching takes about a second to apply.</string>
     <string name="ctl_alerts_off">Notifications are off, so reminders will not appear</string>
     <string name="ctl_alerts_open">Notification settings</string>
     <string name="ctl_channel">App limits and node alerts</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">Last 7 days</string>
     <string name="rpt_month">Last 30 days</string>
     <string name="rpt_alert">Notify me when a node keeps failing</string>
-    <string name="rpt_alert_note">Uses only the connections your apps already make. Weave sends no extra checks.</string>
     <string name="rpt_off">Speed test history is off</string>
     <string name="rpt_keep">Keep 31 days</string>
     <string name="rpt_short">Days of history kept: %1$s. The report covers only those days.</string>
     <string name="rpt_empty">No manual speed tests in this period</string>
-    <string name="rpt_source">Based on your manual speed tests. Days with data: %1$s of %2$s.</string>
     <string name="rpt_few">Too few tests</string>
     <string name="rpt_median">Median latency %1$s ms</string>
     <string name="rpt_spread">variation %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">The action could not be completed</string>
     <string name="cap_delete">Delete capture</string>
     <string name="cap_delete_ask">The capture on this phone will be deleted. Files you saved elsewhere stay.</string>
-    <string name="cap_note">The file shows the addresses the app contacts and any unencrypted content. It stays on this phone until you delete it. HTTPS is not decrypted. DNS lookups are not included, and with Fake-IP the remote addresses are Fake-IP addresses. Apps that share a system ID are captured together.</string>
+    <string name="cap_note">The file shows the addresses the app contacts and any unencrypted content.</string>
 </resources>

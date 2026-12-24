@@ -44,7 +44,6 @@
     <string name="net_speed_label">Test de téléchargement</string>
     <string name="net_speed_off">La mesure du débit est désactivée dans Profils réseau.</string>
     <string name="net_quotas">Consommation de l’abonnement</string>
-    <string name="net_source_data">Données du fournisseur. L’actualisation ne demande que les en-têtes. Définissez le jour de remise à zéro pour obtenir une estimation.</string>
     <string name="net_refresh_usage">Actualiser la consommation</string>
     <string name="net_reset_day">Jour de remise à zéro mensuelle</string>
     <string name="net_estimate">Environ %1$d j restants · remise à zéro le %2$s</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">Mis à jour</string>
     <string name="net_manual">Nœud manuel</string>
     <string name="net_manual_add">Nouveau nœud</string>
-    <string name="net_copy_node">Créer une copie locale de %1$s</string>
     <string name="net_copy_short">Copie locale</string>
     <string name="net_copy_invalid">Ces paramètres ne peuvent pas être copiés intégralement.</string>
     <string name="net_manual_note">Exclu de la sélection automatique jusqu’à son activation.</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">Sauvegarde complète</string>
     <string name="restore_rules_scope">Règles locales uniquement</string>
     <string name="restore_apps_scope">Routage des applis uniquement</string>
-    <string name="restore_only_note">Seule cette section sera remplacée. Les nœuds et groupes référencés doivent exister sur cet appareil.</string>
-    <string name="backup_scenes_note">Inclut les profils réseau et les règles de domaine. Les exceptions temporaires et les identifiants des réseaux Wi-Fi de confiance restent sur cet appareil.</string>
     <string name="net_select">Manuel</string>
     <string name="overlay_title">Importer les routes Clash</string>
     <string name="overlay_instructions">Collez le YAML après avoir importé les nœuds. Les noms doivent être uniques. Les règles existantes restent prioritaires. Les liens externes et les scripts sont ignorés.</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">Les deux mots de passe sont chiffrés sur cet appareil. Les changements sont envoyés. Vérifiez avant de restaurer.</string>
     <string name="dav_pending">Aperçu de la sauvegarde reçue</string>
     <string name="dav_stop">Arrêter et effacer les identifiants</string>
-    <string name="dav_info">Utilisez des mots de passe distincts. Les transferts manuels ne conservent pas vos identifiants.</string>
     <string name="dns_watch">Suivre · 12 × 10 s</string>
     <string name="dns_changes">Changements de réponse · %1$d</string>
     <string name="dn_stop">Arrêter</string>

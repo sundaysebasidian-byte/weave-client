@@ -44,7 +44,6 @@
     <string name="net_speed_label">डाउनलोड की जाँच</string>
     <string name="net_speed_off">नेटवर्क प्रोफ़ाइल में डाउनलोड का माप बंद है।</string>
     <string name="net_quotas">सदस्यता का इस्तेमाल</string>
-    <string name="net_source_data">आँकड़े सेवा देने वाली कंपनी से मिलते हैं। रीफ़्रेश करने पर सिर्फ़ हेडर माँगे जाते हैं। अनुमान के लिए रीसेट का दिन तय करें।</string>
     <string name="net_refresh_usage">इस्तेमाल रीफ़्रेश करें</string>
     <string name="net_reset_day">हर महीने रीसेट का दिन</string>
     <string name="net_estimate">करीब %1$d दिन बाकी · %2$s को रीसेट</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">अपडेट हो गया</string>
     <string name="net_manual">मैन्युअल नोड</string>
     <string name="net_manual_add">नया नोड</string>
-    <string name="net_copy_node">%1$s की स्थानीय कॉपी बनाएँ</string>
     <string name="net_copy_short">स्थानीय कॉपी</string>
     <string name="net_copy_invalid">सभी सेटिंग पूरी तरह कॉपी नहीं की जा सकतीं।</string>
     <string name="net_manual_note">चालू करने तक अपने आप नहीं चुना जाएगा।</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">पूरा बैकअप</string>
     <string name="restore_rules_scope">सिर्फ़ स्थानीय नियम</string>
     <string name="restore_apps_scope">सिर्फ़ ऐप रूटिंग</string>
-    <string name="restore_only_note">सिर्फ़ चुना गया हिस्सा बदलेगा। उससे जुड़े नोड और समूह इस डिवाइस पर पहले से होने चाहिए।</string>
-    <string name="backup_scenes_note">नेटवर्क प्रोफ़ाइल और डोमेन नियम शामिल हैं। अस्थायी अपवाद और भरोसेमंद वाई-फ़ाई की आईडी इस डिवाइस पर ही रहेंगी।</string>
     <string name="net_select">मैन्युअल</string>
     <string name="overlay_title">Clash रूट इंपोर्ट करें</string>
     <string name="overlay_instructions">नोड इंपोर्ट करके YAML पेस्ट करें। मिलान अलग-अलग नामों से होता है। मौजूदा नियम पहले लागू होंगे। बाहरी लिंक और स्क्रिप्ट छोड़ दी जाएँगी।</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">दोनों पासवर्ड डिवाइस पर एन्क्रिप्ट होते हैं। बदलाव अपलोड होंगे। जाँच के बाद बहाल करें।</string>
     <string name="dav_pending">डाउनलोड किए बैकअप की झलक</string>
     <string name="dav_stop">सिंक रोकें और लॉगिन मिटाएँ</string>
-    <string name="dav_info">बैकअप और WebDAV के पासवर्ड अलग रखें। मैन्युअल ट्रांसफ़र में लॉगिन सेव नहीं होता।</string>
     <string name="dns_watch">निगरानी · 12 बार हर 10 सेकंड</string>
     <string name="dns_changes">जवाब बदले · %1$d</string>
     <string name="dn_stop">रोकें</string>

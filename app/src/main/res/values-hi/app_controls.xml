@@ -26,7 +26,6 @@
     <string name="ctl_off">सीमाएँ केवल Weave कनेक्ट रहने पर लागू होती हैं</string>
     <string name="ctl_shared">यह इन ऐप पर भी लागू है, जिनकी सिस्टम ID वही है: %1$s</string>
     <string name="ctl_system">इस ऐप पर सीमा नहीं लग सकती, क्योंकि इसकी सिस्टम ID Android के साथ साझा है या यह अब इंस्टॉल नहीं है।</string>
-    <string name="ctl_note">केवल Weave से गुज़रने वाला डेटा रोका और गिना जाता है, सीमा तय करने के समय से। DNS क्वेरी, ping और Android की डाउनलोड सेवा की फ़ाइलें किसी ऐप से जोड़ी नहीं जा सकतीं। जिस ऐप की कोई स्क्रीन दिखाई न दे, वह बैकग्राउंड में माना जाता है; विजेट, फ़्लोटिंग विंडो और बैकग्राउंड प्लेबैक दिखाई देने में नहीं गिने जाते। बदलाव लागू होने में लगभग एक सेकंड लगता है।</string>
     <string name="ctl_alerts_off">सूचनाएँ बंद हैं, इसलिए रिमाइंडर नहीं दिखेंगे</string>
     <string name="ctl_alerts_open">सूचना सेटिंग</string>
     <string name="ctl_channel">ऐप सीमाएँ और नोड अलर्ट</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">पिछले 7 दिन</string>
     <string name="rpt_month">पिछले 30 दिन</string>
     <string name="rpt_alert">नोड लगातार विफल होने पर सूचित करें</string>
-    <string name="rpt_alert_note">केवल आपके ऐप के मौजूदा कनेक्शन देखे जाते हैं। Weave अलग से कोई जाँच नहीं भेजता।</string>
     <string name="rpt_off">स्पीड टेस्ट इतिहास बंद है</string>
     <string name="rpt_keep">31 दिन रखें</string>
     <string name="rpt_short">रखे गए इतिहास के दिन: %1$s। रिपोर्ट में केवल यही दिन शामिल हैं।</string>
     <string name="rpt_empty">इस अवधि में कोई मैनुअल स्पीड टेस्ट नहीं</string>
-    <string name="rpt_source">आपके मैनुअल स्पीड टेस्ट पर आधारित। डेटा वाले दिन: %2$s में से %1$s।</string>
     <string name="rpt_few">बहुत कम टेस्ट</string>
     <string name="rpt_median">माध्यिका लेटेंसी %1$s ms</string>
     <string name="rpt_spread">उतार-चढ़ाव %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">कार्रवाई पूरी नहीं हो सकी</string>
     <string name="cap_delete">कैप्चर मिटाएँ</string>
     <string name="cap_delete_ask">इस फ़ोन से कैप्चर मिटा दिया जाएगा। दूसरी जगह सेव की गई फ़ाइलें बनी रहेंगी।</string>
-    <string name="cap_note">फ़ाइल में ऐप के संपर्क वाले पते और बिना एन्क्रिप्शन वाली सामग्री दिखती है। मिटाने तक यह इसी फ़ोन पर रहती है। HTTPS डिक्रिप्ट नहीं होता। DNS क्वेरी शामिल नहीं हैं, और Fake-IP में दूर के पते Fake-IP पते होते हैं। एक ही सिस्टम ID वाले ऐप साथ में कैप्चर होते हैं।</string>
+    <string name="cap_note">फ़ाइल में ऐप के संपर्क वाले पते और बिना एन्क्रिप्शन वाली सामग्री दिखती है।</string>
 </resources>

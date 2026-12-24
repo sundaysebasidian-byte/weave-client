@@ -85,7 +85,6 @@ import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.Subscription
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.ButtonDefaults
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -202,11 +201,9 @@ internal fun SubscriptionsScreen(
 
         if (empty) {
             entranceItem("subscriptions", "empty", 2) {
-                EmptySubscriptions(
-                    migrationSubtitle = migrationSubtitle,
-                    onAdd = onAdd,
-                    onMigrate = onMigrate,
-                    onTransfer = onTransfer,
+                WeaveStateBlock(
+                    title = "还没有订阅", icon = WeaveIcons.Servers, actionLabel = "添加订阅", onAction = { adding = true },
+                    modifier = Modifier.padding(top = 72.dp),
                 )
             }
         } else {
@@ -559,81 +556,6 @@ private fun RefreshStatus(
             tone = WeaveStatusTone.NEUTRAL,
             modifier = modifier,
         )
-    }
-}
-
-@Composable
-private fun EmptySubscriptions(
-    migrationSubtitle: String?,
-    onAdd: () -> Unit,
-    onMigrate: () -> Unit,
-    onTransfer: () -> Unit,
-) {
-    LiquidGlassPanel(
-        modifier = Modifier
-            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-            .fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
-    ) {
-        Column {
-            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp)) {
-                WeaveIconTile(
-                    icon = WeaveIcons.CloudDown,
-                    container = MaterialTheme.colorScheme.primaryContainer,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "还没有订阅",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "添加订阅链接、文件或二维码",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Spacer(Modifier.height(18.dp))
-                Button(
-                    onClick = onAdd,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = WeaveUiTokens.actionHeight),
-                    shape = RoundedCornerShape(WeaveUiTokens.actionRadius),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(WeaveUiTokens.iconSize))
-                    Spacer(Modifier.width(8.dp))
-                    Text("添加订阅", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-            }
-            WeaveDivider()
-            Text(
-                "其他导入方式",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp),
-            )
-            ImportOptionRow(
-                icon = Icons.Rounded.SyncAlt,
-                title = "从其他客户端迁移",
-                subtitle = migrationSubtitle,
-                onClick = onMigrate,
-            )
-            WeaveDivider()
-            ImportOptionRow(
-                icon = Icons.Rounded.Wifi,
-                title = "订阅互传",
-                subtitle = null,
-                onClick = onTransfer,
-            )
-            Spacer(Modifier.height(4.dp))
-        }
     }
 }
 

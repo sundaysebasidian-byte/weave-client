@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">규칙 모드에서만 적용됩니다</string>
     <string name="dup_title">중복 노드</string>
     <string name="dup_merge">중복 노드는 한 번만 테스트</string>
-    <string name="dup_detail">연결 매개변수가 완전히 같은 노드만 해당합니다. 앱, 규칙, 그룹에서 고른 노드는 바뀌지 않습니다.</string>
     <string name="dup_scope">자동 선택 범위가 모든 구독일 때 적용됩니다.</string>
     <string name="dup_none">중복 노드 없음</string>
     <string name="ovr_title">구성 재정의</string>
     <string name="ovr_enabled">사용</string>
     <string name="ovr_problem">잘못된 값: %1$s</string>
     <string name="ovr_ignored">적용되지 않음</string>
-    <string name="svc_info">AI, 메신저, 스트리밍 등 서비스별로 고른 출구입니다. 목록이 겹치면 위쪽 분류가 적용됩니다.</string>
-    <string name="ovr_info">직접 작성한 YAML의 규칙입니다. 구독을 업데이트해도 유지되며 VPN 인터페이스, 제어 API, 수신 포트는 바꿀 수 없습니다.</string>
     <string name="svc_update_failed">업데이트하지 못했습니다. 현재 목록을 계속 사용합니다.</string>
     <string name="hs_tab">핫스팟</string>
     <string name="hs_switch">핫스팟을 Weave로 연결</string>

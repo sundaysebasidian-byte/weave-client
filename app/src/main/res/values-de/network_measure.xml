@@ -12,7 +12,6 @@
     <string name="mt_latency">Latenz</string>
     <string name="mt_jitter">Jitter</string>
     <string name="mt_failed">Fehlerrate</string>
-    <string name="mt_compare_note">Sendet über jede Leitung gleichzeitig %1$s HTTPS-Anfragen.</string>
     <string name="mt_contacts">Verbindet sich mit %1$s.</string>
     <string name="mt_own_server">Eigener Server</string>
     <string name="mt_down">Download</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">Öffentlicher Schlüssel</string>
     <string name="mt_signature">Signatur</string>
     <string name="mt_node_server">Knotenserver</string>
-    <string name="mt_path_note">Misst den direkten Weg aus dem lokalen Netzwerk. Der Weg innerhalb eines Proxys ist nicht sichtbar.</string>
     <string name="mt_mtu_path">Pfad-MTU</string>
     <string name="mt_mtu_link">Lokale MTU</string>
     <string name="mt_mtu_unknown">Das Ziel antwortet nicht auf Ping, daher ist keine Messung möglich</string>

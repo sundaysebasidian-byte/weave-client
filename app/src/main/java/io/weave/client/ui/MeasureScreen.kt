@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -249,7 +248,7 @@ internal fun rememberMeasureRun(): MeasureRun {
 /** The shared frame: inputs, one button, who is contacted, then results. */
 @Composable
 internal fun MeasureToolScreen(
-    title: Int, run: MeasureRun, ready: Boolean, note: String, onStart: () -> Unit, onDismiss: () -> Unit,
+    title: Int, run: MeasureRun, ready: Boolean, note: String = "", onStart: () -> Unit, onDismiss: () -> Unit,
     inputs: @Composable ColumnScope.(go: () -> Unit) -> Unit, results: @Composable ColumnScope.() -> Unit,
 ) {
     WeaveToolScreen(title = stringResource(title), onDismiss = onDismiss, secure = true) {
@@ -269,7 +268,7 @@ internal fun MeasureToolScreen(
             val button = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("measure-run")
             if (run.running) OutlinedButton(onClick = run::cancel, modifier = button) { Text("取消") }
             else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
-            Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
+            if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
             if (run.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             run.failure?.let {
                 WeaveNotice(Icons.Rounded.Warning, reasonText(it), WeaveStatusTone.CRITICAL, translateMessage = false,

@@ -44,7 +44,6 @@
     <string name="net_speed_label">Download test</string>
     <string name="net_speed_off">Download sampling is disabled in Network scenes.</string>
     <string name="net_quotas">Subscription usage</string>
-    <string name="net_source_data">Provider figures. Refresh requests headers only. Set the reset day for estimates.</string>
     <string name="net_refresh_usage">Refresh usage</string>
     <string name="net_reset_day">Monthly reset day</string>
     <string name="net_estimate">Est. days left · %1$d · resets %2$s</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">Updated</string>
     <string name="net_manual">Manual node</string>
     <string name="net_manual_add">New node</string>
-    <string name="net_copy_node">Make a local copy of %1$s</string>
     <string name="net_copy_short">Local copy</string>
     <string name="net_copy_invalid">These parameters cannot be copied without loss.</string>
     <string name="net_manual_note">Excluded from automatic selection until enabled.</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">Full backup</string>
     <string name="restore_rules_scope">Local rules only</string>
     <string name="restore_apps_scope">App routing only</string>
-    <string name="restore_only_note">Only this section will be replaced. Referenced nodes and groups must exist on this device.</string>
-    <string name="backup_scenes_note">Includes network scenes and domain overrides. Temporary exceptions and trusted Wi-Fi identities stay on this device.</string>
     <string name="net_select">Manual</string>
     <string name="overlay_title">Import Clash routes</string>
     <string name="overlay_instructions">Paste YAML after importing nodes. Groups match unique names. Existing rules stay first. Provider links and scripts are ignored.</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">Sync encrypts both passwords on this device and uploads changed backups. Apply downloads after review.</string>
     <string name="dav_pending">Preview downloaded backup</string>
     <string name="dav_stop">Stop sync and erase saved login</string>
-    <string name="dav_info">Use separate backup and WebDAV passwords. Manual transfers do not save credentials.</string>
     <string name="dns_watch">Watch · 12 × 10 s</string>
     <string name="dns_changes">Answer changes · %1$d</string>
     <string name="dn_stop">Stop</string>

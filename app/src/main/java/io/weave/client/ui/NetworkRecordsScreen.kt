@@ -16,10 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
@@ -480,32 +478,25 @@ private fun ReportDialog(text: String, onDismiss: () -> Unit) {
     val notice = LocalDialogNotice.current
     val language = LocalWeaveLanguage.current
     val shareTitle = stringResource(R.string.rep_title)
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(shareTitle, translate = false) },
-        text = {
-            SelectionContainer {
-                Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, translate = false,
-                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                    modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).testTag("report-text"))
-            }
-        },
-        confirmButton = {
-            Row {
-                TextButton(onClick = {
-                    if (copySensitiveText(context, "Weave diagnostics", text, expireAfterCopy = false)) onDismiss()
-                    else notice.show(localizeWeaveText("无法写入剪贴板，请重试", language))
-                }) { Text("复制") }
-                TextButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                    try {
-                        context.startActivity(Intent.createChooser(send, shareTitle))
-                    } catch (_: ActivityNotFoundException) {
-                        // Copy stays available on devices without a share target.
-                    }
-                }, modifier = Modifier.testTag("report-share")) { Text(stringResource(R.string.rep_share), translate = false) }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+    WeavePage(title = shareTitle, translateTitle = false, onDismiss = onDismiss) {
+        SelectionContainer {
+            Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, translate = false,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                modifier = Modifier.testTag("report-text"))
+        }
+        Row {
+            TextButton(onClick = {
+                if (copySensitiveText(context, "Weave diagnostics", text, expireAfterCopy = false)) onDismiss()
+                else notice.show(localizeWeaveText("无法写入剪贴板，请重试", language))
+            }) { Text("复制") }
+            TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                try {
+                    context.startActivity(Intent.createChooser(send, shareTitle))
+                } catch (_: ActivityNotFoundException) {
+                    // Copy stays available on devices without a share target.
+                }
+            }, modifier = Modifier.testTag("report-share")) { Text(stringResource(R.string.rep_share), translate = false) }
+        }
+    }
 }

@@ -125,8 +125,6 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
                                 change { source.setAlerts(on); alerts = on }
                             }
                         }
-                        Text(stringResource(R.string.rpt_alert_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall, translate = false)
                     }
                     if (alerts == true) AlertsOffNotice(lifecycle.isAtLeast(Lifecycle.State.RESUMED))
                     WeaveSegmentedTabs(listOf(stringResource(R.string.rpt_week), stringResource(R.string.rpt_month)), if (month) 1 else 0,
@@ -144,8 +142,6 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
                                 translateMessage = false, actionLabel = stringResource(R.string.rpt_keep),
                                 onAction = { change(source::keepMonth) }, modifier = Modifier.testTag("report-short"))
                             if (current.rows.isEmpty()) WeaveStateBlock(title = stringResource(R.string.rpt_empty), translate = false)
-                            else Text(stringResource(R.string.rpt_source, current.measuredDays.toString(), current.days.toString()),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
                         }
                     }
                 }

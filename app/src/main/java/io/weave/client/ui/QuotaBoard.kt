@@ -67,8 +67,7 @@ internal fun QuotaBoard(
     WeaveToolScreen(stringResource(R.string.net_quotas), onDismiss = close, secure = true) {
         LazyColumn(modifier = Modifier.testTag("quota-board-list"), contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text(stringResource(if (sources.isEmpty()) R.string.net_no_plan else R.string.net_source_data),
-                style = MaterialTheme.typography.bodySmall, translate = false) }
+            if (sources.isEmpty()) item { WeaveStateBlock(stringResource(R.string.net_no_plan), icon = WeaveIcons.Pie, translate = false) }
             val enabled = sources.filter { it.remote && it.enabled }
             if (enabled.size > 1) item("batch") {
                 TextButton(enabled = busy == null, onClick = {

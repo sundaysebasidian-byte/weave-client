@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">連線記錄</string>
-    <string name="link_history_scope">僅在 Weave 位於前景時記錄預設網路類型與 Android 連線驗證狀態的變化。不記錄 Wi-Fi 名稱、IP 或瀏覽內容。關閉即清除；使用時僅保留近 7 天內最多 64 次變化。</string>
+    <string name="link_history_scope">僅在 Weave 位於前景時記錄預設網路類型與 Android 連線驗證狀態的變化。</string>
     <string name="link_history_switch">儲存在此裝置</string>
     <string name="link_history_read_error">無法讀取或儲存記錄。可重試，或清除資料並關閉記錄。</string>
     <string name="link_history_disable_clear">清除並關閉</string>

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -167,9 +168,13 @@ internal fun WeaveToolScreen(
     /** False for a name the user or a provider chose. */
     translateTitle: Boolean = true,
     translateSubtitle: Boolean = true,
+    /** On a tablet, whether the page beside this one still answers touches. */
+    reachPage: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val pane = sidePaneWidth()
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // The screen grows out of the touch that opened it, follows a predictive back gesture and
     // shrinks away when it closes. The dialog window's own animation and dim are replaced by this.
     val touch = androidx.compose.runtime.remember { WeaveTouch.recent() }
@@ -186,9 +191,15 @@ internal fun WeaveToolScreen(
         androidx.compose.runtime.derivedStateOf { appear.value == 1f && back.value == 0f && !closing }
     }
     val covering = settled.value
-    androidx.compose.runtime.DisposableEffect(covering) {
-        if (covering) CoveredPage.cover()
-        onDispose { if (covering) CoveredPage.uncover() }
+    androidx.compose.runtime.DisposableEffect(covering, pane == null) {
+        val covers = covering && pane == null
+        if (covers) CoveredPage.cover()
+        onDispose { if (covers) CoveredPage.uncover() }
+    }
+    androidx.compose.runtime.DisposableEffect(pane != null && !closing) {
+        val beside = pane != null && !closing
+        if (beside) SidePane.opened()
+        onDispose { if (beside) SidePane.closed() }
     }
     val close: () -> Unit = {
         if (!closing) {
@@ -237,93 +248,101 @@ internal fun WeaveToolScreen(
                 throw cancelled
             }
         }
-        Box(
+        if (pane == null) Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) * (1f - 0.5f * back.value) }
                 .background(Color.Black.copy(alpha = 0.3f)),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned {
-                    val p = it.positionOnScreen()
-                    origin[0] = p.x
-                    origin[1] = p.y
-                }
-                .graphicsLayer {
-                    val p = appear.value
-                    val b = back.value
-                    val scale = (0.74f + 0.26f * p) * (1f - 0.1f * b)
-                    scaleX = scale
-                    scaleY = scale
-                    // Opaque early, so the screen reads as growing out of the row, not fading in.
-                    alpha = (p * 2f).coerceIn(0f, 1f)
-                    translationX = (if (fromLeft[0]) 1f else -1f) * b * 22.dp.toPx()
-                    transformOrigin = touch?.let {
-                        androidx.compose.ui.graphics.TransformOrigin(
-                            ((it.x - origin[0]) / size.width).coerceIn(0f, 1f),
-                            ((it.y - origin[1]) / size.height).coerceIn(0f, 1f),
-                        )
-                    } ?: androidx.compose.ui.graphics.TransformOrigin.Center
-                    val round = maxOf(1f - p, b)
-                    clip = round > 0f
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(34.dp.toPx() * round.coerceIn(0f, 1f))
-                }
-                .recordWeaveTouches(),
-        ) {
-            MonetAtmosphere(modifier = Modifier.fillMaxSize())
-            // The screen is its own window, so it hosts its own notices above the content.
-            DialogNoticeHost(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack, vertical = 10.dp,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HeaderActionButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = localizedContentDescription("返回"),
-                            onClick = close,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            // Actions sit beside the title, so cap it at two lines rather than letting a
-                            // long translation push the content down at large font scales.
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.titleLarge,
-                                translate = translateTitle,
-                                maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { heading() },
+        Row(Modifier.fillMaxSize()) {
+            if (pane != null) Box(Modifier.weight(1f).fillMaxHeight().besidePane(reachPage, close))
+            Box(
+                modifier = (if (pane == null) Modifier.fillMaxSize() else Modifier.width(pane).fillMaxHeight())
+                    .onGloballyPositioned {
+                        val p = it.positionOnScreen()
+                        origin[0] = p.x
+                        origin[1] = p.y
+                    }
+                    .graphicsLayer {
+                        val p = appear.value
+                        val b = back.value
+                        if (pane != null) {
+                            val away = if (rtl) -1f else 1f
+                            translationX = away * size.width * (1f - p + 0.12f * b)
+                            return@graphicsLayer
+                        }
+                        val scale = (0.74f + 0.26f * p) * (1f - 0.1f * b)
+                        scaleX = scale
+                        scaleY = scale
+                        // Opaque early, so the screen reads as growing out of the row, not fading in.
+                        alpha = (p * 2f).coerceIn(0f, 1f)
+                        translationX = (if (fromLeft[0]) 1f else -1f) * b * 22.dp.toPx()
+                        transformOrigin = touch?.let {
+                            androidx.compose.ui.graphics.TransformOrigin(
+                                ((it.x - origin[0]) / size.width).coerceIn(0f, 1f),
+                                ((it.y - origin[1]) / size.height).coerceIn(0f, 1f),
                             )
-                            if (subtitle != null) {
+                        } ?: androidx.compose.ui.graphics.TransformOrigin.Center
+                        val round = maxOf(1f - p, b)
+                        clip = round > 0f
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(34.dp.toPx() * round.coerceIn(0f, 1f))
+                    }
+                    .recordWeaveTouches(),
+            ) {
+                MonetAtmosphere(modifier = Modifier.fillMaxSize())
+                if (pane != null) Box(Modifier.width(0.5.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                // The screen is its own window, so it hosts its own notices above the content.
+                DialogNoticeHost(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack, vertical = 10.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HeaderActionButton(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = localizedContentDescription("返回"),
+                                onClick = close,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                // Actions sit beside the title, so cap it at two lines rather than letting a
+                                // long translation push the content down at large font scales.
                                 Text(
-                                    subtitle,
-                                    translate = translateSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
+                                    title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    translate = translateTitle,
                                     maxLines = 2,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                    modifier = Modifier.semantics { heading() },
                                 )
+                                if (subtitle != null) {
+                                    Text(
+                                        subtitle,
+                                        translate = translateSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                    )
+                                }
                             }
+                            actions()
                         }
-                        actions()
+                        WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
+                        Spacer(Modifier.height(8.dp))
+                        content()
                     }
-                    WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
-                    Spacer(Modifier.height(8.dp))
-                    content()
                 }
             }
         }

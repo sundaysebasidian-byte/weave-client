@@ -12,7 +12,6 @@
     <string name="mt_latency">विलंब</string>
     <string name="mt_jitter">जिटर</string>
     <string name="mt_failed">विफलता दर</string>
-    <string name="mt_compare_note">हर लाइन पर एक साथ %1$s HTTPS अनुरोध भेजता है।</string>
     <string name="mt_contacts">%1$s से जुड़ता है।</string>
     <string name="mt_own_server">अपना सर्वर</string>
     <string name="mt_down">डाउनलोड</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">सार्वजनिक कुंजी</string>
     <string name="mt_signature">हस्ताक्षर</string>
     <string name="mt_node_server">नोड सर्वर</string>
-    <string name="mt_path_note">स्थानीय नेटवर्क से सीधे रास्ते को मापता है। प्रॉक्सी के अंदर का रास्ता दिखाई नहीं देता।</string>
     <string name="mt_mtu_path">पथ MTU</string>
     <string name="mt_mtu_link">डिवाइस MTU</string>
     <string name="mt_mtu_unknown">लक्ष्य ping का जवाब नहीं देता, इसलिए मापा नहीं जा सकता</string>

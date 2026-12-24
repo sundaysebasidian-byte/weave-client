@@ -14,8 +14,6 @@
     <string name="library_remaining">Menor saldo</string>
     <string name="library_updated">Actualización reciente</string>
     <string name="library_nodes">Más nodos</string>
-    <string name="library_plans">Uso de planes</string>
-    <string name="library_balance">Quedan %1$s de %2$s</string>
     <string name="library_refresh">¿Actualizar las %1$d suscripciones remotas activas filtradas?</string>
     <string name="library_region">Región</string>
     <string name="library_protocol">Protocolo</string>

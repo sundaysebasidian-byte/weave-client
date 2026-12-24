@@ -12,7 +12,6 @@
     <string name="mt_latency">지연 시간</string>
     <string name="mt_jitter">지터</string>
     <string name="mt_failed">실패율</string>
-    <string name="mt_compare_note">각 회선에서 동시에 HTTPS 요청을 %1$s회 보냅니다.</string>
     <string name="mt_contacts">%1$s에 연결합니다.</string>
     <string name="mt_own_server">내 서버</string>
     <string name="mt_down">다운로드</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">공개 키</string>
     <string name="mt_signature">서명 방식</string>
     <string name="mt_node_server">노드 서버</string>
-    <string name="mt_path_note">로컬 네트워크에서 대상까지의 직접 경로를 측정합니다. 프록시 내부 경로는 볼 수 없습니다.</string>
     <string name="mt_mtu_path">경로 MTU</string>
     <string name="mt_mtu_link">기기 MTU</string>
     <string name="mt_mtu_unknown">대상이 ping에 응답하지 않아 측정할 수 없습니다</string>

@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">Invalid or duplicate entry on line %1$d.</string>
     <string name="local_hosts_limit">At most 8,192 characters and 32 entries.</string>
     <string name="local_dns_title">Saved resolver comparisons</string>
-    <string name="local_dns_scope">Save preset results manually: time, protocol, replies and attempts. No queries or custom resolvers are stored. Keeps up to 12 runs; entries older than 7 days are removed on your next visit.</string>
     <string name="local_dns_save">Save this run</string>
     <string name="local_dns_saved">Saved</string>
     <string name="local_evidence_clear">Clear history</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">Local history unavailable.</string>
     <string name="local_traffic_short">Insight</string>
     <string name="local_traffic_title">Connection Insight</string>
-    <string name="local_traffic_scope">Compares consecutive samples while Connections is open, not all connections or blocks. No addresses, app IDs or rule contents are saved. Expired entries are cleared on your next visit.</string>
     <string name="local_traffic_keep">Keep on this device</string>
     <string name="local_traffic_off">Off · clear</string>
     <string name="local_traffic_days">%1$d days</string>

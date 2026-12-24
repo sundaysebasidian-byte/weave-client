@@ -1,5 +1,15 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
+import androidx.compose.animation.animateColorAsState
 import android.view.WindowManager.LayoutParams
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -15,16 +25,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -34,13 +37,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.snapshotFlow
 import kotlin.math.roundToInt
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.derivedStateOf
@@ -54,7 +50,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -75,7 +70,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -83,19 +77,16 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FilterNone
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -113,7 +104,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -258,7 +248,7 @@ internal fun SettingsScreen(
                     title = "外观",
                     subtitle = copy(preferences.weavePalette.resolve(systemDark).label),
                 ),
-                LinkEntry(Icons.Rounded.SwapVert, lookExchangeLabel, null, keywords = listOf("theme", "palette", "share")) { showLookExchange = true },
+                LinkEntry(WeaveIcons.Swatches, lookExchangeLabel, null, keywords = listOf("theme", "palette", "share")) { showLookExchange = true },
                 LinkEntry(
                     Icons.Rounded.Language,
                     "语言",
@@ -383,10 +373,10 @@ internal fun SettingsScreen(
             title = "数据管理",
             icon = SettingsCategoryIcons.data,
             entries = listOf(
-                LinkEntry(WeaveIcons.CloudDown, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
-                LinkEntry(WeaveIcons.Lock, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
+                LinkEntry(WeaveIcons.Pie, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
+                LinkEntry(WeaveIcons.Archive, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
-                LinkEntry(WeaveIcons.Gear, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
+                LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
             ),
         )
     }
@@ -408,7 +398,7 @@ internal fun SettingsScreen(
             ),
             entries = listOf(
                 LinkEntry(Icons.Rounded.Language, "IPv4 / IPv6", preferences.ipv6Mode.label, keywords = listOf("IPv4", "IPv6", "dual-stack", "TUN")) { showIpv6Mode = true },
-                LinkEntry(Icons.Rounded.SwapVert, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope", routingTools.getValue(RoutingTool.DUPLICATES)) + RoutingTool.DUPLICATES.keywords) { showStrategyScope = true },
+                LinkEntry(WeaveIcons.Filter, "策略组范围", preferences.strategyScope.label, keywords = listOf("strategy", "group", "scope", routingTools.getValue(RoutingTool.DUPLICATES)) + RoutingTool.DUPLICATES.keywords) { showStrategyScope = true },
                 LinkEntry(WeaveIcons.Servers, "引导 DNS", preferences.bootstrapDns.label, keywords = listOf("bootstrap", "DNS", "DoH", "DoT")) {
                     showBootstrapDns = true
                 },
@@ -438,7 +428,6 @@ internal fun SettingsScreen(
             title = "路由与规则",
             icon = SettingsCategoryIcons.routing,
             summary = catRoutingSummary,
-            firstGroup = 5,
             activeTitles = listOfNotNull("国内智能直连".takeIf { preferences.domesticDirect }),
             entries = listOf(
                 ToggleEntry(
@@ -447,14 +436,14 @@ internal fun SettingsScreen(
                     keywords = listOf("GeoIP", "GeoSite", "CN", "China", "direct"),
                 ),
                 LinkEntry(WeaveIcons.Shapes, routingTools.getValue(RoutingTool.SERVICES), null, keywords = RoutingTool.SERVICES.keywords) { onOpenRoutingTool(RoutingTool.SERVICES) },
-                LinkEntry(Icons.Rounded.Tune, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
+                LinkEntry(WeaveIcons.Rules, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
                 LinkEntry(WeaveIcons.CloudDown, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
-                LinkEntry(Icons.Rounded.Route, "自定义策略组与链式代理", null, keywords = listOf("chain", "relay", "group", "dialer"), onClick = onOpenCustomGroups),
+                LinkEntry(Icons.Rounded.Route, "Weave Chain", null, keywords = listOf("chain", "relay", "group", "dialer", "自定义策略组与链式代理"), onClick = onOpenCustomGroups),
                 LinkEntry(Icons.Rounded.Wifi, sceneTitle, null,
                     keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
-                LinkEntry(Icons.Rounded.SwapVert, routingPresetLabel, null, keywords = listOf("YAML", "preset", "profile"), onClick = onOpenRoutingPresets),
+                LinkEntry(WeaveIcons.Document, routingPresetLabel, null, keywords = listOf("YAML", "preset", "profile"), onClick = onOpenRoutingPresets),
                 LinkEntry(WeaveIcons.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
-                LinkEntry(Icons.Rounded.Tune, "高级路由", null, keywords = listOf("priority", "order", "routing", routingTools.getValue(RoutingTool.OVERRIDE)) + RoutingTool.OVERRIDE.keywords) { showRoutingDetails = true },
+                LinkEntry(WeaveIcons.Layers, "路由优先级", null, keywords = listOf("priority", "order", "routing", routingTools.getValue(RoutingTool.OVERRIDE)) + RoutingTool.OVERRIDE.keywords) { showRoutingDetails = true },
             ),
         )
     }
@@ -472,7 +461,7 @@ internal fun SettingsScreen(
             icon = SettingsCategoryIcons.diagnostics,
             summary = catDiagnosticsSummary,
             entries = listOf(
-                LinkEntry(Icons.Rounded.SwapVert, "实时连接", null, illustration = SettingsIllustration.LIVE,
+                LinkEntry(WeaveIcons.Pulse, "实时连接", null, illustration = SettingsIllustration.LIVE,
                     keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
                 LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, illustration = SettingsIllustration.DIAGNOSE,
                     keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
@@ -484,8 +473,8 @@ internal fun SettingsScreen(
             ) + controlLabels.filter { it.first != ControlTool.APPS }.map { (tool, label) ->
                 LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
             } + listOf(
-                LinkEntry(WeaveIcons.Info, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
-                LinkEntry(WeaveIcons.Lock, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
+                LinkEntry(WeaveIcons.Console, "内核日志", null, keywords = listOf("logs", "Mihomo", "debug"), onClick = onOpenLogs),
+                LinkEntry(WeaveIcons.Buoy, "恢复中心", null, keywords = listOf("recovery", "safe-mode", "rollback"), onClick = onOpenRecoveryCenter),
             ),
         )
     }
@@ -499,7 +488,7 @@ internal fun SettingsScreen(
                 LinkEntry(WeaveIcons.Sparkle, "新手引导", null, keywords = listOf("quick-start", "onboarding"), onClick = onOpenQuickStart),
                 // Sits beside the guide it changes rather than on the main page.
                 ToggleEntry(WeaveIcons.Motion, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
-                LinkEntry(WeaveIcons.Info, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
+                LinkEntry(WeaveIcons.Book, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
             ),
         )
     }
@@ -508,7 +497,7 @@ internal fun SettingsScreen(
             key = "about",
             title = "关于",
             entries = listOf(
-                LinkEntry(WeaveIcons.CloudDown, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
+                LinkEntry(WeaveIcons.Update, "应用更新", null, keywords = listOf("update", "release", "APK"), onClick = onOpenAppUpdates),
                 LinkEntry(
                     WeaveIcons.Policy,
                     "开源许可与第三方组件",
@@ -646,7 +635,7 @@ internal fun SettingsScreen(
             .coerceAtLeast(0.dp)
         // Budget for the five rows below the two shortcut rows and a disabled-notification notice.
         val notice = if (notificationsEnabled) 0.dp else 78.dp + gap
-        val controls = body - gap - notice - 12.dp // tile spacing and row separators
+        val controls = body - gap - notice - 10.dp - SETTINGS_CARD_GAP * 4 // tile and card spacing
         // On smaller displays, also reserve room for all four rows of theme previews.
         val rowHeight = minOf((controls - 116.dp) / 5, (body - 300.dp) / 3)
             .coerceIn(WeaveUiTokens.minTouchTarget, WeaveUiTokens.rowMinHeight)
@@ -667,7 +656,7 @@ internal fun SettingsScreen(
                         query = next
                     },
                     onSearch = submitSearch,
-                    heading = if (compactSearch) null else categories[pager.targetPage].title,
+                    showTitle = !compactSearch,
                     inlineResult = if (firstMatch == null) null else {
                         {
                             SettingsGroup {
@@ -710,16 +699,9 @@ internal fun SettingsScreen(
                             }
                             val rows = section.entries.filterNot { it is ThemeEntry || it in tiles }
                             // A long page shrinks its own rows before it starts to scroll.
-                            val split = rows.size > section.firstGroup
                             val fitted = if (tiles.isNotEmpty() || section == connectionSection || section == appearanceSection || section == helpSection) rowHeight
-                                else minOf(WeaveUiTokens.rowMinHeight, (body - (if (split) gap else 0.dp) - 6.dp) / rows.size).coerceAtLeast(WeaveUiTokens.minTouchTarget)
-                            SettingsGroup { SettingEntries(rows.take(section.firstGroup), openAppearance, fitted) }
-                            if (split) {
-                                SettingsGroup { SettingEntries(rows.drop(section.firstGroup), openAppearance, fitted) }
-                            }
-                            if (section == helpSection) {
-                                SettingsGroup { SettingEntries(aboutSection.entries, openAppearance, rowHeight) }
-                            }
+                                else ((body - SETTINGS_CARD_GAP * (rows.size - 1)) / rows.size).coerceIn(WeaveUiTokens.minTouchTarget, WeaveUiTokens.rowMinHeight)
+                            SettingsCards(if (section == helpSection) rows + aboutSection.entries else rows, openAppearance, fitted)
                             if (section == connectionSection && !notificationsEnabled) {
                                 Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                                     NotificationStatusCard(notificationsEnabled, onRequestNotifications)
@@ -1015,7 +997,7 @@ internal fun SettingsScreen(
     if (showOpenSourceDetails) {
         InformationDialog(
             title = "Weave ${BuildConfig.VERSION_NAME}",
-            header = { BundledCoreVersion() },
+            header = { Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal + 4.dp)) { BundledCoreVersion() } },
             sections = listOf(
                 "Weave" to "GPL-3.0-or-later。你可以运行、研究、修改和重新分发；本软件不提供任何担保。",
                 "CMFA / Mihomo" to "GPL-3.0。发行内核来自仓库锁定的源码提交，并记录构建补丁与 SHA-256。",
@@ -1028,28 +1010,12 @@ internal fun SettingsScreen(
         )
     }
     if (showRoutingDetails) {
-        val copy = rememberAppOwnedCopy()
-        InformationDialog(
-            title = "路由优先级",
-            header = {
-                SettingsGroup {
-                    LinkSetting(Icons.Rounded.Code, routingTools.getValue(RoutingTool.OVERRIDE), null, onClick = {
-                        showRoutingDetails = false
-                        onOpenRoutingTool(RoutingTool.OVERRIDE)
-                    })
-                }
+        RoutePriorityScreen(
+            overrideTitle = routingTools.getValue(RoutingTool.OVERRIDE),
+            onOpenOverride = {
+                showRoutingDetails = false
+                onOpenRoutingTool(RoutingTool.OVERRIDE)
             },
-            sections = listOf(
-                copy("应用规则") to "固定节点、自动策略、直连或阻止。应用选择始终优先。",
-                stringResource(R.string.ovr_title) to stringResource(R.string.ovr_info),
-                copy("本地域名 / IP 规则") to "本机加密保存的域名、关键词和 CIDR 规则；不联网、不上传，可由路由解释预览。",
-                stringResource(R.string.svc_title) to stringResource(R.string.svc_info),
-                copy("远程规则集") to "你添加的 HTTPS 规则集，下载后逐条校验并记录 SHA-256；只在手动刷新时联网。",
-                copy("国内智能直连") to "默认使用 APK 内固定并校验哈希的 GeoIP / GeoSite 数据；关闭后恢复全量代理，不静默联网更新。",
-                copy("默认出口") to "未命中前面规则的流量使用连接页选择的订阅、节点或自定义策略组。",
-            ).mapIndexed { index, (title, detail) -> "${index + 1} · $title" to detail } + listOf(
-                "变更安全" to "候选配置先由内核解析验证；失败时保留上一份可用配置。",
-            ),
             onDismiss = { showRoutingDetails = false },
         )
     }
@@ -1155,8 +1121,6 @@ private data class SettingsSection(
     val key: String,
     val title: String,
     val entries: List<SettingEntry>,
-    /** Rows before a visual break; the rest go in a second panel. */
-    val firstGroup: Int = Int.MAX_VALUE,
     val icon: ImageVector? = null,
     /** Already-localized one-line description of the category page. */
     val summary: String? = null,
@@ -1227,11 +1191,11 @@ internal fun SettingsSearchRow(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     inlineResult: (@Composable () -> Unit)?,
-    heading: String? = null,
+    showTitle: Boolean = false,
 ) {
     // Leave the field in the same composition as the keyboard appears.
-    Row(Modifier.fillMaxWidth(), verticalAlignment = if (heading != null) Alignment.CenterVertically else Alignment.Top) {
-        if (heading != null && LocalDensity.current.fontScale <= 1.3f) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = if (showTitle) Alignment.CenterVertically else Alignment.Top) {
+        if (showTitle && LocalDensity.current.fontScale <= 1.3f) {
             val copy = rememberAppOwnedCopy()
             val title = copy("设置")
             // The two lines may use the empty gaps around them: the font's own padding must not
@@ -1245,18 +1209,6 @@ internal fun SettingsSearchRow(
                         else MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium),
                     modifier = Modifier.semantics { heading() },
                 )
-                // The strip below shows icons only, so this line names the one that is open.
-                AnimatedContent(
-                    heading, Modifier.testTag("settings-category"),
-                    transitionSpec = {
-                        (fadeIn(WeaveMotion.standard()) + slideInVertically(WeaveMotion.standard()) { it / 3 }) togetherWith
-                            fadeOut(WeaveMotion.quick()) using SizeTransform(clip = false)
-                    },
-                    label = "settings-heading",
-                ) { source ->
-                    Text(copy(source), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
         }
         Box(Modifier.weight(0.46f).padding(top = if (inlineResult != null) 4.dp else 0.dp)) {
@@ -1282,7 +1234,29 @@ internal fun SettingsGroup(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Each setting as a card of its own. */
+@Composable
+private fun SettingsCards(entries: List<SettingEntry>, onOpenAppearance: () -> Unit, rowHeight: Dp) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(SETTINGS_CARD_GAP),
+    ) {
+        entries.forEach { entry ->
+            LiquidGlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(WeaveUiTokens.panelRadius)) {
+                Column { SettingEntries(listOf(entry), onOpenAppearance, rowHeight) }
+            }
+        }
+    }
+}
+
+private val SETTINGS_CARD_GAP = 8.dp
+private val TAB_ICON = 21.dp
+private val TAB_LABEL_GAP = 6.dp
+private val TAB_SIDE = 13.dp
+// Seven of these and the longest name fit a 360 dp phone, so the strip can be dragged there instead of scrolled.
+private val TAB_CLOSED = 36.dp
+
+/** Seven icons in one track. The open category also shows its name, and the pill widens to hold it. */
 @Composable
 private fun SettingsCategoryStrip(
     categories: List<SettingsSection>,
@@ -1300,15 +1274,22 @@ private fun SettingsCategoryStrip(
     val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
         Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
             .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape)
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest = remember(categories, copy, labelStyle, density) {
+        with(density) { categories.maxOf { measurer.measure(copy(it.title), labelStyle, maxLines = 1).size.width }.toDp() }
+    }
+    val opened = TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP + widest
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("settings-tabs")
             .then(if (pinned) Modifier.background(scheme.background) else Modifier),
     ) {
-        val minimum = WeaveUiTokens.minTouchTarget * categories.size
+        val minimum = TAB_CLOSED * (categories.size - 1) + opened
         val inset = ((maxWidth - minimum) / 2).coerceIn(8.dp, WeaveUiTokens.screenHorizontal)
         val available = maxWidth - inset * 2
-        val step = maxOf(WeaveUiTokens.minTouchTarget, available / categories.size)
-        val gesture = if (available < minimum) Modifier.horizontalScroll(scroll) else Modifier.scrubTabs(
+        val overflows = available < minimum
+        val gesture = if (overflows) Modifier.horizontalScroll(scroll) else Modifier.scrubTabs(
             categories.size, current, 0.dp, 0.dp,
             onScrub = { target ->
                 if (!scrubbing) {
@@ -1322,59 +1303,98 @@ private fun SettingsCategoryStrip(
                 scrubbing = false
                 onSelect(it.roundToInt())
             },
+            openWidth = with(density) { measurer.measure(copy(categories[current].title), labelStyle, maxLines = 1).size.width.toDp() } +
+                TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP,
         )
+        val height = WeaveUiTokens.minTouchTarget
         Box(Modifier.fillMaxWidth().padding(horizontal = inset).then(track).then(gesture)) {
-            // One moving surface, separate from the seven stationary touch targets.
-            Box(
-                Modifier.offset {
-                    val position = motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction)
-                    IntOffset((position * step.roundToPx()).roundToInt(), 0)
-                }
-                    .size(step, WeaveUiTokens.minTouchTarget),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(39.dp).background(scheme.surface, CircleShape)
-                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape))
-            }
-            Row(Modifier.selectableGroup()) {
-                categories.forEachIndexed { index, category ->
-                    val active = current == index
-                    val title = copy(category.title)
-                    val interaction = remember { MutableInteractionSource() }
-                    val bring = remember { BringIntoViewRequester() }
-                    val indicators = remember(category.activeTitles, copy) {
-                        category.activeTitles.joinToString(" · ", transform = copy)
-                    }
-                    LaunchedEffect(active, step) {
-                        if (active && available < minimum) bring.bringIntoView()
-                    }
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                        tooltip = { PlainTooltip { Text(title, translate = false) } },
-                        state = rememberTooltipState(),
-                    ) {
-                        Box(
-                            Modifier.size(step, WeaveUiTokens.minTouchTarget).bringIntoViewRequester(bring)
-                                .pressScale(interaction, 0.91f).clip(CircleShape)
+            Layout(
+                modifier = Modifier.selectableGroup(),
+                content = {
+                    Box(
+                        Modifier.padding(4.dp).background(scheme.surface, CircleShape)
+                            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape),
+                    )
+                    categories.forEachIndexed { index, category ->
+                        val active = current == index
+                        val title = copy(category.title)
+                        val interaction = remember { MutableInteractionSource() }
+                        val bring = remember { BringIntoViewRequester() }
+                        val indicators = remember(category.activeTitles, copy) {
+                            category.activeTitles.joinToString(" · ", transform = copy)
+                        }
+                        LaunchedEffect(active, pager.settledPage) {
+                            if (active && overflows) bring.bringIntoView()
+                        }
+                        val ink by animateColorAsState(if (active) scheme.primary else scheme.onSurfaceVariant, WeaveMotion.quick(), label = "tab")
+                        Row(
+                            Modifier.bringIntoViewRequester(bring)
+                                .pressScale(interaction, 0.94f).clip(CircleShape)
                                 .selectable(
                                     selected = active, role = Role.Tab, onClick = { onSelect(index) },
                                     interactionSource = interaction, indication = WeaveIndication,
                                 )
-                                .semantics {
+                                .clearAndSetSemantics {
                                     contentDescription = title
+                                    selected = active
+                                    role = Role.Tab
+                                    onClick { onSelect(index); true }
                                     if (indicators.isNotEmpty()) stateDescription = indicators
-                                }
-                                .testTag("settings-jump-${category.key}"),
-                            contentAlignment = Alignment.Center,
+                                    testTag = "settings-jump-${category.key}"
+                                },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(requireNotNull(category.icon), null, modifier = Modifier.size(21.dp),
-                                tint = if (active) scheme.primary else scheme.onSurfaceVariant)
-                            if (indicators.isNotEmpty()) {
-                                Box(Modifier.offset(x = 12.dp, y = (-10).dp).size(5.dp)
-                                    .background(scheme.secondary, CircleShape))
-                            }
+                            Icon(requireNotNull(category.icon), null, modifier = Modifier.size(TAB_ICON), tint = ink)
+                            // The name takes the room its tab has beyond a closed one.
+                            Text(
+                                title, translate = false, style = labelStyle, color = ink, maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.weight(1f, fill = false).layout { measurable, constraints ->
+                                    val gap = TAB_LABEL_GAP.roundToPx()
+                                    val natural = measurable.maxIntrinsicWidth(constraints.maxHeight)
+                                    val room = (constraints.maxWidth - TAB_SIDE.roundToPx() * 2 - gap).coerceIn(0, natural)
+                                    val text = measurable.measure(constraints.copy(minWidth = 0, maxWidth = natural))
+                                    val share = if (natural == 0) 0f else room / natural.toFloat()
+                                    layout(if (room == 0) 0 else room + gap, text.height) {
+                                        if (room > 0) text.placeRelativeWithLayer(gap, 0) { alpha = ((share - 0.45f) / 0.55f).coerceIn(0f, 1f) }
+                                    }
+                                },
+                            )
                         }
                     }
+                },
+            ) { measurables, _ ->
+                val count = categories.size
+                val total = (if (overflows) minimum else available).roundToPx()
+                val position = (motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, count - 1f)
+                val labels = List(count) { index ->
+                    // Only the widths of the names differ between tabs.
+                    (TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP).toPx() + measurer.measure(copy(categories[index].title), labelStyle, maxLines = 1).size.width + 2f
+                }
+                val from = position.toInt().coerceAtMost(count - 1)
+                val to = (from + 1).coerceAtMost(count - 1)
+                val part = position - from
+                val open = labels[from] * (1f - part) + labels[to] * part
+                val closed = (total - open) / (count - 1)
+                val edges = FloatArray(count + 1)
+                for (index in 0 until count) {
+                    val share = (1f - kotlin.math.abs(position - index)).coerceIn(0f, 1f)
+                    edges[index + 1] = edges[index] + closed + (labels[index] - closed) * share
+                }
+                // Between two tabs the shares above leave a rounding remainder; keep the last edge on the track.
+                val scale = total / edges[count]
+                for (index in edges.indices) edges[index] *= scale
+                val start = edges[from] + (edges[to] - edges[from]) * part
+                val end = edges[from + 1] + (edges[to + 1] - edges[from + 1]) * part
+                val tall = height.roundToPx()
+                val pill = measurables[0].measure(Constraints.fixed((end - start).roundToInt(), tall))
+                val tabs = List(count) { index ->
+                    measurables[index + 1].measure(Constraints.fixed(edges[index + 1].roundToInt() - edges[index].roundToInt(), tall))
+                }
+                layout(total, tall) {
+                    pill.placeRelative(start.roundToInt(), 0)
+                    tabs.forEachIndexed { index, tab -> tab.placeRelative(edges[index].roundToInt(), 0) }
                 }
             }
         }
@@ -1601,16 +1621,8 @@ private fun <T> SettingChoiceDialog(
     summary: @Composable () -> Unit = {},
     extraChoices: @Composable () -> Unit = {},
 ) {
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup(),
-            ) {
+    WeaveSheet(onDismiss, title = title) {
+        Column(Modifier.selectableGroup()) {
                 summary()
                 options.forEach { option ->
                     // Shared choice row: same selected wash, edge and check as the pickers.
@@ -1624,11 +1636,6 @@ private fun <T> SettingChoiceDialog(
                     )
                 }
                 extraChoices()
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+    }
 }

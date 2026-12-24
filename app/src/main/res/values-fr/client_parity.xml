@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">Actif uniquement en mode règles</string>
     <string name="dup_title">Nœuds en double</string>
     <string name="dup_merge">Tester les doublons une seule fois</string>
-    <string name="dup_detail">Uniquement les nœuds aux paramètres de connexion identiques. Les nœuds choisis pour les applis, règles et groupes ne changent pas.</string>
     <string name="dup_scope">Actif lorsque la sélection automatique couvre tous les abonnements.</string>
     <string name="dup_none">Aucun nœud en double</string>
     <string name="ovr_title">Surcharge de configuration</string>
     <string name="ovr_enabled">Activé</string>
     <string name="ovr_problem">Valeur non valide : %1$s</string>
     <string name="ovr_ignored">Non appliqué</string>
-    <string name="svc_info">Les sorties choisies pour l’IA, la messagerie, le streaming et d’autres services. En cas de recoupement, la catégorie la plus haute s’applique.</string>
-    <string name="ovr_info">Les règles de votre propre YAML. Il est conservé lors des mises à jour d’abonnement et ne peut pas modifier l’interface VPN, l’API de contrôle ni les ports d’écoute.</string>
     <string name="svc_update_failed">Échec de la mise à jour. Les listes actuelles restent utilisées.</string>
     <string name="hs_tab">Point d’accès</string>
     <string name="hs_switch">Point d’accès via Weave</string>

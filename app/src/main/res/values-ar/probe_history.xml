@@ -1,7 +1,5 @@
 <resources>
-  <string name="probe_history_node">سجل الفحوص: %1$s</string>
   <string name="probe_history_empty">لا توجد فحوص يدوية لهذه العقدة في مدة الاحتفاظ.</string>
-  <string name="probe_history_scope">فحوص يدوية لما يصل إلى 31 يومًا محليًا. تظهر أيام القياس فقط؛ وزمن الاستجابة هو وسيط القيم الوسيطة للجولات.</string>
   <string name="probe_history_counts">%1$d جولات · %2$d/%3$d محاولات ناجحة · %4$s مللي ثانية</string>
   <string name="probe_history_off">إيقاف</string>
   <string name="probe_history_day">يوم واحد</string>

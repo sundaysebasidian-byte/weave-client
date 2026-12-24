@@ -143,12 +143,16 @@ internal fun Modifier.scrubTabs(
     spacing: androidx.compose.ui.unit.Dp,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
+    /** Width of the selected tab when it is wider than the rest. */
+    openWidth: androidx.compose.ui.unit.Dp? = null,
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val currentIndex by rememberUpdatedState(selected)
     val scrubTo by rememberUpdatedState(onScrub)
     val scrubEnd by rememberUpdatedState(onScrubEnd)
+    // The width follows the open tab's name, which changes during a drag; as a key it would end the drag.
+    val openTab by rememberUpdatedState(openWidth)
     return pointerInput(count, rtl, padding, spacing) {
         if (count == 0) return@pointerInput
         val pad = padding.toPx()
@@ -157,9 +161,24 @@ internal fun Modifier.scrubTabs(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val origin = currentIndex.toFloat()
+            val openAtDown = openTab
             val item = (size.width - pad * 2 - gap * (count - 1)) / count
             fun slot(physicalX: Float): Float {
                 val x = if (rtl) size.width - physicalX else physicalX
+                if (openAtDown != null && count > 1) {
+                    // Tab centres as they were when the finger came down. Wherever the finger goes,
+                    // the tab that opens there is under it.
+                    val open = openAtDown.toPx()
+                    val closed = (size.width - open) / (count - 1)
+                    fun center(index: Int) = when {
+                        index < origin -> (index + 0.5f) * closed
+                        index > origin -> open + (index - 0.5f) * closed
+                        else -> index * closed + open / 2f
+                    }
+                    val after = (0 until count).firstOrNull { center(it) >= x } ?: return count - 1f
+                    if (after == 0) return 0f
+                    return after - (center(after) - x) / (center(after) - center(after - 1))
+                }
                 return ((x - pad - item / 2f) / (item + gap)).coerceIn(0f, (count - 1).toFloat())
             }
             var locked = false
@@ -826,8 +845,12 @@ fun WeaveApp(
         var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
         val televisionContent = if (isTelevision()) remember { androidx.compose.ui.focus.FocusRequester() } else null
+        val paneWidth by androidx.compose.animation.core.animateDpAsState(
+            sidePaneWidth()?.takeIf { SidePane.open } ?: 0.dp, WeaveMotion.standard(), label = "side-pane",
+        )
         Scaffold(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+            modifier = Modifier.fillMaxSize().padding(end = paneWidth)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { if (destination != Destination.HOME) WeaveSnackbarHost(snackbar) },
@@ -930,15 +953,14 @@ fun WeaveApp(
                     },
                 contentAlignment = Alignment.TopCenter,
             ) {
+            // Spans the window: held to the content's width it would end in a hard edge on a tablet.
+            if (shown != Destination.HOME) HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
             Box(
                 Modifier
                     .fillMaxHeight()
                     .widthIn(max = WeaveUiTokens.contentMaxWidth)
                     .fillMaxWidth(),
             ) {
-            if (shown != Destination.HOME) {
-                HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
-            }
             // Phone Home enters as one surface, never as a second sequence of five staggered cards.
             val cascade = entranceEnabled && (shown != Destination.HOME || televisionContent != null)
             androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides cascade) {
@@ -1910,6 +1932,13 @@ fun WeaveApp(
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val editorState by viewModel.editorState.collectAsStateWithLifecycle()
+        // Beside its list on a tablet the page can be left for another tab, and an open subscription goes with it.
+        LaunchedEffect(destination, editorState.running) {
+            if (destination != Destination.SUBSCRIPTIONS && !editorState.running) {
+                viewModel.closeSubscriptionEditor()
+                managedSubscriptionId = null
+            }
+        }
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
         val exitStatus = viewModel.exitPickerStatus()
         val routes by viewModel.routes.collectAsStateWithLifecycle()

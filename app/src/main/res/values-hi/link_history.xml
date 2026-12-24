@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">कनेक्शन इतिहास</string>
-    <string name="link_history_scope">Weave स्क्रीन पर खुला होने पर केवल डिफ़ॉल्ट नेटवर्क के प्रकार और Android की कनेक्टिविटी जाँच में बदलाव दर्ज होते हैं। नेटवर्क के नाम, IP पते या ब्राउज़िंग गतिविधि दर्ज नहीं होती। बंद करने पर इतिहास मिट जाता है। उपयोग करते समय पिछले 7 दिनों के अधिकतम 64 बदलाव रखे जाते हैं।</string>
+    <string name="link_history_scope">Weave स्क्रीन पर खुला होने पर केवल डिफ़ॉल्ट नेटवर्क के प्रकार और Android की कनेक्टिविटी जाँच में बदलाव दर्ज होते हैं।</string>
     <string name="link_history_switch">इस डिवाइस पर दर्ज करें</string>
     <string name="link_history_read_error">इतिहास उपलब्ध नहीं है। फिर कोशिश करें या इतिहास मिटाकर रिकॉर्डिंग बंद करें।</string>
     <string name="link_history_disable_clear">मिटाएँ और बंद करें</string>

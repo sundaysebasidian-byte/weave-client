@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">%1$d 行目のエントリが無効か、重複しています。</string>
     <string name="local_hosts_limit">最大 8192 文字、32 件まで入力できます。</string>
     <string name="local_dns_title">保存したリゾルバの比較</string>
-    <string name="local_dns_scope">完了したプリセットの比較は手動で保存できます。測定時刻、通信プロトコル、実測した応答数と試行数だけを保持します。カスタムリゾルバや問い合わせの情報は保存しません。最大 12 回分を保持し、7 日を過ぎた記録は履歴を開いたときに削除します。</string>
     <string name="local_dns_save">今回の比較を保存</string>
     <string name="local_dns_saved">保存済み</string>
     <string name="local_evidence_clear">履歴を消去</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">端末の履歴を利用できません。</string>
     <string name="local_traffic_short">インサイト</string>
     <string name="local_traffic_title">接続インサイト</string>
-    <string name="local_traffic_scope">接続画面が前面にあるとき、画面で確認した連続サンプル間の変化だけを集計します。新しく表示された行の数は、全接続数、ルールの一致数、拒否数を示すものではありません。接続先、アプリの識別情報、ルールの内容は保持しません。期限切れの記録は履歴を開いたときに削除します。</string>
     <string name="local_traffic_keep">この端末に保持</string>
     <string name="local_traffic_off">無効にして消去</string>
     <string name="local_traffic_days">%1$d 日</string>

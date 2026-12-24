@@ -40,7 +40,6 @@
     <string name="app_picker_search">ऐप या पैकेज के नाम से खोजें</string>
     <string name="app_picker_empty">मिलता-जुलता ऐप नहीं मिला</string>
     <string name="app_picker_add">%1$s जोड़ें</string>
-    <string name="app_picker_close">बंद करें</string>
     <string name="about_github_unavailable">GitHub की लिंक नहीं खुल सकी।</string>
     <string name="migration_paste">लगाएं और इम्पोर्ट करें</string>
     <string name="migration_paste_description">मूल ऐप से सदस्यता लिंक या कॉन्फ़िगरेशन कॉपी करें, फिर ‘पेस्ट और इंपोर्ट करें’ पर टैप करें।</string>

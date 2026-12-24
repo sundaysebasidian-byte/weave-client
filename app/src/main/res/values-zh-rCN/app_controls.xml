@@ -26,7 +26,6 @@
     <string name="ctl_off">限制只在 Weave 已连接时生效</string>
     <string name="ctl_shared">以下应用与它共用系统 ID，会一起受限：%1$s</string>
     <string name="ctl_system">这个应用不能限制：它与 Android 系统共用 ID，或者已经卸载。</string>
-    <string name="ctl_note">只限制和统计经过 Weave 的流量，从设置限额时算起。DNS 查询、ping 和由 Android 下载服务代下的文件无法归到具体应用。应用没有任何界面显示在屏幕上就算在后台；小组件、悬浮窗和后台播放不算显示。切换后约 1 秒生效。</string>
     <string name="ctl_alerts_off">通知已关闭，提醒不会显示</string>
     <string name="ctl_alerts_open">通知设置</string>
     <string name="ctl_channel">应用限额与节点提醒</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">最近 7 天</string>
     <string name="rpt_month">最近 30 天</string>
     <string name="rpt_alert">节点持续失败时提醒我</string>
-    <string name="rpt_alert_note">只看应用本来就有的连接，Weave 不会额外发起检测。</string>
     <string name="rpt_off">测速历史没有开启</string>
     <string name="rpt_keep">保留 31 天</string>
     <string name="rpt_short">目前只保留 %1$s 天的记录，报告只覆盖这几天。</string>
     <string name="rpt_empty">这段时间没有手动测速记录</string>
-    <string name="rpt_source">依据你的手动测速结果。%2$s 天里有 %1$s 天有数据。</string>
     <string name="rpt_few">测速次数太少</string>
     <string name="rpt_median">延迟中位数 %1$s ms</string>
     <string name="rpt_spread">波动 %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">操作没有完成</string>
     <string name="cap_delete">删除抓包文件</string>
     <string name="cap_delete_ask">会删除手机上的抓包文件，已导出到别处的不受影响。</string>
-    <string name="cap_note">文件里能看到应用访问的地址和没有加密的内容，在你删除前一直留在手机上。不解密 HTTPS。不含 DNS 查询；使用 Fake-IP 时，对端显示的是 Fake-IP 地址。共用系统 ID 的应用会一起被抓。</string>
+    <string name="cap_note">文件里能看到应用访问的地址和没有加密的内容，在你删除前一直留在手机上。</string>
 </resources>

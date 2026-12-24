@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">सिर्फ़ नियम मोड में लागू</string>
     <string name="dup_title">डुप्लिकेट नोड</string>
     <string name="dup_merge">डुप्लिकेट को एक बार जाँचें</string>
-    <string name="dup_detail">सिर्फ़ समान कनेक्शन पैरामीटर वाले नोड। ऐप, नियम और समूह के लिए चुने गए नोड नहीं बदलते।</string>
     <string name="dup_scope">तब लागू जब स्वचालित चयन सभी सब्सक्रिप्शन पर हो।</string>
     <string name="dup_none">कोई डुप्लिकेट नोड नहीं</string>
     <string name="ovr_title">कॉन्फ़िगरेशन ओवरराइड</string>
     <string name="ovr_enabled">चालू</string>
     <string name="ovr_problem">अमान्य मान: %1$s</string>
     <string name="ovr_ignored">लागू नहीं होगा</string>
-    <string name="svc_info">AI, मैसेजिंग, स्ट्रीमिंग और दूसरी सेवाओं के लिए चुने गए एग्ज़िट। सूचियाँ आपस में मिलें तो ऊपर वाली श्रेणी लागू होती है।</string>
-    <string name="ovr_info">आपके अपने YAML के नियम। सब्सक्रिप्शन अपडेट होने पर भी बने रहते हैं और VPN इंटरफ़ेस, कंट्रोल API या लिसनिंग पोर्ट नहीं बदल सकते।</string>
     <string name="svc_update_failed">अपडेट विफल रहा। मौजूदा सूचियाँ इस्तेमाल होती रहेंगी।</string>
     <string name="hs_tab">हॉटस्पॉट</string>
     <string name="hs_switch">हॉटस्पॉट Weave से</string>

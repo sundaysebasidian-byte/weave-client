@@ -41,7 +41,6 @@
     <string name="app_picker_search">Search by app or package name</string>
     <string name="app_picker_empty">No matching launcher apps</string>
     <string name="app_picker_add">Add %1$s</string>
-    <string name="app_picker_close">Close</string>
     <string name="about_github_unavailable">No app can open this GitHub link</string>
     <string name="migration_paste">Paste and import</string>
     <string name="migration_paste_description">Copy a subscription link or configuration in the source app, then tap Paste and import.</string>

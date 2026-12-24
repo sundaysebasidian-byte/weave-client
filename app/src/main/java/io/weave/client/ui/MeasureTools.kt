@@ -68,7 +68,6 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
     val target = remember(address) { DiagnosisTarget.parse(address)?.takeIf { it.port != 80 } }
     MeasureToolScreen(
         R.string.mt_compare, run, ready = target != null && lines.isNotEmpty(), onDismiss = onDismiss,
-        note = stringResource(R.string.mt_compare_note, COMPARE_SAMPLES.toString()),
         onStart = {
             val chosen = lines
             val site = checkNotNull(target)
@@ -402,7 +401,7 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
     val target = remember(address) { DiagnosisTarget.parse(address) }
     fun reset() { trace = null; mtu = null; run.clear() }
     MeasureToolScreen(
-        R.string.mt_path, run, ready = node != null || target != null, onDismiss = onDismiss, note = stringResource(R.string.mt_path_note),
+        R.string.mt_path, run, ready = node != null || target != null, onDismiss = onDismiss,
         onStart = {
             reset()
             val server = node

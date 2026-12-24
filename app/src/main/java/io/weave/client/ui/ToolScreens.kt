@@ -912,7 +912,6 @@ internal fun LogsScreen(
     }
     WeaveToolScreen(
         title = "内核日志",
-        subtitle = "只在内存中保留最近 $MAX_LOG_LINES 行；关闭后清除",
         onDismiss = onDismiss,
         secure = true,
         actions = {
@@ -949,7 +948,7 @@ internal fun LogsScreen(
                                 error = false
                             }
                         },
-                        label = { Text(option, translate = false) },
+                        label = { Text(stringResource(logLevelLabel(option)), translate = false) },
                     )
                 }
             }
@@ -1090,4 +1089,11 @@ private fun copyRedacted(context: Context, text: String): Boolean {
         clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     }
     return runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+}
+
+private fun logLevelLabel(level: String): Int = when (level) {
+    "error" -> R.string.log_error
+    "warning" -> R.string.log_warning
+    "debug" -> R.string.log_debug
+    else -> R.string.log_info
 }

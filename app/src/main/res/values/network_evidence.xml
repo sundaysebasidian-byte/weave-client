@@ -5,10 +5,7 @@
     <string name="net_seen">Seen</string>
     <string name="net_not_seen">Not seen</string>
     <string name="net_dns_count">Configured DNS servers: %1$s</string>
-    <string name="net_download_scope">One 1 MiB HTTPS download from Cloudflare. The rate covers reading the response body. HTTPS response time is shown separately.</string>
     <string name="net_download_phases">To response headers: %1$d ms · Read body: %2$d ms</string>
-    <string name="net_latency_scope">Three HTTPS 204 requests per site. With three samples P95 is the slowest success; jitter is the mean change between adjacent successful requests. A failed request is not a lost packet.</string>
     <string name="net_reading_exit">Reading the HTTPS exit…</string>
     <string name="net_run_exit">Run the check while connected to see which exit the test sites observe.</string>
-    <string name="net_route_scope">HTTPS checks follow this app’s routing rules, which may select direct connections. A site’s response does not prove that content or an account is unlocked.</string>
 </resources>

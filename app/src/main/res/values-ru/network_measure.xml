@@ -12,7 +12,6 @@
     <string name="mt_latency">Задержка</string>
     <string name="mt_jitter">Джиттер</string>
     <string name="mt_failed">Сбои</string>
-    <string name="mt_compare_note">Одновременно отправляет по каждой линии %1$s запросов HTTPS.</string>
     <string name="mt_contacts">Подключается к %1$s.</string>
     <string name="mt_own_server">Свой сервер</string>
     <string name="mt_down">Загрузка</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">Открытый ключ</string>
     <string name="mt_signature">Подпись</string>
     <string name="mt_node_server">Сервер узла</string>
-    <string name="mt_path_note">Измеряет прямой путь из локальной сети. Путь внутри прокси увидеть нельзя.</string>
     <string name="mt_mtu_path">MTU пути</string>
     <string name="mt_mtu_link">MTU устройства</string>
     <string name="mt_mtu_unknown">Цель не отвечает на ping, измерить нельзя</string>

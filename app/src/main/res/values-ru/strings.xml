@@ -42,7 +42,6 @@
     <string name="app_picker_search">Поиск по имени или пакету приложения</string>
     <string name="app_picker_empty">Подходящие приложения не найдены</string>
     <string name="app_picker_add">Добавить %1$s</string>
-    <string name="app_picker_close">Закрыть</string>
     <string name="about_github_unavailable">Не удалось открыть ссылку GitHub.</string>
     <string name="migration_paste">Вставить и импортировать</string>
     <string name="migration_paste_description">Скопируйте ссылку на подписку или конфигурацию в исходном приложении, затем нажмите «Вставить и импортировать».</string>

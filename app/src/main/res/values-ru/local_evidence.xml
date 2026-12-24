@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">Недопустимая или повторная запись в строке %1$d.</string>
     <string name="local_hosts_limit">Не более 8192 символов и 32 записей.</string>
     <string name="local_dns_title">Сохранённые сравнения резолверов</string>
-    <string name="local_dns_scope">Завершённое сравнение предустановок можно сохранить вручную. Сохраняются только время, транспортный протокол и измеренное число ответов и попыток. Данные пользовательских резолверов и запросов не сохраняются. Хранится до 12 проверок, а записи старше 7 дней удаляются при открытии истории.</string>
     <string name="local_dns_save">Сохранить эту проверку</string>
     <string name="local_dns_saved">Сохранено</string>
     <string name="local_evidence_clear">Очистить историю</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">Локальная история недоступна.</string>
     <string name="local_traffic_short">Статистика</string>
     <string name="local_traffic_title">Статистика соединений</string>
-    <string name="local_traffic_scope">Учитываются только изменения между видимыми снимками списка соединений, когда экран открыт. Новые строки не отражают все соединения, совпадения с правилами или отказы. Адреса назначения, идентификаторы приложений и тексты правил не сохраняются. Устаревшие записи удаляются при открытии истории.</string>
     <string name="local_traffic_keep">Хранить на этом устройстве</string>
     <string name="local_traffic_off">Отключить и очистить</string>
     <string name="local_traffic_days">Дни: %1$d</string>

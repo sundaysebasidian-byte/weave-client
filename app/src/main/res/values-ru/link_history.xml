@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">История подключений</string>
-    <string name="link_history_scope">Пока Weave открыт на экране, сохраняются только изменения типа сети по умолчанию и результата проверки Android. Имена сетей, IP-адреса и история просмотра не сохраняются. Отключение удаляет историю. При использовании остаётся до 64 изменений за последние 7 дней.</string>
+    <string name="link_history_scope">Пока Weave открыт на экране, сохраняются только изменения типа сети по умолчанию и результата проверки Android.</string>
     <string name="link_history_switch">Записывать на устройстве</string>
     <string name="link_history_read_error">История недоступна. Повторите попытку или удалите историю и отключите запись.</string>
     <string name="link_history_disable_clear">Удалить и отключить</string>

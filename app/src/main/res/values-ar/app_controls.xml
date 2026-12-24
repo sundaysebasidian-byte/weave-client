@@ -26,7 +26,6 @@
     <string name="ctl_off">لا تسري الحدود إلا أثناء اتصال Weave</string>
     <string name="ctl_shared">ينطبق أيضًا على هذه التطبيقات التي تشاركه معرّف النظام: %1$s</string>
     <string name="ctl_system">لا يمكن تقييد هذا التطبيق لأنه يشارك نظام Android معرّفه أو لم يعد مثبتًا.</string>
-    <string name="ctl_note">لا تُقيَّد ولا تُحسب إلا البيانات المارة عبر Weave، بدءًا من وقت تعيين الحد. لا يمكن ربط استعلامات DNS وأوامر ping والملفات التي تجلبها خدمة تنزيل Android بتطبيق محدد. يكون التطبيق في الخلفية عندما لا تظهر أي من شاشاته؛ ولا تُعد الأدوات المصغّرة والنوافذ العائمة والتشغيل في الخلفية ظاهرة. يستغرق تطبيق التبديل نحو ثانية.</string>
     <string name="ctl_alerts_off">الإشعارات متوقفة، لذا لن تظهر التذكيرات</string>
     <string name="ctl_alerts_open">إعدادات الإشعارات</string>
     <string name="ctl_channel">حدود التطبيقات وتنبيهات العُقد</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">آخر 7 أيام</string>
     <string name="rpt_month">آخر 30 يومًا</string>
     <string name="rpt_alert">إشعاري عندما تستمر عقدة في الفشل</string>
-    <string name="rpt_alert_note">يعتمد فقط على اتصالات تطبيقاتك القائمة. لا يرسل Weave فحوصات إضافية.</string>
     <string name="rpt_off">سجل اختبارات السرعة متوقف</string>
     <string name="rpt_keep">الاحتفاظ لمدة 31 يومًا</string>
     <string name="rpt_short">أيام السجل المحفوظة: %1$s. يغطي التقرير هذه الأيام فقط.</string>
     <string name="rpt_empty">لا توجد اختبارات سرعة يدوية في هذه الفترة</string>
-    <string name="rpt_source">يستند إلى اختبارات السرعة اليدوية. الأيام التي بها بيانات: %1$s من %2$s.</string>
     <string name="rpt_few">اختبارات قليلة جدًا</string>
     <string name="rpt_median">وسيط زمن الاستجابة %1$s ms</string>
     <string name="rpt_spread">التفاوت %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">تعذر إكمال الإجراء</string>
     <string name="cap_delete">حذف الالتقاط</string>
     <string name="cap_delete_ask">سيُحذف الالتقاط من هذا الهاتف. تبقى الملفات التي حفظتها في مكان آخر.</string>
-    <string name="cap_note">يعرض الملف العناوين التي يتصل بها التطبيق وأي محتوى غير مشفّر. يبقى على هذا الهاتف حتى تحذفه. لا يُفك تشفير HTTPS. لا تُدرج استعلامات DNS، ومع Fake-IP تكون العناوين البعيدة عناوين Fake-IP. تُلتقط معًا التطبيقات التي تتشارك معرّف النظام.</string>
+    <string name="cap_note">يعرض الملف العناوين التي يتصل بها التطبيق وأي محتوى غير مشفّر.</string>
 </resources>

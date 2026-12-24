@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">第 %1$d 行無效或網域重複。</string>
     <string name="local_hosts_limit">上限為 8192 字元、32 筆記錄。</string>
     <string name="local_dns_title">已儲存的解析器比較</string>
-    <string name="local_dns_scope">可手動儲存完成的預設比較。只保留時間、通訊協定與實測應答／嘗試次數，不含自訂解析器或查詢。最多 12 輪，超過 7 天的記錄在再次存取時清除。</string>
     <string name="local_dns_save">儲存本輪</string>
     <string name="local_dns_saved">已儲存</string>
     <string name="local_evidence_clear">清除歷史</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">無法讀取或修改本機歷史。</string>
     <string name="local_traffic_short">洞察</string>
     <string name="local_traffic_title">連線洞察</string>
-    <string name="local_traffic_scope">只統計前景即時連線頁兩次取樣的變化。新列數不等於全部連線、規則命中或拒絕次數。不儲存位址、應用程式識別資料或規則內容。再次存取時清除過期記錄。</string>
     <string name="local_traffic_keep">在此裝置保留</string>
     <string name="local_traffic_off">關閉並清除</string>
     <string name="local_traffic_days">%1$d 天</string>

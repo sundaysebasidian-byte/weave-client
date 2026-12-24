@@ -71,7 +71,6 @@ internal fun DavPanel(passphrase: String, canExport: Boolean, versions: List<Str
         submit(folder, action, filename, if (listed) charArrayOf() else passphrase.toCharArray())
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.dav_info), translate = false, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(address, { address = it.take(2048) }, label = { Text(stringResource(R.string.dav_folder), translate = false) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), enabled = !busy,
             singleLine = true, modifier = Modifier.fillMaxWidth())

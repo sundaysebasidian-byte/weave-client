@@ -41,7 +41,8 @@ class PowerToolsUiTest {
             }
         }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Japan")
-        compose.onNodeWithTag("all-members").performScrollTo().performClick()
+        compose.onNodeWithTag("power-list").performScrollToNode(hasTestTag("all-members"))
+        compose.onNodeWithTag("all-members").performClick()
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
         compose.onNodeWithTag("review-group").performClick()
         compose.onNodeWithTag("power-apply").performClick()

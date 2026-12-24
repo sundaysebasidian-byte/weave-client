@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">Solo se aplica en modo de reglas</string>
     <string name="dup_title">Nodos duplicados</string>
     <string name="dup_merge">Probar los duplicados una sola vez</string>
-    <string name="dup_detail">Solo nodos con parámetros de conexión idénticos. Los nodos elegidos para apps, reglas y grupos no cambian.</string>
     <string name="dup_scope">Se aplica cuando la selección automática abarca todas las suscripciones.</string>
     <string name="dup_none">No hay nodos duplicados</string>
     <string name="ovr_title">Anulación de configuración</string>
     <string name="ovr_enabled">Activado</string>
     <string name="ovr_problem">Valor no válido: %1$s</string>
     <string name="ovr_ignored">No se aplica</string>
-    <string name="svc_info">Las salidas elegidas para IA, mensajería, streaming y otros servicios. Si las listas se solapan, se aplica la categoría superior.</string>
-    <string name="ovr_info">Las reglas de tu propio YAML. Se conserva al actualizar suscripciones y no puede cambiar la interfaz VPN, la API de control ni los puertos de escucha.</string>
     <string name="svc_update_failed">No se pudo actualizar. Se siguen usando las listas actuales.</string>
     <string name="hs_tab">Zona Wi-Fi</string>
     <string name="hs_switch">Zona Wi-Fi por Weave</string>

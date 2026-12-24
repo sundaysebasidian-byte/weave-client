@@ -39,7 +39,6 @@
     <string name="app_picker_search">アプリ名またはパッケージ名で検索</string>
     <string name="app_picker_empty">一致するランチャーアプリはありません</string>
     <string name="app_picker_add">%1$s を追加</string>
-    <string name="app_picker_close">閉じる</string>
     <string name="about_github_unavailable">この GitHub リンクを開けるアプリがありません</string>
     <string name="migration_paste">貼り付けてインポート</string>
     <string name="migration_paste_description">元のアプリで購読リンクまたは設定をコピーし、「貼り付けてインポート」をタップしてください。</string>

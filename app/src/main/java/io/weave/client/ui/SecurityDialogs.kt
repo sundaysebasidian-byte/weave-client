@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
@@ -60,92 +58,77 @@ internal fun RecoveryCenterDialog(
     val state = (recovery as? RecoveryCenterState.Ready)?.snapshot
     val reading = recovery == RecoveryCenterState.Loading
     var copyStatus by remember(state) { mutableStateOf<String?>(null) }
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("恢复中心", fontWeight = FontWeight.Bold) },
-        text = {
-            if (state == null) {
-                if (reading) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    Text("正在刷新")
-                } else {
-                    WeaveNotice(icon = Icons.Rounded.Warning, message = "请求失败", tone = WeaveStatusTone.CRITICAL)
-                }
-                return@WeaveDialog
+    WeavePage(title = "恢复中心", onDismiss = onDismiss) {
+        if (state == null) {
+            if (reading) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                Text("正在刷新")
+            } else {
+                WeaveNotice(icon = Icons.Rounded.Warning, message = "请求失败", tone = WeaveStatusTone.CRITICAL)
             }
-            // One bounded scroll: current state first, then the recorded facts, then the local
-            // diagnostic copy. Every value shown comes from RecoveryState; nothing is estimated.
-            Column(
-                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val evidence = state.localEvidence()
-                WeaveNotice(
-                    icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else WeaveIcons.Info,
-                    message = stringResource(when (evidence) {
-                        RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
-                        RecoveryEvidence.SAFE -> R.string.local_recovery_safe
-                        RecoveryEvidence.RESTORED -> R.string.local_recovery_restored
-                        RecoveryEvidence.REJECTED -> R.string.local_recovery_rejected
-                        RecoveryEvidence.NO_UNDERLAY -> R.string.local_recovery_underlay
-                        RecoveryEvidence.NO_INTERFACE -> R.string.local_recovery_interface
-                        RecoveryEvidence.UNKNOWN -> R.string.local_recovery_unknown
-                        RecoveryEvidence.PAST -> R.string.local_recovery_past
-                        RecoveryEvidence.EMPTY -> R.string.local_recovery_empty
-                    }),
-                    tone = when {
-                        state.safeMode -> WeaveStatusTone.CRITICAL
-                        state.failureCount > 0 -> WeaveStatusTone.CAUTION
-                        else -> WeaveStatusTone.NEUTRAL
-                    },
-                    translateMessage = false,
+        } else {
+        // One bounded scroll: current state first, then the recorded facts, then the local
+        // diagnostic copy. Every value shown comes from RecoveryState; nothing is estimated.
+            val evidence = state.localEvidence()
+            WeaveNotice(
+                icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else WeaveIcons.Info,
+                message = stringResource(when (evidence) {
+                    RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
+                    RecoveryEvidence.SAFE -> R.string.local_recovery_safe
+                    RecoveryEvidence.RESTORED -> R.string.local_recovery_restored
+                    RecoveryEvidence.REJECTED -> R.string.local_recovery_rejected
+                    RecoveryEvidence.NO_UNDERLAY -> R.string.local_recovery_underlay
+                    RecoveryEvidence.NO_INTERFACE -> R.string.local_recovery_interface
+                    RecoveryEvidence.UNKNOWN -> R.string.local_recovery_unknown
+                    RecoveryEvidence.PAST -> R.string.local_recovery_past
+                    RecoveryEvidence.EMPTY -> R.string.local_recovery_empty
+                }),
+                tone = when {
+                    state.safeMode -> WeaveStatusTone.CRITICAL
+                    state.failureCount > 0 -> WeaveStatusTone.CAUTION
+                    else -> WeaveStatusTone.NEUTRAL
+                },
+                translateMessage = false,
+            )
+            WeaveToolSection {
+                Text(
+                    "连续失败：${state.failureCount} 次",
+                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                 )
-                WeaveToolSection {
-                    Text(
-                        "连续失败：${state.failureCount} 次",
-                        fontSize = 13.sp,
-                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                    )
-                    state.lastHealthyRevision?.let {
-                        Text("最近可用快照：${it.removeSuffix(" subscriptions")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                }
-                WeaveToolSection {
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            val summary = io.weave.client.data.SupportDiagnostics.build(
-                                BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
-                            )
-                            val copied = copySensitiveText(context, "Weave diagnostics", summary, expireAfterCopy = false)
-                            copyStatus = if (copied) "诊断摘要已复制" else "无法访问剪贴板"
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
-                    ) { Text("复制诊断摘要", textAlign = TextAlign.Center) }
-                    Text("仅包含版本、系统 API、恢复状态和错误代码；不包含原始日志、地址或订阅数据。",
-                        style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                copyStatus?.let { status ->
-                    WeaveNotice(
-                        icon = if (status == "诊断摘要已复制") Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                        message = status,
-                        tone = if (status == "诊断摘要已复制") WeaveStatusTone.POSITIVE else WeaveStatusTone.CRITICAL,
-                    )
+                state.lastHealthyRevision?.let {
+                    Text("最近可用快照：${it.removeSuffix(" subscriptions")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-        },
-        confirmButton = {
-            // Wraps at large font instead of pushing 解除安全模式 off the dialog edge.
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-            ) {
-                TextButton(onClick = onRefresh, enabled = !reading) { Text("刷新") }
-                if (state?.safeMode == true) {
-                    TextButton(onClick = onClearSafeMode) { Text("解除安全模式") }
-                }
+            WeaveToolSection {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        val summary = io.weave.client.data.SupportDiagnostics.build(
+                            BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
+                        )
+                        val copied = copySensitiveText(context, "Weave diagnostics", summary, expireAfterCopy = false)
+                        copyStatus = if (copied) "诊断摘要已复制" else "无法访问剪贴板"
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
+                ) { Text("复制诊断摘要", textAlign = TextAlign.Center) }
+                Text("仅包含版本、系统 API、恢复状态和错误代码；不包含原始日志、地址或订阅数据。",
+                    style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+            copyStatus?.let { status ->
+                WeaveNotice(
+                    icon = if (status == "诊断摘要已复制") Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                    message = status,
+                    tone = if (status == "诊断摘要已复制") WeaveStatusTone.POSITIVE else WeaveStatusTone.CRITICAL,
+                )
+            }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onRefresh, enabled = !reading) { Text("刷新") }
+            if (state?.safeMode == true) {
+                TextButton(onClick = onClearSafeMode) { Text("解除安全模式") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -161,69 +144,61 @@ internal fun PolicyPackDialog(
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(onImport) }
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("离线策略包", fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                item(key = "import", contentType = "policy-import") {
-                    Button(
-                        onClick = {
-                            pickerUnavailable = false
-                            try {
-                                filePicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
-                            } catch (_: ActivityNotFoundException) {
-                                pickerUnavailable = true
-                            } catch (_: SecurityException) {
-                                pickerUnavailable = true
-                            }
-                        },
-                        enabled = !state.running,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
-                    ) {
-                        Icon(WeaveIcons.CloudDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("导入 .weave-policy JSON", textAlign = TextAlign.Center)
-                    }
-                }
-                // Result of the last import/toggle/delete, shown above the list so it is seen
-                // without scrolling past every pack.
-                val notice = if (pickerUnavailable) "无法打开系统文件选择器。请安装或启用文件管理应用后重试。" else state.error ?: state.message
-                notice?.let { message ->
-                    item(key = "status", contentType = "policy-status") {
-                        WeaveNotice(
-                            icon = if (pickerUnavailable || state.error != null) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
-                            message = copy(message),
-                            tone = if (pickerUnavailable || state.error != null) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
-                        )
-                    }
-                }
-                if (state.packs.isEmpty()) {
-                    item(key = "empty", contentType = "policy-empty") {
-                        WeaveStateBlock(
-                            title = "尚未导入策略包。策略包必须包含格式、版本、规则和 SHA-256；无签名包会标记为需复核。",
-                            icon = WeaveIcons.Policy,
-                        )
-                    }
-                }
-                items(
-                    items = state.packs,
-                    key = { it.id },
-                    contentType = { "policy-pack" },
-                ) { pack ->
-                    PolicyPackRow(pack, !state.running, onToggle, onDelete)
+    WeaveToolScreen(title = "离线策略包", onDismiss = onDismiss) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = WeavePagePadding,
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            item(key = "import", contentType = "policy-import") {
+                Button(
+                    onClick = {
+                        pickerUnavailable = false
+                        try {
+                            filePicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                        } catch (_: ActivityNotFoundException) {
+                            pickerUnavailable = true
+                        } catch (_: SecurityException) {
+                            pickerUnavailable = true
+                        }
+                    },
+                    enabled = !state.running,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
+                ) {
+                    Icon(WeaveIcons.CloudDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("导入 .weave-policy JSON", textAlign = TextAlign.Center)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+            // Result of the last import/toggle/delete, shown above the list so it is seen
+            // without scrolling past every pack.
+            val notice = if (pickerUnavailable) "无法打开系统文件选择器。请安装或启用文件管理应用后重试。" else state.error ?: state.message
+            notice?.let { message ->
+                item(key = "status", contentType = "policy-status") {
+                    WeaveNotice(
+                        icon = if (pickerUnavailable || state.error != null) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
+                        message = copy(message),
+                        tone = if (pickerUnavailable || state.error != null) WeaveStatusTone.CRITICAL else WeaveStatusTone.POSITIVE,
+                    )
+                }
+            }
+            if (state.packs.isEmpty()) {
+                item(key = "empty", contentType = "policy-empty") {
+                    WeaveStateBlock(
+                        title = "尚未导入策略包。策略包必须包含格式、版本、规则和 SHA-256；无签名包会标记为需复核。",
+                        icon = WeaveIcons.Policy,
+                    )
+                }
+            }
+            items(
+                items = state.packs,
+                key = { it.id },
+                contentType = { "policy-pack" },
+            ) { pack ->
+                PolicyPackRow(pack, !state.running, onToggle, onDelete)
+            }
+        }
+    }
 }
 
 @Composable

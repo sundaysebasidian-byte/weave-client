@@ -6,4 +6,11 @@
     <string name="node_history">История проверок</string>
     <string name="node_copy_here">Скопировать на устройство</string>
     <string name="more_actions">Ещё</string>
+    <string name="dns_domestic">Китай</string>
+    <string name="dns_overseas">Другие страны</string>
+    <string name="backup_forgotten">Забытый пароль восстановить нельзя</string>
+    <string name="log_error">Ошибка</string>
+    <string name="log_warning">Предупр.</string>
+    <string name="log_info">Инфо</string>
+    <string name="log_debug">Отладка</string>
 </resources>

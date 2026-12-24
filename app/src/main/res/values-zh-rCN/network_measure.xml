@@ -12,7 +12,6 @@
     <string name="mt_latency">延迟</string>
     <string name="mt_jitter">抖动</string>
     <string name="mt_failed">失败率</string>
-    <string name="mt_compare_note">每条线路同时发送 %1$s 次 HTTPS 请求。</string>
     <string name="mt_contacts">会连接 %1$s。</string>
     <string name="mt_own_server">自己的服务器</string>
     <string name="mt_down">下载</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">公钥</string>
     <string name="mt_signature">签名算法</string>
     <string name="mt_node_server">节点服务器</string>
-    <string name="mt_path_note">测的是本地网络直连目标的路径，代理内部的路径看不到。</string>
     <string name="mt_mtu_path">路径 MTU</string>
     <string name="mt_mtu_link">本机 MTU</string>
     <string name="mt_mtu_unknown">目标不回应 ping，测不出</string>

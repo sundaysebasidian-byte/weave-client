@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +33,15 @@ internal fun WeaveSheet(
     modifier: Modifier = Modifier,
     title: String? = null,
     translateTitle: Boolean = true,
+    /** Blocks screenshots; the sheet is its own window and does not inherit the activity flag. */
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        properties = ModalBottomSheetProperties(securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = if (isGraphite()) Graphite.floating else scheme.surface,
