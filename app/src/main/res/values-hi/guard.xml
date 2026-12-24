@@ -11,7 +11,7 @@
     <string name="guard_battery">बैटरी ऑप्टिमाइज़ेशन</string>
     <string name="guard_exempt">छूट मिली</string>
     <string name="guard_managed">सिस्टम के अधीन</string>
-    <string name="guard_last">पिछला व्यवधान</string>
+    <string name="guard_last">हाल के व्यवधान</string>
     <string name="guard_memory">मेमोरी कम होने पर Android ने VPN बंद किया</string>
     <string name="guard_crash">VPN क्रैश हुआ या उसने जवाब देना बंद किया</string>
     <string name="guard_stop">सिस्टम ने बंद करने का अनुरोध दर्ज किया</string>

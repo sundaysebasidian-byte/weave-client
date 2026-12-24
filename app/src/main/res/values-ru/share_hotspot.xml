@@ -7,7 +7,7 @@
     <string name="share_pair_device">Подключить устройство</string>
     <string name="share_manage_devices">Управление устройствами</string>
     <string name="share_scan_on_other">На другом устройстве: Weave → Подписки → Добавить → Сканировать QR. Выберите добавленный узел и подключитесь. Не пересылайте код.</string>
-    <string name="share_quick_limits">Доступ: %1$s мин · %2$s КиБ/с на устройство</string>
+    <string name="share_quick_limits">Доступ: %1$s · %2$s КиБ/с на устройство</string>
     <string name="share_tune_limits">Настроить время, скорость и узел</string>
     <string name="share_make_code">Создать код сопряжения</string>
     <string name="share_revoke">Отозвать доступ</string>

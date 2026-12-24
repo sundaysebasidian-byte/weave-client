@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">वेब पेज</string>
+    <string name="sg_scan">दूसरे डिवाइस के कैमरे से स्कैन करें और पेज के निर्देश मानें।</string>
+    <string name="sg_title">इस Weave से कनेक्ट करें</string>
+    <string name="sg_expired">यह पेज समाप्त हो गया है। नया कोड माँगें।</string>
+    <string name="sg_apple_mobile">Safari में मौजूदा Wi-Fi का नाम डालकर प्रोफ़ाइल डाउनलोड करें। फिर सेटिंग → सामान्य → VPN और डिवाइस प्रबंधन में इंस्टॉल करें।</string>
+    <string name="sg_wifi_name">Wi-Fi का नाम</string>
+    <string name="sg_download">प्रोफ़ाइल डाउनलोड करें</string>
+    <string name="sg_apple_manual">या सेटिंग → Wi-Fi → ⓘ → प्रॉक्सी कॉन्फ़िगर करें → मैनुअल खोलें, प्रमाणीकरण चालू करें और नीचे के मान डालें।</string>
+    <string name="sg_mac">सिस्टम सेटिंग → नेटवर्क → आपका नेटवर्क → विवरण → प्रॉक्सी खोलें, स्वचालित प्रॉक्सी कॉन्फ़िगरेशन चालू करें और यह पता चिपकाएँ। पूछने पर नीचे का यूज़रनेम और पासवर्ड डालें।</string>
+    <string name="sg_windows">सेटिंग → नेटवर्क और इंटरनेट → प्रॉक्सी → सेटअप स्क्रिप्ट का उपयोग करें खोलें और यह पता चिपकाएँ। पूछने पर नीचे का यूज़रनेम और पासवर्ड डालें।</string>
+    <string name="sg_android">Weave या किसी प्रॉक्सी ऐप में नीचे के मानों से HTTP या SOCKS5 नोड जोड़ें। केवल ब्राउज़र के लिए, Wi-Fi विवरण में प्रॉक्सी ऑटो-कॉन्फ़िग चुनें और यह पता चिपकाएँ।</string>
+    <string name="sg_linux">सिस्टम प्रॉक्सी को स्वचालित पर रखें और यह पता चिपकाएँ।</string>
+    <string name="sg_setup_address">सेटअप पता (PAC)</string>
+    <string name="sg_server">सर्वर</string>
+    <string name="sg_port">पोर्ट</string>
+    <string name="sg_user">यूज़रनेम</string>
+    <string name="sg_password">पासवर्ड</string>
+    <string name="sg_remove">यह कनेक्शन इस्तेमाल न करने पर ये सेटिंग हटा दें।</string>
+    <string name="share_until_restart">यह फ़ोन रीस्टार्ट करने पर सारी पहुँच समाप्त हो जाती है।</string>
+    <string name="guard_all">सभी दिखाएँ (%1$d)</string>
+</resources>

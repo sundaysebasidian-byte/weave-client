@@ -11,7 +11,7 @@
     <string name="guard_battery">Оптимизация батареи</string>
     <string name="guard_exempt">Исключение</string>
     <string name="guard_managed">Системная</string>
-    <string name="guard_last">Последний разрыв</string>
+    <string name="guard_last">Последние разрывы</string>
     <string name="guard_memory">Android завершил VPN из-за нехватки памяти</string>
     <string name="guard_crash">Сбой или зависание VPN</string>
     <string name="guard_stop">Android получил запрос на остановку</string>

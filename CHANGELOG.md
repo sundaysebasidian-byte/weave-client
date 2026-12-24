@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.11](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.11) | 2026-12-24 | Weave Share 提供接收设备的设置网页，临时授权最长 7 天、最多 32 台；连接保护列出最近的断线 |
 | [v0.8.10](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.10) | 2026-12-24 | 连接更快、启动更轻，首页静止时大幅降低处理器占用，安装包变小；修复小屏幕上弹窗、标题和设置卡片的显示问题 |
 | [v0.8.9](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.9) | 2026-12-24 | 控件换成统一样式并加上动画与触感反馈；诊断页改为图示入口，网络与隐私检测整页显示并用分段圆环呈现结果；首页显示连接时长；合并重复入口，去掉大量说明文字；修复阿拉伯语大标题断词。 |
 | [v0.8.8](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.8) | 2026-12-24 | 新增泄漏检测：实际发包检查流量、真实 IP、DNS、STUN 和用户证书有没有绕过代理；WebRTC 检测改为像网页一样询问 STUN 服务器；ChatGPT 和 Claude 显示所见地区；修复节点不支持 UDP 时 UDP 流量直连、暴露真实 IP 的问题。 |

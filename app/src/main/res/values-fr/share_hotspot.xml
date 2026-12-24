@@ -7,7 +7,7 @@
     <string name="share_pair_device">Associer un appareil</string>
     <string name="share_manage_devices">Gérer les appareils associés</string>
     <string name="share_scan_on_other">Sur l’autre appareil : Weave → Abonnements → Ajouter → Scanner le code QR. Sélectionnez le nœud importé et connectez-vous. Ne transmettez pas ce code.</string>
-    <string name="share_quick_limits">Accès : %1$s min · %2$s Kio/s par appareil</string>
+    <string name="share_quick_limits">Accès : %1$s · %2$s Kio/s par appareil</string>
     <string name="share_tune_limits">Modifier la durée, le débit ou le nœud</string>
     <string name="share_make_code">Créer le code d’association</string>
     <string name="share_revoke">Révoquer l’accès</string>

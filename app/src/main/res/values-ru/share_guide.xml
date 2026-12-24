@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Веб-страница</string>
+    <string name="sg_scan">Отсканируйте камерой другого устройства и следуйте указаниям на странице.</string>
+    <string name="sg_title">Подключение через этот Weave</string>
+    <string name="sg_expired">Срок действия страницы истёк. Запросите новый код.</string>
+    <string name="sg_apple_mobile">В Safari введите имя текущей сети Wi-Fi и загрузите профиль. Затем установите его: «Настройки → Основные → VPN и управление устройством».</string>
+    <string name="sg_wifi_name">Имя сети Wi-Fi</string>
+    <string name="sg_download">Загрузить профиль</string>
+    <string name="sg_apple_manual">Или откройте «Настройки → Wi-Fi → ⓘ → Настройка прокси → Вручную», включите аутентификацию и введите данные ниже.</string>
+    <string name="sg_mac">Откройте «Системные настройки → Сеть → текущая сеть → Подробнее → Прокси», включите автоматическую настройку и вставьте этот адрес. По запросу введите имя пользователя и пароль ниже.</string>
+    <string name="sg_windows">Откройте «Параметры → Сеть и Интернет → Прокси-сервер → Использовать сценарий настройки» и вставьте этот адрес. По запросу введите имя пользователя и пароль ниже.</string>
+    <string name="sg_android">В Weave или другом прокси-приложении добавьте узел HTTP или SOCKS5 с данными ниже. Только для браузера: в свойствах сети Wi-Fi выберите автонастройку прокси и вставьте этот адрес.</string>
+    <string name="sg_linux">Установите системный прокси в режим «Автоматически» и вставьте этот адрес.</string>
+    <string name="sg_setup_address">Адрес настройки (PAC)</string>
+    <string name="sg_server">Сервер</string>
+    <string name="sg_port">Порт</string>
+    <string name="sg_user">Имя пользователя</string>
+    <string name="sg_password">Пароль</string>
+    <string name="sg_remove">Отмените эти настройки, когда подключение больше не нужно.</string>
+    <string name="share_until_restart">Перезагрузка этого телефона прекращает весь доступ.</string>
+    <string name="guard_all">Показать все (%1$d)</string>
+</resources>

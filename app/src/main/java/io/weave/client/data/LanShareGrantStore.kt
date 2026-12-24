@@ -42,7 +42,7 @@ internal class LanShareGrantStore(
         val name = requireNotNull(GrantDisplayName.normalize(label))
         require(node == null || groupId == null)
         require(groupId == null || UUID.fromString(groupId).toString() == groupId)
-        require(durationMs in 1_000L..3_600_000L)
+        require(durationMs in 1_000L..MAX_DURATION_MS)
         require(bytesPerSec in 1024..20 * 1024 * 1024)
         val bootId = boot()
         check(bootId >= 0)
@@ -87,7 +87,7 @@ internal class LanShareGrantStore(
             val matches = USER.matchEntire(user) ?: return@mapNotNull null
             val expiry = matches.groupValues[1].toLongOrNull() ?: return@mapNotNull null
             val rate = matches.groupValues[2].toIntOrNull() ?: return@mapNotNull null
-            if (expiry <= elapsed || expiry - elapsed > 3_600_000 || rate !in 1024..20 * 1024 * 1024) return@mapNotNull null
+            if (expiry <= elapsed || expiry - elapsed > MAX_DURATION_MS || rate !in 1024..20 * 1024 * 1024) return@mapNotNull null
             val password = item.getString("p")
             require(password.length == 24 && password.all { it in ALPHABET })
             val node = item.optJSONObject("n")?.let { NodeRef(it.getString("s"), it.getString("i")) }
@@ -122,7 +122,9 @@ internal class LanShareGrantStore(
 
         const val PREFERENCES = "lan_share_grants_v1"
         const val PORT = 7891
-        const val MAX_GRANTS = 8
+        /** The core enforces the same lifetime, see `internal/weaveshare` in the core patch. */
+        const val MAX_DURATION_MS = 7 * 24 * 3_600_000L
+        const val MAX_GRANTS = 32
         private const val CREDENTIALS_KEY = "active"
         private const val BOOT_KEY = "boot"
         private const val EPOCH_KEY = "profile"

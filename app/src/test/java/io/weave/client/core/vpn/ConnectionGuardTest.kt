@@ -134,4 +134,28 @@ class ConnectionGuardTest {
         assertFalse(paused.pausedForUpdate(5, 2_000L))
         assertFalse(active.pausedForUpdate(4, 2_000L))
     }
+
+    @Test fun interruptionsAreKeptOnceNewestFirstAndBounded() {
+        val crash = GuardEvent(Interruption.CRASH, 300)
+        val once = active.noted(crash)
+        assertEquals(crash, once.last)
+        assertEquals(once, once.noted(crash.copy()))
+        assertEquals(once, once.noted(null))
+        val many = (1..15L).fold(once) { session, n -> session.noted(GuardEvent(Interruption.MEMORY, 1_000 * n)) }
+        assertEquals(GuardSession.MAX_EVENTS, many.history.size)
+        assertEquals((15L downTo 6L).map { it * 1_000 }, many.history.map { it.time })
+    }
+
+    @Test fun aFlappingNetworkIsOneEntryUntilItHasBeenQuiet() {
+        fun lost(time: Long) = GuardEvent(Interruption.NETWORK, time)
+        val flapping = active.noted(lost(1_000)).noted(lost(40_000)).noted(lost(90_000))
+        assertEquals(listOf(lost(90_000)), flapping.history)
+        assertEquals(2, flapping.noted(lost(150_001)).history.size)
+        assertEquals(2, flapping.noted(GuardEvent(Interruption.CRASH, 90_001)).history.size)
+    }
+
+    @Test fun anInterruptionFromAnOlderVersionStartsTheList() {
+        val crash = GuardEvent(Interruption.CRASH, 300)
+        assertEquals(listOf(crash), GuardSession(last = crash).history)
+    }
 }

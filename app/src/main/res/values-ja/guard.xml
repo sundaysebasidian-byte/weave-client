@@ -11,7 +11,7 @@
     <string name="guard_battery">電池の最適化</string>
     <string name="guard_exempt">対象外</string>
     <string name="guard_managed">システム管理</string>
-    <string name="guard_last">前回の中断</string>
+    <string name="guard_last">最近の中断</string>
     <string name="guard_memory">メモリ不足で VPN が終了しました</string>
     <string name="guard_crash">VPN が異常終了または応答を停止しました</string>
     <string name="guard_stop">システムが停止要求を記録しました</string>

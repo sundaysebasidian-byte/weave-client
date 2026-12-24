@@ -13,6 +13,7 @@ import io.weave.client.data.RecoveryVault
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -31,7 +32,18 @@ internal data class GuardSession(
     val last: GuardEvent? = null,
     /** When Weave closed its tunnel to be replaced by a new version. */
     val updating: Long = 0L,
+    /** Newest first, [last] included. */
+    val history: List<GuardEvent> = listOfNotNull(last),
 ) {
+    /** The same interruption may be read again later; a run of network losses counts as one. */
+    fun noted(event: GuardEvent?): GuardSession {
+        if (event == null || event === last || event.time > 0L && event in history) return copy(last = event ?: last)
+        val previous = history.firstOrNull()
+        val repeated = event.reason == Interruption.NETWORK && previous?.reason == Interruption.NETWORK &&
+            event.time - previous.time in 0..60_000L
+        return copy(last = event, history = (listOf(event) + if (repeated) history.drop(1) else history).take(MAX_EVENTS))
+    }
+
     fun pausedForUpdate(currentBoot: Int, now: Long) = updating > 0L && sameBoot(currentBoot) && now - updating in 0..600_000L
 
     fun sameBoot(current: Int) = boot >= 0 && boot == current
@@ -56,6 +68,8 @@ internal data class GuardSession(
             ResumeTrigger.RECREATE -> boot < 0 || currentBoot < 0 || sameBoot(currentBoot)
         }
     }
+
+    companion object { const val MAX_EVENTS = 10 }
 }
 
 private val LOSSES = setOf(
@@ -119,9 +133,10 @@ internal class ConnectionGuard(context: Context) {
             it.pid == session.pid && it.processName == app.packageName + ":vpn"
         } == false
 
-    fun latest(): GuardEvent? {
+    /** Newest first, with an interruption that has not been written down yet. */
+    fun interruptions(): List<GuardEvent> {
         val session = ProfileStorage.access(app) { read() }
-        return session.interrupted(exitFor(session), bootCount(), replacing = lost(session))
+        return session.noted(session.interrupted(exitFor(session), bootCount(), replacing = lost(session))).history
     }
 
     /** For a session whose process vanished without anyone left to notice. */
@@ -173,8 +188,10 @@ internal class ConnectionGuard(context: Context) {
         val previous = ProfileStorage.access(app) { read() }
         val boot = bootCount()
         val recent = previous.interrupted(exitFor(previous), boot, replacing = !updated && previous.pid != Process.myPid())
+            .takeIf { it !== previous.last }
         update { old ->
-            if (current()) GuardSession(Process.myPid(), System.currentTimeMillis(), boot, recent) else old
+            if (current()) old.noted(recent).copy(pid = Process.myPid(), started = System.currentTimeMillis(), boot = boot, updating = 0L)
+            else old
         }
         if (current()) ConnectionWatchJob.watch(app, wanted = true)
     }
@@ -182,8 +199,7 @@ internal class ConnectionGuard(context: Context) {
     fun disconnected(revoked: Boolean) {
         ConnectionWatchJob.watch(app, wanted = false)
         update {
-            val last = if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis()) else it.last
-            GuardSession(boot = bootCount(), last = last)
+            it.noted(if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis()) else null).ended()
         }
     }
 
@@ -193,8 +209,10 @@ internal class ConnectionGuard(context: Context) {
      */
     fun pausedForUpdate() {
         ConnectionWatchJob.watch(app, wanted = false)
-        update { GuardSession(boot = bootCount(), last = it.last, updating = System.currentTimeMillis()) }
+        update { it.ended().copy(updating = System.currentTimeMillis()) }
     }
+
+    private fun GuardSession.ended() = copy(pid = 0, started = 0L, boot = bootCount(), updating = 0L)
 
     /** True once, when the update that Weave had paused for did not happen. */
     fun endUpdatePause(): Boolean {
@@ -208,7 +226,7 @@ internal class ConnectionGuard(context: Context) {
 
     fun offline(current: () -> Boolean) = update {
         if (it.pid == Process.myPid() && current()) {
-            it.copy(last = GuardEvent(Interruption.NETWORK, System.currentTimeMillis()))
+            it.noted(GuardEvent(Interruption.NETWORK, System.currentTimeMillis()))
         } else it
     }
 
@@ -216,9 +234,14 @@ internal class ConnectionGuard(context: Context) {
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return GuardSession()
         return try {
             val json = JSONObject(file.readFully().decodeToString())
-            val reason = Interruption.entries.find { it.name == json.optString("reason") }
-            GuardSession(json.getInt("pid"), json.getLong("started"), json.getInt("boot"),
-                reason?.let { GuardEvent(it, json.optLong("time")) }, json.optLong("updating"))
+            fun event(from: JSONObject) = Interruption.entries.find { it.name == from.optString("reason") }
+                ?.let { GuardEvent(it, from.optLong("time")) }
+            val last = event(json)
+            // Versions before 0.8.11 kept the latest one only.
+            val history = json.optJSONArray("history")?.let { saved ->
+                (0 until minOf(saved.length(), GuardSession.MAX_EVENTS)).mapNotNull { event(saved.getJSONObject(it)) }
+            } ?: listOfNotNull(last)
+            GuardSession(json.getInt("pid"), json.getLong("started"), json.getInt("boot"), last, json.optLong("updating"), history)
         } catch (_: JSONException) {
             Log.w(TAG, "Invalid connection history")
             GuardSession()
@@ -236,7 +259,9 @@ internal class ConnectionGuard(context: Context) {
                 if (old == next) return@access
                 val json = JSONObject().put("pid", next.pid).put("started", next.started).put("boot", next.boot)
                 if (next.updating > 0L) json.put("updating", next.updating)
-                next.last?.let { json.put("reason", it.reason.name).put("time", it.time) }
+                fun JSONObject.event(event: GuardEvent) = put("reason", event.reason.name).put("time", event.time)
+                next.last?.let { json.event(it) }
+                json.put("history", JSONArray(next.history.map { JSONObject().event(it) }))
                 val stream = file.startWrite()
                 try {
                     stream.write(json.toString().encodeToByteArray())

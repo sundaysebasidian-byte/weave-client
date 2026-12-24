@@ -24,7 +24,8 @@ internal fun backgroundGuide(manufacturer: String, brand: String): BackgroundGui
 internal data class GuardDevice(
     val restricted: Boolean? = null,
     val idleExempt: Boolean? = null,
-    val last: GuardEvent? = null,
+    /** Newest first. */
+    val interruptions: List<GuardEvent> = emptyList(),
 ) {
     companion object {
         fun read(context: Context): GuardDevice {
@@ -34,7 +35,7 @@ internal data class GuardDevice(
             val battery = runCatching {
                 context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
             }.getOrNull()
-            return GuardDevice(background, battery, ConnectionGuard(context).latest())
+            return GuardDevice(background, battery, ConnectionGuard(context).interruptions())
         }
     }
 }

@@ -210,7 +210,7 @@ internal fun LanProxySharingDialog(
         onHideCredentials()
     }
     val qrPayload = if (page == 0 && !trust.hotspotOnly && active && address != null && credentials != null) {
-        remember(address, credentials, protocol) { lanShareUri(address, credentials, protocol) }
+        remember(address, credentials, protocol) { sharePayload(address, credentials, protocol) }
     } else null
     var qr by remember { mutableStateOf<Pair<String, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
     LaunchedEffect(qrPayload) {
@@ -333,12 +333,15 @@ internal fun LanProxySharingDialog(
                                 } else if (!trust.hotspotOnly && active && address != null && credentials != null) {
                                     TextButton(onClick = onHideCredentials) { Text(stringResource(R.string.share_hide_pairing), translate = false) }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        ShareCopyRow(copy("用户名"), credentials.first)
-                                        ShareCopyRow(copy("密码"), credentials.second, monospace = true)
+                                        if (protocol == GUIDE) ShareCopyRow(stringResource(R.string.sg_page), qrPayload.orEmpty(), monospace = true) else {
+                                            ShareCopyRow(copy("用户名"), credentials.first)
+                                            ShareCopyRow(copy("密码"), credentials.second, monospace = true)
+                                        }
                                     }
                                     if (qrPayload != null) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, label) ->
+                                        if (protocol == GUIDE) Text(stringResource(R.string.sg_scan), translate = false)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf("http" to "HTTP", "socks5" to "SOCKS5", GUIDE to stringResource(R.string.sg_page)).forEach { (scheme, label) ->
                                                 FilterChip(protocol == scheme, { protocol = scheme }, {
                                                     Text(label, translate = false)
                                                 })
@@ -496,6 +499,14 @@ private const val HOTSPOT_PAGE = -1
 private fun hasWifiIdentityPermission(context: android.content.Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+/** Shown next to the proxy schemes: a page for devices without a proxy app. */
+internal const val GUIDE = "guide"
+
+internal fun sharePayload(
+    address: String, credentials: Pair<String, String>, protocol: String, port: Int = MihomoConfigAssembler.MIXED_PORT,
+): String = if (protocol == GUIDE) io.weave.client.core.share.ShareGuide.url(address, credentials.first, credentials.second)
+else lanShareUri(address, credentials, protocol, port)
 
 internal fun lanShareUri(
     address: String,

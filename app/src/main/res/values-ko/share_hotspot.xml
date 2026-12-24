@@ -7,7 +7,7 @@
     <string name="share_pair_device">기기 페어링</string>
     <string name="share_manage_devices">페어링된 기기 관리</string>
     <string name="share_scan_on_other">다른 기기에서 Weave → 구독 → 추가 → QR 코드 스캔을 선택하세요. 가져온 노드를 선택하고 연결하세요. 코드를 전달하지 마세요.</string>
-    <string name="share_quick_limits">이용 시간: %1$s분 · 기기당 %2$s KiB/s</string>
+    <string name="share_quick_limits">이용 시간: %1$s · 기기당 %2$s KiB/s</string>
     <string name="share_tune_limits">시간, 속도 또는 노드 조정</string>
     <string name="share_make_code">페어링 코드 만들기</string>
     <string name="share_revoke">접근 권한 취소</string>

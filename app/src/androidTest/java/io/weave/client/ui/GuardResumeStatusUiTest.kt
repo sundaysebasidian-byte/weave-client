@@ -5,6 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -13,6 +16,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
 import io.weave.client.core.vpn.GuardDevice
+import io.weave.client.core.vpn.GuardEvent
+import io.weave.client.core.vpn.Interruption
 import io.weave.client.ui.theme.WeaveTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
@@ -61,5 +66,18 @@ class GuardResumeStatusUiTest {
         }
         battery(R.string.guard_managed).performScrollTo().assertIsDisplayed()
         battery(R.string.guard_check).assertDoesNotExist()
+    }
+
+    @Test fun recentInterruptionsOpenToTheFullList() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val events = Interruption.entries.mapIndexed { index, reason -> GuardEvent(reason, 1_800_000_000_000L - index * 3_600_000L) }
+        compose.setContent {
+            WeaveTheme { ConnectionGuardDialog(false, true, {}, {}, {}, readDevice = { GuardDevice(false, true, events) }) }
+        }
+        compose.onNodeWithText(context.getString(R.string.guard_memory)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.guard_unknown)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.guard_all, events.size)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.guard_unknown)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("guard-history-all").assertDoesNotExist()
     }
 }

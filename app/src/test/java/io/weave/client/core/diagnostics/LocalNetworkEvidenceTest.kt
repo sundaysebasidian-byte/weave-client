@@ -23,10 +23,15 @@ class LocalNetworkEvidenceTest {
 
     @Test fun rateAndLifetimeKeepExistingBounds() {
         assertEquals(60_000, grantDraftLimits("1", "1")?.durationMs?.toInt())
-        assertEquals(20 * 1024 * 1024, grantDraftLimits("60", "20480")?.bytesPerSec)
-        for ((time, rate) in listOf("" to "1", "61" to "1", "15" to "0", "1" to "20481", "1" to "1.1")) {
+        assertEquals(20 * 1024 * 1024, grantDraftLimits("10080", "20480")?.bytesPerSec)
+        for ((time, rate) in listOf("" to "1", "10081" to "1", "15" to "0", "1" to "20481", "1" to "1.1")) {
             assertNull(grantDraftLimits(time, rate))
         }
+    }
+
+    @Test fun lifetimesReadAsTheLargestWholeUnit() {
+        assertEquals(listOf("15 min", "90 min", "1 h", "8 h", "1 d", "7 d"),
+            listOf(15, 90, 60, 480, 1_440, 10_080).map { io.weave.client.ui.grantDuration(it) })
     }
 
     @Test fun malformedAndSaturatedActiveByteCountersAreIncomplete() {

@@ -7,7 +7,7 @@
     <string name="share_pair_device">إقران جهاز</string>
     <string name="share_manage_devices">إدارة الأجهزة المقترنة</string>
     <string name="share_scan_on_other">على الجهاز الآخر: Weave ← الاشتراكات ← إضافة ← مسح رمز QR. حدّد العقدة المستوردة ثم اتصل. لا تشارك الرمز مع أي جهاز آخر.</string>
-    <string name="share_quick_limits">الوصول: %1$s دقيقة · %2$s KiB/s لكل جهاز</string>
+    <string name="share_quick_limits">الوصول: %1$s · %2$s KiB/s لكل جهاز</string>
     <string name="share_tune_limits">تعديل المدة أو السرعة أو العقدة</string>
     <string name="share_make_code">إنشاء رمز الإقران</string>
     <string name="share_revoke">إلغاء صلاحية الوصول</string>

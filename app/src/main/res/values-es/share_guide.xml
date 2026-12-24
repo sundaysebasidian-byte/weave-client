@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Página web</string>
+    <string name="sg_scan">Escanea con la cámara del otro dispositivo y sigue la página.</string>
+    <string name="sg_title">Conéctate a través de este Weave</string>
+    <string name="sg_expired">Esta página ha caducado. Pide un código nuevo.</string>
+    <string name="sg_apple_mobile">En Safari, escribe el nombre de la red Wi-Fi que usas y descarga el perfil. Después instálalo en Ajustes → General → VPN y gestión de dispositivos.</string>
+    <string name="sg_wifi_name">Nombre de la red Wi-Fi</string>
+    <string name="sg_download">Descargar perfil</string>
+    <string name="sg_apple_manual">O abre Ajustes → Wi-Fi → ⓘ → Configurar proxy → Manual, activa la autenticación e introduce los valores de abajo.</string>
+    <string name="sg_mac">Abre Ajustes del Sistema → Red → tu red → Detalles → Proxies, activa la configuración automática y pega esta dirección. Introduce el usuario y la contraseña de abajo cuando se pidan.</string>
+    <string name="sg_windows">Abre Configuración → Red e Internet → Proxy → Usar script de instalación y pega esta dirección. Introduce el usuario y la contraseña de abajo cuando se pidan.</string>
+    <string name="sg_android">Con Weave u otra app de proxy, añade un nodo HTTP o SOCKS5 con los valores de abajo. Solo para el navegador, elige la configuración automática de proxy en los detalles de la red Wi-Fi y pega esta dirección.</string>
+    <string name="sg_linux">Pon el proxy del sistema en Automático y pega esta dirección.</string>
+    <string name="sg_setup_address">Dirección de configuración (PAC)</string>
+    <string name="sg_server">Servidor</string>
+    <string name="sg_port">Puerto</string>
+    <string name="sg_user">Usuario</string>
+    <string name="sg_password">Contraseña</string>
+    <string name="sg_remove">Deshaz estos ajustes cuando dejes de usar esta conexión.</string>
+    <string name="share_until_restart">Al reiniciar este teléfono terminan todos los accesos.</string>
+    <string name="guard_all">Mostrar todo (%1$d)</string>
+</resources>

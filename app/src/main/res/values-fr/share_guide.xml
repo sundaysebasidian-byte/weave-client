@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Page web</string>
+    <string name="sg_scan">Scannez avec l’appareil photo de l’autre appareil et suivez la page.</string>
+    <string name="sg_title">Se connecter via ce Weave</string>
+    <string name="sg_expired">Cette page a expiré. Demandez un nouveau code.</string>
+    <string name="sg_apple_mobile">Dans Safari, saisissez le nom du Wi-Fi utilisé et téléchargez le profil. Installez-le ensuite dans Réglages → Général → VPN et gestion de l’appareil.</string>
+    <string name="sg_wifi_name">Nom du Wi-Fi</string>
+    <string name="sg_download">Télécharger le profil</string>
+    <string name="sg_apple_manual">Ou ouvrez Réglages → Wi-Fi → ⓘ → Configurer le proxy → Manuel, activez l’authentification et saisissez les valeurs ci-dessous.</string>
+    <string name="sg_mac">Ouvrez Réglages Système → Réseau → votre réseau → Détails → Proxys, activez la configuration automatique et collez cette adresse. Saisissez l’identifiant et le mot de passe ci-dessous si demandé.</string>
+    <string name="sg_windows">Ouvrez Paramètres → Réseau et Internet → Proxy → Utiliser un script d’installation et collez cette adresse. Saisissez l’identifiant et le mot de passe ci-dessous si demandé.</string>
+    <string name="sg_android">Avec Weave ou une autre app proxy, ajoutez un nœud HTTP ou SOCKS5 avec les valeurs ci-dessous. Pour le navigateur seul, choisissez la configuration automatique du proxy dans les détails du Wi-Fi et collez cette adresse.</string>
+    <string name="sg_linux">Réglez le proxy système sur Automatique et collez cette adresse.</string>
+    <string name="sg_setup_address">Adresse de configuration (PAC)</string>
+    <string name="sg_server">Serveur</string>
+    <string name="sg_port">Port</string>
+    <string name="sg_user">Identifiant</string>
+    <string name="sg_password">Mot de passe</string>
+    <string name="sg_remove">Annulez ces réglages lorsque vous n’utilisez plus cette connexion.</string>
+    <string name="share_until_restart">Le redémarrage de ce téléphone met fin à tous les accès.</string>
+    <string name="guard_all">Tout afficher (%1$d)</string>
+</resources>

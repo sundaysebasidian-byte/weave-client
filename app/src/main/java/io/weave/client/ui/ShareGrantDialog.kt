@@ -175,7 +175,7 @@ internal fun ShareGrantDialog(
     }
     val visible = requested?.takeIf { configured && (!hotspotOnly || confirmed) && it.expiresAtMs > SystemClock.elapsedRealtime() }
     var qr by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
-    val qrPayload = visible?.let { lanShareUri(checkNotNull(address), it.user to it.password, protocol, LanShareGrantStore.PORT) }
+    val qrPayload = visible?.let { sharePayload(checkNotNull(address), it.user to it.password, protocol, LanShareGrantStore.PORT) }
     LaunchedEffect(qrPayload) {
         qr = null
         if (qrPayload != null) qr = qrPayload to withContext(Dispatchers.Default) {
@@ -216,16 +216,18 @@ internal fun ShareGrantDialog(
                         item { Text("#" + renameUser.orEmpty().substringAfter('-').take(8), translate = false) }
                     } else if (edits) {
                         if (hotspotOnly) item {
-                            Text(stringResource(R.string.share_quick_limits, minutes, rate), translate = false)
+                            Text(stringResource(R.string.share_quick_limits, grantDuration(minutes.toIntOrNull() ?: 0), rate), translate = false)
                             TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.share_tune_limits), translate = false) }
                         }
                         if (advanced) item {
                             Text("TCP · ${LanShareGrantStore.PORT}", translate = false)
+                            if (!custom) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                (listOf(15, 60, 8 * 60, 24 * 60, MAX_GRANT_MINUTES) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
+                                    FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text(grantDuration(duration), translate = false) })
+                                }
+                            }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!custom) {
-                                    (listOf(5, 15, 30, 60) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
-                                        FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text("$duration min", translate = false) })
-                                    }
                                     (listOf(64, 256, 1024) + listOfNotNull(rate.toIntOrNull())).distinct().sorted().forEach { speed ->
                                         FilterChip(rate == speed.toString(), { rate = speed.toString() }, { Text("$speed KiB/s", translate = false) })
                                     }
@@ -236,15 +238,17 @@ internal fun ShareGrantDialog(
                                 }, { Text("自定义") }, enabled = !busy && (!custom || limits != null))
                             }
                             if (custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(minutes, { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) minutes = it },
-                                    label = { Text("1–60 min", translate = false) }, singleLine = true, enabled = !busy,
-                                    isError = minutes.toIntOrNull() !in 1..60,
+                                OutlinedTextField(minutes, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) minutes = it },
+                                    label = { Text("1–$MAX_GRANT_MINUTES min", translate = false) }, singleLine = true, enabled = !busy,
+                                    isError = minutes.toIntOrNull() !in 1..MAX_GRANT_MINUTES,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                                 OutlinedTextField(rate, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) rate = it },
                                     label = { Text("1–20480 KiB/s", translate = false) }, singleLine = true, enabled = !busy,
                                     isError = rate.toIntOrNull() !in 1..20480,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
                             }
+                            if ((minutes.toIntOrNull() ?: 0) > 60) Text(stringResource(R.string.share_until_restart), translate = false,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
                             WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                         }
@@ -269,17 +273,21 @@ internal fun ShareGrantDialog(
                         }
                         if (visible != null) {
                             item {
-                                Text(stringResource(if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
+                                Text(stringResource(
+                                    if (protocol == GUIDE) R.string.sg_scan else if (hotspotOnly) R.string.share_scan_on_other else R.string.share_grant_configured), translate = false)
                                 val host = address.orEmpty().let { if (':' in it) "[$it]" else it }
                                 Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ShareCopyRow(stringResource(R.string.share_address_label), "$host:${LanShareGrantStore.PORT}", monospace = true)
-                                    ShareCopyRow(copy("用户名"), visible.user)
-                                    ShareCopyRow(copy("密码"), visible.password, monospace = true)
+                                    // The page names everything itself.
+                                    if (protocol == GUIDE) ShareCopyRow(stringResource(R.string.sg_page), qrPayload.orEmpty(), monospace = true) else {
+                                        ShareCopyRow(stringResource(R.string.share_address_label), "$host:${LanShareGrantStore.PORT}", monospace = true)
+                                        ShareCopyRow(copy("用户名"), visible.user)
+                                        ShareCopyRow(copy("密码"), visible.password, monospace = true)
+                                    }
                                 }
-                                Text("HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
+                                if (protocol != GUIDE) Text("HTTP / SOCKS5", translate = false, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("http" to "HTTP", "socks5" to "SOCKS5").forEach { (scheme, caption) ->
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("http" to "HTTP", "socks5" to "SOCKS5", GUIDE to stringResource(R.string.sg_page)).forEach { (scheme, caption) ->
                                         FilterChip(protocol == scheme, { protocol = scheme }, { Text(caption, translate = false) })
                                     }
                                     TextButton(onClick = { selected = null }) { Text("收起") }

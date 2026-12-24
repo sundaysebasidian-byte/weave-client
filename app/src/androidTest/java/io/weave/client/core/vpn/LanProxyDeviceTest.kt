@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.MainActivity
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.engine.MihomoConfigAssembler
+import io.weave.client.core.share.ShareGuide
 import io.weave.client.data.LanShareGrantStore
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
@@ -101,6 +102,8 @@ class LanProxyDeviceTest {
                     assertEquals(200 to "weave-device-exit",
                         request(address, fixture, "${grant.user}:${grant.password}", LanShareGrantStore.PORT, sendProbe = true))
                     upstream.get(5, TimeUnit.SECONDS)
+                    val page = guide(address, grant.user, grant.password)
+                    assertTrue(page.startsWith("HTTP/1.1 200") && grant.password in page)
                     verifySocksAndDisconnect(address, fixture, user, password, CoreApi(target))
                 } finally {
                     scenario.onActivity { WeaveVpnService.stop(it) }
@@ -115,6 +118,16 @@ class LanProxyDeviceTest {
             profile.setLanSharing(previous.lanSharing)
             profile.setIpv6Mode(previous.ipv6Mode)
             profile.setRoutingMode(mode)
+        }
+    }
+
+    private suspend fun guide(address: String, user: String, password: String): String = withContext(Dispatchers.IO) {
+        Socket(Proxy.NO_PROXY).use {
+            it.soTimeout = 3_000
+            it.connect(InetSocketAddress(address, ShareGuide.PORT), 3_000)
+            val path = "/${ShareGuide.key(user, password)}/"
+            it.getOutputStream().write("GET $path HTTP/1.1\r\nHost: $address:${ShareGuide.PORT}\r\n\r\n".encodeToByteArray())
+            it.getInputStream().readBytes().decodeToString()
         }
     }
 

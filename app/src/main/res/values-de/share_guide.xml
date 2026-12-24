@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Webseite</string>
+    <string name="sg_scan">Mit der Kamera des anderen Geräts scannen und der Seite folgen.</string>
+    <string name="sg_title">Über dieses Weave verbinden</string>
+    <string name="sg_expired">Diese Seite ist abgelaufen. Bitte um einen neuen Code.</string>
+    <string name="sg_apple_mobile">In Safari den Namen des aktuellen WLANs eingeben und das Profil laden. Dann unter Einstellungen → Allgemein → VPN und Geräteverwaltung installieren.</string>
+    <string name="sg_wifi_name">WLAN-Name</string>
+    <string name="sg_download">Profil laden</string>
+    <string name="sg_apple_manual">Oder Einstellungen → WLAN → ⓘ → Proxy konfigurieren → Manuell öffnen, Authentifizierung einschalten und die Werte unten eingeben.</string>
+    <string name="sg_mac">Systemeinstellungen → Netzwerk → aktuelles Netzwerk → Details → Proxys öffnen, automatische Proxy-Konfiguration einschalten und diese Adresse einfügen. Bei Nachfrage Benutzername und Passwort von unten eingeben.</string>
+    <string name="sg_windows">Einstellungen → Netzwerk und Internet → Proxy → Setupskript verwenden öffnen und diese Adresse einfügen. Bei Nachfrage Benutzername und Passwort von unten eingeben.</string>
+    <string name="sg_android">Mit Weave oder einer anderen Proxy-App einen HTTP- oder SOCKS5-Knoten mit den Werten unten anlegen. Nur für den Browser: in den WLAN-Details die automatische Proxy-Konfiguration wählen und diese Adresse einfügen.</string>
+    <string name="sg_linux">Den System-Proxy auf Automatisch stellen und diese Adresse einfügen.</string>
+    <string name="sg_setup_address">Konfigurationsadresse (PAC)</string>
+    <string name="sg_server">Server</string>
+    <string name="sg_port">Port</string>
+    <string name="sg_user">Benutzername</string>
+    <string name="sg_password">Passwort</string>
+    <string name="sg_remove">Mach diese Einstellungen rückgängig, wenn du die Verbindung nicht mehr nutzt.</string>
+    <string name="share_until_restart">Ein Neustart dieses Telefons beendet alle Zugriffe.</string>
+    <string name="guard_all">Alle anzeigen (%1$d)</string>
+</resources>
