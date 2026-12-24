@@ -209,4 +209,18 @@ class CommonEndpointProbeTest {
             job.cancel()
         }
     }
+
+    @Test
+    fun `a region the service does not cover is reported even though the site answers`() = runBlocking {
+        suspend fun gpt(region: String?) = CommonEndpointProbe(CommonEndpointHttpTransport { url, _ ->
+            CommonEndpointHttpResponse(200, 5, region.takeIf { url.endsWith("/trace") })
+        }).run().results.single { it.endpoint.id == "gpt" }
+        assertTrue(gpt("HK").regionBlocked)
+        assertEquals(CommonEndpointState.ATTENTION, gpt("HK").state)
+        assertEquals(CommonEndpointState.VERIFIED, gpt("JP").state)
+        assertEquals("JP", gpt("JP").region)
+        assertEquals(CommonEndpointState.VERIFIED, gpt(null).state)
+        assertEquals("US", CommonEndpointProbe.region("fl=1\nip=192.0.2.1\nloc=US\ntls=TLSv1.3\n"))
+        assertEquals(null, CommonEndpointProbe.region("loc=<b>\n"))
+    }
 }

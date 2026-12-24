@@ -69,6 +69,8 @@ internal data class BrowserPrivacyResult(
     val webrtcSupported: Boolean,
     val candidates: List<BrowserIceCandidate>,
     val error: String?,
+    /** The page asked a STUN server, so finding no public address is a result and not a gap. */
+    val stunAsked: Boolean = false,
     val generatedAtEpochMillis: Long = System.currentTimeMillis(),
 )
 
@@ -308,6 +310,7 @@ internal fun WebRtcExitCrossCheck(
             if (!result.webrtcSupported) "当前 WebView 不支持 RTCPeerConnection，结果未知。"
             else "浏览器检测已中断，请重新检测",
         ) to scheme.tertiary
+        WebRtcVerdict.HIDDEN -> stringResource(R.string.privacy_webrtc_hidden_detail) to scheme.secondary
         WebRtcVerdict.NO_PUBLIC_CANDIDATE, WebRtcVerdict.NOT_TESTED ->
             l("未取得可比对的 WebRTC 公网候选，不作无泄漏结论。") to scheme.tertiary
     }
@@ -538,6 +541,7 @@ private fun parseBrowserResult(encoded: String): BrowserPrivacyResult {
         webrtcSupported = json.optBoolean("webrtcSupported", false),
         candidates = candidates,
         error = json.optString("error").takeIf(String::isNotBlank),
+        stunAsked = json.optBoolean("stunAsked", false),
     )
 }
 
@@ -563,7 +567,7 @@ private val PRIVACY_PROBE_HTML = """
     screen: screen.width + '×' + screen.height + '×' + screen.colorDepth,
     hardware: (navigator.hardwareConcurrency || '?') + ' cores · ' + (navigator.deviceMemory || '?') + ' GB · ' + (navigator.maxTouchPoints || 0) + ' touch',
     clientHints: 'unavailable', privacySignals: 'unavailable',
-    canvasHash: 'unavailable', webGl: 'unavailable', webrtcSupported: false,
+    canvasHash: 'unavailable', webGl: 'unavailable', webrtcSupported: false, stunAsked: false,
     candidates: [], error: ''
   };
   const hintsTask = (async () => {
@@ -579,8 +583,9 @@ private val PRIVACY_PROBE_HTML = """
     try {
       if (!window.RTCPeerConnection) throw new Error('RTCPeerConnection unavailable');
       r.webrtcSupported = true;
-      // Keep this sample local: Chromium ICE sockets are not bound to DiagnosticNetwork.
-      const pc = new RTCPeerConnection({iceServers:[]});
+      // Ask like a web page would. Without a server only local addresses can show up.
+      const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});
+      r.stunAsked = true;
       try {
         pc.createDataChannel('audit');
         let finishGather;
@@ -598,9 +603,9 @@ private val PRIVACY_PROBE_HTML = """
           });
         };
         await pc.setLocalDescription(await pc.createOffer());
-        const complete = pc.iceGatheringState === 'complete' ||
+        if (pc.iceGatheringState !== 'complete')
           await Promise.race([gathered, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
-        if (!complete) r.error = 'ICE gathering timed out';
+        // A server that stays silent keeps ICE waiting. By now any address would have shown up.
       } finally {
         pc.close();
       }

@@ -6474,7 +6474,7 @@ index 0000000..22e0909
 +	}
 +}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe5..7ef7a9d 100644
+index 9821fe5..4f2d338 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -6604,6 +6604,39 @@ index 9821fe5..7ef7a9d 100644
  }
  
  func logMetadataErr(metadata *C.Metadata, rule C.Rule, proxy C.ProxyAdapter, err error) {
+@@ -662,6 +705,9 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, err
+ 	configMux.RLock()
+ 	defer configMux.RUnlock()
+ 
++	// Set once a rule chose a proxy that cannot carry this UDP flow. Later rules may
++	// offer another proxy, but the flow must not leave directly and show the real address.
++	noDirect := false
+ 	var rematchChain []string
+ 	for {
+ 		var rematchProxy C.Proxy
+@@ -690,8 +736,12 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, err
+ 
+ 				if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
+ 					log.Debugln("%s UDP is not supported", adapter.Name())
++					noDirect = true
+ 					continue
+ 				}
++				if noDirect && leavesDirectly(adapter, metadata) {
++					return proxies["REJECT"], rule, nil
++				}
+ 
+ 				return adapter, rule, nil
+ 			}
+@@ -713,6 +763,9 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, err
+ 			log.Debugln("[Rule] rematch proxy %s update metadata to rematch-name=%q sub-rule=%q", rematchProxy.Name(), metadata.InName, metadata.SpecialRules)
+ 			continue
+ 		}
++		if noDirect {
++			return proxies["REJECT"], nil, nil
++		}
+ 		return proxies["DIRECT"], nil, nil
+ 	}
+ }
 diff --git a/tunnel/weave_control.go b/tunnel/weave_control.go
 new file mode 100644
 index 0000000..3297b71
@@ -6967,16 +7000,18 @@ index 0000000..7978ad9
 +}
 diff --git a/tunnel/weave_export_test.go b/tunnel/weave_export_test.go
 new file mode 100644
-index 0000000..72edc4d
+index 0000000..0c535d7
 --- /dev/null
 +++ b/tunnel/weave_export_test.go
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,8 @@
 +package tunnel
 +
 +// RecordFailureForTest reaches the unexported hook; adapters cannot be imported by this package.
 +var RecordFailureForTest = recordFailure
 +
 +var HandleTCPForTest = handleTCPConn
++
++var Match = match
 diff --git a/tunnel/weave_hotspot_test.go b/tunnel/weave_hotspot_test.go
 new file mode 100644
 index 0000000..9d4cc30
@@ -8269,4 +8304,74 @@ index 0000000..851bcfb
 +		t.Fatal("sessions opened:", node.opened.Load(), "after", time.Since(died))
 +	}
 +	t.Log("back after", time.Since(died))
++}
+diff --git a/tunnel/weave_udp.go b/tunnel/weave_udp.go
+new file mode 100644
+index 0000000..de2c523
+--- /dev/null
++++ b/tunnel/weave_udp.go
+@@ -0,0 +1,11 @@
++package tunnel
++
++import C "github.com/metacubex/mihomo/constant"
++
++// leavesDirectly follows the current choice of groups down to the proxy that would carry the flow.
++func leavesDirectly(adapter C.Proxy, metadata *C.Metadata) bool {
++	for next := adapter; next != nil; next = next.Unwrap(metadata, false) {
++		adapter = next
++	}
++	return adapter.Type() == C.Direct || adapter.Type() == C.Compatible
++}
+diff --git a/tunnel/weave_udp_test.go b/tunnel/weave_udp_test.go
+new file mode 100644
+index 0000000..51ff0a1
+--- /dev/null
++++ b/tunnel/weave_udp_test.go
+@@ -0,0 +1,47 @@
++package tunnel_test
++
++import (
++	"testing"
++
++	"github.com/metacubex/mihomo/adapter"
++	"github.com/metacubex/mihomo/adapter/outbound"
++	C "github.com/metacubex/mihomo/constant"
++	RC "github.com/metacubex/mihomo/rules/common"
++	"github.com/metacubex/mihomo/tunnel"
++)
++
++func TestUDPAProxyCannotCarryNeverLeavesDirectly(t *testing.T) {
++	useFixture(t, "DIRECT")
++	http, err := outbound.NewHttp(outbound.HttpOption{Name: "http", Server: "192.0.2.1", Port: 80})
++	if err != nil {
++		t.Fatal(err)
++	}
++	socks, err := outbound.NewSocks5(outbound.Socks5Option{Name: "udp", Server: "192.0.2.1", Port: 80, UDP: true})
++	if err != nil {
++		t.Fatal(err)
++	}
++	tunnel.UpdateProxies(map[string]C.Proxy{
++		"http": adapter.NewProxy(http), "udp": adapter.NewProxy(socks),
++		"DIRECT": adapter.NewProxy(outbound.NewDirect()), "REJECT": adapter.NewProxy(outbound.NewReject()),
++	}, nil)
++	domain := func(target string) C.Rule { return RC.NewDomain("site.example", target) }
++	for _, test := range []struct {
++		name     string
++		rules    []C.Rule
++		udp, tcp string
++	}{
++		{"only that proxy", []C.Rule{RC.NewMatch("http")}, "REJECT", "http"},
++		{"a later direct rule", []C.Rule{domain("http"), RC.NewMatch("DIRECT")}, "REJECT", "http"},
++		{"a later proxy that can", []C.Rule{domain("http"), RC.NewMatch("udp")}, "udp", "http"},
++		{"direct by choice", []C.Rule{domain("DIRECT"), RC.NewMatch("http")}, "DIRECT", "DIRECT"},
++		{"no rule at all", nil, "DIRECT", "DIRECT"},
++	} {
++		tunnel.UpdateRules(test.rules, nil, nil)
++		for network, want := range map[C.NetWork]string{C.UDP: test.udp, C.TCP: test.tcp} {
++			got, _, err := tunnel.Match(&C.Metadata{NetWork: network, Host: "site.example", DstPort: 443}, C.RuleMatchHelper{})
++			if err != nil || got.Name() != want {
++				t.Errorf("%s, %s: got %v, want %s (%v)", test.name, network, got.Name(), want, err)
++			}
++		}
++	}
 +}

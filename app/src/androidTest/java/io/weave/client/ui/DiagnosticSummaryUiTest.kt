@@ -44,6 +44,7 @@ class DiagnosticSummaryUiTest {
     private fun show(
         running: Boolean,
         dns: PrivacyDnsState = PrivacyDnsState(),
+        leaks: LeakProbeState = LeakProbeState(),
         browser: BrowserPrivacyResult? = null,
         onRunDnsCheck: (() -> Unit)? = null,
         clipboardService: (() -> Any?)? = null,
@@ -70,6 +71,7 @@ class DiagnosticSummaryUiTest {
                         browserResult = browser, browserProbeRequest = null, browserError = null,
                         onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
                         onRunDnsCheck = onRunDnsCheck,
+                        leaks = leaks,
                         canCreateBrowserProbe = { false }, browserCheckEnabled = false,
                         onOpenVpnSettings = {}, downloadState = DownloadProbeState(), onDownloadProbe = {}, onDismiss = {},
                     )
@@ -238,6 +240,31 @@ class DiagnosticSummaryUiTest {
         compose.onNodeWithText("example.com · 41 ms", substring = true).assertIsDisplayed()
         compose.onNodeWithText("DoH · 39 ms", substring = true).assertIsDisplayed()
         compose.onNodeWithText("private.example", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun leakTestShowsLeaksFirstAndReplacesTheSettingsItMeasured() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        localReport = PrivacyObservatory.inspect(ConnectionState.CONNECTED, RoutingMode.RULE, NetworkPreferences())
+        val measured = LeakReport.of(LeakEvidence(
+            ipv4 = LeakPath.TUNNEL, ipv6 = LeakPath.NONE, exits = setOf("203.0.113.7"), own = setOf("198.51.100.20"),
+            plainDnsAnswered = true, resolver = listOf("192.0.2.99", "edns0-client-subnet 198.51.100.0/24"), dotOpen = false,
+            stun = null, addedCertificates = listOf("Fixture authority"),
+        ))
+        show(running = false, leaks = LeakProbeState(report = measured))
+        compose.onNodeWithText(app.getString(io.weave.client.R.string.leak_count, 1)).assertIsDisplayed()
+        openTab("LOCAL")
+        val list = compose.onNodeWithTag("network-privacy-list")
+        compose.onNodeWithText("198.51.100.0/24").assertIsDisplayed()
+        capture("privacy-leaks.png")
+        for (finding in measured.results.map { it.finding }) {
+            val text = app.getString(leakText(finding))
+            list.performScrollToNode(hasText(text))
+            compose.onNodeWithText(text).assertIsDisplayed()
+        }
+        val measuredSetting = localReport.observations.single { it.id == "dns-leak-guard" }.title
+        val otherSetting = localReport.observations.single { it.id == "kill-switch" }.title
+        list.performScrollToNode(hasText(otherSetting))
+        compose.onNodeWithText(measuredSetting).assertDoesNotExist()
     }
 
     @Test fun unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun() {

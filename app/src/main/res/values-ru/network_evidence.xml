@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">Проверка HTTPS обращается к ipify, ipwho.is, Cloudflare, Google и указанным сайтам. Каждый сервис видит адрес выхода, с которого пришёл запрос. Браузерная проверка выполняется локально, без обращения к внешнему серверу STUN. Результаты остаются в памяти. DNS · example.com.</string>
+    <string name="net_active_disclosure">Проверка HTTPS обращается к ipify, ipwho.is, Cloudflare, Google и указанным сайтам. Каждый сервис видит адрес выхода, с которого пришёл запрос. Браузерная проверка обращается к stun.cloudflare.com, как веб-страница. Проверка утечек один раз обращается к STUN-серверу вне туннеля, чтобы узнать скрываемый реальный адрес. Результаты остаются в памяти. DNS · example.com.</string>
     <string name="net_link_snapshot">Текущая сеть по умолчанию в Android</string>
     <string name="net_seen">Обнаружено</string>
     <string name="net_not_seen">Не обнаружено</string>

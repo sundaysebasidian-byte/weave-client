@@ -132,8 +132,8 @@ When used, Weave connects to parties outside this project:
   login, region access or rate-limit clearance;
 - in node recommendations, an explicit HTTPS check can separately contact `chatgpt.com` or `claude.ai` through the candidate. No account or login is sent.
 - an optional download from `speed.cloudflare.com` on request. The default is one 1 MiB sample. The user can disable sampling or choose two or four samples. Each has an eight-second deadline. The service sees the exit IP. Response bodies are discarded. Recommendations use attributed rates in memory for up to 15 minutes.
-- the browser WebRTC check is local and does not contact an external STUN or TURN server.
-  Candidates stay in memory. No public candidate is inconclusive, not proof of blocking;
+- the browser WebRTC check asks `stun.cloudflare.com` for the public address, as a web page would. Candidates stay in memory;
+- the leak test contacts `ipify.org`, `stun.cloudflare.com` or `stun.l.google.com`, and `1.1.1.1` through the tunnel, and sends one DNS query for a Google test name. To learn which address must stay hidden, it also contacts one of those STUN servers once outside the tunnel; that server sees your real public address. It runs only when you start it, and results stay in memory;
 - independent diagnostic pages (`dnsleaktest.com` and `browserleaks.com`) open in your system
   browser only when you tap an external test. The sites follow their own privacy practices and may
   see your browser's IP address and test data. The results are for that browser, whose route may

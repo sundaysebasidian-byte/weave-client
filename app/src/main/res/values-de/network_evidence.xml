@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="net_active_disclosure">Die HTTPS-Tests kontaktieren ipify, ipwho.is, Cloudflare, Google und die aufgeführten Websites. Jeder Dienst sieht den Ausgang seiner Anfrage. Die Browserprüfung läuft lokal, ohne externen STUN-Server. Ergebnisse bleiben im Arbeitsspeicher. DNS · example.com.</string>
+    <string name="net_active_disclosure">Die HTTPS-Tests kontaktieren ipify, ipwho.is, Cloudflare, Google und die aufgeführten Websites. Jeder Dienst sieht den Ausgang seiner Anfrage. Die Browserprüfung fragt wie eine Webseite stun.cloudflare.com. Der Lecktest fragt einmal außerhalb des Tunnels einen STUN-Server, um die zu verbergende echte Adresse zu kennen. Ergebnisse bleiben im Arbeitsspeicher. DNS · example.com.</string>
     <string name="net_link_snapshot">Standardnetz der App laut Android</string>
     <string name="net_seen">Erkannt</string>
     <string name="net_not_seen">Nicht erkannt</string>
