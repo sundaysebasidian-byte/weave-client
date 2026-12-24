@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -50,6 +50,11 @@ import org.junit.Test
 class RouteLensResultOwnershipTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun run(list: SemanticsNodeInteraction) {
+        list.performScrollToKey("lens-domain")
+        compose.onNodeWithTag("route-lens-run").performClick()
+    }
+
     @Test fun changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun() {
         compose.setContent {
             WeaveTheme {
@@ -59,21 +64,21 @@ class RouteLensResultOwnershipTest {
         val list = compose.onNodeWithTag("route-lens-content")
         val explanation = compose.onNodeWithTag("route-lens-result", useUnmergedTree = true)
         // Use the actual protocol control, not a synthetic free-form text input.
+        compose.onNodeWithTag("route-lens-more").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithText("UDP").performClick()
-        list.performScrollToKey("lens-run")
-        compose.onNodeWithText("解释这条连接").performClick()
+        run(list)
         explanation.assertIsDisplayed()
         explanation.assertTextEquals("example.com:443 · UDP")
 
         list.performScrollToNode(hasTestTag("route-lens-ip"))
         compose.onNodeWithTag("route-lens-ip", useUnmergedTree = true).performTextReplacement("192.0.2.1")
         // Return to the result viewport so an old, merely off-screen card would fail this check.
-        list.performScrollToIndex(0)
+        list.performScrollToKey("lens-feedback")
         explanation.assertDoesNotExist()
-        list.performScrollToKey("lens-run")
-        compose.onNodeWithText("解释这条连接").performClick()
-        explanation.assertIsDisplayed()
+        run(list)
+        // The keyboard opened by the edit above may still be on its way.
+        compose.waitUntil(5_000) { runCatching { explanation.assertIsDisplayed() }.isSuccess }
     }
 
     @Test fun errorsAndRepeatedSubmissionsAreBroughtIntoViewAndLiveDataIsSeparate() {
@@ -89,22 +94,20 @@ class RouteLensResultOwnershipTest {
         }
         val list = compose.onNodeWithTag("route-lens-content")
         compose.onNodeWithTag("trace-actions").assertDoesNotExist()
+        compose.onNodeWithTag("route-lens-more").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithTag("route-lens-port").performTextReplacement("65536")
         repeat(2) {
-            list.performScrollToKey("lens-run")
-            compose.onNodeWithTag("route-lens-run").performClick()
+            run(list)
             compose.onNodeWithTag("route-lens-error").assertIsDisplayed()
         }
-        list.performScrollToKey("lens-live-entry")
         compose.onNodeWithTag("route-lens-open-live").performClick()
         compose.onNodeWithTag("route-lens-live").assertIsDisplayed()
         list.assertDoesNotExist()
         compose.onNodeWithTag("route-lens-back").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithTag("route-lens-port").assertTextContains("65536").performTextReplacement("443")
-        list.performScrollToKey("lens-run")
-        compose.onNodeWithTag("route-lens-run").performClick()
+        run(list)
         compose.onNodeWithTag("route-lens-error").assertDoesNotExist()
         compose.onNodeWithTag("route-lens-result", useUnmergedTree = true).assertIsDisplayed()
     }
@@ -202,8 +205,8 @@ class RouteLensResultOwnershipTest {
                 }
             }
         }
-        compose.onNodeWithTag("route-lens-content").performScrollToKey("lens-run")
-        compose.onNodeWithTag("route-lens-run").performClick()
-        compose.onNodeWithText("Default exit → $userLabel", useUnmergedTree = true).assertIsDisplayed()
+        run(compose.onNodeWithTag("route-lens-content"))
+        compose.onNodeWithTag("route-lens-rule", useUnmergedTree = true).assertTextEquals("Default exit")
+        compose.onNodeWithTag("route-lens-exit", useUnmergedTree = true).assertTextEquals(userLabel)
     }
 }

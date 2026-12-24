@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.Subscription
 import io.weave.client.domain.SubscriptionQuota
-import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
@@ -52,7 +51,7 @@ class SubscriptionsScreenUiTest {
 
     @Test fun addTilesOpenEachSourceAndFailuresOfferRetry() {
         val refresh = mutableStateOf(SubscriptionRefreshState())
-        val added = mutableListOf<SubscriptionSourceKind>()
+        val added = mutableListOf<ImportEntry>()
         val refreshed = mutableListOf<String>()
         val root = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(root.getExternalFilesDir(null), "qa/subscriptions").apply { mkdirs() }
@@ -107,7 +106,7 @@ class SubscriptionsScreenUiTest {
         compose.onNodeWithText("需确认更新").assertIsDisplayed()
         compose.onNodeWithTag("subscription-retry-a").assertDoesNotExist()
 
-        val actions = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.LOCAL_FILE, SubscriptionSourceKind.QR_CODE)
+        val actions = ImportEntry.entries.toList()
         actions.forEach { kind ->
             compose.onNodeWithContentDescription("添加订阅").performClick()
             compose.onNodeWithTag("subscription-add-${kind.name}").performClick()
@@ -137,7 +136,7 @@ class SubscriptionsScreenUiTest {
         compose.onNodeWithTag("subscription-card-local").assertTextContains("自动")
         compose.runOnIdle { language.value = WeaveLanguage.ENGLISH }
         compose.onNodeWithTag("subscription-card-local")
-            .assertTextContains("自动").assertTextContains("1 node · Updated 1 min ago")
+            .assertTextContains("自动").assertTextContains("1 node")
         compose.runOnIdle { catalog.value = catalog.value + subscriptions.first() }
         compose.onNodeWithTag("subscription-pull-refresh").assertIsDisplayed()
     }
@@ -210,9 +209,9 @@ class SubscriptionsScreenUiTest {
         compose.waitUntil(timeoutMillis = 5_000) { index(selected.id) >= 0 && index(local.id) < 0 }
         assertEquals(-1, index(old.id))
         assertEquals(-1, index(superseded.id))
-        list.performScrollToKey("summary")
+        list.performScrollToKey("find")
         compose.onNodeWithTag("subscription-count", useUnmergedTree = true)
-            .assertTextContains("显示 1 / 513 个订阅 · 共 147 个节点", substring = true)
+            .assertTextContains("显示 1 / 513 个订阅", substring = true)
         list.performScrollToKey(selected.id)
         compose.onNodeWithTag("subscription-card-${selected.id}").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf(selected.id), opened) }

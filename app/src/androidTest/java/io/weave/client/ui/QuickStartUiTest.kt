@@ -8,7 +8,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
-import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.WeaveTheme
@@ -31,7 +30,7 @@ class QuickStartUiTest {
     private val language = mutableStateOf(WeaveLanguage.ENGLISH)
     private val width = mutableStateOf(360)
     private val scale = mutableStateOf(1f)
-    private val imported = mutableListOf<SubscriptionSourceKind>()
+    private val imported = mutableListOf<ImportEntry>()
     private var primary = 0
     private var next = 0
     private var back = 0
@@ -61,7 +60,7 @@ class QuickStartUiTest {
         width.value = 320
         scale.value = 1.5f
         start()
-        val methods = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.QR_CODE, SubscriptionSourceKind.LOCAL_FILE)
+        val methods = ImportEntry.entries.toList()
         methods.forEach { source ->
             compose.onNodeWithTag("subscription-add-${source.name}").performScrollTo().assertIsDisplayed().performClick()
         }

@@ -24,13 +24,10 @@ class RouteReviewJourneyTest {
                     assertEquals("example.test", value); owner = id; done(true)
                 })
         } }
-        fun element(label: String): SemanticsNodeInteraction {
-            compose.onNode(hasScrollAction()).performScrollToNode(hasText(label))
-            return compose.onNodeWithText(label)
-        }
-        element("Fixture label").performClick()
-        element("例如 google.com").performTextInput("example.test")
-        element("添加规则").performClick()
+        compose.onNodeWithTag("local-rule-add").performClick()
+        compose.onNodeWithText("Fixture label").performScrollTo().performClick()
+        compose.onNodeWithTag("local-rule-value").performScrollTo().performTextInput("example.test")
+        compose.onNodeWithTag("local-rule-save").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(group, owner) }
     }
 

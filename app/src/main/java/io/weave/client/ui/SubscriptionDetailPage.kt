@@ -1,0 +1,676 @@
+package io.weave.client.ui
+
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import io.weave.client.R
+import io.weave.client.core.engine.QualityMatrixBuilder
+import io.weave.client.core.engine.QualityMatrixRow
+import io.weave.client.domain.NodeDisplayName
+import io.weave.client.domain.ProxyNode
+import io.weave.client.domain.Subscription
+import io.weave.client.domain.SubscriptionSourceKind
+import io.weave.client.subscription.LocalSubscriptionNameLimit
+import io.weave.client.subscription.SubscriptionAuditSeverity
+import io.weave.client.ui.LocalWeaveLanguage
+
+private enum class DetailPanel { NAME, ADDRESS, QUALITY, ADVICE }
+
+/** One subscription on a page of its own: its picture, then its nodes. What changes it sits in the menu. */
+@Composable
+internal fun SubscriptionManagerDialog(
+    subscription: Subscription,
+    nodes: List<ProxyNode>,
+    state: SubscriptionEditorState,
+    health: SubscriptionHealthState,
+    vpnConnected: Boolean,
+    onCheckHealth: () -> Unit,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+    onReplaceRemote: (String, String) -> Unit,
+    onReplaceFile: (String, Uri) -> Unit,
+    affectedRouteCount: Int,
+    isDefaultRoute: Boolean,
+    onDelete: () -> Unit,
+    onPreviewCheckpoint: ((String) -> Unit)? = null,
+    onEditManualNode: (() -> Unit)? = null,
+    onCopyNode: ((ProxyNode) -> Unit)? = null,
+    nodesPending: Boolean = false,
+    nowMillis: Long = System.currentTimeMillis(),
+    onRefresh: (() -> Unit)? = null,
+) {
+    val editor = state.editor
+    val copy = rememberAppOwnedCopy()
+    val committedName = editor?.name ?: subscription.name
+    val list = androidx.compose.runtime.key(subscription.id) { rememberLazyListState() }
+    var editCadence by remember(subscription.id) { mutableStateOf(false) }
+    var editCheckpoint by remember(subscription.id) { mutableStateOf(false) }
+    var menu by remember(subscription.id) { mutableStateOf(false) }
+    var panel by remember(subscription.id) { mutableStateOf<DetailPanel?>(null) }
+    var chosenNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
+    var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
+    var name by remember(subscription.id, committedName) { mutableStateOf(committedName) }
+    // Renaming or refreshing details can advance the editor revision without touching the source.
+    // Keep the draft only while this provider and its committed source are still the same.
+    val committedUrl = editor?.sourceUrl.orEmpty()
+    var sourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(committedUrl) }
+    var revealSourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(false) }
+    var nodeQuery by rememberSaveable(subscription.id) { mutableStateOf("") }
+    var confirmingDelete by remember(subscription.id) { mutableStateOf(false) }
+    val healthByName = remember(health.nodes) {
+        NodeHealthIndex(health.nodes)
+    }
+    val nameHints = rememberPickerNameHints(nodes, subscription.id)
+    var nodeFilter by remember(subscription.id) { mutableStateOf(NodeFilter()) }
+    var comparing by remember(subscription.id) { mutableStateOf(false) }
+    var selected by remember(subscription.id, nodes) { mutableStateOf(emptyList<ProxyNode>()) }
+    var showComparison by remember(subscription.id, nodes) { mutableStateOf(false) }
+    if (showComparison && nameHints != null) {
+        CompareNodes(selected, nameHints, healthByName, health.checkedAtMillis != null, { showComparison = false }) {
+            selected = selected - it
+            if (selected.isEmpty()) showComparison = false
+        }
+    }
+    val searchedNodes = rememberFilteredPickerNodes(
+        rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
+    )
+    val orderedNodes = exploredNodes(searchedNodes, nodeFilter, healthByName, health.checkedAtMillis != null)
+    val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
+    // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
+    val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
+        val project = remember(nodes, nameHints) {
+            { checkActive: () -> Unit ->
+                buildMap {
+                    nodes.forEachIndexed { index, node ->
+                        if (index % 128 == 0) checkActive()
+                        if (node.id in nameHints) put(node.name, pickerDisplayName(node, nameHints))
+                    }
+                }
+            }
+        }
+        rememberNodeProjection(nodes.size, project, project)
+    } else null
+    var pickerUnavailable by remember(subscription.id) { mutableStateOf(false) }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let { onReplaceFile(name, it) }
+    }
+
+
+    if (editCadence) SourceCadenceDialog(subscription.id) { editCadence = false }
+    if (editCheckpoint && onPreviewCheckpoint != null) {
+        SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
+            editCheckpoint = false; onPreviewCheckpoint(generation)
+        })
+    }
+    if (confirmingDelete) {
+        WeaveDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text("删除订阅？", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "将永久删除「${subscription.name}」、加密订阅地址和 ${subscription.nodeCount} 个节点。",
+                    )
+                    if (affectedRouteCount > 0) {
+                        Text(
+                            "引用它的 $affectedRouteCount 条应用规则也会删除，这些应用随后使用默认出口。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    if (isDefaultRoute) {
+                        Text(
+                            "默认出口将切换到其他订阅；没有其他订阅时保持断开，避免静默直连。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    Text(
+                        "此操作无法撤销。",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDelete) {
+                    Text("永久删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+
+    val ready = !state.loading && !nodesPending
+    WeaveToolScreen(
+        title = subscription.name,
+        translateTitle = false,
+        onDismiss = onDismiss,
+        secure = true,
+        actions = {
+            HeaderActionButton(
+                Icons.Rounded.Speed,
+                localizedContentDescription(if (vpnConnected) "多次测速并排序" else "连接后测速"),
+                onClick = onCheckHealth,
+                enabled = vpnConnected && !health.running && !state.running && ready,
+                busy = health.running,
+                modifier = Modifier.testTag("subscription-probe"),
+            )
+            if (onRefresh != null) HeaderActionButton(
+                Icons.Rounded.Sync, localizedContentDescription("更新订阅"), onClick = onRefresh,
+                enabled = !state.running, busy = state.running,
+                modifier = Modifier.testTag("subscription-detail-refresh"),
+            )
+            HeaderActionButton(
+                Icons.Rounded.MoreHoriz, stringResource(R.string.more_actions), onClick = { menu = true },
+                enabled = !state.loading, modifier = Modifier.testTag("subscription-menu"),
+            )
+        },
+    ) {
+        LazyColumn(
+            state = list,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("subscription-detail-list"),
+            contentPadding = PaddingValues(
+                start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = 12.dp, bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "picture", contentType = "picture") {
+                DetailPicture(subscription, nodes.size.takeIf { ready } ?: subscription.nodeCount, nowMillis, state.running)
+            }
+            editor?.importCounts?.takeIf { it.skippedTotal > 0 }?.let { counts -> item(key = "skipped") { SkippedNodesText(counts) } }
+            if (health.error != null) item(key = "probe-error") {
+                Text(health.error, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            val problem = state.error
+            if (pickerUnavailable || problem != null) item(key = "error") {
+                Text(
+                    if (pickerUnavailable) stringResource(R.string.subscription_file_picker_unavailable) else problem.orEmpty(),
+                    color = MaterialTheme.colorScheme.error, fontSize = 13.sp, translate = !pickerUnavailable,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            if (state.audit != null) item(key = "audit") {
+                state.audit?.let { audit ->
+                    val auditColor = when (audit.severity) {
+                        SubscriptionAuditSeverity.CLEAN -> MaterialTheme.colorScheme.secondary
+                        SubscriptionAuditSeverity.REVIEW -> MaterialTheme.colorScheme.tertiary
+                        SubscriptionAuditSeverity.BLOCKED -> MaterialTheme.colorScheme.error
+                    }
+                    LiquidGlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("订阅安全审计", color = auditColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(
+                                "${audit.summary} · ${audit.oldNodeCount} → ${audit.newNodeCount} 节点",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                lineHeight = 16.sp,
+                            )
+                            audit.findings.take(3).forEach { finding ->
+                                Text(
+                                    "· ${finding.title}：${finding.detail}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (health.checkedAtMillis != null && health.nodes.isNotEmpty()) item(key = "metrics") {
+                val summary = remember(health.nodes) { SubscriptionProbeSummary.fromNodes(health.nodes) }
+                val available = summary.availableNodes
+                // The same three measured values as before, as compact tiles.
+                // A missing value stays "—"; no tile is invented for DNS/TLS.
+                WeaveMetricGrid(
+                    metrics = listOf(
+                        WeaveMetric(
+                            label = copy("可用"),
+                            value = "$available/${health.nodes.size}",
+                            tone = when {
+                                available == 0 -> WeaveStatusTone.CRITICAL
+                                available < health.nodes.size -> WeaveStatusTone.CAUTION
+                                else -> WeaveStatusTone.POSITIVE
+                            },
+                        ),
+                        WeaveMetric(
+                            label = copy("中位延迟"),
+                            value = summary.medianLatencyMs?.let { "$it ms" } ?: "—",
+                        ),
+                        WeaveMetric(label = "P95", value = summary.worstP95Ms?.let { "$it ms" } ?: "—"),
+                    ),
+                )
+            }
+            if (!ready) item(key = "loading") {
+                CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).testTag("subscription-nodes-loading"), strokeWidth = 2.dp)
+            } else {
+                if (nodes.size > 1 || nodeFilter != NodeFilter() || shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
+                    item(key = "find", contentType = "find") {
+                        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                LibrarySearchField(
+                                    "搜索节点或协议", "subscription-node-search", nodeQuery,
+                                    onQueryChange = { nodeQuery = boundedSearchInput(it, 120) },
+                                    onSearch = { focus.clearFocus() }, horizontalPadding = 0.dp,
+                                )
+                            }
+                            NodeTools(nodes, nodeFilter) { nodeFilter = it }
+                        }
+                    }
+                }
+                if (orderedNodes == null || nameHints == null) {
+                    item(key = "sorting") { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
+                } else if (orderedNodes.isEmpty()) {
+                    item(key = "empty", contentType = "subscription-empty") {
+                        Text(
+                            "没有匹配的节点", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                    }
+                } else items(orderedNodes, key = { "node.${it.id}" }, contentType = { "subscription-node" }) { node ->
+                    val chosen = comparing && node in selected
+                    DetailNodeRow(
+                        node = node,
+                        displayName = pickerDisplayName(node, nameHints),
+                        health = healthByName[node.name],
+                        checked = health.checkedAtMillis != null,
+                        chosen = if (comparing) chosen else null,
+                        enabled = !comparing || chosen || selected.size < 3,
+                        showProtocol = nodeQuery.isNotBlank(),
+                        onClick = {
+                            if (!comparing) chosenNode = node
+                            else selected = if (chosen) selected - node else (selected + node).take(3)
+                        },
+                    )
+                }
+            }
+        }
+        if (comparing) Row(
+            Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = { comparing = false; selected = emptyList() }) { Text("取消") }
+            Button(
+                onClick = { showComparison = true }, enabled = selected.isNotEmpty(),
+                modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("node-compare-show"),
+            ) { Text("${stringResource(R.string.library_compare)} · ${selected.size}/3", translate = false) }
+        }
+        chosenNode?.let { node ->
+            WeaveSheet({ chosenNode = null }, title = pickerDisplayName(node, nameHints.orEmpty()), translateTitle = false) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+                    NodeHealthEvidence(node.protocol, healthByName[node.name], health.checkedAtMillis != null)
+                }
+                WeaveActionRow(
+                    Icons.Rounded.History, stringResource(R.string.node_history),
+                    { chosenNode = null; historyNode = node }, Modifier.testTag("probe-history-${node.id}"), translateTitle = false,
+                )
+                if (onCopyNode != null && !state.running) WeaveActionRow(
+                    Icons.Rounded.ContentCopy, stringResource(R.string.node_copy_here),
+                    { chosenNode = null; onCopyNode(node) }, Modifier.testTag("copy-node-${node.id}"), translateTitle = false,
+                )
+            }
+        }
+        historyNode?.let { node ->
+            NodeProbeHistoryDialog(subscription.id, node, health.checkedAtMillis) { historyNode = null }
+        }
+        if (menu) {
+            fun leave(action: () -> Unit): () -> Unit = { menu = false; action() }
+            val source = when {
+                subscription.manualNode -> stringResource(R.string.net_manual)
+                editor == null || editor.sourceKind == SubscriptionSourceKind.UNKNOWN -> copy("来源未知")
+                else -> copy(editor.sourceKind.label)
+            }
+            val idle = !state.running
+            WeaveSheet({ menu = false }) {
+                WeaveActionRow(Icons.Rounded.DriveFileRenameOutline, "订阅名称", leave { panel = DetailPanel.NAME }, enabled = idle)
+                if (subscription.manualNode) {
+                    if (onEditManualNode != null) WeaveActionRow(
+                        Icons.Rounded.Tune, "编辑连接参数", leave(onEditManualNode), enabled = idle,
+                    )
+                } else WeaveActionRow(
+                    Icons.Rounded.Link, stringResource(R.string.subscription_address), leave { panel = DetailPanel.ADDRESS },
+                    Modifier.testTag("subscription-source"), supporting = source, enabled = idle,
+                    translateTitle = false, translateSupporting = false,
+                )
+                if (subscription.remote) WeaveActionRow(
+                    Icons.Rounded.Schedule, "此订阅的更新周期", leave { editCadence = true }, enabled = idle,
+                )
+                if (onPreviewCheckpoint != null) WeaveActionRow(
+                    Icons.Rounded.Restore, "本地恢复点", leave { editCheckpoint = true }, enabled = idle,
+                )
+                if (nodes.size > 1 && ready) WeaveActionRow(
+                    Icons.Rounded.Compare, stringResource(R.string.library_compare), leave { comparing = true; selected = emptyList() },
+                    Modifier.testTag("node-compare"), translateTitle = false,
+                )
+                if (qualityRows.isNotEmpty()) WeaveActionRow(Icons.Rounded.GridView, "质量矩阵", leave { panel = DetailPanel.QUALITY })
+                if (nodes.isNotEmpty()) WeaveActionRow(WeaveIcons.Sparkle, "手动推荐", leave { panel = DetailPanel.ADVICE })
+                WeaveActionRow(Icons.Rounded.DeleteOutline, "删除订阅", leave { confirmingDelete = true }, enabled = idle)
+            }
+        }
+        when (panel) {
+            null -> Unit
+            DetailPanel.NAME -> WeaveDialog(
+                onDismissRequest = { panel = null },
+                title = { Text("订阅名称") },
+                text = {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) }, singleLine = true,
+                        enabled = !state.running, modifier = Modifier.fillMaxWidth().testTag("subscription-name"),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { panel = null; onRename(name.trim()) },
+                        enabled = !state.running && name.isNotBlank() && name.trim() != committedName.trim(),
+                    ) { Text("保存名称") }
+                },
+                dismissButton = { TextButton(onClick = { panel = null }) { Text("取消") } },
+            )
+            DetailPanel.ADDRESS -> WeaveDialog(
+                onDismissRequest = { panel = null },
+                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                title = { Text(stringResource(R.string.subscription_address), translate = false) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = sourceUrl,
+                            onValueChange = { sourceUrl = it.take(4096) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                            supportingText = if (hasWideLinkPunctuation(sourceUrl)) {
+                                { Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。") }
+                            } else null,
+                            label = {
+                                Text(
+                                    if (editor?.sourceKind ==
+                                        io.weave.client.domain.SubscriptionSourceKind.REMOTE
+                                    ) {
+                                        "HTTPS 订阅地址"
+                                    } else {
+                                        "改为 HTTPS 订阅地址（可选）"
+                                    },
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !state.running,
+                            visualTransformation = if (revealSourceUrl) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = if (sourceUrl.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { revealSourceUrl = !revealSourceUrl },
+                                    ) {
+                                        Icon(
+                                            if (revealSourceUrl) {
+                                                WeaveIcons.EyeOff
+                                            } else {
+                                                WeaveIcons.Eye
+                                            },
+                                            contentDescription = if (revealSourceUrl) {
+                                                localizedContentDescription("隐藏订阅地址")
+                                            } else {
+                                                localizedContentDescription("显示订阅地址")
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(
+                            modifier = Modifier.flushStart(),
+                            onClick = {
+                                panel = null
+                                pickerUnavailable = false
+                                try {
+                                    filePicker.launch(SUBSCRIPTION_FILE_TYPES)
+                                } catch (_: ActivityNotFoundException) {
+                                    pickerUnavailable = true
+                                } catch (_: SecurityException) {
+                                    pickerUnavailable = true
+                                }
+                            },
+                            enabled = !state.running,
+                        ) { Text("选择文件替换") }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { panel = null; pickerUnavailable = false; onReplaceRemote(name, sourceUrl) },
+                        enabled = !state.running && sourceUrl.isNotBlank(),
+                    ) { Text("更新远程订阅") }
+                },
+                dismissButton = { TextButton(onClick = { panel = null }) { Text("取消") } },
+            )
+            DetailPanel.QUALITY -> WeaveSheet({ panel = null }, title = "质量矩阵") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qualityRows.forEach { row -> QualityMatrixEntry(row, qualityNames?.get(row.name) ?: NodeDisplayName.core(row.name)) }
+                }
+            }
+            DetailPanel.ADVICE -> WeaveSheet({ panel = null }, title = "手动推荐") {
+                Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, nodes, health) }
+            }
+        }
+    }
+}
+
+/** The ring of the card, larger, with the nodes in it. */
+@Composable
+private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Long, busy: Boolean) {
+    val expiry = subscriptionExpiryStatus(subscription.quota?.expireAtMillis, nowMillis)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SubscriptionRing(subscription.quota, nowMillis, Modifier.size(176.dp), subscription.enabled, busy) {
+            NodeOrbit(count, Modifier.size(104.dp), most = 24)
+        }
+        Spacer(Modifier.height(6.dp))
+        SubscriptionFigures(subscription, expiry)
+    }
+}
+
+/** The same card as in the exit picker: a name and a line as long as its delay. */
+@Composable
+private fun DetailNodeRow(
+    node: ProxyNode,
+    displayName: String,
+    health: io.weave.client.core.engine.NodeHealthSnapshot?,
+    checked: Boolean,
+    chosen: Boolean?,
+    enabled: Boolean,
+    showProtocol: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val language = LocalWeaveLanguage.current
+    val staged = LocalStagedWeaveLocale.current
+    val released = LocalReleasedAppCopy.current
+    val evidence = remember(health, checked, language, staged, released) {
+        nodeProbeResultText(health, checked, language, staged, released).replace('\n', ' ')
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .weaveCard(chosen == true)
+            .then(
+                if (chosen == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() }).testTag("compare-${node.id}"),
+            )
+            .semantics { stateDescription = "${node.protocol} $evidence" }
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                displayName, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3,
+                color = if (chosen == true) weaveOnSelectedColor() else scheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f),
+                overflow = TextOverflow.Ellipsis, translate = false,
+            )
+            if (showProtocol) Text(node.protocol, color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, translate = false)
+        }
+        Spacer(Modifier.width(10.dp))
+        DelayLine(health, checked)
+    }
+}
+
+@Composable
+private fun QualityMatrixEntry(row: QualityMatrixRow, displayName: String) {
+    val copy = rememberAppOwnedCopy()
+    val scoreColor = when {
+        row.stabilityScore == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        row.stabilityScore >= 85 -> MaterialTheme.colorScheme.secondary
+        row.stabilityScore >= 65 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
+    }
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(13.dp),
+        elevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // The stability label is a trailing node status too; it now sits under the full-width
+            // name rather than competing with it for the Row.
+            Text(
+                displayName,
+                translate = false,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The ranking score is already a 0–100 value; the bar draws exactly that value
+                // and is omitted when the core produced no score.
+                row.stabilityScore?.let { score ->
+                    WeaveMeterBar(
+                        fraction = score / 100f,
+                        color = scoreColor,
+                        modifier = Modifier.width(44.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    row.stabilityScore?.let { "$it · ${row.stabilityLabel}" } ?: "未完成",
+                    color = scoreColor,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                )
+            }
+            Text(
+                buildString {
+                    append(row.protocol)
+                    append(" · ")
+                    append(copy("中位"))
+                    append(" ${row.medianLatencyMs ?: "—"} ms")
+                    append(" · ")
+                    append(row.p95LatencyMs?.let { "P95 ${it}ms" } ?: "P95—")
+                    append(" · ")
+                    append(copy("抖动"))
+                    append(" ")
+                    append(row.jitterMs?.toString() ?: "—")
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                translate = false,
+            )
+            Text(
+                probeResultText(
+                    row.totalSamples,
+                    row.successfulSamples,
+                    LocalWeaveLanguage.current,
+                    staged = LocalStagedWeaveLocale.current,
+                    released = LocalReleasedAppCopy.current,
+                ),
+                translate = false, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

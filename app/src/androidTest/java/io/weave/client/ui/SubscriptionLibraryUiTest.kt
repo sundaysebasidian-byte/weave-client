@@ -60,7 +60,6 @@ class SubscriptionLibraryUiTest {
     private var retried = emptySet<String>()
     private val rows = mutableListOf<String>()
     private val opened = mutableListOf<String>()
-    private val nodes = mutableStateOf<List<ProxyNode>?>(null)
     private val reselectRevision = mutableStateOf(0)
     private var widthDp = 360
     private var fontScale = 1f
@@ -77,7 +76,7 @@ class SubscriptionLibraryUiTest {
                 Box(Modifier.requiredWidth(widthDp.dp).fillMaxHeight().testTag("harness")) {
                     SubscriptionsScreen(subscriptions.value, emptyList(), {}, {}, {}, refresh.value, { bulk++ },
                         { opened += it }, PaddingValues(0.dp), { rows += it }, { ids -> failedOnly++; retried = ids }, now.value,
-                        nodes = nodes.value, reselectRevision = reselectRevision.value,
+                        reselectRevision = reselectRevision.value,
                         onCancelRefresh = {
                             stopped++
                             refresh.value = refresh.value.copy(running = false, canCancel = false, message = "已停止订阅刷新")
@@ -144,83 +143,14 @@ class SubscriptionLibraryUiTest {
         return tag(t)
     }
 
-    /** Result count from the summary, then each expected card reached by scrolling; the rest must be absent. */
+    /** The spoken result count, then each expected card reached by scrolling; the rest must be absent. */
     private fun assertShown(vararg expected: String) {
-        top()
-        val summary = if (expected.size == LIB_IDS.size) "${LIB_IDS.size} 个订阅" else "显示 ${expected.size} / ${LIB_IDS.size} 个订阅"
-        tag("subscription-count").assertTextContains(en(summary), substring = true)
+        scrollTo("subscription-search")
+        // Only a narrowed list says how many it shows.
+        if (expected.size == LIB_IDS.size) tag("subscription-count").assertDoesNotExist()
+        else tag("subscription-count").assertTextContains(en("显示 ${expected.size} / ${LIB_IDS.size} 个订阅"), substring = true)
         expected.forEach { card(it).assertExists() }
         (LIB_IDS - expected.toSet()).forEach { tag("subscription-card-$it").assertDoesNotExist() }
-    }
-
-    /** Finishes the search like a person would: on a short screen the title gives way to the keyboard. */
-    private fun assertNodeCount(count: Int, search: Boolean = true) {
-        if (search) tag("node-preview-search").performImeAction()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasTestTag("node-preview-count") and hasText(en("$count 个节点"))).fetchSemanticsNodes().size == 1
-        }
-    }
-
-    @Test fun nodeOrbitLimitsResultsToItsSubscriptionAndNeverOpensTheEditorOrRefreshes() {
-        nodes.value = listOf(
-            ProxyNode("1", "Tokyo 01", "", "a", "socks5", null),
-            ProxyNode("2", "Paris", "", "a", "ss", null),
-            ProxyNode("3", "Tokyo 02", "", "a", "socks5", null),
-            ProxyNode("4", "Other provider", "", "b", "socks5", null),
-        )
-        start()
-        scrollTo("subscription-card-a")
-        tag("subscription-nodes-a").performClick()
-        assertNodeCount(3, search = false)
-        compose.onNodeWithText("Other provider").assertDoesNotExist()
-        tag("node-preview-search").performTextInput("socks5")
-        assertNodeCount(2)
-        compose.onNodeWithText("Paris").assertDoesNotExist()
-        compose.runOnIdle { nodes.value = nodes.value!!.drop(1) }
-        assertNodeCount(1)
-        compose.onNodeWithText("Tokyo 02").assertIsDisplayed()
-        compose.runOnIdle { subscriptions.value = LIBRARY.drop(1) }
-        tag("node-preview-list").assertDoesNotExist()
-        compose.runOnIdle {
-            assertTrue(opened.isEmpty() && rows.isEmpty())
-            assertEquals(0, bulk)
-        }
-    }
-
-    @Test fun nodePreviewSearchUsesCurrentProviderHintsAndKeepsUnambiguousNames() {
-        val jp = ProxyNode("one", "🇯🇵 Tokyo", "", "a", "socks5", null)
-        val us = ProxyNode("two", "🇺🇸 Tokyo", "", "a", "socks5", null)
-        nodes.value = listOf(jp, us, jp.copy(subscriptionId = "b", name = "US · Tokyo"))
-        start()
-        scrollTo("subscription-card-a")
-        tag("subscription-nodes-a").performClick()
-        tag("node-preview-search").performTextReplacement("us · tokyo")
-        assertNodeCount(1)
-        compose.onNodeWithText("US · Tokyo").assertIsDisplayed()
-        compose.runOnIdle { nodes.value = listOf(us) }
-        assertNodeCount(0)
-        tag("node-preview-search").performTextReplacement("tokyo")
-        compose.onNodeWithText(us.name).assertIsDisplayed()
-    }
-
-    @Test fun nodePreviewSearchStaysVisibleWhenDeepInTheCatalog() {
-        nodes.value = List(96) { index ->
-            ProxyNode("fixture-$index", "Fixture %03d".format(java.util.Locale.ROOT, index), "", "a", "http", null)
-        }
-        start()
-        scrollTo("subscription-card-a")
-        tag("subscription-nodes-a").performClick()
-        assertNodeCount(96, search = false)
-        val results = tag("node-preview-list")
-        fun resultNamed(name: String) =
-            compose.onNode(hasAnyAncestor(hasTestTag("node-preview-list")) and hasText(name))
-        results.performScrollToIndex(70)
-        resultNamed("Fixture 070").assertIsDisplayed()
-        tag("node-preview-search").assertIsDisplayed()
-        tag("node-preview-search").performTextReplacement("Fixture 008")
-        assertNodeCount(1)
-        resultNamed("Fixture 008").assertIsDisplayed()
-        resultNamed("Fixture 070").assertDoesNotExist()
     }
 
     @Test fun reselectingTheLibraryRevealsEverySourceWithoutOpeningACard() {
@@ -229,7 +159,6 @@ class SubscriptionLibraryUiTest {
         find("subscription-search").performTextInput("alpha")
         assertShown("c")
         compose.runOnIdle { reselectRevision.value++ }
-        tag("subscription-count").assertIsDisplayed()
         assertShown(*LIB_IDS.toTypedArray())
         compose.runOnIdle { assertTrue(opened.isEmpty()) }
     }

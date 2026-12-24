@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -36,6 +38,11 @@ import org.junit.runner.RunWith
 class SubscriptionDetailScrollTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun menu(row: String) {
+        compose.onNodeWithTag("subscription-menu").performClick()
+        compose.onNodeWithText(row).performScrollTo().performClick()
+    }
+
     @Test fun distinctProviderNodesWithMatchingCoreLabelsGetStableHints() {
         val nodes = listOf(
             ProxyNode("id-jp", "🇯🇵 Tokyo-01", "", "fixture", "http", null),
@@ -66,12 +73,12 @@ class SubscriptionDetailScrollTest {
                 {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
         } }
         val list = compose.onNodeWithTag("subscription-detail-list")
-        list.performScrollToNode(hasText("搜索节点或协议"))
-        val field = compose.onNodeWithText("搜索节点或协议")
+        list.performScrollToNode(hasTestTag("subscription-node-search"))
+        val field = compose.onNodeWithTag("subscription-node-search")
         field.performTextReplacement("#3 · tokyo")
         assertReachable("#3 · Tokyo")
         compose.onNodeWithText("#2 · Tokyo").assertDoesNotExist()
-        list.performScrollToNode(hasText("搜索节点或协议"))
+        list.performScrollToNode(hasTestTag("subscription-node-search"))
         field.performTextReplacement("http")
         assertReachable("#2 · Tokyo")
     }
@@ -85,7 +92,8 @@ class SubscriptionDetailScrollTest {
                 SubscriptionEditorState(editor = editor), SubscriptionHealthState(), false,
                 {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {}, nodesPending = pending.value)
         } }
-        val name = compose.onNodeWithText("订阅名称")
+        menu("订阅名称")
+        val name = compose.onNodeWithTag("subscription-name")
         name.performTextReplacement("Draft")
         val list = compose.onNodeWithTag("subscription-detail-list")
         list.performScrollToIndex(0)
@@ -93,6 +101,7 @@ class SubscriptionDetailScrollTest {
         compose.onNodeWithText("没有匹配的节点").assertDoesNotExist()
         compose.runOnIdle { pending.value = false }
         name.assertTextContains("Draft")
+        compose.onNodeWithText("取消").performClick()
         list.performScrollToNode(hasText("Fresh catalog"))
         compose.onNodeWithText("Fresh catalog").assertIsDisplayed()
     }
@@ -107,7 +116,7 @@ class SubscriptionDetailScrollTest {
         val end = compose.onNodeWithText("end-fixture-50")
         compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText("end-fixture-50"))
         end.assertIsDisplayed()
-        compose.onNodeWithText("删除订阅").performClick()
+        menu("删除订阅")
         compose.onNodeWithText("取消").performClick()
         end.assertIsDisplayed()
     }
@@ -121,14 +130,14 @@ class SubscriptionDetailScrollTest {
                 state.value, SubscriptionHealthState(), false, {}, {}, { renamed += it },
                 { _, _ -> }, { _, _ -> }, 0, false, {})
         } }
-        val name = compose.onNodeWithText("订阅名称")
+        menu("订阅名称")
+        val name = compose.onNodeWithTag("subscription-name")
         val save = compose.onNodeWithText("保存名称")
         name.performTextReplacement("   ")
         save.assertIsNotEnabled()
         name.performTextReplacement("New name")
         compose.runOnIdle { state.value = state.value.copy(revision = 1L) }
         name.assertTextContains("New name")
-        compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText("保存名称"))
         save.performClick()
         compose.runOnIdle { assertEquals(listOf("New name"), renamed) }
     }
@@ -149,18 +158,18 @@ class SubscriptionDetailScrollTest {
                         revision = state.value.revision + 1)
                 }, { _, url -> previews += url }, { _, _ -> }, 0, false, {})
         } }
-        val list = compose.onNodeWithTag("subscription-detail-list")
-        list.performScrollToNode(hasText("HTTPS 订阅地址"))
-        compose.onNodeWithText("HTTPS 订阅地址").performTextReplacement(draft)
-        list.performScrollToNode(hasText("订阅名称"))
-        compose.onNodeWithText("订阅名称").performTextReplacement("Renamed")
-        list.performScrollToNode(hasText("保存名称"))
+        fun address(replace: String? = null, action: String) {
+            compose.onNodeWithTag("subscription-menu").performClick()
+            compose.onNodeWithTag("subscription-source").performScrollTo().performClick()
+            replace?.let { compose.onNodeWithText("HTTPS 订阅地址").performTextReplacement(it) }
+            compose.onNodeWithText(action).performClick()
+        }
+        address(draft, "取消")
+        menu("订阅名称")
+        compose.onNodeWithTag("subscription-name").performTextReplacement("Renamed")
         compose.onNodeWithText("保存名称").performClick()
 
-        fun preview() {
-            list.performScrollToNode(hasText("更新远程订阅"))
-            compose.onNodeWithText("更新远程订阅").performClick()
-        }
+        fun preview() = address(action = "更新远程订阅")
         preview()
         compose.runOnIdle { assertEquals(listOf(draft), previews) }
         compose.runOnIdle {
@@ -170,8 +179,7 @@ class SubscriptionDetailScrollTest {
         preview()
         compose.runOnIdle { assertEquals(listOf(draft, replacement), previews) }
 
-        list.performScrollToNode(hasText("HTTPS 订阅地址"))
-        compose.onNodeWithText("HTTPS 订阅地址").performTextReplacement("https://discard.example.test/config")
+        address("https://discard.example.test/config", "取消")
         compose.runOnIdle {
             provider.value = Subscription("second", "Second", 0)
             // Identical committed address; switching the provider must still discard its draft.
@@ -212,12 +220,9 @@ class SubscriptionDetailScrollTest {
         val list = compose.onNodeWithTag("subscription-detail-list")
         list.performScrollToNode(hasText("fixture-200"))
         compose.onNodeWithText("fixture-200").assertIsDisplayed()
-        compose.onNodeWithText("关闭").assertIsDisplayed()
-        compose.onNodeWithText("删除订阅").assertIsDisplayed()
-        list.performScrollToIndex(0)
-        compose.onNodeWithText("订阅名称").assertIsDisplayed()
-        list.performScrollToNode(hasText("搜索节点或协议"))
-        compose.onNodeWithText("搜索节点或协议").performTextReplacement("no-match")
+        compose.onNodeWithTag("subscription-menu").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("subscription-node-search"))
+        compose.onNodeWithTag("subscription-node-search").performTextReplacement("no-match")
         list.performScrollToNode(hasText("没有匹配的节点"))
         compose.onNodeWithText("没有匹配的节点").assertIsDisplayed()
     }

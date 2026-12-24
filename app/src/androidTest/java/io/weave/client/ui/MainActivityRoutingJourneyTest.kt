@@ -13,13 +13,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeRight
@@ -73,7 +71,7 @@ class MainActivityRoutingJourneyTest {
                 compose.waitUntil(30_000) { runCatching { routeTab.assertIsDisplayed() }.isSuccess }
                 routeTab.performClick()
                 val language = settings.language()
-                compose.onNodeWithContentDescription(localizeWeaveText("添加规则", language)).performClick()
+                compose.onNodeWithTag("routes-group-proxy").performClick()
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                 search.performTextInput(packageName)
                 search.performImeAction()
@@ -82,16 +80,20 @@ class MainActivityRoutingJourneyTest {
                 val app = compose.onNode(appRow)
                 app.assertIsDisplayed()
                 app.performClick()
-                val direct = compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog()))
-                direct.assertIsDisplayed()
+                val exit = compose.onNode(hasText(localizeWeaveText("自动选择", language)) and hasAnyAncestor(isDialog()))
+                fun awaitChoices() = compose.waitUntil(10_000) { runCatching { exit.assertIsDisplayed() }.isSuccess }
+                awaitChoices()
+                // The proxy column only offers proxy exits; direct and blocked have columns of their own.
+                compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog())).assertDoesNotExist()
                 assertFalse(routes.load().any { it.packageName == packageName })
                 compose.onNode(hasContentDescription(localizeWeaveText("返回", language)) and hasAnyAncestor(isDialog())).performClick()
                 search.assert(hasText(packageName))
                 app.performClick()
+                awaitChoices()
                 assertFalse(routes.load().any { it.packageName == packageName })
-                direct.performClick()
+                exit.performClick()
                 compose.waitUntil(10_000) {
-                    routes.load().singleOrNull { it.packageName == packageName }?.target?.kind == RouteKind.DIRECT
+                    routes.load().singleOrNull { it.packageName == packageName }?.target?.kind == RouteKind.AUTO
                 }
             }
         } finally {
@@ -118,7 +120,7 @@ class MainActivityRoutingJourneyTest {
                 compose.waitUntil(30_000) { runCatching { tab.assertIsDisplayed() }.isSuccess }
                 tab.performClick()
                 compose.onNodeWithTag("routes-list").performScrollToNode(hasTestTag("routes-group-block"))
-                compose.onNodeWithTag("routes-group-block").performTouchInput { longClick() }
+                compose.onNodeWithTag("routes-group-block").performClick()
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                 search.performTextInput(pkg)
                 search.performImeAction()
