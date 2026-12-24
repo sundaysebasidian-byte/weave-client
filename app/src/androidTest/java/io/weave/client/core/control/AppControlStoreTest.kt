@@ -10,6 +10,7 @@ import io.weave.client.core.ipc.CoreIpc
 import io.weave.client.data.AppControlStore
 import io.weave.client.data.crossProcessPreferences
 import io.weave.client.onEmulator
+import io.weave.client.watchdogMillis
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.After
@@ -85,7 +86,7 @@ class AppControlStoreTest {
         val alerts = AppAlerts(context)
         fun shown() = manager.activeNotifications.filter { it.notification.channelId == AppAlerts.CHANNEL }
         fun await(count: Int) {
-            repeat(50) { if (shown().size == count) return; Thread.sleep(100) }
+            repeat((watchdogMillis(local = 5_000, hosted = 60_000) / 100).toInt()) { if (shown().size == count) return; Thread.sleep(100) }
             assertEquals(count, shown().size)
         }
         try {

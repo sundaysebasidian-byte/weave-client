@@ -17,6 +17,9 @@ NEXT_ONLY_PERMISSIONS = {
     'android.permission.ACCESS_WIFI_STATE',
     'android.permission.REQUEST_INSTALL_PACKAGES',
     'android.permission.PACKAGE_USAGE_STATS',
+    # Hotspot sharing: Weave holds the helper's network, and Shizuku asks for its own permission.
+    'android.permission.CHANGE_NETWORK_STATE',
+    'moe.shizuku.manager.permission.API_V23',
 }
 
 def locked_value(lock, key, pattern):
