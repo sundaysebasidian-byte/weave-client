@@ -437,6 +437,8 @@ done
 # Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
 vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest,io.weave.client.core.hotspot.HotspotShareDeviceTest
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
+# An earlier run's backup picker leaves airplane mode on. The hotspot takes over Wi-Fi, so a reload needs mobile data.
+"${target[@]}" shell cmd connectivity airplane-mode disable
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
 "${target[@]}" shell am instrument -w -r "${vpn_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
