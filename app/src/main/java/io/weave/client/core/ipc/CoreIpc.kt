@@ -3,6 +3,12 @@ package io.weave.client.core.ipc
 import android.os.Bundle
 import io.weave.client.core.control.LiveControl
 import io.weave.client.core.control.LiveControls
+import io.weave.client.core.hotspot.AccessState
+import io.weave.client.core.hotspot.HotspotDevice
+import io.weave.client.core.hotspot.HotspotProblem
+import io.weave.client.core.hotspot.HotspotStage
+import io.weave.client.core.hotspot.HotspotStatus
+import io.weave.client.core.hotspot.HotspotWifi
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.diagnostics.DirectExposure
 import io.weave.client.core.diagnostics.PrivacyConfiguration
@@ -34,6 +40,7 @@ internal object CoreIpc {
     const val MSG_RUN_HEALTH_CHECK = 12
     const val MSG_TIMER = 13
     const val MSG_CONTROLS = 14
+    const val MSG_HOTSPOT = 15
     const val MSG_TRACE_START = 20
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22
@@ -253,6 +260,43 @@ internal object CoreIpc {
         return LiveControls(
             names.indices.associate { names[it] to LiveControl(used[it], blocked[it], refused[it]) },
             bundle.getLong("unknown"), bundle.getBoolean("enforced"),
+        )
+    }
+
+    /** Contains the hotspot's password, for the join code on a protected window. Never log it. */
+    fun encodeHotspot(value: HotspotStatus): Bundle = Bundle().apply {
+        putString("stage", value.stage.name)
+        putString("problem", value.problem?.name)
+        putInt("code", value.code)
+        putString("access", value.access.name)
+        putLong("upload", value.upload)
+        putLong("download", value.download)
+        putStringArray("macs", Array(value.devices.size) { value.devices[it].mac })
+        putStringArray("names", Array(value.devices.size) { value.devices[it].name })
+        putStringArray("addresses", Array(value.devices.size) { value.devices[it].address })
+        value.wifi?.let { wifi ->
+            putString("ssid", wifi.ssid)
+            putString("passphrase", wifi.passphrase)
+            putInt("security", wifi.security)
+            putStringArray("blocked", wifi.blocked.toTypedArray())
+        }
+    }
+
+    fun decodeHotspot(bundle: Bundle): HotspotStatus {
+        val macs = bundle.getStringArray("macs").orEmpty()
+        val names = bundle.getStringArray("names").orEmpty()
+        val addresses = bundle.getStringArray("addresses").orEmpty()
+        return HotspotStatus(
+            stage = enumValue(bundle.getString("stage"), HotspotStage.OFF),
+            problem = bundle.getString("problem")?.let { enumValue(it, HotspotProblem.UNSUPPORTED) },
+            code = bundle.getInt("code"),
+            devices = macs.indices.map { HotspotDevice(macs[it], names.getOrNull(it), addresses.getOrNull(it)) },
+            upload = bundle.getLong("upload"),
+            download = bundle.getLong("download"),
+            wifi = bundle.getString("ssid")?.let {
+                HotspotWifi(it, bundle.getString("passphrase"), bundle.getInt("security"), bundle.getStringArray("blocked").orEmpty().toList())
+            },
+            access = enumValue(bundle.getString("access"), AccessState.NONE),
         )
     }
 

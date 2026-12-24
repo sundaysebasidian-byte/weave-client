@@ -1,5 +1,38 @@
+diff --git a/adapter/outbound/direct.go b/adapter/outbound/direct.go
+index 57653b7..357e025 100644
+--- a/adapter/outbound/direct.go
++++ b/adapter/outbound/direct.go
+@@ -10,6 +10,7 @@ import (
+ 	"github.com/metacubex/mihomo/component/loopback"
+ 	"github.com/metacubex/mihomo/component/resolver"
+ 	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavehotspot"
+ )
+ 
+ type Direct struct {
+@@ -33,6 +34,10 @@ func (d *Direct) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn,
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if err = weavehotspot.Allowed(metadata.InName, c.RemoteAddr()); err != nil {
++		_ = c.Close()
++		return nil, err
++	}
+ 	return d.loopBack.NewConn(NewConn(c, d)), nil
+ }
+ 
+@@ -44,6 +49,9 @@ func (d *Direct) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
+ 	if err := d.ResolveUDP(ctx, metadata); err != nil {
+ 		return nil, err
+ 	}
++	if err := weavehotspot.Allowed(metadata.InName, metadata.UDPAddr()); err != nil {
++		return nil, err
++	}
+ 	packetDialer := dialer.NewDialer(d.DialOptions()...)
+ 	pc, err := packetDialer.ListenPacket(ctx, "udp", "", metadata.AddrPort())
+ 	if err != nil {
 diff --git a/component/auth/auth.go b/component/auth/auth.go
-index 11078a06..618a0e8b 100644
+index 11078a0..618a0e8 100644
 --- a/component/auth/auth.go
 +++ b/component/auth/auth.go
 @@ -1,5 +1,7 @@
@@ -20,7 +53,7 @@ index 11078a06..618a0e8b 100644
  
  func (au *inMemoryAuthenticator) Users() []string { return au.usernames }
 diff --git a/config/config.go b/config/config.go
-index a993c153..997a277b 100644
+index a993c15..997a277 100644
 --- a/config/config.go
 +++ b/config/config.go
 @@ -155,6 +155,7 @@ type DNS struct {
@@ -48,7 +81,7 @@ index a993c153..997a277b 100644
  
  	return dnsCfg, nil
 diff --git a/dns/resolver.go b/dns/resolver.go
-index eb3f3569..f69781f7 100644
+index eb3f356..f69781f 100644
 --- a/dns/resolver.go
 +++ b/dns/resolver.go
 @@ -12,6 +12,7 @@ import (
@@ -135,7 +168,7 @@ index eb3f3569..f69781f7 100644
  }
  
 diff --git a/dns/service.go b/dns/service.go
-index 12e1781f..8d82d2d7 100644
+index 12e1781..8d82d2d 100644
 --- a/dns/service.go
 +++ b/dns/service.go
 @@ -6,6 +6,7 @@ import (
@@ -166,7 +199,7 @@ index 12e1781f..8d82d2d7 100644
  	// echo back EDNS0: if the client asked with an OPT, reply with our own OPT.
  	// OPT is a per-hop pseudo-record (RFC 6891), so we generate it here instead of
 diff --git a/dns/util.go b/dns/util.go
-index 0a0c6e48..9b8b0f2e 100644
+index 0a0c6e4..9b8b0f2 100644
 --- a/dns/util.go
 +++ b/dns/util.go
 @@ -412,30 +412,86 @@ func msgToLogString(msg *D.Msg) string {
@@ -266,7 +299,7 @@ index 0a0c6e48..9b8b0f2e 100644
  
 diff --git a/dns/weave_adaptive.go b/dns/weave_adaptive.go
 new file mode 100644
-index 00000000..85723101
+index 0000000..8572310
 --- /dev/null
 +++ b/dns/weave_adaptive.go
 @@ -0,0 +1,108 @@
@@ -380,7 +413,7 @@ index 00000000..85723101
 +}
 diff --git a/dns/weave_adaptive_test.go b/dns/weave_adaptive_test.go
 new file mode 100644
-index 00000000..b924a1b1
+index 0000000..b924a1b
 --- /dev/null
 +++ b/dns/weave_adaptive_test.go
 @@ -0,0 +1,87 @@
@@ -473,7 +506,7 @@ index 00000000..b924a1b1
 +}
 diff --git a/dns/weave_probe.go b/dns/weave_probe.go
 new file mode 100644
-index 00000000..948e82f4
+index 0000000..948e82f
 --- /dev/null
 +++ b/dns/weave_probe.go
 @@ -0,0 +1,153 @@
@@ -632,7 +665,7 @@ index 00000000..948e82f4
 +func (r *Resolver) ResetAdaptiveQuality() { r.adaptive.reset() }
 diff --git a/dns/weave_probe_test.go b/dns/weave_probe_test.go
 new file mode 100644
-index 00000000..6bd09d73
+index 0000000..6bd09d7
 --- /dev/null
 +++ b/dns/weave_probe_test.go
 @@ -0,0 +1,137 @@
@@ -775,7 +808,7 @@ index 00000000..6bd09d73
 +}
 diff --git a/dns/weave_record.go b/dns/weave_record.go
 new file mode 100644
-index 00000000..999bae71
+index 0000000..999bae7
 --- /dev/null
 +++ b/dns/weave_record.go
 @@ -0,0 +1,93 @@
@@ -874,7 +907,7 @@ index 00000000..999bae71
 +}
 diff --git a/dns/weave_record_test.go b/dns/weave_record_test.go
 new file mode 100644
-index 00000000..e9245e1c
+index 0000000..e9245e1
 --- /dev/null
 +++ b/dns/weave_record_test.go
 @@ -0,0 +1,68 @@
@@ -947,10 +980,19 @@ index 00000000..e9245e1c
 +	}
 +}
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
-index 9c32b499..a5f98398 100644
+index 9c32b49..e06fb3c 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
-@@ -255,6 +255,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
+@@ -86,6 +86,8 @@ func ApplyConfig(cfg *config.Config, force bool) {
+ 	defer mux.Unlock()
+ 	log.SetLevel(cfg.General.LogLevel)
+ 
++	// Hotspot devices must not meet half-applied rules; the app attaches them again afterwards.
++	listener.StopHotspot()
+ 	tunnel.OnSuspend()
+ 
+ 	ca.ResetCertificate()
+@@ -255,6 +257,7 @@ func updateDNS(c *config.DNS, generalIPv6 bool) {
  		FallbackIPFilter:     c.FallbackIPFilter,
  		FallbackDomainFilter: c.FallbackDomainFilter,
  		FallbackLazyQuery:    c.FallbackLazyQuery,
@@ -959,7 +1001,7 @@ index 9c32b499..a5f98398 100644
  		Policy:               c.NameServerPolicy,
  		ProxyServer:          c.ProxyServerNameserver,
 diff --git a/hub/route/connections.go b/hub/route/connections.go
-index ddfa6c58..cb4a08cc 100644
+index ddfa6c5..405dca8 100644
 --- a/hub/route/connections.go
 +++ b/hub/route/connections.go
 @@ -3,9 +3,13 @@ package route
@@ -976,7 +1018,7 @@ index ddfa6c58..cb4a08cc 100644
  	"github.com/metacubex/mihomo/tunnel/statistic"
  
  	"github.com/metacubex/chi"
-@@ -18,9 +22,91 @@ func connectionRouter() http.Handler {
+@@ -18,9 +22,92 @@ func connectionRouter() http.Handler {
  	r.Get("/", getConnections)
  	r.Delete("/", closeAllConnections)
  	r.Delete("/{id}", closeConnection)
@@ -1003,6 +1045,7 @@ index ddfa6c58..cb4a08cc 100644
 +		r.Get("/weave-capture", readCapture)
 +		r.Post("/weave-capture", startCapture)
 +		r.Delete("/weave-capture", stopCapture)
++		r.Route("/weave-hotspot", hotspotRouter)
 +	}
  	return r
  }
@@ -1069,7 +1112,7 @@ index ddfa6c58..cb4a08cc 100644
  	if !(r.Header.Get("Upgrade") == "websocket") {
  		snapshot := statistic.DefaultManager.Snapshot()
 diff --git a/hub/route/dns.go b/hub/route/dns.go
-index 5a805a18..e73771c4 100644
+index 5a805a1..e73771c 100644
 --- a/hub/route/dns.go
 +++ b/hub/route/dns.go
 @@ -3,8 +3,13 @@ package route
@@ -1173,7 +1216,7 @@ index 5a805a18..e73771c4 100644
  	if resolver.DefaultResolver == nil {
  		render.Status(r, http.StatusInternalServerError)
 diff --git a/hub/route/rules.go b/hub/route/rules.go
-index 04ba15c2..31b083fb 100644
+index 04ba15c..31b083f 100644
 --- a/hub/route/rules.go
 +++ b/hub/route/rules.go
 @@ -16,6 +16,8 @@ func ruleRouter() http.Handler {
@@ -1187,7 +1230,7 @@ index 04ba15c2..31b083fb 100644
  }
 diff --git a/hub/route/share_connections_test.go b/hub/route/share_connections_test.go
 new file mode 100644
-index 00000000..e0a944d4
+index 0000000..e0a944d
 --- /dev/null
 +++ b/hub/route/share_connections_test.go
 @@ -0,0 +1,81 @@
@@ -1274,7 +1317,7 @@ index 00000000..e0a944d4
 +}
 diff --git a/hub/route/weave_capture.go b/hub/route/weave_capture.go
 new file mode 100644
-index 00000000..706d98e1
+index 0000000..706d98e
 --- /dev/null
 +++ b/hub/route/weave_capture.go
 @@ -0,0 +1,46 @@
@@ -1324,9 +1367,76 @@ index 00000000..706d98e1
 +	weavecapture.Stop("user")
 +	render.JSON(w, r, weavecapture.Read())
 +}
+diff --git a/hub/route/weave_hotspot.go b/hub/route/weave_hotspot.go
+new file mode 100644
+index 0000000..0aaae43
+--- /dev/null
++++ b/hub/route/weave_hotspot.go
+@@ -0,0 +1,61 @@
++package route
++
++import (
++	"encoding/json"
++
++	"github.com/metacubex/mihomo/internal/weavehotspot"
++	"github.com/metacubex/mihomo/listener"
++	"github.com/metacubex/mihomo/tunnel"
++
++	"github.com/metacubex/chi"
++	"github.com/metacubex/chi/render"
++	"github.com/metacubex/http"
++)
++
++func hotspotRouter(r chi.Router) {
++	r.Get("/", readHotspot)
++	r.Post("/", startHotspot)
++	r.Patch("/", limitHotspot)
++	r.Delete("/", func(w http.ResponseWriter, r *http.Request) {
++		if name := r.URL.Query().Get("name"); name != "" {
++			listener.StopHotspotInterface(name)
++		} else {
++			listener.StopHotspot()
++		}
++		render.NoContent(w, r)
++	})
++}
++
++func readHotspot(w http.ResponseWriter, r *http.Request) {
++	upload, download := weavehotspot.Totals()
++	render.JSON(w, r, render.M{"attached": listener.Hotspots(), "upload": upload, "download": download})
++}
++
++func startHotspot(w http.ResponseWriter, r *http.Request) {
++	var options listener.Hotspot
++	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&options)
++	if err == nil {
++		err = listener.StartHotspot(options, tunnel.Tunnel)
++	}
++	hotspotReply(w, r, err)
++}
++
++func limitHotspot(w http.ResponseWriter, r *http.Request) {
++	var options struct {
++		Limit int64 `json:"limit"`
++	}
++	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&options)
++	if err == nil {
++		err = weavehotspot.SetLimit(options.Limit)
++	}
++	hotspotReply(w, r, err)
++}
++
++func hotspotReply(w http.ResponseWriter, r *http.Request, err error) {
++	if err != nil {
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, ErrBadRequest)
++		return
++	}
++	render.NoContent(w, r)
++}
 diff --git a/hub/route/weave_measure.go b/hub/route/weave_measure.go
 new file mode 100644
-index 00000000..8352f065
+index 0000000..8352f06
 --- /dev/null
 +++ b/hub/route/weave_measure.go
 @@ -0,0 +1,146 @@
@@ -1478,7 +1588,7 @@ index 00000000..8352f065
 +}
 diff --git a/hub/route/weave_record.go b/hub/route/weave_record.go
 new file mode 100644
-index 00000000..56c6ffa5
+index 0000000..56c6ffa
 --- /dev/null
 +++ b/hub/route/weave_record.go
 @@ -0,0 +1,104 @@
@@ -1588,7 +1698,7 @@ index 00000000..56c6ffa5
 +}
 diff --git a/internal/weavecapture/capture.go b/internal/weavecapture/capture.go
 new file mode 100644
-index 00000000..59f64b6f
+index 0000000..59f64b6
 --- /dev/null
 +++ b/internal/weavecapture/capture.go
 @@ -0,0 +1,370 @@
@@ -1964,7 +2074,7 @@ index 00000000..59f64b6f
 +}
 diff --git a/internal/weavecapture/capture_test.go b/internal/weavecapture/capture_test.go
 new file mode 100644
-index 00000000..237abb56
+index 0000000..237abb5
 --- /dev/null
 +++ b/internal/weavecapture/capture_test.go
 @@ -0,0 +1,190 @@
@@ -2160,7 +2270,7 @@ index 00000000..237abb56
 +}
 diff --git a/internal/weavecapture/tun.go b/internal/weavecapture/tun.go
 new file mode 100644
-index 00000000..0d53d1bf
+index 0000000..0d53d1b
 --- /dev/null
 +++ b/internal/weavecapture/tun.go
 @@ -0,0 +1,65 @@
@@ -2231,7 +2341,7 @@ index 00000000..0d53d1bf
 +}
 diff --git a/internal/weavecontrol/control.go b/internal/weavecontrol/control.go
 new file mode 100644
-index 00000000..75d2b87f
+index 0000000..75d2b87
 --- /dev/null
 +++ b/internal/weavecontrol/control.go
 @@ -0,0 +1,255 @@
@@ -2492,7 +2602,7 @@ index 00000000..75d2b87f
 +}
 diff --git a/internal/weavecontrol/control_test.go b/internal/weavecontrol/control_test.go
 new file mode 100644
-index 00000000..9ec9d3d0
+index 0000000..9ec9d3d
 --- /dev/null
 +++ b/internal/weavecontrol/control_test.go
 @@ -0,0 +1,128 @@
@@ -2624,9 +2734,359 @@ index 00000000..9ec9d3d0
 +		}
 +	}
 +}
+diff --git a/internal/weavehotspot/link.go b/internal/weavehotspot/link.go
+new file mode 100644
+index 0000000..4b1b659
+--- /dev/null
++++ b/internal/weavehotspot/link.go
+@@ -0,0 +1,93 @@
++//go:build with_gvisor
++
++package weavehotspot
++
++import (
++	"errors"
++	"reflect"
++
++	tun "github.com/metacubex/sing-tun"
++
++	"github.com/metacubex/gvisor/pkg/tcpip"
++	"github.com/metacubex/gvisor/pkg/tcpip/stack"
++	"github.com/metacubex/gvisor/pkg/tcpip/transport/tcp"
++)
++
++const (
++	startBuffer = 128 * 1024
++	maxBuffer   = 1024 * 1024
++)
++
++var errStack = errors.New("unexpected hotspot stack")
++
++// Tune lets connections use the air interface fully. The library fixes TCP buffers at 20 KiB, which
++// is enough towards apps on the same phone, but over Wi-Fi with a few milliseconds of delay it caps
++// a connection at 2 to 3 MB/s. It offers no option for this; TestTune fails if the field moves.
++func Tune(running tun.Stack) error {
++	value := reflect.ValueOf(running)
++	if value.Kind() != reflect.Pointer || value.Elem().Kind() != reflect.Struct {
++		return errStack
++	}
++	field := value.Elem().FieldByName("stack")
++	if !field.IsValid() || field.Type() != reflect.TypeOf((*stack.Stack)(nil)) || field.IsNil() {
++		return errStack
++	}
++	netstack := (*stack.Stack)(field.UnsafePointer())
++	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4096, Default: startBuffer, Max: maxBuffer}
++	if err := netstack.SetTransportProtocolOption(tcp.ProtocolNumber, &receive); err != nil {
++		return errStack
++	}
++	send := tcpip.TCPSendBufferSizeRangeOption{Min: 4096, Default: startBuffer, Max: maxBuffer}
++	if err := netstack.SetTransportProtocolOption(tcp.ProtocolNumber, &send); err != nil {
++		return errStack
++	}
++	cubic := tcpip.CongestionControlOption("cubic")
++	if err := netstack.SetTransportProtocolOption(tcp.ProtocolNumber, &cubic); err != nil {
++		return errStack
++	}
++	return nil
++}
++
++type meteredTun struct{ tun.GVisorTun }
++
++// Meter counts and paces everything that crosses the hotspot interface, whatever the protocol.
++func Meter(device tun.Tun) tun.Tun {
++	if inner, ok := device.(tun.GVisorTun); ok {
++		return &meteredTun{inner}
++	}
++	return device
++}
++
++func (t *meteredTun) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
++	endpoint, options, err := t.GVisorTun.NewEndpoint()
++	if err != nil {
++		return nil, options, err
++	}
++	return &meteredLink{endpoint}, options, nil
++}
++
++type meteredLink struct{ stack.LinkEndpoint }
++
++func (l *meteredLink) WritePackets(packets stack.PacketBufferList) (int, tcpip.Error) {
++	size := 0
++	for _, packet := range packets.AsSlice() {
++		size += packet.Size()
++	}
++	toDevices.pass(size)
++	return l.LinkEndpoint.WritePackets(packets)
++}
++
++func (l *meteredLink) Attach(dispatcher stack.NetworkDispatcher) {
++	if dispatcher == nil {
++		l.LinkEndpoint.Attach(nil)
++		return
++	}
++	l.LinkEndpoint.Attach(&meteredDispatcher{dispatcher})
++}
++
++type meteredDispatcher struct{ stack.NetworkDispatcher }
++
++func (d *meteredDispatcher) DeliverNetworkPacket(protocol tcpip.NetworkProtocolNumber, packet *stack.PacketBuffer) {
++	fromDevices.pass(packet.Size())
++	d.NetworkDispatcher.DeliverNetworkPacket(protocol, packet)
++}
+diff --git a/internal/weavehotspot/link_other.go b/internal/weavehotspot/link_other.go
+new file mode 100644
+index 0000000..8033cde
+--- /dev/null
++++ b/internal/weavehotspot/link_other.go
+@@ -0,0 +1,9 @@
++//go:build !with_gvisor
++
++package weavehotspot
++
++import tun "github.com/metacubex/sing-tun"
++
++func Meter(device tun.Tun) tun.Tun { return device }
++
++func Tune(tun.Stack) error { return nil }
+diff --git a/internal/weavehotspot/link_test.go b/internal/weavehotspot/link_test.go
+new file mode 100644
+index 0000000..6c3222a
+--- /dev/null
++++ b/internal/weavehotspot/link_test.go
+@@ -0,0 +1,41 @@
++//go:build with_gvisor
++
++package weavehotspot
++
++import (
++	"context"
++	"net/netip"
++	"testing"
++	"time"
++
++	tun "github.com/metacubex/sing-tun"
++
++	"github.com/metacubex/gvisor/pkg/tcpip/link/channel"
++	"github.com/metacubex/gvisor/pkg/tcpip/stack"
++)
++
++type channelTun struct{ tun.GVisorTun }
++
++func (channelTun) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
++	return channel.New(16, 1500, ""), stack.NICOptions{}, nil
++}
++
++func TestTune(t *testing.T) {
++	running, err := tun.NewGVisor(tun.StackOptions{
++		Context: context.Background(), Tun: Meter(channelTun{}), UDPTimeout: time.Minute,
++		TunOptions: tun.Options{MTU: 1500, Inet4Address: []netip.Prefix{netip.MustParsePrefix("192.0.2.2/30")}},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if Tune(running) == nil {
++		t.Fatal("a stack that has not started cannot be tuned")
++	}
++	if err = running.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer running.Close()
++	if err = Tune(running); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/internal/weavehotspot/local.go b/internal/weavehotspot/local.go
+new file mode 100644
+index 0000000..c8b0e9e
+--- /dev/null
++++ b/internal/weavehotspot/local.go
+@@ -0,0 +1,26 @@
++package weavehotspot
++
++import (
++	"errors"
++	"net"
++	"net/netip"
++)
++
++var errLocal = errors.New("hotspot devices cannot reach services on this phone")
++
++// Allowed refuses a direct connection from a hotspot device to the phone itself. A public name can
++// resolve to 127.0.0.1, and services there trust whoever connects.
++func Allowed(inbound string, destination net.Addr) error {
++	if inbound != Listener {
++		return nil
++	}
++	target, ok := destination.(interface{ AddrPort() netip.AddrPort })
++	if !ok {
++		return nil
++	}
++	address := target.AddrPort().Addr().Unmap()
++	if address.IsLoopback() || address.IsUnspecified() {
++		return errLocal
++	}
++	return nil
++}
+diff --git a/internal/weavehotspot/local_test.go b/internal/weavehotspot/local_test.go
+new file mode 100644
+index 0000000..8e419a2
+--- /dev/null
++++ b/internal/weavehotspot/local_test.go
+@@ -0,0 +1,20 @@
++package weavehotspot
++
++import (
++	"net"
++	"testing"
++)
++
++func TestHotspotDevicesCannotReachThePhoneItself(t *testing.T) {
++	for _, local := range []string{"127.0.0.1", "127.8.8.8", "::1", "0.0.0.0", "::", "::ffff:127.0.0.1"} {
++		if Allowed(Listener, &net.TCPAddr{IP: net.ParseIP(local), Port: 80}) == nil || Allowed(Listener, &net.UDPAddr{IP: net.ParseIP(local), Port: 53}) == nil {
++			t.Fatalf("reached %s", local)
++		}
++		if Allowed("DEFAULT-TUN", &net.TCPAddr{IP: net.ParseIP(local), Port: 80}) != nil {
++			t.Fatalf("other inbounds keep their access to %s", local)
++		}
++	}
++	if Allowed(Listener, &net.TCPAddr{IP: net.ParseIP("192.0.2.80"), Port: 80}) != nil {
++		t.Fatal("refused a remote address")
++	}
++}
+diff --git a/internal/weavehotspot/meter.go b/internal/weavehotspot/meter.go
+new file mode 100644
+index 0000000..a07e17c
+--- /dev/null
++++ b/internal/weavehotspot/meter.go
+@@ -0,0 +1,79 @@
++// Package weavehotspot measures and paces the interface that carries a phone's own hotspot.
++//
++// Android translates the addresses of the attached devices before their packets arrive here, so the
++// limit and the counters are for the hotspot as a whole.
++package weavehotspot
++
++import (
++	"context"
++	"errors"
++	"sync/atomic"
++
++	"golang.org/x/time/rate"
++)
++
++// Listener is the inbound name that rules and the app controls use for hotspot traffic.
++const Listener = "weave-hotspot"
++
++const (
++	minLimit = 16 * 1024
++	maxLimit = 1024 * 1024 * 1024
++	minBurst = 64 * 1024
++)
++
++type direction struct {
++	total   atomic.Int64
++	limiter atomic.Pointer[rate.Limiter]
++}
++
++var fromDevices, toDevices direction
++
++// pass waits for the allowance. Holding a packet back slows its sender; dropping it would waste the
++// air time it already used.
++func (d *direction) pass(size int) {
++	d.total.Add(int64(size))
++	limiter := d.limiter.Load()
++	if limiter == nil {
++		return
++	}
++	for size > 0 {
++		part := size
++		if burst := limiter.Burst(); part > burst {
++			part = burst
++		}
++		if limiter.WaitN(context.Background(), part) != nil {
++			return
++		}
++		size -= part
++	}
++}
++
++var errLimit = errors.New("invalid hotspot limit")
++
++// SetLimit replaces the limit of each direction in bytes per second. Zero removes it.
++func SetLimit(bytesPerSecond int64) error {
++	if bytesPerSecond != 0 && (bytesPerSecond < minLimit || bytesPerSecond > maxLimit) {
++		return errLimit
++	}
++	burst := bytesPerSecond / 8
++	if burst < minBurst {
++		burst = minBurst
++	}
++	for _, d := range []*direction{&fromDevices, &toDevices} {
++		if bytesPerSecond == 0 {
++			d.limiter.Store(nil)
++			continue
++		}
++		d.limiter.Store(rate.NewLimiter(rate.Limit(bytesPerSecond), int(burst)))
++	}
++	return nil
++}
++
++// Reset starts the counters of a new session.
++func Reset() {
++	fromDevices.total.Store(0)
++	toDevices.total.Store(0)
++}
++
++// Totals are bytes since Reset, seen from the attached devices.
++func Totals() (upload, download int64) { return fromDevices.total.Load(), toDevices.total.Load() }
+diff --git a/internal/weavehotspot/meter_test.go b/internal/weavehotspot/meter_test.go
+new file mode 100644
+index 0000000..3d3cac7
+--- /dev/null
++++ b/internal/weavehotspot/meter_test.go
+@@ -0,0 +1,40 @@
++package weavehotspot
++
++import (
++	"testing"
++	"time"
++)
++
++func TestLimitPacesBothDirectionsAndCanBeRemoved(t *testing.T) {
++	defer func() { _ = SetLimit(0); Reset() }()
++	for _, bad := range []int64{-1, 1, minLimit - 1, maxLimit + 1} {
++		if SetLimit(bad) == nil {
++			t.Fatalf("accepted %d", bad)
++		}
++	}
++	Reset()
++	if err := SetLimit(256 * 1024); err != nil {
++		t.Fatal(err)
++	}
++	for _, d := range []*direction{&fromDevices, &toDevices} {
++		start := time.Now()
++		for sent := 0; sent < 128*1024; sent += 1500 { // 64 KiB of burst, then a quarter of a second
++			d.pass(1500)
++		}
++		if took := time.Since(start); took < 180*time.Millisecond || took > 700*time.Millisecond {
++			t.Fatalf("paced over %v", took)
++		}
++	}
++	up, down := Totals()
++	if up < 128*1024 || up != down {
++		t.Fatalf("counted %d and %d", up, down)
++	}
++	if err := SetLimit(0); err != nil {
++		t.Fatal(err)
++	}
++	start := time.Now()
++	toDevices.pass(100 << 20)
++	if time.Since(start) > 50*time.Millisecond {
++		t.Fatal("a removed limit still waits")
++	}
++}
 diff --git a/internal/weaveprobe/path.go b/internal/weaveprobe/path.go
 new file mode 100644
-index 00000000..0cba6032
+index 0000000..0cba603
 --- /dev/null
 +++ b/internal/weaveprobe/path.go
 @@ -0,0 +1,169 @@
@@ -2801,7 +3261,7 @@ index 00000000..0cba6032
 +}
 diff --git a/internal/weaveprobe/path_linux.go b/internal/weaveprobe/path_linux.go
 new file mode 100644
-index 00000000..4d390afa
+index 0000000..4d390af
 --- /dev/null
 +++ b/internal/weaveprobe/path_linux.go
 @@ -0,0 +1,238 @@
@@ -3045,7 +3505,7 @@ index 00000000..4d390afa
 +}
 diff --git a/internal/weaveprobe/path_other.go b/internal/weaveprobe/path_other.go
 new file mode 100644
-index 00000000..c10b01e6
+index 0000000..c10b01e
 --- /dev/null
 +++ b/internal/weaveprobe/path_other.go
 @@ -0,0 +1,17 @@
@@ -3068,7 +3528,7 @@ index 00000000..c10b01e6
 +func PathMTU(context.Context, netip.Addr, SocketControl) (MTU, error) { return MTU{}, ErrUnsupported }
 diff --git a/internal/weaveprobe/probe_test.go b/internal/weaveprobe/probe_test.go
 new file mode 100644
-index 00000000..75e1892a
+index 0000000..75e1892
 --- /dev/null
 +++ b/internal/weaveprobe/probe_test.go
 @@ -0,0 +1,216 @@
@@ -3290,7 +3750,7 @@ index 00000000..75e1892a
 +}
 diff --git a/internal/weaveprobe/speed.go b/internal/weaveprobe/speed.go
 new file mode 100644
-index 00000000..744d9105
+index 0000000..744d910
 --- /dev/null
 +++ b/internal/weaveprobe/speed.go
 @@ -0,0 +1,245 @@
@@ -3541,7 +4001,7 @@ index 00000000..744d9105
 +}
 diff --git a/internal/weaveprobe/stun.go b/internal/weaveprobe/stun.go
 new file mode 100644
-index 00000000..3008a493
+index 0000000..3008a49
 --- /dev/null
 +++ b/internal/weaveprobe/stun.go
 @@ -0,0 +1,257 @@
@@ -3804,7 +4264,7 @@ index 00000000..3008a493
 +}
 diff --git a/internal/weaverecord/reason.go b/internal/weaverecord/reason.go
 new file mode 100644
-index 00000000..c740a641
+index 0000000..c740a64
 --- /dev/null
 +++ b/internal/weaverecord/reason.go
 @@ -0,0 +1,62 @@
@@ -3872,7 +4332,7 @@ index 00000000..c740a641
 +}
 diff --git a/internal/weaverecord/record.go b/internal/weaverecord/record.go
 new file mode 100644
-index 00000000..18b5645e
+index 0000000..18b5645
 --- /dev/null
 +++ b/internal/weaverecord/record.go
 @@ -0,0 +1,181 @@
@@ -4059,7 +4519,7 @@ index 00000000..18b5645e
 +}
 diff --git a/internal/weaverecord/record_test.go b/internal/weaverecord/record_test.go
 new file mode 100644
-index 00000000..e93f9d8e
+index 0000000..e93f9d8
 --- /dev/null
 +++ b/internal/weaverecord/record_test.go
 @@ -0,0 +1,94 @@
@@ -4159,7 +4619,7 @@ index 00000000..e93f9d8e
 +}
 diff --git a/internal/weaveshare/clock_android.go b/internal/weaveshare/clock_android.go
 new file mode 100644
-index 00000000..c3942bb7
+index 0000000..c3942bb
 --- /dev/null
 +++ b/internal/weaveshare/clock_android.go
 @@ -0,0 +1,9 @@
@@ -4174,7 +4634,7 @@ index 00000000..c3942bb7
 +}
 diff --git a/internal/weaveshare/clock_other.go b/internal/weaveshare/clock_other.go
 new file mode 100644
-index 00000000..328467c1
+index 0000000..328467c
 --- /dev/null
 +++ b/internal/weaveshare/clock_other.go
 @@ -0,0 +1,9 @@
@@ -4189,7 +4649,7 @@ index 00000000..328467c1
 +}
 diff --git a/internal/weaveshare/policy.go b/internal/weaveshare/policy.go
 new file mode 100644
-index 00000000..606d7ee7
+index 0000000..606d7ee
 --- /dev/null
 +++ b/internal/weaveshare/policy.go
 @@ -0,0 +1,272 @@
@@ -4467,7 +4927,7 @@ index 00000000..606d7ee7
 +}
 diff --git a/internal/weaveshare/rate_bench_test.go b/internal/weaveshare/rate_bench_test.go
 new file mode 100644
-index 00000000..3536c8ab
+index 0000000..3536c8a
 --- /dev/null
 +++ b/internal/weaveshare/rate_bench_test.go
 @@ -0,0 +1,33 @@
@@ -4506,7 +4966,7 @@ index 00000000..3536c8ab
 +}
 diff --git a/internal/weaveshare/trusted.go b/internal/weaveshare/trusted.go
 new file mode 100644
-index 00000000..648a3dc8
+index 0000000..648a3dc
 --- /dev/null
 +++ b/internal/weaveshare/trusted.go
 @@ -0,0 +1,48 @@
@@ -4560,7 +5020,7 @@ index 00000000..648a3dc8
 +}
 diff --git a/internal/weaveshare/trusted_test.go b/internal/weaveshare/trusted_test.go
 new file mode 100644
-index 00000000..fdd0f784
+index 0000000..fdd0f78
 --- /dev/null
 +++ b/internal/weaveshare/trusted_test.go
 @@ -0,0 +1,33 @@
@@ -4599,7 +5059,7 @@ index 00000000..fdd0f784
 +}
 diff --git a/internal/weavewatch/watch.go b/internal/weavewatch/watch.go
 new file mode 100644
-index 00000000..8e8035d7
+index 0000000..8e8035d
 --- /dev/null
 +++ b/internal/weavewatch/watch.go
 @@ -0,0 +1,133 @@
@@ -4738,7 +5198,7 @@ index 00000000..8e8035d7
 +}
 diff --git a/internal/weavewatch/watch_test.go b/internal/weavewatch/watch_test.go
 new file mode 100644
-index 00000000..acb473a5
+index 0000000..acb473a
 --- /dev/null
 +++ b/internal/weavewatch/watch_test.go
 @@ -0,0 +1,74 @@
@@ -4817,7 +5277,7 @@ index 00000000..acb473a5
 +	}
 +}
 diff --git a/listener/http/proxy.go b/listener/http/proxy.go
-index 4cc03f49..354524cb 100644
+index 4cc03f4..354524c 100644
 --- a/listener/http/proxy.go
 +++ b/listener/http/proxy.go
 @@ -43,7 +43,6 @@ func HandleConn(c net.Conn, tunnel C.Tunnel, store auth.AuthStore, additions ...
@@ -4845,7 +5305,7 @@ index 4cc03f49..354524cb 100644
  				// Manual writing to support CONNECT for http 1.0 (workaround for uplay client)
  				if _, err = fmt.Fprintf(conn, "HTTP/%d.%d %03d %s\r\n\r\n", request.ProtoMajor, request.ProtoMinor, http.StatusOK, "Connection established"); err != nil {
 diff --git a/listener/inbound/mixed.go b/listener/inbound/mixed.go
-index 45087749..082c6926 100644
+index 4508774..082c692 100644
 --- a/listener/inbound/mixed.go
 +++ b/listener/inbound/mixed.go
 @@ -109,6 +109,8 @@ func (m *Mixed) Close() error {
@@ -4858,7 +5318,7 @@ index 45087749..082c6926 100644
  		return errors.Join(errs...)
  	}
 diff --git a/listener/listener.go b/listener/listener.go
-index 3a0a8aad..5cabfd68 100644
+index 3a0a8aa..5cabfd6 100644
 --- a/listener/listener.go
 +++ b/listener/listener.go
 @@ -9,6 +9,7 @@ import (
@@ -4965,7 +5425,7 @@ index 3a0a8aad..5cabfd68 100644
  func GetPorts() *Ports {
  	ports := &Ports{}
 diff --git a/listener/sing_tun/prepare.go b/listener/sing_tun/prepare.go
-index e97771c4..634a4b61 100644
+index e97771c..634a4b6 100644
 --- a/listener/sing_tun/prepare.go
 +++ b/listener/sing_tun/prepare.go
 @@ -8,6 +8,7 @@ import (
@@ -4987,31 +5447,167 @@ index e97771c4..634a4b61 100644
  		directRouteDestination, err := ping.ConnectDestination(context.TODO(), log.SingLogger, dialer.ICMPControl(destination.Addr), destination.Addr, routeContext, timeout)
  		if err != nil {
 diff --git a/listener/sing_tun/server.go b/listener/sing_tun/server.go
-index db36b7f7..1c679967 100644
+index db36b7f..91c4c03 100644
 --- a/listener/sing_tun/server.go
 +++ b/listener/sing_tun/server.go
-@@ -19,6 +19,7 @@ import (
+@@ -19,6 +19,8 @@ import (
  	"github.com/metacubex/mihomo/component/resolver"
  	C "github.com/metacubex/mihomo/constant"
  	P "github.com/metacubex/mihomo/constant/provider"
 +	"github.com/metacubex/mihomo/internal/weavecapture"
++	"github.com/metacubex/mihomo/internal/weavehotspot"
  	LC "github.com/metacubex/mihomo/listener/config"
  	"github.com/metacubex/mihomo/listener/sing"
  	"github.com/metacubex/mihomo/log"
-@@ -490,6 +491,10 @@ func New(options LC.Tun, tunnel C.Tunnel, additions ...inbound.Addition) (l *Lis
+@@ -490,6 +492,15 @@ func New(options LC.Tun, tunnel C.Tunnel, additions ...inbound.Addition) (l *Lis
  		return
  	}
  
 +	if options.Stack == C.TunSystem {
 +		tunIf = weavecapture.Tap(tunIf, tunOptions)
 +	}
++	from := C.Metadata{}
++	inbound.ApplyAdditions(&from, additions...)
++	if from.InName == weavehotspot.Listener {
++		tunIf = weavehotspot.Meter(tunIf)
++	}
 +
  	l.dnsServerIp = dnsServerIp
  	// after tun.New sing-tun has set DNS to TUN interface
  	resolver.AddSystemDnsBlacklist(dnsServerIp...)
+@@ -519,6 +530,11 @@ func New(options LC.Tun, tunnel C.Tunnel, additions ...inbound.Addition) (l *Lis
+ 	if err != nil {
+ 		return
+ 	}
++	if from.InName == weavehotspot.Listener {
++		if err = weavehotspot.Tune(tunStack); err != nil {
++			return
++		}
++	}
+ 	l.tunStack = tunStack
+ 
+ 	if l.autoRedirect != nil {
+diff --git a/listener/weave_hotspot.go b/listener/weave_hotspot.go
+new file mode 100644
+index 0000000..ff99d0e
+--- /dev/null
++++ b/listener/weave_hotspot.go
+@@ -0,0 +1,112 @@
++package listener
++
++import (
++	"errors"
++	"net/netip"
++	"sync"
++
++	"github.com/metacubex/mihomo/adapter/inbound"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavehotspot"
++	LC "github.com/metacubex/mihomo/listener/config"
++	"github.com/metacubex/mihomo/listener/sing_tun"
++)
++
++type Hotspot struct {
++	Name           string `json:"name"`
++	FileDescriptor int    `json:"fd"`
++	Inet4          string `json:"inet4"`
++	Inet6          string `json:"inet6,omitempty"`
++	MTU            uint32 `json:"mtu"`
++	Limit          int64  `json:"limit"`
++	// Fresh starts the counters over; attaching again after a configuration change keeps them.
++	Fresh bool `json:"fresh,omitempty"`
++}
++
++var hotspot struct {
++	sync.Mutex
++	listeners map[string]*sing_tun.Listener
++}
++
++const maxHotspots = 4
++
++var errHotspot = errors.New("invalid hotspot interface")
++
++// StartHotspot serves an interface that Android uses as the upstream of the phone's hotspot. There
++// are two, held by different processes, so that the death of either one does not make Android fall
++// back to the physical network. The core owns the descriptor from here on. Only the userspace stack
++// fits: the system stack would need routes on this interface that an app cannot add.
++func StartHotspot(options Hotspot, tunnel C.Tunnel) error {
++	inet4, err := netip.ParsePrefix(options.Inet4)
++	if err != nil || options.Name == "" || options.FileDescriptor <= 0 || options.MTU < 1280 || options.MTU > 65535 {
++		return errHotspot
++	}
++	config := LC.Tun{
++		Enable: true, Stack: C.TunGvisor, FileDescriptor: options.FileDescriptor, MTU: options.MTU,
++		Inet4Address: []netip.Prefix{inet4}, DNSHijack: []string{"any:53"},
++		// A ping would leave through the physical network, past the proxy.
++		DisableICMPForwarding: true,
++	}
++	if options.Inet6 != "" {
++		inet6, err := netip.ParsePrefix(options.Inet6)
++		if err != nil {
++			return errHotspot
++		}
++		config.Inet6Address = []netip.Prefix{inet6}
++		config.DNSHijack = append(config.DNSHijack, "[::]:53")
++	}
++	if err := weavehotspot.SetLimit(options.Limit); err != nil {
++		return err
++	}
++	hotspot.Lock()
++	defer hotspot.Unlock()
++	if old := hotspot.listeners[options.Name]; old != nil {
++		_ = old.Close()
++		delete(hotspot.listeners, options.Name)
++	} else if len(hotspot.listeners) >= maxHotspots {
++		return errHotspot
++	}
++	started, err := sing_tun.New(config, tunnel, inbound.WithInName(weavehotspot.Listener), inbound.WithSpecialRules(""))
++	if err != nil {
++		return err
++	}
++	if options.Fresh {
++		weavehotspot.Reset()
++	}
++	if hotspot.listeners == nil {
++		hotspot.listeners = make(map[string]*sing_tun.Listener)
++	}
++	hotspot.listeners[options.Name] = started
++	return nil
++}
++
++// StopHotspotInterface forgets an interface that is gone, so that its successor has room.
++func StopHotspotInterface(name string) {
++	hotspot.Lock()
++	defer hotspot.Unlock()
++	if active := hotspot.listeners[name]; active != nil {
++		_ = active.Close()
++		delete(hotspot.listeners, name)
++	}
++}
++
++// StopHotspot leaves the attached devices without a network until StartHotspot runs again.
++func StopHotspot() {
++	hotspot.Lock()
++	defer hotspot.Unlock()
++	for name, active := range hotspot.listeners {
++		_ = active.Close()
++		delete(hotspot.listeners, name)
++	}
++}
++
++// Hotspots names the interfaces that are served now.
++func Hotspots() []string {
++	hotspot.Lock()
++	defer hotspot.Unlock()
++	names := make([]string, 0, len(hotspot.listeners))
++	for name := range hotspot.listeners {
++		names = append(names, name)
++	}
++	return names
++}
 diff --git a/listener/weave_trusted_test.go b/listener/weave_trusted_test.go
 new file mode 100644
-index 00000000..a326608c
+index 0000000..a326608
 --- /dev/null
 +++ b/listener/weave_trusted_test.go
 @@ -0,0 +1,63 @@
@@ -5079,7 +5675,7 @@ index 00000000..a326608c
 +	}
 +}
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
-index c69746db..768b275c 100644
+index c69746d..768b275 100644
 --- a/tunnel/statistic/manager.go
 +++ b/tunnel/statistic/manager.go
 @@ -7,6 +7,7 @@ import (
@@ -5105,7 +5701,7 @@ index c69746db..768b275c 100644
  
  func (m *Manager) Get(id string) (c Tracker) {
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 2fbb1cf9..4c4f7ece 100644
+index 2fbb1cf..4c4f7ec 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
 @@ -31,6 +31,8 @@ type TrackerInfo struct {
@@ -5207,7 +5803,7 @@ index 2fbb1cf9..4c4f7ece 100644
  }
 diff --git a/tunnel/statistic/weave_control.go b/tunnel/statistic/weave_control.go
 new file mode 100644
-index 00000000..fba9ef73
+index 0000000..fba9ef7
 --- /dev/null
 +++ b/tunnel/statistic/weave_control.go
 @@ -0,0 +1,58 @@
@@ -5271,7 +5867,7 @@ index 00000000..fba9ef73
 +}
 diff --git a/tunnel/statistic/weave_record.go b/tunnel/statistic/weave_record.go
 new file mode 100644
-index 00000000..22e0909c
+index 0000000..22e0909
 --- /dev/null
 +++ b/tunnel/statistic/weave_record.go
 @@ -0,0 +1,35 @@
@@ -5311,7 +5907,7 @@ index 00000000..22e0909c
 +	}
 +}
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe56..b0341341 100644
+index 9821fe5..b034134 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -4,6 +4,7 @@ import (
@@ -5442,10 +6038,10 @@ index 9821fe56..b0341341 100644
  func logMetadataErr(metadata *C.Metadata, rule C.Rule, proxy C.ProxyAdapter, err error) {
 diff --git a/tunnel/weave_control.go b/tunnel/weave_control.go
 new file mode 100644
-index 00000000..9bbc5079
+index 0000000..3297b71
 --- /dev/null
 +++ b/tunnel/weave_control.go
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,142 @@
 +package tunnel
 +
 +import (
@@ -5457,6 +6053,7 @@ index 00000000..9bbc5079
 +	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/internal/weavecapture"
 +	"github.com/metacubex/mihomo/internal/weavecontrol"
++	"github.com/metacubex/mihomo/internal/weavehotspot"
 +	"github.com/metacubex/mihomo/internal/weaverecord"
 +	"github.com/metacubex/mihomo/tunnel/statistic"
 +)
@@ -5491,10 +6088,14 @@ index 00000000..9bbc5079
 +	return weavecontrol.Unknown
 +}
 +
-+// controlled is false for the core's own requests and, when no owner was found, for a device that
-+// reaches a shared proxy port over the network. Such a connection is not an app on this phone.
++// controlled is false for the core's own requests, for devices on the phone's hotspot and, when no
++// owner was found, for a device that reaches a shared proxy port over the network. None of these
++// connections is an app on this phone.
 +func controlled(metadata *C.Metadata, owner int64) bool {
 +	if metadata.Type == C.INNER {
++		return false
++	}
++	if metadata.InName == weavehotspot.Listener {
 +		return false
 +	}
 +	return owner >= 0 || metadata.Type == C.TUN || metadata.SrcIP.Unmap().IsLoopback()
@@ -5585,7 +6186,7 @@ index 00000000..9bbc5079
 +}
 diff --git a/tunnel/weave_control_test.go b/tunnel/weave_control_test.go
 new file mode 100644
-index 00000000..7978ad91
+index 0000000..7978ad9
 --- /dev/null
 +++ b/tunnel/weave_control_test.go
 @@ -0,0 +1,207 @@
@@ -5798,7 +6399,7 @@ index 00000000..7978ad91
 +}
 diff --git a/tunnel/weave_export_test.go b/tunnel/weave_export_test.go
 new file mode 100644
-index 00000000..72edc4dd
+index 0000000..72edc4d
 --- /dev/null
 +++ b/tunnel/weave_export_test.go
 @@ -0,0 +1,6 @@
@@ -5808,9 +6409,40 @@ index 00000000..72edc4dd
 +var RecordFailureForTest = recordFailure
 +
 +var HandleTCPForTest = handleTCPConn
+diff --git a/tunnel/weave_hotspot_test.go b/tunnel/weave_hotspot_test.go
+new file mode 100644
+index 0000000..9d4cc30
+--- /dev/null
++++ b/tunnel/weave_hotspot_test.go
+@@ -0,0 +1,25 @@
++package tunnel
++
++import (
++	"net/netip"
++	"testing"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/internal/weavecontrol"
++	"github.com/metacubex/mihomo/internal/weavehotspot"
++)
++
++func TestHotspotDevicesAreNotAppsOfThisPhone(t *testing.T) {
++	defer func() { _ = weavecontrol.Set(weavecontrol.Policy{}) }()
++	if err := weavecontrol.Set(weavecontrol.Policy{Apps: []weavecontrol.App{{UID: 10123, Block: true}}}); err != nil {
++		t.Fatal(err)
++	}
++	flow := &C.Metadata{Type: C.TUN, SrcIP: netip.MustParseAddr("192.0.2.2"), InName: weavehotspot.Listener}
++	if !admit(flow, weavecontrol.Unknown) || !stillAllowed(flow, weavecontrol.Unknown) {
++		t.Fatal("a blocked app must not cut off the hotspot")
++	}
++	flow.InName = "DEFAULT-TUN"
++	if admit(flow, weavecontrol.Unknown) {
++		t.Fatal("an unknown local app must still be refused")
++	}
++}
 diff --git a/tunnel/weave_measure.go b/tunnel/weave_measure.go
 new file mode 100644
-index 00000000..dff2cc63
+index 0000000..dff2cc6
 --- /dev/null
 +++ b/tunnel/weave_measure.go
 @@ -0,0 +1,553 @@
@@ -6369,7 +7001,7 @@ index 00000000..dff2cc63
 +}
 diff --git a/tunnel/weave_measure_test.go b/tunnel/weave_measure_test.go
 new file mode 100644
-index 00000000..47ea3c02
+index 0000000..47ea3c0
 --- /dev/null
 +++ b/tunnel/weave_measure_test.go
 @@ -0,0 +1,114 @@
@@ -6489,7 +7121,7 @@ index 00000000..47ea3c02
 +}
 diff --git a/tunnel/weave_record.go b/tunnel/weave_record.go
 new file mode 100644
-index 00000000..dd83955c
+index 0000000..dd83955
 --- /dev/null
 +++ b/tunnel/weave_record.go
 @@ -0,0 +1,193 @@
@@ -6688,7 +7320,7 @@ index 00000000..dd83955c
 +}
 diff --git a/tunnel/weave_record_test.go b/tunnel/weave_record_test.go
 new file mode 100644
-index 00000000..0590d105
+index 0000000..0590d10
 --- /dev/null
 +++ b/tunnel/weave_record_test.go
 @@ -0,0 +1,112 @@

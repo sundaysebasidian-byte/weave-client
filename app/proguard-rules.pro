@@ -28,3 +28,8 @@
 -keepclasseswithmembernames,includedescriptorclasses class io.weave.client.subscription.QrLuma {
     native <methods>;
 }
+
+# The hotspot helper is started by name in another process and overrides hidden framework callbacks.
+-keep class io.weave.client.core.hotspot.HotspotHelper { public <init>(...); }
+-keep class io.weave.client.core.hotspot.HotspotHelperMain { public static void main(java.lang.String[]); }
+-keep class io.weave.client.core.hotspot.HotspotSystem$Events { public *; }

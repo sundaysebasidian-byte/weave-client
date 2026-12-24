@@ -156,7 +156,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=50
+expected_routing_tests=51
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -435,7 +435,7 @@ done
 
 # The network tools against the real core and TUN, with a local proxy and no real destination.
 # Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
-vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest
+vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest,io.weave.client.core.hotspot.HotspotShareDeviceTest
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
 "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
 "${target[@]}" shell am instrument -w -r "${vpn_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
@@ -447,7 +447,7 @@ awk '
   /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
   END {
     printf "VPN network tools: %d started, %d passed, %d skipped or failed\n", started, passed, unsuccessful
-    exit !(started == 3 && passed == 3 && unsuccessful == 0)
+    exit !(started == 4 && passed == 4 && unsuccessful == 0)
   }
 ' "$results/vpn-instrumentation.txt" || {
   show_instrumentation_failures "$results/vpn-instrumentation.txt"

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.data.HotspotSettings
+import io.weave.client.data.HotspotStore
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -81,6 +83,21 @@ class RoutingExtrasConfigTest {
         assertTrue("RULE-SET,weave_svc_streaming,REJECT" in rules)
         assertTrue(rules.none { "weave_svc_games" in it })
         assertTrue(rules.last().startsWith("MATCH,"))
+    }
+
+    @Test fun theHotspotUsesItsOwnExitAndAMissingOneBlocks() = isolated { f ->
+        val saved = f.subscription("One", "name: Alpha, type: socks5, server: 127.0.0.1, port: 1080", "name: Beta, type: socks5, server: 127.0.0.1, port: 1081")
+        val hotspot = HotspotStore(f.context)
+        suspend fun exit() = accepted(f.assemble().yaml).rules().singleOrNull { it.startsWith("IN-NAME,weave-hotspot,") }?.substringAfterLast(',')
+        assertEquals(null, exit())
+        hotspot.write(HotspotSettings(enabled = true, node = NodeRef(saved.id, saved.nodes.last().id)))
+        assertEquals("node.${saved.id}.${saved.nodes.last().id}", exit())
+        val group = CustomProxyGroup(name = "Family", members = listOf(NodeRef(saved.id, saved.nodes.first().id)))
+        CustomProxyGroupStore(f.context).save(listOf(group))
+        hotspot.write(HotspotSettings(enabled = true, groupId = group.id))
+        assertEquals(CustomProxyGroupValidator.groupName(group.id), exit())
+        hotspot.write(HotspotSettings(enabled = true, node = NodeRef(saved.id, "missing")))
+        assertEquals("REJECT", exit())
     }
 
     @Test fun anOverrideSurvivesASubscriptionUpdateAndAnswersBeforeOtherRules() = isolated { f ->

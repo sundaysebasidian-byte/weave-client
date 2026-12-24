@@ -36,6 +36,7 @@ class ProductGuideUiTest {
         compose.setContent { WeaveTheme {
             LanProxySharingDialog(false, "fixture-user" to "fixture-pass", {}, {}, onDismiss = {})
         } }
+        compose.onNodeWithTag("share-pair").performClick()
         compose.onNodeWithText(context.getString(R.string.guide_share)).assertExists()
         compose.onNodeWithTag("share-devices").performClick()
         compose.onNodeWithText(context.getString(R.string.share_off)).assertIsDisplayed()

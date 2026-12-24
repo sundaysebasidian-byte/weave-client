@@ -35,6 +35,7 @@
 | 常用站点可达性与解锁入口证据 | `https://x.com/`、`https://www.tiktok.com/`、`https://www.youtube.com/`、`https://www.google.com/generate_204`、`https://chatgpt.com/`、`https://claude.ai/`、`https://www.netflix.com/title/80057281`、`https://www.facebook.com/`、`https://www.disneyplus.com/` | 用户在“网络与隐私检测”点击运行完整检测且 VPN 已连接 | 仅发送 HTTPS `GET` 的 `Range: bytes=0-0` 请求，记录 HTTP 状态和 RTT；不读取或保存网页正文。Netflix/Facebook/Disney+ 仅作为入口响应证据，不能证明账号、内容或播放级解锁；401/403/429/重定向只表示服务或入口受限 |
 | WebRTC 本机检测 | WebView 本地页面；无外部 STUN 或 TURN | 已连接时，用户主动运行网络与隐私检测或浏览器检测 | WebView 阻止网络资源加载；浏览器候选和指纹仅在本机内存展示。未取得候选不是已验证拦截。 |
 | 应用内第三方复核 | `https://www.dnsleaktest.com/`、`https://browserleaks.com/webrtc`、`https://browserleaks.com/javascript`、`https://browserleaks.com/ip` | 用户在隐私检测页明确点击对应测试 | 在受限 WebView 中显示；站点可看到当前出口 IP，并接收其测试所需的 DNS/浏览器请求。Weave 不抓取或保存页面结果；这些测试只代表该 WebView，不证明 Chrome 或其他应用无泄漏 |
+| 热点直连 | 不新增固定端点；热点设备自己访问的目标 | 用户开启「热点直连」并打开热点（Android 13+，需 Shizuku 或 root 授权） | 热点设备的全部流量进入本机内核，按所选出口发出；直连出口不能访问手机自身的回环地址。授权通道是本机 Binder，不经网络 |
 | 局域网互传 | 当前局域网中用户明确选择的私有 IPv4 | 用户点击生成或扫描一次性二维码/链接 | AES-256-GCM 密文；密钥只放在 `weave://` 链接 fragment，不放进 HTTP 请求 |
 
 以下不是默认网络端点：Weave 没有账号、广告/统计、崩溃上报、远程配置、静默安装、内置节点或集中式控制 API。固定端点、协议和用户可配置端点发生变化时，必须同步修改本清单、[`PRIVACY.md`](../PRIVACY.md) 和发布审计。

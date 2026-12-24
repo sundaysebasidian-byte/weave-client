@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.SharedDeviceSnapshot
 import io.weave.client.core.engine.MihomoConfigAssembler
+import io.weave.client.core.hotspot.HotspotShare
 import io.weave.client.core.vpn.HotspotObservation
 import io.weave.client.core.vpn.HotspotState
 import io.weave.client.core.vpn.observeHotspotShare
@@ -90,6 +91,7 @@ internal fun LanProxySharingDialog(
     onDismiss: () -> Unit,
     nodes: List<ProxyNode> = emptyList(),
     groups: List<CustomProxyGroup> = emptyList(),
+    hotspotPort: HotspotAccessPort? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext
@@ -100,7 +102,11 @@ internal fun LanProxySharingDialog(
     val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val scope = rememberCoroutineScope()
     val copy = rememberAppOwnedCopy()
-    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(if (HotspotShare.supported) HOTSPOT_PAGE else 0) }
+    val direct = rememberHotspotPageState(hotspotPort)
+    LaunchedEffect(foreground, connected, page) {
+        if (foreground && page == HOTSPOT_PAGE) direct.watch(connected)
+    }
 
     val trustStore = remember(app) { TrustedLanStore(app) }
     var trust by remember { mutableStateOf(TrustedLanPolicy(true)) }
@@ -222,11 +228,21 @@ internal fun LanProxySharingDialog(
             DialogNoticeHost {
                 Column {
                     WeaveSegmentedTabs(
-                        listOf(stringResource(R.string.share_pair), stringResource(R.string.share_devices), copy("可信 Wi-Fi")),
-                        page, { page = it }, testTags = listOf("share-pair", "share-devices", "share-trust"),
+                        listOf(stringResource(R.string.hs_tab), stringResource(R.string.hs_proxy_tab), stringResource(R.string.share_devices)),
+                        page - HOTSPOT_PAGE, { page = it + HOTSPOT_PAGE }, testTags = listOf("share-hotspot", "share-pair", "share-devices"),
                     )
                     LazyColumn(state = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },
                         modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (page == HOTSPOT_PAGE) {
+                            hotspotSharePage(direct, connected) { settings ->
+                                if (settings.node == null && settings.groupId == null) stringResource(R.string.hs_follow)
+                                else {
+                                    val names = remember(settings.node, nodes) { routeNodeNames(nodes, listOfNotNull(settings.node)) }
+                                    grantExitLabel(settings.groupId, settings.node, names, remember(groups) { groups.associate { it.id to it.name } }, copy)
+                                }
+                            }
+                            return@LazyColumn
+                        }
                         item {
                             Row(
                                 Modifier
@@ -279,52 +295,6 @@ internal fun LanProxySharingDialog(
                                     catch (_: Exception) { failed = true }
                                 }
                             }) { Text(stringResource(R.string.share_hotspot_start), translate = false) }
-                        }
-                        if (page == 2 && Build.VERSION.SDK_INT < 36 && !trust.hotspotOnly) item {
-                            Text(stringResource(R.string.share_hotspot_requires_android16), translate = false, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (page == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
-                            Text(stringResource(R.string.share_trust_api), translate = false)
-                        }
-                        if (page == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
-                            item {
-                                if (trust.restricted) {
-                                    Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_scope) else trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
-                                    TextButton(enabled = !enabled, onClick = {
-                                        scope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) { trustStore.clear() }
-                                                trust = TrustedLanPolicy(false)
-                                                if (enabled) WeaveVpnService.reloadAfterSave(app)
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (_: Exception) {
-                                                failed = true
-                                            }
-                                        }
-                                    }) { Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_remove) else copy("移除可信 Wi-Fi"), translate = false) }
-                                } else {
-                                    val currentWifi = links.singleOrNull()?.id
-                                    TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
-                                        if (!locationGranted) permissions.launch(arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        ))
-                                        else currentWifi?.let { id ->
-                                            scope.launch {
-                                                try {
-                                                    withContext(Dispatchers.IO) { trustStore.pin(id) }
-                                                    trust = TrustedLanPolicy(true, id)
-                                                    if (enabled) WeaveVpnService.reloadAfterSave(app)
-                                                } catch (cancelled: CancellationException) {
-                                                    throw cancelled
-                                                } catch (_: Exception) {
-                                                    failed = true
-                                                }
-                                            }
-                                        }
-                                    }) { Text("仅在此 Wi-Fi 共享") }
-                                }
-                            }
                         }
                         if (page == 0) item {
                             Text(stringResource(if (trust.hotspotOnly) R.string.share_hotspot_guide else R.string.guide_share), translate = false, style = MaterialTheme.typography.bodySmall)
@@ -385,6 +355,49 @@ internal fun LanProxySharingDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                 )
+                            }
+                        }
+                        if (page == 0 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) item {
+                            Text(stringResource(R.string.share_trust_api), translate = false)
+                        }
+                        if (page == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && trustsLoaded) {
+                            item {
+                                if (trust.restricted) {
+                                    Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_scope) else trust.wifi?.ssid ?: copy("可信 Wi-Fi"), translate = false)
+                                    TextButton(enabled = !enabled, onClick = {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { trustStore.clear() }
+                                                trust = TrustedLanPolicy(false)
+                                                if (enabled) WeaveVpnService.reloadAfterSave(app)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                failed = true
+                                            }
+                                        }
+                                    }) { Text(if (trust.hotspotOnly) stringResource(R.string.share_hotspot_remove) else copy("移除可信 Wi-Fi"), translate = false) }
+                                } else {
+                                    val currentWifi = links.singleOrNull()?.id
+                                    TextButton(enabled = !locationGranted || currentWifi != null, onClick = {
+                                        if (!locationGranted) permissions.launch(arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ))
+                                        else currentWifi?.let { id ->
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { trustStore.pin(id) }
+                                                    trust = TrustedLanPolicy(true, id)
+                                                    if (enabled) WeaveVpnService.reloadAfterSave(app)
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    failed = true
+                                                }
+                                            }
+                                        }
+                                    }) { Text("仅在此 Wi-Fi 共享") }
+                                }
                             }
                         }
                         if (page == 1 && trustsLoaded && trust.hotspotOnly) item {
@@ -462,6 +475,12 @@ internal fun LanProxySharingDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
     )
+    if (direct.choosingExit) direct.settings?.let { current ->
+        HotspotExitDialog(current, nodes, groups, onDismiss = { direct.choosingExit = false }) { node, group ->
+            direct.choosingExit = false
+            direct.exit(node, group)
+        }
+    }
     val reloading = enabled && foreground && runtime.state == ConnectionState.CONNECTING
     if (managingHotspot && foreground && trust.hotspotOnly) {
         ShareGrantDialog(address, nodes, groups, connected = active && address != null, hotspotOnly = true,
@@ -472,6 +491,8 @@ internal fun LanProxySharingDialog(
             hotspotOnly = trust.hotspotOnly, runtimeActive = connected || reloading, onDismiss = { grantAddress = null })
     }
 }
+
+private const val HOTSPOT_PAGE = -1
 
 private fun hasWifiIdentityPermission(context: android.content.Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

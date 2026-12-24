@@ -25,6 +25,7 @@ import io.weave.client.R
 import io.weave.client.core.bridge.NativeBridge
 import io.weave.client.core.control.AppControlRuntime
 import io.weave.client.core.control.LiveControls
+import io.weave.client.core.hotspot.HotspotShare
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.engine.MihomoEngineAdapter
@@ -592,6 +593,7 @@ class WeaveVpnService : VpnService() {
         teardown = TEARDOWN_SCOPE.launch {
             previous?.join()
             controls.stop()
+            HotspotShare.of(applicationContext).vpnStopped()
             withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) {
                 engine.stop()
             } ?: Log.w(LOG_TAG, "Runtime teardown timed out")
@@ -1367,6 +1369,7 @@ class WeaveVpnService : VpnService() {
                 engine.stop()
                 error("Sharing authorization changed during activation")
             }
+            HotspotShare.of(this).coreStarted(prepared.ipMode.ipv6Enabled)
             return true
         } finally {
             if (!handedToCore) {
@@ -1632,6 +1635,7 @@ class WeaveVpnService : VpnService() {
     }.getOrNull()
 
     private suspend fun stopSession() {
+        HotspotShare.of(this).vpnStopped()
         controls.stop()
         try {
             engine.stop()
