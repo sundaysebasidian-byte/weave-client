@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.8](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.8) | 2026-12-24 | 新增泄漏检测：实际发包检查流量、真实 IP、DNS、STUN 和用户证书有没有绕过代理；WebRTC 检测改为像网页一样询问 STUN 服务器；ChatGPT 和 Claude 显示所见地区；修复节点不支持 UDP 时 UDP 流量直连、暴露真实 IP 的问题。 |
 | [v0.8.7](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.7) | 2026-12-24 | 断线恢复更快：节点失联几秒内重建连接，内核反复崩溃后不再等半小时；修复连接时更新 Weave 后可能一直没网的问题；被其他 VPN 接管时会提醒。 |
 | [v0.8.6](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.6) | 2026-12-23 | 新增热点直连：其他设备连上手机热点就经过 Weave，不用装软件或填代理；可指定出口、限速和阻止设备。需要 Android 13+ 和 Shizuku 或 root 授权。 |
 | [v0.8.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.5) | 2026-12-23 | 新增服务分流、配置覆写、重复节点合并和 OpenVPN 文件导入：可为 AI、流媒体等六类服务分别指定出口，自己写的 YAML 在更新订阅后保留。 |

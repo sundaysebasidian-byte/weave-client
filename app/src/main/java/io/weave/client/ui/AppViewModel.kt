@@ -241,6 +241,16 @@ data class CommonEndpointProbeState(
 }
 
 @Immutable
+internal data class LeakProbeState(
+    val running: Boolean = false,
+    val report: io.weave.client.core.diagnostics.LeakReport? = null,
+    val stale: Boolean = false,
+    val unavailable: Boolean = false,
+) {
+    fun stopped() = copy(running = false, stale = stale || (running && report != null))
+}
+
+@Immutable
 data class DnsProbeState(
     val running: Boolean = false,
     val results: Map<DnsProfile, DnsProbeResult> = emptyMap(),
@@ -435,6 +445,8 @@ class AppViewModel internal constructor(
 
     private val mutablePrivacyDns = MutableStateFlow(PrivacyDnsState())
     internal val privacyDns = mutablePrivacyDns.asStateFlow()
+    private val mutableLeaks = MutableStateFlow(LeakProbeState())
+    internal val leaks = mutableLeaks.asStateFlow()
 
     private val mutableIpQualityState = MutableStateFlow(IpQualityProbeState())
     val ipQualityState = mutableIpQualityState.asStateFlow()
@@ -1855,6 +1867,7 @@ class AppViewModel internal constructor(
         // must not promote an old result after an observed exit or path change.
         clearIpQualityState()
         mutablePrivacyDns.update { it.copy(stale = it.path != null) }
+        mutableLeaks.update { it.copy(stale = it.report != null) }
         mutableIpQualityState.update { it.copy(stale = it.report != null) }
         mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
         mutableDownloadState.value = DownloadProbeState()
@@ -1864,24 +1877,30 @@ class AppViewModel internal constructor(
         privacyProbeJob?.isActive == true ||
             downloadProbeJob?.isActive == true ||
             mutablePrivacyDns.value.running ||
+            mutableLeaks.value.running ||
             mutableIpQualityState.value.running ||
             mutableCommonEndpointState.value.running
 
-    fun runIpQualityProbe() = launchPrivacyDiagnostic(runDns = true, runExit = true, runSites = true)
+    fun runIpQualityProbe() = launchPrivacyDiagnostic(runDns = true, runExit = true, runSites = true, runLeaks = true)
 
-    fun runDnsPathProbe() = launchPrivacyDiagnostic(runDns = true, runExit = false, runSites = false)
+    fun runLeakProbe() = launchPrivacyDiagnostic(runLeaks = true)
 
-    fun runExitOnlyProbe() = launchPrivacyDiagnostic(runDns = false, runExit = true, runSites = false)
+    fun runDnsPathProbe() = launchPrivacyDiagnostic(runDns = true)
 
-    fun runSitesOnlyProbe() = launchPrivacyDiagnostic(runDns = false, runExit = false, runSites = true)
+    fun runExitOnlyProbe() = launchPrivacyDiagnostic(runExit = true)
 
-    private fun launchPrivacyDiagnostic(runDns: Boolean, runExit: Boolean, runSites: Boolean) {
+    fun runSitesOnlyProbe() = launchPrivacyDiagnostic(runSites = true)
+
+    private fun launchPrivacyDiagnostic(
+        runDns: Boolean = false, runExit: Boolean = false, runSites: Boolean = false, runLeaks: Boolean = false,
+    ) {
         if (isAnyDiagnosticRunning()) return
         val runtime = VpnRuntimeState.snapshot.value
         val pathRevision = runtime.revision
         val network = io.weave.client.core.diagnostics.DiagnosticNetwork.capture(getApplication())
         if (network == null || !VpnRuntimeState.acceptsEvidence(pathRevision)) {
             if (runDns) mutablePrivacyDns.value = PrivacyDnsState(failure = PrivacyDnsFailure.NO_TUNNEL)
+            if (runLeaks) mutableLeaks.value = LeakProbeState(unavailable = true)
             if (runExit) mutableIpQualityState.value = IpQualityProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             if (runSites) mutableCommonEndpointState.value = CommonEndpointProbeState(error = "网络尚未就绪，请连接并等待恢复后重试")
             return
@@ -1892,6 +1911,7 @@ class AppViewModel internal constructor(
         if (runExit) mutableIpQualityState.update { it.copy(running = true, error = null) }
         if (runSites) mutableCommonEndpointState.update { it.copy(running = true, error = null, progress = emptyList()) }
         if (runDns) mutablePrivacyDns.update { it.copy(running = true, failure = null) }
+        if (runLeaks) mutableLeaks.update { it.copy(running = true, unavailable = false) }
         val generation = ++privacyGeneration
         fun stillCurrent() = generation == privacyGeneration && VpnRuntimeState.acceptsEvidence(pathRevision)
         privacyProbeJob = viewModelScope.launch {
@@ -1908,6 +1928,12 @@ class AppViewModel internal constructor(
                             onFailure = { PrivacyDnsState(failure = PrivacyDnsFailure.QUERY_FAILED) },
                         )
                     }
+                }
+                if (runLeaks) launch {
+                    val result = probeSafely {
+                        io.weave.client.core.diagnostics.LeakProbe(getApplication(), network, effectiveIpMode).run()
+                    }
+                    if (stillCurrent()) mutableLeaks.value = LeakProbeState(report = result.getOrNull(), unavailable = result.isFailure)
                 }
                 val ipDeferred = if (runExit) {
                     async(Dispatchers.IO) {
@@ -2006,6 +2032,7 @@ class AppViewModel internal constructor(
         privacyProbeJob?.cancel()
         privacyProbeJob = null
         mutablePrivacyDns.update { it.stopped() }
+        mutableLeaks.update { it.stopped() }
         mutableIpQualityState.update { it.stopped() }
         mutableCommonEndpointState.update { it.stopped() }
     }

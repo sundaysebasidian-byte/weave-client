@@ -74,7 +74,8 @@ Weave Next 的 Android ARM64 官方构建默认在打开应用时查询仓库在
 - 常用网站可达性端点（`x.com`、`www.tiktok.com`、`www.youtube.com`、`www.google.com/generate_204`、`chatgpt.com`、`claude.ai`、`www.netflix.com`、`www.facebook.com` 和 `www.disneyplus.com`），在 VPN 已连接、用户运行完整的“网络与隐私检测”时访问。Weave 发送带字节范围的小型 HTTPS `GET` 请求，只记录状态和往返时间，不读取或保留页面内容。网站仍能看到该请求的出口；401／403／429 表示服务已响应，但可能仍需登录、地区访问权限或解除限流。
 - 在节点推荐中手动验证服务时，会经候选节点向 `chatgpt.com` 或 `claude.ai` 发起一次 HTTPS 检测，不发送账号或登录信息。
 - 仅在手动测速时访问 `speed.cloudflare.com`。默认采样 1 次，可关闭或选 2 次、4 次。每次最多读取 1 MiB，限时 8 秒。端点可见出口 IP。正文不保存，能确认节点的速率仅在内存中用于 15 分钟内的推荐。
-- 浏览器 WebRTC 检测仅在本机运行，不联系外部 STUN 或 TURN 服务。候选项只保留在内存中。未获得公网候选不代表已验证拦截。
+- 浏览器 WebRTC 检测会像网页一样向 `stun.cloudflare.com` 询问公网地址。候选项只保留在内存中。
+- 泄漏检测通过隧道访问 `ipify.org`、`stun.cloudflare.com` 或 `stun.l.google.com`、`1.1.1.1`，并查询一个 Google 测试域名。为了得知需要隐藏的地址，它还会在隧道外访问一次上述 STUN 服务器中的一个，该服务器能看到你的真实公网地址。只在你点按后运行，结果只保留在内存中。
 - 独立诊断页面（`dnsleaktest.com` 和 `browserleaks.com`）仅在你点击外部测试时，由系统浏览器打开。站点遵循各自的隐私规则，可能看到浏览器的出口 IP 和测试数据。使用分应用路由时，浏览器走的线路可能与 Weave 内部检测不同。Weave 不读取或保存这些结果。
 
 这些服务方有各自的隐私实践。订阅提供方或代理运营者可能观察到来源 IP、连接时间、目标元数据，以及未经过独立端到端加密的流量。Weave 不会对第三方节点作出缺乏依据的“零知识”承诺。

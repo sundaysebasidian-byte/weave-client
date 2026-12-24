@@ -1339,6 +1339,8 @@ fun WeaveApp(
             },
             onRunBrowserCheck = ::startBrowserCheck,
             onRunDnsCheck = viewModel::runDnsPathProbe,
+            leaks = viewModel.leaks.collectAsStateWithLifecycle().value,
+            onRunLeakCheck = viewModel::runLeakProbe,
             onRunExitCheck = viewModel::runExitOnlyProbe,
             onRunSitesCheck = viewModel::runSitesOnlyProbe,
             blockUdpStunEnabled = networkPreferences.blockUdpStun,

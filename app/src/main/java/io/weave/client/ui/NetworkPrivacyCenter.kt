@@ -54,6 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.weave.client.core.diagnostics.LeakFinding
+import io.weave.client.core.diagnostics.LeakResult
+import io.weave.client.core.diagnostics.LeakVerdict
 import io.weave.client.core.diagnostics.ObservatoryState
 import io.weave.client.core.diagnostics.CommonEndpointResult
 import io.weave.client.core.diagnostics.CommonEndpointState
@@ -114,7 +117,7 @@ internal data class PrivacyDnsState(
 }
 
 private enum class DiagnosticSection(val label: String?) {
-    OVERVIEW(null), HISTORY(null), LOCAL("本地策略"), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
+    OVERVIEW(null), HISTORY(null), LOCAL(null), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
 }
 
 @Composable
@@ -139,6 +142,8 @@ internal fun NetworkPrivacyCenterDialog(
     onDismiss: () -> Unit,
     systemAlwaysOn: Boolean? = null,
     onRunDnsCheck: (() -> Unit)? = null,
+    leaks: LeakProbeState = LeakProbeState(),
+    onRunLeakCheck: (() -> Unit)? = null,
     onRunExitCheck: (() -> Unit)? = null,
     onRunSitesCheck: (() -> Unit)? = null,
     blockUdpStunEnabled: Boolean = true,
@@ -171,14 +176,14 @@ internal fun NetworkPrivacyCenterDialog(
     var webView by remember(browserProbeRequest) { mutableStateOf<WebView?>(null) }
     var summaryPreview by remember { mutableStateOf<String?>(null) }
     var summaryCopied by remember(report, ipQualityState.report, endpointState.report, browserResult,
-        ipQualityState.stale, endpointState.stale, dns) { mutableStateOf(false) }
+        ipQualityState.stale, endpointState.stale, dns, leaks) { mutableStateOf(false) }
     val browserRunning = browserProbeRequest != null && browserResult == null && browserError == null
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
     val tabsState = rememberLazyListState()
     LaunchedEffect(section) {
         tabsState.animateScrollToItem(section.ordinal)
     }
-    val running = dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
+    val running = leaks.running || dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
     val webRtc = webRtcCrossCheck(
         result = browserResult?.takeIf { browserError == null },
         browserRunning = browserRunning,
@@ -255,7 +260,11 @@ internal fun NetworkPrivacyCenterDialog(
                     items(DiagnosticSection.entries, key = { it.name }) { tab ->
                         androidx.compose.material3.FilterChip(
                             selected = section == tab, onClick = { section = tab },
-                            label = { Text(tab.label?.let(::l) ?: stringResource(if (tab == DiagnosticSection.HISTORY) R.string.link_history_title else R.string.diag_overview)) },
+                            label = { Text(tab.label?.let(::l) ?: stringResource(when (tab) {
+                                DiagnosticSection.HISTORY -> R.string.link_history_title
+                                DiagnosticSection.LOCAL -> R.string.leak_title
+                                else -> R.string.diag_overview
+                            })) },
                             modifier = Modifier.testTag("diagnostic-" + tab.name),
                         )
                     }
@@ -297,6 +306,7 @@ internal fun NetworkPrivacyCenterDialog(
                             browserRunning = browserRunning,
                             downloadRunning = downloadState.running,
                             dns = dns,
+                            leaks = leaks,
                             webRtc = webRtc.verdict,
                             onSection = { section = it },
                         )
@@ -308,11 +318,12 @@ internal fun NetworkPrivacyCenterDialog(
                                 report,
                                 ipQualityState.report,
                                 endpointState.report,
-                                ipQualityState.stale || endpointState.stale || dns.stale || ipQualityState.error != null || endpointState.error != null || dns.failure != null,
+                                ipQualityState.stale || endpointState.stale || dns.stale || leaks.stale || ipQualityState.error != null || endpointState.error != null || dns.failure != null,
                                 browserResult != null,
                                 browserResult?.candidates?.size ?: 0,
                                 dns.path?.answered,
                                 dns.path?.elapsedMs,
+                                leaks = leaks.report,
                                 webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null || browserError != null },
                             )
                         }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
@@ -332,8 +343,8 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                         }
                     }
-                    if ((ipQualityState.stale || endpointState.stale || dns.stale) &&
-                        section in setOf(DiagnosticSection.OVERVIEW, DiagnosticSection.EXIT, DiagnosticSection.SITES, DiagnosticSection.DNS)
+                    if ((ipQualityState.stale || endpointState.stale || dns.stale || leaks.stale) &&
+                        section in setOf(DiagnosticSection.OVERVIEW, DiagnosticSection.LOCAL, DiagnosticSection.EXIT, DiagnosticSection.SITES, DiagnosticSection.DNS)
                     ) {
                         item { Text(l("历史结果：节点、网络或配置已变化，请重新检测。"),
                             color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
@@ -366,10 +377,32 @@ internal fun NetworkPrivacyCenterDialog(
                     }
 
                     if (section == DiagnosticSection.LOCAL) {
-                        item { DiagnosticsSectionTitle(l("本地配置证据"), WeaveIcons.Lock) }
+                        item { DiagnosticsSectionTitle(stringResource(R.string.leak_title), WeaveIcons.Shield) }
+                        if (leaks.running) item { DiagnosticProgress(l("检测中…")) }
+                        if (leaks.unavailable) item { Text(l("网络尚未就绪，请连接并等待恢复后重试")) }
+                        leaks.report?.let { measured ->
+                            item { DiagnosticMeasurementTime(measured.generatedAtEpochMillis) }
+                            items(measured.results, key = { "leak:${it.finding.name}" }, contentType = { "leak" }) { LeakResultRow(it) }
+                            if (measured.results.any { it.finding == LeakFinding.CERTIFICATES_ADDED }) item {
+                                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+                                }) { Text(stringResource(R.string.leak_open_certificates), translate = false) }
+                            }
+                        }
+                        item {
+                            DiagnosticSectionRunButton(
+                                hasResult = leaks.report != null,
+                                running = running,
+                                onRun = onRunLeakCheck ?: onRunFullCheck,
+                                sectionOnly = onRunLeakCheck != null,
+                            )
+                        }
+                        item { DiagnosticsSectionTitle(stringResource(R.string.leak_config), WeaveIcons.Lock) }
                         item { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) }
                         items(
-                            items = report.observations,
+                            // A measured result says more than the setting behind it.
+                            items = if (leaks.report == null || leaks.stale) report.observations
+                                else report.observations.filterNot { it.id in MEASURED_SETTINGS },
                             // Prefix section keys: PrivacyObservatory and IpQualityProbe both use
                             // stable ids such as "dns", "ipv6" and "webrtc". LazyColumn keys are
                             // global across the dialog, so unprefixed ids can crash when a full report
@@ -698,14 +731,15 @@ private fun DiagnosticsSummary(
     browserRunning: Boolean,
     downloadRunning: Boolean,
     dns: PrivacyDnsState,
+    leaks: LeakProbeState,
     webRtc: WebRtcVerdict,
     onSection: (DiagnosticSection) -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val checking = ipState.running || endpointState.running || browserRunning || dns.running || downloadRunning
-    val changed = ipState.stale || endpointState.stale || dns.stale
+    val checking = ipState.running || endpointState.running || browserRunning || dns.running || downloadRunning || leaks.running
+    val changed = ipState.stale || endpointState.stale || dns.stale || leaks.stale
     val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
     val localWarning = report.attentionCount > 0
     val ip = ipState.report
@@ -716,7 +750,8 @@ private fun DiagnosticsSummary(
         )
     val sitesAttention = endpoints != null && endpoints.results.isNotEmpty() && endpoints.availableCount == 0
     val dnsAttention = dns.path?.answered == false
-    val hasAttention = localWarning || webRtc.leak || ipAttention || sitesAttention || dnsAttention
+    val found = leaks.report?.takeUnless { leaks.stale }
+    val hasAttention = (found?.leaks ?: 0) > 0 || localWarning || webRtc.leak || ipAttention || sitesAttention || dnsAttention
     val webRtcErrorOrUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN)
     val untested = copy("未检测")
     val unknown = copy("未知")
@@ -767,6 +802,12 @@ private fun DiagnosticsSummary(
     }
     // Most local rows can only be "configured", so a verified/total ratio read like a failing score.
     val localMetric = when {
+        leaks.running -> testing to EvidenceTone.RUNNING
+        leaks.stale -> retest to EvidenceTone.ATTENTION
+        found != null && found.leaks > 0 -> stringResource(R.string.leak_count, found.leaks) to EvidenceTone.ATTENTION
+        found != null && found.confirmed == 0 -> unknown to EvidenceTone.UNKNOWN
+        found != null && found.notices > 0 -> stringResource(R.string.leak_notice, found.notices) to EvidenceTone.ATTENTION
+        found != null -> stringResource(R.string.leak_none) to EvidenceTone.OBSERVED
         report.observations.isEmpty() -> untested to EvidenceTone.QUIET
         localWarning -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
         report.configurationUnknown -> unknown to EvidenceTone.UNKNOWN
@@ -781,7 +822,7 @@ private fun DiagnosticsSummary(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val covered = privacyEvidenceCoverage(
-                local = report.observations.isNotEmpty(),
+                local = found != null,
                 exit = ip != null && ip.completedProbes > 0 && !ipState.stale && ipState.error == null && !ipState.running,
                 sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
                 browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
@@ -809,7 +850,7 @@ private fun DiagnosticsSummary(
                 }
             }
             val tiles = listOf(
-                Triple(DiagnosticSection.LOCAL, copy("本地策略"), localMetric),
+                Triple(DiagnosticSection.LOCAL, stringResource(R.string.leak_title), localMetric),
                 Triple(DiagnosticSection.EXIT, copy("IP 出口"), ipMetric),
                 Triple(DiagnosticSection.BROWSER, copy("浏览器"), browserMetric),
                 Triple(DiagnosticSection.SITES, copy("站点"), siteMetric),
@@ -841,6 +882,7 @@ private fun webRtcMetric(verdict: WebRtcVerdict, unknown: String, testing: Strin
         WebRtcVerdict.RUNNING -> testing to EvidenceTone.RUNNING
         WebRtcVerdict.HOST_EXPOSED, WebRtcVerdict.MISMATCH -> stringResource(R.string.privacy_webrtc_leak) to EvidenceTone.ATTENTION
         WebRtcVerdict.MATCHES_EXIT -> stringResource(R.string.privacy_webrtc_ok) to EvidenceTone.OBSERVED
+        WebRtcVerdict.HIDDEN -> stringResource(R.string.privacy_webrtc_hidden) to EvidenceTone.OBSERVED
         WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN, WebRtcVerdict.NO_PUBLIC_CANDIDATE -> unknown to EvidenceTone.UNKNOWN
     }
 
@@ -928,6 +970,64 @@ private fun DiagnosticProgress(label: String) {
     // The primary button already communicates that a run is active. Keep section placeholders
     // static so the evidence card does not repeatedly allocate/animate progress indicators.
     Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+}
+
+/** Observations about settings that the leak test puts to the proof. */
+private val MEASURED_SETTINGS = setOf("dns-leak-guard", "ipv6", "webrtc")
+
+@Composable
+private fun LeakResultRow(result: LeakResult) {
+    val scheme = MaterialTheme.colorScheme
+    val language = LocalWeaveLanguage.current
+    val packaged = LocalReleasedAppCopy.current
+    fun l(source: String) = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
+    val (icon, color, label) = when (result.finding.verdict) {
+        LeakVerdict.SAFE -> Triple(Icons.Rounded.CheckCircle, scheme.secondary, l("已确认"))
+        LeakVerdict.LEAK -> Triple(Icons.Rounded.Warning, scheme.error, stringResource(R.string.leak_state))
+        LeakVerdict.NOTICE -> Triple(Icons.Rounded.Warning, scheme.tertiary, l("注意"))
+        LeakVerdict.UNKNOWN -> Triple(WeaveIcons.Info, scheme.tertiary, l("未知"))
+    }
+    Column {
+        WeaveEvidenceRow(icon, color, label, stringResource(leakTitle(result.finding)), stringResource(leakText(result.finding)), titleSize = 13.sp)
+        if (result.evidence.isNotEmpty()) Text(
+            result.evidence, Modifier.padding(start = 27.dp), color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false,
+        )
+    }
+}
+
+internal fun leakTitle(finding: LeakFinding): Int = when (finding.name.substringBefore('_')) {
+    "TUNNEL" -> R.string.leak_item_tunnel
+    "ADDRESS" -> R.string.leak_item_address
+    "DNS" -> R.string.leak_item_dns
+    "RESOLVER" -> R.string.leak_item_resolver
+    "DOT" -> R.string.leak_item_dot
+    "STUN" -> R.string.leak_item_stun
+    else -> R.string.leak_item_certificates
+}
+
+internal fun leakText(finding: LeakFinding): Int = when (finding) {
+    LeakFinding.TUNNEL_ALL -> R.string.leak_tunnel_all
+    LeakFinding.TUNNEL_ONE_FAMILY -> R.string.leak_tunnel_one_family
+    LeakFinding.TUNNEL_BYPASSED -> R.string.leak_tunnel_bypassed
+    LeakFinding.ADDRESS_HIDDEN -> R.string.leak_address_hidden
+    LeakFinding.ADDRESS_VISIBLE -> R.string.leak_address_visible
+    LeakFinding.ADDRESS_UNKNOWN -> R.string.leak_address_unknown
+    LeakFinding.DNS_CAPTURED -> R.string.leak_dns_captured
+    LeakFinding.DNS_SILENT -> R.string.leak_dns_silent
+    LeakFinding.RESOLVER_BLIND -> R.string.leak_resolver_blind
+    LeakFinding.RESOLVER_SEES_ADDRESS -> R.string.leak_resolver_sees_address
+    LeakFinding.RESOLVER_UNKNOWN -> R.string.leak_resolver_unknown
+    LeakFinding.DOT_BLOCKED -> R.string.leak_dot_blocked
+    LeakFinding.DOT_OPEN -> R.string.leak_dot_open
+    LeakFinding.DOT_UNKNOWN -> R.string.leak_dot_unknown
+    LeakFinding.STUN_SILENT -> R.string.leak_stun_silent
+    LeakFinding.STUN_EXIT -> R.string.leak_stun_exit
+    LeakFinding.STUN_REAL -> R.string.leak_stun_real
+    LeakFinding.STUN_OTHER -> R.string.leak_stun_other
+    LeakFinding.STUN_UNKNOWN -> R.string.leak_stun_unknown
+    LeakFinding.CERTIFICATES_CLEAN -> R.string.leak_certificates_clean
+    LeakFinding.CERTIFICATES_ADDED -> R.string.leak_certificates_added
 }
 
 @Composable
@@ -1096,7 +1196,8 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(endpoint.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, translate = false)
-            Text(endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
+            Text(result?.region?.let { "${endpoint.host} · $it" } ?: endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, translate = false)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Surface(color = color.copy(alpha = 0.08f), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) {
@@ -1118,7 +1219,10 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
             )
         }
     }
-    if (result != null && result.state != CommonEndpointState.VERIFIED &&
+    if (result?.regionBlocked == true) {
+        Text(stringResource(R.string.site_region_blocked), color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall, translate = false)
+    } else if (result != null && result.state != CommonEndpointState.VERIFIED &&
         result.detail.isNotBlank() && result.statusCode?.let { it in 300..399 } != true
     ) {
         Text(localizeWeaveText(result.detail, language), color = MaterialTheme.colorScheme.onSurfaceVariant,

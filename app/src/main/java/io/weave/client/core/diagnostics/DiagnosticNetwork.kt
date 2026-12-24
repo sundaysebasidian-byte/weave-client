@@ -14,6 +14,7 @@ internal class DiagnosticNetwork private constructor(private val network: Networ
     fun open(url: URL) = network.openConnection(url, Proxy.NO_PROXY)
     fun socket() = network.socketFactory.createSocket()
     fun resolve(host: String) = network.getAllByName(host)
+    fun bind(socket: java.net.DatagramSocket) = network.bindSocket(socket)
 
     fun bind(builder: OkHttpClient.Builder): OkHttpClient = builder
         .socketFactory(network.socketFactory)

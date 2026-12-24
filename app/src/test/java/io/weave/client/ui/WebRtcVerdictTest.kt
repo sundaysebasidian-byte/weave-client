@@ -83,4 +83,12 @@ class WebRtcVerdictTest {
         assertEquals(WebRtcVerdict.RUNNING, verdict(result("srflx" to "8.8.8.8"), exitRunning = true))
         assertFalse(WebRtcVerdict.EXIT_UNKNOWN.leak || WebRtcVerdict.EXIT_UNKNOWN.clear)
     }
+
+    @Test fun `no public address after asking a STUN server is a clear result`() {
+        val asked = result("host" to "10.0.0.2").copy(stunAsked = true)
+        assertEquals(WebRtcVerdict.HIDDEN, verdict(asked))
+        assertTrue(verdict(asked).clear)
+        assertEquals(WebRtcVerdict.UNAVAILABLE, verdict(asked.copy(webrtcSupported = false)))
+        assertEquals(WebRtcVerdict.HOST_EXPOSED, verdict(result("host" to "9.9.9.9").copy(stunAsked = true)))
+    }
 }

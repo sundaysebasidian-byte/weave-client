@@ -3,7 +3,7 @@ package io.weave.client.core.diagnostics
 import io.weave.client.core.ipquality.IpQualityReport
 
 /** A structural allowlist, not regex redaction of secrets or free-form error messages. */
-object DiagnosticSafeSummary {
+internal object DiagnosticSafeSummary {
     private val VERSION_PATTERN = Regex("[A-Za-z0-9.+-]{1,48}")
     private val VERDICT_PATTERN = Regex("[A-Z_]{1,32}")
 
@@ -18,6 +18,7 @@ object DiagnosticSafeSummary {
         dnsAnswer: Boolean? = null,
         dnsMillis: Long? = null,
         webrtcVerdict: String? = null,
+        leaks: LeakReport? = null,
     ): String = buildString {
         appendLine("Weave Android · diagnostic summary v1")
         appendLine("app=" + (version.takeIf { VERSION_PATTERN.matches(it) } ?: "unknown"))
@@ -27,6 +28,7 @@ object DiagnosticSafeSummary {
         appendLine("browser_measured=$browserMeasured; ice_candidates=${browserCandidates.coerceIn(0, 999)}" +
             "; webrtc=" + (webrtcVerdict?.takeIf { VERDICT_PATTERN.matches(it) } ?: "unknown"))
         appendLine("dns_answer=${dnsAnswer ?: "unknown"}; dns_ms=${dnsMillis?.takeIf { it >= 0 } ?: "unknown"}")
+        appendLine("leaks=" + (leaks?.results?.joinToString(",") { it.finding.name } ?: "unknown"))
         CommonEndpointProbe.COMMON_ENDPOINTS.forEach { trusted ->
             val row = sites?.results?.firstOrNull { it.endpoint.id == trusted.id } ?: return@forEach
             append(trusted.id).append(": ").append(row.state.name)

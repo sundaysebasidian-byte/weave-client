@@ -32,7 +32,12 @@ data class CommonEndpoint(
     val url: String,
     val kind: CommonEndpointKind = CommonEndpointKind.REACHABILITY,
     val expectedStatus: Int? = null,
-)
+) {
+    /** Cloudflare's own page on every site it serves: a few lines, one of them the visitor's country. */
+    val reportsRegion: Boolean get() = url.endsWith(TRACE_PATH)
+}
+
+private const val TRACE_PATH = "/cdn-cgi/trace"
 
 data class CommonEndpointResult(
     val endpoint: CommonEndpoint,
@@ -41,6 +46,9 @@ data class CommonEndpointResult(
     val statusCode: Int?,
     val detail: String,
     val failure: EndpointFailure? = null,
+    /** The country the service itself sees, when it says so. */
+    val region: String? = null,
+    val regionBlocked: Boolean = false,
 )
 
 data class CommonEndpointReport(
@@ -61,6 +69,7 @@ data class CommonEndpointReport(
 data class CommonEndpointHttpResponse(
     val statusCode: Int,
     val elapsedMillis: Long,
+    val region: String? = null,
 )
 
 fun interface CommonEndpointHttpTransport {
@@ -71,7 +80,7 @@ fun interface CommonEndpointHttpTransport {
  * User-triggered reachability checks for a small, fixed set of commonly used services.
  *
  * The requests are deliberately HTTPS-only and use a one-byte range. We record only status and
- * elapsed time, never response bodies, cookies or page content. The check is made by the app's
+ * elapsed time, plus the country two services report, never cookies or page content. The check is made by the app's
  * normal network stack, so while Weave is connected it follows the same TUN and routing rules as
  * the rest of the app traffic.
  */
@@ -111,7 +120,9 @@ class CommonEndpointProbe(
     private suspend fun probe(endpoint: CommonEndpoint): CommonEndpointResult = try {
         val response = transport.get(endpoint.url, timeoutMillis)
         val status = response.statusCode
+        val blocked = endpoint.reportsRegion && response.region in UNSERVED_REGIONS
         val state = when {
+            blocked -> CommonEndpointState.ATTENTION
             // A 2xx response proves that this request reached the service. A 401/403/
             // 429 is still useful evidence, but is shown as restricted because login, region and
             // rate-limit policy can prevent the actual page from being usable.
@@ -129,7 +140,10 @@ class CommonEndpointProbe(
             state = state,
             latencyMs = response.elapsedMillis.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt(),
             statusCode = status,
+            region = response.region,
+            regionBlocked = blocked,
             detail = when {
+                blocked -> "HTTP $status"
                 status in 200..299 && state == CommonEndpointState.ATTENTION -> "HTTP $status · 预期 HTTP ${endpoint.expectedStatus}"
                 status in 200..299 -> "HTTP $status · 可达"
                 status in 300..399 && endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY ->
@@ -175,14 +189,21 @@ class CommonEndpointProbe(
         // seconds. At most three requests run together, with results published individually.
         const val DEFAULT_TIMEOUT_MILLIS = 2_500
 
+        /** Neither OpenAI nor Anthropic offers its service there, as of December 2026. */
+        val UNSERVED_REGIONS = setOf("CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU")
+
+        internal fun region(trace: String): String? = trace.lineSequence()
+            .firstOrNull { it.startsWith("loc=") }?.removePrefix("loc=")?.trim()
+            ?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
+
         /** Keep this list stable and auditable; additions must be reflected in the endpoint inventory. */
         val COMMON_ENDPOINTS: List<CommonEndpoint> = listOf(
             CommonEndpoint("x", "X", "x.com", "https://x.com/"),
             CommonEndpoint("tiktok", "TikTok", "tiktok.com", "https://www.tiktok.com/"),
             CommonEndpoint("youtube", "YouTube", "youtube.com", "https://www.youtube.com/"),
             CommonEndpoint("google", "Google", "google.com", "https://www.google.com/generate_204", expectedStatus = 204),
-            CommonEndpoint("gpt", "GPT", "chatgpt.com", "https://chatgpt.com/"),
-            CommonEndpoint("claude", "Claude", "claude.ai", "https://claude.ai/"),
+            CommonEndpoint("gpt", "GPT", "chatgpt.com", "https://chatgpt.com/cdn-cgi/trace"),
+            CommonEndpoint("claude", "Claude", "claude.ai", "https://claude.ai/cdn-cgi/trace"),
             CommonEndpoint(
                 "netflix",
                 "Netflix",
@@ -217,6 +238,7 @@ internal class UrlConnectionCommonEndpointTransport(
         return diagnosticRequest(timeoutMillis, open = {
             (open(uri.toURL()) as? HttpURLConnection) ?: error("无法创建 HTTPS 连接")
         }) {
+            val readRegion = uri.path == TRACE_PATH
             val startedAtNanos = System.nanoTime()
             // Do not follow redirects (especially HTTPS → HTTP). A 3xx response already proves
             // that the current route reached the service, and avoiding the second request keeps
@@ -228,17 +250,21 @@ internal class UrlConnectionCommonEndpointTransport(
             useCaches = false
             // Avoid downloading a page. Servers that ignore Range are disconnected immediately
             // after the status line, so a probe cannot retain a large response in memory.
-            setRequestProperty("Range", "bytes=0-0")
+            if (!readRegion) setRequestProperty("Range", "bytes=0-0")
             setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.1")
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("Cookie", "")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("User-Agent", "Weave-Connectivity-Probe/1")
-            CommonEndpointHttpResponse(
-                statusCode = responseCode,
-                elapsedMillis = ((System.nanoTime() - startedAtNanos) / 1_000_000L)
-                    .coerceAtLeast(0L),
-            )
+            val status = responseCode
+            val elapsed = ((System.nanoTime() - startedAtNanos) / 1_000_000L).coerceAtLeast(0L)
+            val region = if (!readRegion || status != 200) null else inputStream.use { input ->
+                val buffer = ByteArray(2048)
+                var size = 0
+                while (size < buffer.size) size += input.read(buffer, size, buffer.size - size).takeIf { it > 0 } ?: break
+                CommonEndpointProbe.region(String(buffer, 0, size, Charsets.US_ASCII))
+            }
+            CommonEndpointHttpResponse(status, elapsed, region)
         }
     }
 }

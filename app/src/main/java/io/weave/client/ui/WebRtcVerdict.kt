@@ -17,10 +17,12 @@ internal enum class WebRtcVerdict {
     EXIT_UNKNOWN,
     /** No public candidate was observed; this is not proof that traffic was blocked. */
     NO_PUBLIC_CANDIDATE,
+    /** The page asked a STUN server and still got no public address. */
+    HIDDEN,
     ;
 
     val leak: Boolean get() = this == HOST_EXPOSED || this == MISMATCH
-    val clear: Boolean get() = this == MATCHES_EXIT
+    val clear: Boolean get() = this == MATCHES_EXIT || this == HIDDEN
 }
 
 internal data class WebRtcCrossCheck(
@@ -51,7 +53,7 @@ internal fun webRtcCrossCheck(
     val exposed = hosts.filter { comparable(it) && it !in exit }.toSet()
     val unmatchedHosts = hosts.filter { !comparable(it) }.toSet()
     val verdict = when {
-        hosts.isEmpty() && reflected.isEmpty() -> WebRtcVerdict.NO_PUBLIC_CANDIDATE
+        hosts.isEmpty() && reflected.isEmpty() -> if (result.stunAsked) WebRtcVerdict.HIDDEN else WebRtcVerdict.NO_PUBLIC_CANDIDATE
         exitRunning -> WebRtcVerdict.RUNNING
         exposed.isNotEmpty() -> WebRtcVerdict.HOST_EXPOSED
         reflected.any { comparable(it) && it !in exit } -> WebRtcVerdict.MISMATCH
