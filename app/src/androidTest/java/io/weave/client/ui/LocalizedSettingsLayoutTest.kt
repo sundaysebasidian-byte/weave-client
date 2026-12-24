@@ -77,8 +77,6 @@ class LocalizedSettingsLayoutTest {
         val locale = checkNotNull(PackagedAppLocale.readChoice(context, PackagedLocaleChoice("ru-RU", "Русский")))
         val active = mutableStateOf(Destination.HOME)
         val renderer = locale.copy.renderer
-        val mode = localizeStagedWeaveText(RoutingMode.RULE.label, renderer)
-        val exit = localizeStagedWeaveText("尚未选择出口", renderer)
         val dashboard = DashboardState(routingMode = RoutingMode.RULE, hasUsableSubscription = false)
         compose.setContent {
             FixtureShell(language = WeaveLanguage.ENGLISH, fontScale = 2f) {
@@ -99,14 +97,6 @@ class LocalizedSettingsLayoutTest {
                 }
             }
         }
-        val summary = compose.onNodeWithText("$exit · $mode", useUnmergedTree = true)
-        val summaryResults = mutableListOf<TextLayoutResult>()
-        summary.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(summaryResults)) }
-        val summaryLayout = summaryResults.single()
-        assertFalse(
-            "Summary overflow at ${summaryLayout.size}, width=${summaryLayout.didOverflowWidth}, height=${summaryLayout.didOverflowHeight}",
-            summaryLayout.hasVisualOverflow,
-        )
         val chooser = localizeStagedWeaveText("选择出口", renderer)
         compose.onNodeWithText(chooser).assertIsDisplayed()
         for (tab in Destination.entries) {

@@ -55,10 +55,10 @@ internal fun FilterChip(
     val graphite = isGraphite()
     val rest = scheme.surfaceVariant.copy(alpha = if (graphite) 0.7f else 0.6f)
     val container by animateColorAsState(
-        if (selected) scheme.secondaryContainer else rest, WeaveMotion.quick(), label = "chip",
+        if (selected) weaveSelectedColor() else rest, WeaveMotion.quick(), label = "chip",
     )
     val edge by animateColorAsState(
-        scheme.secondary.copy(alpha = if (selected && enabled) 0.3f else 0f), WeaveMotion.quick(), label = "chip-edge",
+        scheme.primary.copy(alpha = if (selected && enabled) 0.14f else 0f), WeaveMotion.quick(), label = "chip-edge",
     )
     MaterialFilterChip(
         selected = selected,
@@ -76,12 +76,12 @@ internal fun FilterChip(
             containerColor = container,
             selectedContainerColor = container,
             disabledContainerColor = rest.copy(alpha = rest.alpha * 0.5f),
-            disabledSelectedContainerColor = scheme.secondaryContainer.copy(alpha = 0.5f),
+            disabledSelectedContainerColor = weaveSelectedColor().copy(alpha = 0.5f),
             labelColor = scheme.onSurfaceVariant,
-            selectedLabelColor = scheme.onSecondaryContainer,
+            selectedLabelColor = weaveOnSelectedColor(),
             iconColor = scheme.onSurfaceVariant,
-            selectedLeadingIconColor = scheme.onSecondaryContainer,
-            selectedTrailingIconColor = scheme.onSecondaryContainer,
+            selectedLeadingIconColor = weaveOnSelectedColor(),
+            selectedTrailingIconColor = weaveOnSelectedColor(),
         ),
         border = BorderStroke(1.dp, edge),
         interactionSource = source,

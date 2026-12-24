@@ -9,11 +9,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
 import io.weave.client.domain.ProxyNode
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -38,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -50,7 +46,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.repeatOnLifecycle
@@ -78,18 +73,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import io.weave.client.apps.InstalledApp
@@ -1107,7 +1098,7 @@ private fun SubscriptionFindControls(
                 val active = source == filter
                 val interaction = remember { MutableInteractionSource() }
                 val color by androidx.compose.animation.animateColorAsState(
-                    if (active) scheme.secondaryContainer else scheme.secondaryContainer.copy(alpha = 0f), WeaveMotion.quick(), label = "source",
+                    if (active) weaveSelectedColor() else weaveSelectedColor().copy(alpha = 0f), WeaveMotion.quick(), label = "source",
                 )
                 Box(
                     Modifier.heightIn(min = 48.dp).clip(CircleShape)
@@ -1125,7 +1116,7 @@ private fun SubscriptionFindControls(
                     Text(
                         label, fontSize = 13.sp,
                         fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                        color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                        color = if (active) weaveOnSelectedColor() else scheme.onSurfaceVariant,
                         modifier = Modifier.background(color, CircleShape).padding(horizontal = 15.dp, vertical = 8.dp),
                     )
                 }

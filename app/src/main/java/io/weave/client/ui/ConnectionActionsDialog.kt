@@ -1,14 +1,10 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.SyncAlt
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,7 +14,6 @@ import io.weave.client.core.ipc.CoreClient
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import io.weave.client.domain.ConnectionState
 
 @Composable
@@ -32,31 +27,21 @@ internal fun ConnectionActionsDialog(
         TimerSheet { timer = false }
         return
     }
-    WeaveDialog(onDismissRequest = onDismiss,
-        title = { Text("连接操作") },
-        text = {
-            // Each row opens the same real feature as before; enabled rules are unchanged.
-            Column(
-                Modifier.bleed(8.dp).heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                WeaveActionRow(Icons.Rounded.SyncAlt, "实时连接", onConnections,
-                    enabled = state == ConnectionState.CONNECTED,
-                    modifier = Modifier.testTag("connection-actions-records"))
-                WeaveActionRow(Icons.Rounded.History, stringResource(R.string.rec_title), { onRecords(false) },
-                    enabled = state == ConnectionState.CONNECTED,
-                    modifier = Modifier.testTag("connection-actions-history"))
-                WeaveActionRow(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title), { onRecords(true) },
-                    enabled = state == ConnectionState.CONNECTED,
-                    modifier = Modifier.testTag("connection-actions-diagnose"))
-                if (state == ConnectionState.CONNECTED) {
-                    WeaveActionRow(WeaveIcons.Timer, stringResource(R.string.power_timer), { timer = true })
-                }
-                WeaveActionRow(Icons.Rounded.RestartAlt, "恢复中心", onRecovery)
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+    WeaveSheet(onDismissRequest = onDismiss) {
+        WeaveActionRow(Icons.Rounded.SyncAlt, "实时连接", onConnections,
+            enabled = state == ConnectionState.CONNECTED,
+            modifier = Modifier.testTag("connection-actions-records"))
+        WeaveActionRow(Icons.Rounded.History, stringResource(R.string.rec_title), { onRecords(false) },
+            enabled = state == ConnectionState.CONNECTED,
+            modifier = Modifier.testTag("connection-actions-history"))
+        WeaveActionRow(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title), { onRecords(true) },
+            enabled = state == ConnectionState.CONNECTED,
+            modifier = Modifier.testTag("connection-actions-diagnose"))
+        if (state == ConnectionState.CONNECTED) {
+            WeaveActionRow(WeaveIcons.Timer, stringResource(R.string.power_timer), { timer = true })
+        }
+        WeaveActionRow(Icons.Rounded.RestartAlt, "恢复中心", onRecovery)
+    }
 }
 
 @Composable

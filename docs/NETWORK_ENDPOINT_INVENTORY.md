@@ -22,7 +22,7 @@
 | 候选节点对比 | ChatGPT 或 Claude 的既有 HTTPS 测试端点 | 用户选择服务并发起对比 | 每次至多 3 个候选出口。仅测试公开页面，不登录账号 |
 | 场景检查 | `https://chatgpt.com/`、`https://claude.ai/` | 手动检查单个推荐节点 | 内核 HTTPS 检测，不携带登录信息。只显示响应时间或未成功 |
 | 自动节点健康探测 | `http://www.gstatic.com/generate_204` 或用户指定的 HTTPS 地址 | VPN 运行期间按自动策略的间隔探测 | 仅发送内核健康检查请求，读取 HTTP 状态和 RTT；不经过 Weave 云端 |
-| 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |
+| 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；在首页点一下曲线；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |
 | 一键排查 | 用户输入的域名或 IP；走代理节点时另加 `https://www.gstatic.com/generate_204` | 用户点按「开始排查」 | 按当前规则解析并连接目标：443 端口做 TLS 握手，80 端口发送一次 HTTP `HEAD`，其他端口只连接；结果只在内存中 |
 | 网络测量：线路对比 | `https://www.gstatic.com/generate_204` 或用户输入的 HTTPS 网站 | 用户点按「开始测试」 | 直连和最多 5 个节点同时测量，每条线路 10 次新连接，各发送一次 `HEAD`；记录耗时和失败原因 |
 | 网络测量：测速 | 下载 `https://speed.cloudflare.com/__down?bytes=25000000`，上传 `https://speed.cloudflare.com/__up`，或用户填写的地址 | 用户点按「开始测试」 | 先下载后上传，每个方向 4 个并发连接，最长 8 秒，流量上限 10、50 或 200 MB；下载内容不保存，上传内容为临时生成的数据 |

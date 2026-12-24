@@ -3670,7 +3670,7 @@ private fun commonUiTranslations(language: WeaveLanguage): Map<String, String> =
         "可用" to "Verfügbar",
         "等待测速" to "Messung ausstehend",
         "已保护" to "Geschützt",
-        "正在连接" to "Verbindung wird hergestellt",
+        "正在连接" to "Verbindet …",
         "需要处理" to "Aktion erforderlich",
         "未连接" to "Nicht verbunden",
         "内核已安装" to "Core installiert",

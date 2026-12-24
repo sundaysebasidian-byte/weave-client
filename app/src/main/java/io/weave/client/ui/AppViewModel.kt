@@ -57,7 +57,6 @@ import io.weave.client.domain.EditableSubscription
 import io.weave.client.domain.Ipv6Mode
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.ProxyNode
-import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.hasLiveSubscriptionExit
 import io.weave.client.domain.RoutingMode
@@ -453,6 +452,10 @@ class AppViewModel internal constructor(
 
     private val mutableCommonEndpointState = MutableStateFlow(CommonEndpointProbeState())
     val commonEndpointState = mutableCommonEndpointState.asStateFlow()
+    private var linkCheckJob: Job? = null
+    private val mutableLinkCheck = MutableStateFlow<LinkCheck?>(null)
+    /** The last measurement of the current path; gone as soon as the path or the exit changes. */
+    internal val linkCheck = mutableLinkCheck.asStateFlow()
 
     private val mutableDnsProbeState = MutableStateFlow(DnsProbeState())
     val dnsProbeState = mutableDnsProbeState.asStateFlow()
@@ -1872,6 +1875,27 @@ class AppViewModel internal constructor(
         mutableIpQualityState.update { it.copy(stale = it.report != null) }
         mutableCommonEndpointState.update { it.copy(stale = it.report != null) }
         mutableDownloadState.value = DownloadProbeState()
+        linkCheckJob?.cancel()
+        mutableLinkCheck.value = null
+    }
+
+    /** One request through the tunnel, only when the user taps the line on Home. */
+    fun checkLink() {
+        if (linkCheckJob?.isActive == true) return
+        val revision = VpnRuntimeState.snapshot.value.revision
+        if (!VpnRuntimeState.acceptsEvidence(revision)) return
+        val network = io.weave.client.core.diagnostics.DiagnosticNetwork.capture(getApplication()) ?: return
+        mutableLinkCheck.value = LinkCheck(running = true)
+        linkCheckJob = viewModelScope.launch {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val result = withContext(Dispatchers.IO) { probeSafely { CommonEndpointProbe(network).checkLink() } }
+            // A quick answer still lets the dashes run long enough to be seen.
+            delay(500 - (android.os.SystemClock.elapsedRealtime() - started))
+            if (!VpnRuntimeState.acceptsEvidence(revision)) return@launch
+            val latency = result.getOrNull()
+            mutableLinkCheck.value = LinkCheck(running = false, latencyMs = latency)
+            if (latency != null) VpnRuntimeState.confirmReachable(revision)
+        }
     }
 
     private fun isAnyDiagnosticRunning(): Boolean =

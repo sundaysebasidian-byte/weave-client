@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -62,6 +63,8 @@ internal fun LibrarySearchField(
     onSearch: () -> Unit,
     horizontalPadding: Dp = WeaveUiTokens.screenHorizontal,
     endPadding: Dp = horizontalPadding,
+    /** The field was opened by a tap on a search button, so typing can start at once. */
+    autoFocus: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val placeholder = rememberAppOwnedCopy()(label)
@@ -76,6 +79,8 @@ internal fun LibrarySearchField(
         }
     }
     var focused by remember { mutableStateOf(false) }
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (autoFocus && !tv) androidx.compose.runtime.LaunchedEffect(Unit) { requester.requestFocus() }
     val graphite = isGraphite()
     val container by androidx.compose.animation.animateColorAsState(
         if (focused) scheme.surface else if (graphite) Graphite.raised else scheme.surfaceVariant,
@@ -102,6 +107,7 @@ internal fun LibrarySearchField(
         modifier = Modifier
             .padding(start = horizontalPadding, end = endPadding)
             .fillMaxWidth()
+            .then(if (autoFocus) Modifier.focusRequester(requester) else Modifier)
             .onFocusChanged {
                 focused = it.isFocused
                 if (!focused) editing = false

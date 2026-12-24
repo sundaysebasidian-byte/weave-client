@@ -4,7 +4,6 @@ import androidx.compose.ui.res.painterResource
 import io.weave.client.R
 
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,7 +13,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
@@ -26,7 +24,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,13 +44,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -81,21 +75,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -104,7 +94,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.isSpecified
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NodeDisplayName
@@ -115,7 +104,6 @@ import io.weave.client.domain.SessionTraffic
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.selection.selectableGroup
 
 @Composable
 internal fun HomeScreen(
@@ -131,6 +119,8 @@ internal fun HomeScreen(
     snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onImport: () -> Unit = onDefaultRouteClick,
     nodes: List<ProxyNode> = emptyList(),
+    linkCheck: LinkCheck? = null,
+    onCheckLink: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val fixedName = rememberFixedExitDisplayName(
@@ -191,9 +181,103 @@ internal fun HomeScreen(
             .fillMaxSize()
             .padding(bottom = contentPadding.calculateBottomPadding()),
     ) {
-        val traffic = state.sessionTraffic?.takeIf { connected }
-        val diameter = if (traffic != null) trafficRingDiameter(maxWidth) else 0.dp
+        // Nothing has moved yet: no empty ring and no row of dashes.
+        val traffic = state.sessionTraffic?.takeIf { connected && it.totalBytes > 0 }
+        val latency = (linkCheck?.latencyMs ?: state.activeNode?.latencyMs)?.takeIf { connected && it in 1..10_000 }
+        val rate = state.downloadBytesPerSecond + state.uploadBytesPerSecond
+        val readings = connected && (traffic != null || rate > 0 || latency != null)
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val shortWide = constraints.hasBoundedHeight && maxHeight < 420.dp && maxWidth >= 560.dp
+        val diameter = if (traffic != null && !shortWide) trafficRingDiameter(maxWidth) else 0.dp
+        val failed = linkCheck != null && !linkCheck.running && linkCheck.latencyMs == null
+        val header: @Composable () -> Unit = {
+            Box(Modifier.weaveEntrance("home/header", 0)) {
+                HomeHeader(onMoreClick, compactTraffic = traffic?.takeIf { diameter == 0.dp })
+            }
+        }
+        val status: @Composable () -> Unit = {
+            Box(Modifier.weaveEntrance("home/status", 1)) {
+                StatusBlock(overviewState, exitState, fixedName, diameter, linkFailed = failed)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = traffic != null && diameter > 0.dp,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
+                    enter = androidx.compose.animation.fadeIn(tween(500)),
+                    exit = androidx.compose.animation.fadeOut(tween(200)),
+                ) {
+                    if (traffic != null && diameter > 0.dp) TrafficButton(traffic, diameter)
+                }
+            }
+        }
+        val weave: @Composable () -> Unit = {
+            LinkLine(
+                stage = weaveStage(state.connectionState),
+                path = state.networkPathStatus,
+                check = linkCheck,
+                latencyMs = latency,
+                traffic = { currentTraffic },
+                onCheck = onCheckLink,
+                modifier = Modifier.fillMaxSize().weaveEntrance("home/weave", 2),
+            )
+        }
+        val details: @Composable () -> Unit = {
+            Column {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = readings,
+                    enter = androidx.compose.animation.fadeIn(tween(450, delayMillis = 120)) +
+                        androidx.compose.animation.expandVertically(tween(380, easing = FastOutSlowInEasing)),
+                    exit = androidx.compose.animation.fadeOut(tween(200)) +
+                        androidx.compose.animation.shrinkVertically(tween(380, easing = FastOutSlowInEasing)),
+                ) {
+                    LiveMetrics(
+                        connected = connected,
+                        download = state.downloadBytesPerSecond,
+                        upload = state.uploadBytesPerSecond,
+                        latencyMs = latency,
+                        history = if (connected) trafficHistory else emptyList(),
+                    )
+                }
+                heroIssue(overviewState)?.let { issue ->
+                    Spacer(Modifier.height(20.dp))
+                    ConnectionIssueNotice(issue = issue, onChooseExit = onDefaultRouteClick)
+                }
+                Spacer(Modifier.height(20.dp))
+                Box(Modifier.weaveEntrance("home/checks", 4)) { PrivacyCheckEntry(onClick = onIpQuality) }
+            }
+        }
+        val capsule: @Composable (Modifier) -> Unit = { modifier ->
+            ConnectionCapsule(
+                state = overviewState,
+                exit = exitState,
+                fixedName = fixedName,
+                onConnect = onConnect,
+                onChooseExit = onDefaultRouteClick,
+                onImport = onImport,
+                onModeSelected = onModeSelected,
+                modifier = modifier
+                    .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
+                    .padding(bottom = 12.dp),
+            )
+        }
+        if (shortWide) {
+            // A phone on its side: the state and its controls on one side, the line on the other.
+            Row(Modifier.fillMaxSize().padding(top = statusHeight + 8.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        header()
+                        status()
+                    }
+                    if (snackbar != null) WeaveSnackbarHost(snackbar)
+                    capsule(Modifier)
+                }
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    val height = maxHeight
+                    Column(
+                        Modifier.fillMaxSize().weaveScrollRefreshRate(scrollState).verticalScroll(scrollState).padding(bottom = 12.dp),
+                    ) { HomeStage(viewport = height - 12.dp, minimum = 96.dp, top = {}, weave = weave, bottom = details) }
+                }
+            }
+            return@BoxWithConstraints
+        }
         val viewport = if (constraints.hasBoundedHeight) maxHeight - statusHeight - WeaveUiTokens.screenTop - capsuleSpace else 0.dp
         Column(
             modifier = Modifier
@@ -207,93 +291,96 @@ internal fun HomeScreen(
             // The weave takes whatever height the page has left, so the screen never ends in a gap.
             HomeStage(
                 viewport = viewport,
+                minimum = WeaveUiTokens.weaveMinHeight,
                 top = {
                     Column {
-                        Box(Modifier.weaveEntrance("home/header", 0)) {
-                            HomeHeader(onMoreClick, compactTraffic = traffic?.takeIf { diameter == 0.dp })
-                        }
-                        Spacer(Modifier.height(28.dp))
-                        Box(Modifier.weaveEntrance("home/status", 1)) {
-                            StatusBlock(overviewState, exitState, fixedName, diameter)
-                            if (traffic != null && diameter > 0.dp) {
-                                TrafficButton(
-                                    traffic, diameter,
-                                    Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
-                                )
-                            }
-                        }
-                        if (exitState.retainedConfiguration == null && exitReadiness(exitState) == ExitReadiness.MISSING &&
-                            exitState.hasUsableSubscription == true
-                        ) {
-                            Text(
-                                "未选择时自动使用第一个可用订阅",
-                                modifier = Modifier.padding(horizontal = 24.dp).testTag("home-automatic-exit"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+                        header()
+                        Spacer(Modifier.height(12.dp))
+                        status()
                     }
                 },
-                weave = {
-                    WeaveStrands(
-                        stage = weaveStage(state.connectionState),
-                        traffic = { currentTraffic },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weaveEntrance("home/weave", 2),
-                    )
-                },
-                bottom = {
-                    Column {
-                        Box(Modifier.weaveEntrance("home/metrics", 3)) {
-                            LiveMetrics(
-                                connected = connected,
-                                download = state.downloadBytesPerSecond,
-                                upload = state.uploadBytesPerSecond,
-                                latencyMs = state.activeNode?.latencyMs?.takeIf { connected && it in 1..10_000 },
-                                history = if (connected) trafficHistory else emptyList(),
-                            )
-                        }
-                        heroIssue(overviewState)?.let { issue ->
-                            Spacer(Modifier.height(20.dp))
-                            ConnectionIssueNotice(issue = issue, onChooseExit = onDefaultRouteClick)
-                        }
-                        Spacer(Modifier.height(20.dp))
-                        Box(Modifier.weaveEntrance("home/checks", 4)) { PrivacyCheckEntry(onClick = onIpQuality) }
-                    }
-                },
+                weave = weave,
+                bottom = details,
             )
         }
-        // Content scrolls under a short fade so the capsule never sits on a hard edge.
+        // Content scrolls under a short fade so the capsule never sits on a hard edge. It ends where
+        // the page's last row rests, so that row is never dimmed.
         val fadeGround = MaterialTheme.colorScheme.background
         val capsuleFade = remember(fadeGround) {
-            Brush.verticalGradient(0f to fadeGround.copy(alpha = 0f), 0.45f to fadeGround)
+            Brush.verticalGradient(0f to fadeGround.copy(alpha = 0f), 0.2f to fadeGround)
         }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(capsuleSpace + 24.dp)
+                .height(capsuleSpace)
                 .background(capsuleFade),
         )
         Column(Modifier.align(Alignment.BottomCenter)) {
             // Give feedback only the space above the actual capsule, including at large font sizes.
             if (snackbar != null) Box(Modifier.weight(1f, fill = false)) { WeaveSnackbarHost(snackbar) }
-            ConnectionCapsule(
-                state = overviewState,
-                exit = exitState,
-                fixedName = fixedName,
-                onConnect = onConnect,
-                onChooseExit = onDefaultRouteClick,
-                onImport = onImport,
-                onModeSelected = onModeSelected,
-                modifier = Modifier
-                    .onSizeChanged { capsuleHeightPx = it.height }
-                    .padding(horizontal = WeaveUiTokens.capsuleHorizontal)
-                    .padding(bottom = 12.dp),
-            )
+            capsule(Modifier.onSizeChanged { capsuleHeightPx = it.height })
         }
     }
+}
+
+/** The answer to a tap on the line: how long one small request through the tunnel took. */
+internal data class LinkCheck(val running: Boolean, val latencyMs: Int? = null)
+
+/** The page's line, telling how the path is doing. A tap measures it. */
+@Composable
+private fun LinkLine(
+    stage: WeaveStage,
+    path: io.weave.client.domain.NetworkPathStatus,
+    check: LinkCheck?,
+    latencyMs: Int?,
+    traffic: () -> Long,
+    onCheck: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val verified = path == io.weave.client.domain.NetworkPathStatus.VERIFIED
+    val failed = check != null && !check.running && check.latencyMs == null
+    val look = remember(verified, check, latencyMs) {
+        // An engine's reading for the node is not proof of the whole path, so it cannot fill the line in.
+        LinkLook.of(verified, checking = check?.running == true, failed = failed, latencyMs = if (verified) latencyMs else check?.latencyMs)
+    }
+    val connected = stage == WeaveStage.WOVEN
+    val haptics = LocalHapticFeedback.current
+    val wasChecking = remember { booleanArrayOf(false) }
+    LaunchedEffect(check) {
+        if (wasChecking[0] && check != null && !check.running) {
+            haptics.performHapticFeedback(if (failed) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
+        }
+        wasChecking[0] = check?.running == true
+    }
+    val spoken = localizedContentDescription(
+        when {
+            failed -> HeroDetail.CHECK_EXIT.source
+            verified -> HeroDetail.EXIT_VERIFIED.source
+            else -> HeroDetail.REACHABILITY_UNCHECKED.source
+        },
+    )
+    val action = localizedContentDescription("重新检测")
+    WeaveStrands(
+        stage = stage,
+        traffic = traffic,
+        link = look,
+        modifier = modifier.testTag("home-link").then(
+            if (!connected) Modifier else Modifier
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    enabled = check?.running != true, role = Role.Button, onClickLabel = action,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onCheck()
+                    },
+                )
+                .semantics {
+                    contentDescription = spoken
+                    liveRegion = LiveRegionMode.Polite
+                },
+        ),
+    )
 }
 
 /**
@@ -303,6 +390,7 @@ internal fun HomeScreen(
 @Composable
 private fun HomeStage(
     viewport: androidx.compose.ui.unit.Dp,
+    minimum: androidx.compose.ui.unit.Dp,
     top: @Composable () -> Unit,
     weave: @Composable () -> Unit,
     bottom: @Composable () -> Unit,
@@ -313,7 +401,7 @@ private fun HomeStage(
         val bottoms = bottomParts.map { it.measure(loose) }
         val used = tops.sumOf { it.height } + bottoms.sumOf { it.height }
         val weaveHeight = (viewport.roundToPx() - used)
-            .coerceIn(WeaveUiTokens.weaveMinHeight.roundToPx(), WeaveUiTokens.weaveMaxHeight.roundToPx())
+            .coerceIn(minimum.roundToPx(), WeaveUiTokens.weaveMaxHeight.roundToPx())
         val weaves = weaveParts.map { it.measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, weaveHeight)) }
         layout(constraints.maxWidth, used + weaveHeight) {
             var y = 0
@@ -379,6 +467,8 @@ private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?)
     }
 }
 
+private val QuietDetails = setOf(HeroDetail.READY, HeroDetail.REACHABILITY_UNCHECKED, HeroDetail.EXIT_VERIFIED)
+
 /**
  * The status block: one eyebrow with the state's mark, the headline and the exit in use.
  *
@@ -396,13 +486,20 @@ internal fun StatusBlock(
     exit: DashboardState,
     fixedName: String? = null,
     trafficDiameter: androidx.compose.ui.unit.Dp = 0.dp,
+    linkFailed: Boolean = false,
 ) {
-    val hero = heroModel(state)
+    val model = heroModel(state)
+    val hero = if (linkFailed && state.connectionState == ConnectionState.CONNECTED) {
+        model.copy(detail = HeroDetail.CHECK_EXIT, tone = WeaveStatusTone.CRITICAL, glyph = HeroGlyph.WARNING)
+    } else model
+    // The headline and the line below already say these; the eyebrow speaks up only for the rest.
+    val quiet = hero.detail in QuietDetails
+    val eyebrow by animateFloatAsState(if (quiet) 0f else 1f, tween(300), label = "eyebrow")
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val critical = MaterialTheme.colorScheme.error
     val detailVariants = remember(critical, muted) {
-        HeroDetail.entries.map { Triple(it, it.source, if (it.tone == WeaveStatusTone.CRITICAL) critical else muted) }
+        HeroDetail.entries.map { Triple(it, if (it in QuietDetails) "" else it.source, if (it.tone == WeaveStatusTone.CRITICAL) critical else muted) }
     }
     val headlineVariants = remember(onSurface) {
         HeroHeadline.entries.map { Triple(it, it.source, onSurface) }
@@ -427,7 +524,10 @@ internal fun StatusBlock(
     ) {
         // Only the state itself is announced; the clock below would speak every second.
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.graphicsLayer { alpha = eyebrow }.then(if (quiet) Modifier.clearAndSetSemantics {} else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             StatusMark(glyph = hero.glyph, tone = hero.tone)
             Spacer(Modifier.width(8.dp))
             StableTextSlot(
@@ -443,6 +543,7 @@ internal fun StatusBlock(
             variants = headlineVariants,
             style = headline,
             maxLines = 2,
+            oneLineAbove = 30.sp,
         )
         }
         Spacer(Modifier.height(10.dp))
@@ -461,7 +562,10 @@ internal fun StatusBlock(
         if (exit.connectionState == ConnectionState.CONNECTED && exit.connectedSince > 0 && exit.retainedConfiguration == null) {
             SessionClock(exit.connectedSince, exitStyle, muted, summaryModifier)
         } else MaterialText(
-            text = exitSummary(exit, fixedName, rememberAppOwnedCopy()),
+            // The capsule names the exit and the mode; only a configuration that differs from it is said here.
+            text = if (exit.connectionState == ConnectionState.CONNECTED && exit.retainedConfiguration != null) {
+                exitSummary(exit, fixedName, rememberAppOwnedCopy())
+            } else "",
             modifier = summaryModifier,
             color = muted,
             style = exitStyle,
@@ -498,7 +602,8 @@ internal fun exitSummary(state: DashboardState, fixedName: String?, copy: (Strin
     val mode = copy(state.routingMode.label)
     val node = state.activeNode?.takeIf { state.connectionState == ConnectionState.CONNECTED }
     val name = when (exitReadiness(state)) {
-        ExitReadiness.MISSING -> copy("尚未选择出口")
+        ExitReadiness.MISSING -> node?.let { NodeDisplayName.core(it.name) }
+            ?: if (state.hasUsableSubscription == false) return mode else copy("自动选择")
         ExitReadiness.NOT_USED -> return mode
         else -> fixedName ?: node?.let { NodeDisplayName.core(it.name) }
             ?: state.defaultRouteTarget?.exitLabel(copy)
@@ -544,6 +649,14 @@ private fun StatusMark(glyph: HeroGlyph, tone: WeaveStatusTone) {
             }
         }
     }
+}
+
+/** A reading that does not exist yet keeps its place and fades in when it arrives. */
+@Composable
+private fun Modifier.metricPresence(value: String): Modifier {
+    val known = value != "—"
+    val shown by animateFloatAsState(if (known) 1f else 0f, tween(400), label = "metric")
+    return graphicsLayer { alpha = shown }.then(if (known) Modifier else Modifier.clearAndSetSemantics {})
 }
 
 /** Keep the full number and unit. The layout decision uses fixed worst-case samples, not
@@ -615,7 +728,7 @@ internal fun LiveMetrics(
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 labels.forEachIndexed { index, label ->
                     if (index > 0) Box(Modifier.padding(horizontal = gap).width(dividerWidth).fillMaxHeight().padding(vertical = 6.dp).background(divider))
-                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Column(Modifier.weight(1f).metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                         Spacer(Modifier.height(6.dp))
                         // The entire reading fits this cell. Otherwise all metrics use the
@@ -631,7 +744,7 @@ internal fun LiveMetrics(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 labels.forEachIndexed { index, label ->
                     if (index > 0) Box(Modifier.fillMaxWidth().height(dividerWidth).background(divider))
-                    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                    Column(Modifier.fillMaxWidth().metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                         Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, softWrap = true) }
                         if (index == 0) Box(Modifier.fillMaxWidth().height(14.dp)) {
@@ -720,9 +833,11 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
     val connected = state.connectionState == ConnectionState.CONNECTED
     val target = state.defaultRouteTarget
     val node = state.activeNode?.takeIf { connected }
-    val needsChoice = readiness == ExitReadiness.MISSING || readiness == ExitReadiness.INVALID
+    // Without a choice the runtime uses the first subscription, which works: that is automatic, not a fault.
+    val empty = readiness == ExitReadiness.MISSING && state.hasUsableSubscription == false
+    val needsChoice = readiness == ExitReadiness.INVALID
     val title = when {
-        readiness == ExitReadiness.MISSING -> copy("选择出口")
+        empty -> copy("选择出口")
         readiness == ExitReadiness.NOT_USED -> copy(RoutingMode.DIRECT.label)
         fixedName != null -> fixedName
         node != null -> NodeDisplayName.core(node.name)
@@ -730,7 +845,8 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
     }
     // Facts only: how the exit was chosen and its protocol. The readings above show the latency.
     val meta = when (readiness) {
-        ExitReadiness.MISSING -> "" // The full fallback rule lives below the status, outside the narrow control.
+        ExitReadiness.MISSING -> if (node == null) "" else
+            listOfNotNull(copy("自动选择"), node.protocol.takeIf { it.isNotBlank() }).joinToString(" · ")
         ExitReadiness.INVALID -> copy(HeroDetail.EXIT_INVALID.source)
         ExitReadiness.NOT_USED -> copy("直连模式下不使用出口")
         ExitReadiness.READY -> listOfNotNull(
@@ -773,7 +889,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
         }
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-            if (readiness == ExitReadiness.MISSING) {
+            if (empty) {
                 // This is an action, not a provider name. Lay it out against the full weighted
                 // slot, wrapping at word boundaries without an ellipsis or a two-line ceiling.
                 MaterialText(
@@ -936,11 +1052,14 @@ private fun <T> StableTextSlot(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight? = null,
     maxLines: Int = 2,
+    /** Shrink the text down to this size when that keeps every variant on one line. */
+    oneLineAbove: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
 ) {
     val labels = remember(variants) { variants.map { it.second } }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val fitted = fitLongestWord(labels, style, fontWeight, constraints.maxWidth)
-        variants.forEach { (key, text, color) ->
+        val whole = if (oneLineAbove.isSpecified) fitOneLine(labels, style, oneLineAbove, constraints.maxWidth) else null
+        val fitted = if (whole == null) fitLongestWord(labels, style, fontWeight, constraints.maxWidth) else null
+        variants.forEachIndexed { index, (key, text, color) ->
             val isActive = key == active
             val alpha by animateFloatAsState(
                 targetValue = if (isActive) 1f else 0f,
@@ -950,11 +1069,12 @@ private fun <T> StableTextSlot(
             Text(
                 text = text,
                 color = color,
-                style = fitted,
+                style = whole?.get(index) ?: fitted ?: style,
                 fontWeight = fontWeight,
-                maxLines = maxLines,
+                maxLines = if (whole != null) 1 else maxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .align(Alignment.BottomStart)
                     .graphicsLayer {
                         this.alpha = alpha
                         // The new state rises in from a soft blur; the old one drifts up and dissolves.
@@ -969,6 +1089,36 @@ private fun <T> StableTextSlot(
                     // Hidden variants only reserve space; they must not be read or matched.
                     .then(if (isActive) Modifier else Modifier.clearAndSetSemantics { }),
             )
+        }
+    }
+}
+
+/**
+ * [style] for each of [texts] so that every one stays on one line. They share one size; only the
+ * longest, usually a failure spelled out, may be smaller than the rest. Null when that would take
+ * the shared size below [smallest].
+ */
+@Composable
+private fun fitOneLine(
+    texts: List<String>, style: TextStyle, smallest: androidx.compose.ui.unit.TextUnit, maxWidth: Int,
+): List<TextStyle>? {
+    val language = LocalWeaveLanguage.current
+    val staged = LocalStagedWeaveLocale.current
+    val released = LocalReleasedAppCopy.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val widths = remember(texts, style, language, staged, released, measurer) {
+        texts.map { measurer.measure(resolveAppOwnedCopy(it, language, staged, released), style, softWrap = false).size.width }
+    }
+    return remember(style, widths, maxWidth, smallest) {
+        fun scale(width: Int) = if (width <= maxWidth) 1f else maxWidth.toFloat() / width * 0.98f
+        val longest = widths.indices.maxBy { widths[it] }
+        val shared = scale(widths.filterIndexed { index, _ -> index != longest }.max())
+        val least = scale(widths[longest])
+        if (style.fontSize.value * shared < smallest.value || style.fontSize.value * least < smallest.value * 0.6f) null
+        else widths.indices.map { index ->
+            val factor = if (index == longest && least < shared) least else shared
+            // The slot is as tall as its largest line; a smaller one stands on the same bottom edge.
+            if (factor == 1f) style else style.copy(fontSize = style.fontSize * factor, lineHeight = style.lineHeight * factor)
         }
     }
 }

@@ -1,12 +1,13 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -76,20 +77,19 @@ class MainActivityRoutingJourneyTest {
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                 search.performTextInput(packageName)
                 search.performImeAction()
-                val appRow = hasText(packageName) and hasClickAction() and !hasSetTextAction()
+                val appRow = hasTestTag("app-cell-$packageName")
                 compose.waitUntil(30_000) { compose.onAllNodes(appRow).fetchSemanticsNodes().size == 1 }
                 val app = compose.onNode(appRow)
                 app.assertIsDisplayed()
                 app.performClick()
-                val policy = compose.onNodeWithText(localizeWeaveText("本地策略", language))
-                policy.assertIsDisplayed()
+                val direct = compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog()))
+                direct.assertIsDisplayed()
                 assertFalse(routes.load().any { it.packageName == packageName })
-                compose.onNode(hasText(localizeWeaveText("取消", language)) and hasAnyAncestor(isDialog())).performClick()
+                compose.onNode(hasContentDescription(localizeWeaveText("返回", language)) and hasAnyAncestor(isDialog())).performClick()
                 search.assert(hasText(packageName))
                 app.performClick()
                 assertFalse(routes.load().any { it.packageName == packageName })
-                policy.performClick()
-                compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog())).performClick()
+                direct.performClick()
                 compose.waitUntil(10_000) {
                     routes.load().singleOrNull { it.packageName == packageName }?.target?.kind == RouteKind.DIRECT
                 }
@@ -122,7 +122,7 @@ class MainActivityRoutingJourneyTest {
                 val search = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
                 search.performTextInput(pkg)
                 search.performImeAction()
-                val candidate = hasText(pkg) and hasClickAction() and !hasSetTextAction()
+                val candidate = hasTestTag("app-cell-$pkg")
                 compose.waitUntil(30_000) { compose.onAllNodes(candidate).fetchSemanticsNodes().size == 1 }
                 assertFalse(routes.load().any { it.packageName == pkg })
                 compose.onNode(candidate).performClick()
@@ -170,22 +170,22 @@ class MainActivityRoutingJourneyTest {
                 val provider = compose.onNodeWithText(another.name)
                 val node = compose.onNode(hasText("QA node") and hasAnyAncestor(isDialog()))
                 compose.waitUntil(30_000) { runCatching { provider.assertIsDisplayed() }.isSuccess }
-                compose.onNodeWithText(original.name).performClick()
-                node.assertIsDisplayed()
+                // The page opens on the subscription in use, with its node marked.
+                compose.waitUntil(10_000) { runCatching { node.assertIsSelected() }.isSuccess }
                 if (useSystemBack) {
                     val automation = instrumentation.uiAutomation
                     compose.waitUntil(15_000) { automation.rootInActiveWindow?.packageName == context.packageName }
                     shell("input keyevent KEYCODE_BACK")
                 } else {
-                    compose.onNodeWithText(localizeWeaveText("更换订阅", settings.language())).performClick()
+                    compose.onNode(hasContentDescription(localizeWeaveText("返回", settings.language())) and hasAnyAncestor(isDialog())).performClick()
                 }
-                try {
-                    compose.waitUntil(20_000) { runCatching { provider.assertIsDisplayed() }.isSuccess }
-                } catch (timeout: ComposeTimeoutException) {
-                    val modalNode = compose.onAllNodes(hasText("QA node") and hasAnyAncestor(isDialog())).fetchSemanticsNodes()
-                    throw AssertionError("Picker navigation did not reveal the overview. Detail row present: ${modalNode.isNotEmpty()}", timeout)
-                }
+                // Leaving chooses nothing.
+                compose.waitUntil(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+                assertEquals(original.id, settings.defaultRouteTarget()?.subscriptionId)
+                compose.onNodeWithTag("home-exit-choice").performClick()
+                compose.waitUntil(20_000) { runCatching { provider.assertIsDisplayed() }.isSuccess }
                 provider.performClick()
+                compose.waitUntil(10_000) { runCatching { node.assertIsNotSelected() }.isSuccess }
                 node.performClick()
                 compose.waitUntil(10_000) {
                     settings.defaultRouteTarget()?.let {

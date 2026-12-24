@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.13](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.13) | 2026-12-25 | 首页线条直接显示连接状态，点一下即可检测；选择出口和应用改为整页，节点按地区分组并用线条表示延迟；横屏首页改为两栏 |
 | [v0.8.12](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.12) | 2026-12-24 | Weave Share 改为一页：设备集中显示，添加设备时按对方的情况选择连接方式；临时授权默认 1 天、20 MiB/s |
 | [v0.8.11](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.11) | 2026-12-24 | Weave Share 提供接收设备的设置网页，临时授权最长 7 天、最多 32 台；连接保护列出最近的断线 |
 | [v0.8.10](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.10) | 2026-12-24 | 连接更快、启动更轻，首页静止时大幅降低处理器占用，安装包变小；修复小屏幕上弹窗、标题和设置卡片的显示问题 |

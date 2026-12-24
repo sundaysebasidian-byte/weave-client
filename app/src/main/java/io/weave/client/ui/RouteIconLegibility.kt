@@ -18,7 +18,7 @@ internal object RouteIconLegibility {
 
     private val midLuma = luminance(MID_MATTE)
 
-    enum class Matte { MISSING, THEME, LIGHT, DARK, MID }
+    enum class Matte { MISSING, PLATE, THEME, LIGHT, DARK, MID }
 
     class Samples {
         private var visibleWeight = 0
@@ -55,6 +55,8 @@ internal object RouteIconLegibility {
             visibleWeight == 0 -> Matte.MISSING
             // A full-bleed icon already owns its background.
             opaque * 100 >= count * 94 -> Matte.THEME
+            // So does a round or squared-off one; a second plate behind it only shows as dark corners.
+            opaque * 100 >= count * 62 -> Matte.PLATE
             // Use gray only when it reveals substantially more of the image than either fixed extreme.
             midReadable - max(lightReadable, darkReadable) >= visibleWeight * 0.20 -> Matte.MID
             lightScore - darkScore > visibleWeight * 0.30 -> Matte.LIGHT
