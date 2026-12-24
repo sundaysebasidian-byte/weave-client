@@ -56,4 +56,18 @@ class LocalNetworkEvidenceStoreTest {
         store.setIpv6Mode(Ipv6Mode.IPV6_ONLY)
         assertEquals(Ipv6Mode.IPV6_ONLY, RuntimeSettingsStore(context).networkPreferences().ipv6Mode)
     }
+
+    @Test fun aWeekAndThirtyTwoDevicesAreTheLimits() = withLocalSettings { context ->
+        var nowMs = 5_000L
+        val store = LanShareGrantStore(context, now = { nowMs }, boot = { 7 })
+        val week = 7 * 24 * 3_600_000L
+        assertThrows(IllegalArgumentException::class.java) { store.create(null, week + 1, 1024) }
+        repeat(32) { store.create(null, week, 1024) }
+        assertThrows(IllegalStateException::class.java) { store.create(null, 60_000, 1024) }
+        nowMs += week - 1
+        assertEquals(32, store.active().size)
+        nowMs++
+        assertTrue(store.active().isEmpty())
+        store.create(null, 60_000, 1024)
+    }
 }

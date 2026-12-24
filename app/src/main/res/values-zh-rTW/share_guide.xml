@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">網頁</string>
+    <string name="sg_scan">用另一部裝置的相機掃碼，按網頁提示設定。</string>
+    <string name="sg_title">透過這部 Weave 上網</string>
+    <string name="sg_expired">頁面已失效，請重新取得 QR 碼。</string>
+    <string name="sg_apple_mobile">在 Safari 中填寫目前 Wi-Fi 的名稱並下載描述檔，再到「設定 → 一般 → VPN 與裝置管理」中安裝。</string>
+    <string name="sg_wifi_name">Wi-Fi 名稱</string>
+    <string name="sg_download">下載描述檔</string>
+    <string name="sg_apple_manual">也可以開啟「設定 → Wi-Fi → ⓘ → 設定代理伺服器 → 手動」，開啟「認證」，填寫下方資訊。</string>
+    <string name="sg_mac">開啟「系統設定 → 網路 → 目前網路 → 詳細資訊 → 代理伺服器」，開啟「自動代理設定」並貼上此位址。提示登入時填寫下方使用者名稱和密碼。</string>
+    <string name="sg_windows">開啟「設定 → 網路和網際網路 → Proxy → 使用設定指令碼」，貼上此位址。提示登入時填寫下方使用者名稱和密碼。</string>
+    <string name="sg_android">裝有 Weave 或其他代理應用時，用下方資訊新增一個 HTTP 或 SOCKS5 節點。只給瀏覽器用時，在 Wi-Fi 詳細資料裡把 Proxy 設為「自動設定」，貼上此位址。</string>
+    <string name="sg_linux">把系統代理設為「自動」，貼上此位址。</string>
+    <string name="sg_setup_address">自動設定位址（PAC）</string>
+    <string name="sg_server">伺服器</string>
+    <string name="sg_port">連接埠</string>
+    <string name="sg_user">使用者名稱</string>
+    <string name="sg_password">密碼</string>
+    <string name="sg_remove">不再使用時，請還原這些設定。</string>
+    <string name="share_until_restart">重新啟動本機後，所有授權都會失效。</string>
+    <string name="guard_all">全部顯示（%1$d）</string>
+</resources>

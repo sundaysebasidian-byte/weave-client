@@ -11,7 +11,7 @@
     <string name="guard_battery">Battery optimization</string>
     <string name="guard_exempt">Exempt</string>
     <string name="guard_managed">System managed</string>
-    <string name="guard_last">Last interruption</string>
+    <string name="guard_last">Recent interruptions</string>
     <string name="guard_memory">Android reclaimed VPN memory</string>
     <string name="guard_crash">The VPN process crashed or stopped responding</string>
     <string name="guard_stop">Android recorded a stop request</string>

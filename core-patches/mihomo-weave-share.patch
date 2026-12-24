@@ -4884,12 +4884,41 @@ index 0000000..328467c
 +func bootMillis() (int64, error) {
 +	return 0, errors.New("sharing authorization requires Android")
 +}
+diff --git a/internal/weaveshare/lifetime_test.go b/internal/weaveshare/lifetime_test.go
+new file mode 100644
+index 0000000..d972baa
+--- /dev/null
++++ b/internal/weaveshare/lifetime_test.go
+@@ -0,0 +1,23 @@
++package weaveshare
++
++import (
++	"fmt"
++	"testing"
++)
++
++func TestAccountsLastAtMostAWeek(t *testing.T) {
++	now, err := bootMillis()
++	if err != nil {
++		t.Skip(err)
++	}
++	account := func(id int, life int64) string {
++		return fmt.Sprintf("%s%032x-%d-1024", userPrefix, id, now+life)
++	}
++	week, longer := account(1, 7*24*3_600_000), account(2, 7*24*3_600_000+60_000)
++	if !Authorized(week) || Authorized(longer) {
++		t.Fatal("wrong lifetime limit")
++	}
++	if Revoke(longer) == nil || Revoke(week) != nil || Authorized(week) {
++		t.Fatal("wrong revocation")
++	}
++}
 diff --git a/internal/weaveshare/policy.go b/internal/weaveshare/policy.go
 new file mode 100644
-index 0000000..606d7ee
+index 0000000..1c7e640
 --- /dev/null
 +++ b/internal/weaveshare/policy.go
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,278 @@
 +package weaveshare
 +
 +import (
@@ -4909,6 +4938,12 @@ index 0000000..606d7ee
 +)
 +
 +const userPrefix = "weavepeer-"
++
++// The app issues at most 32 accounts at a time, each for up to a week.
++const (
++	maxLifetimeMillis = 7 * 24 * 3_600_000
++	maxRevocations    = 1024
++)
 +
 +type policy struct {
 +	expiry         int64
@@ -4950,7 +4985,7 @@ index 0000000..606d7ee
 +// Every check uses the clock that advances while Android sleeps.
 +func (p policy) expired() bool {
 +	now, err := bootMillis()
-+	return err != nil || p.expiry <= now || p.expiry-now > 3_600_000
++	return err != nil || p.expiry <= now || p.expiry-now > maxLifetimeMillis
 +}
 +
 +func smaller[T ~int | ~int64](first, second T) T {
@@ -4987,7 +5022,7 @@ index 0000000..606d7ee
 +	if p.expiry <= now {
 +		return nil
 +	}
-+	if p.expiry-now > 3_600_000 {
++	if p.expiry-now > maxLifetimeMillis {
 +		return errors.New("invalid sharing deadline")
 +	}
 +	peers.Lock()
@@ -4997,7 +5032,7 @@ index 0000000..606d7ee
 +			delete(peers.revoked, name)
 +		}
 +	}
-+	if len(peers.revoked) >= 256 && peers.revoked[user] == 0 {
++	if len(peers.revoked) >= maxRevocations && peers.revoked[user] == 0 {
 +		return errors.New("too many unexpired revocations")
 +	}
 +	peers.revoked[user] = p.expiry

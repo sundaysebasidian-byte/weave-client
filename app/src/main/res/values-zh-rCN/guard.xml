@@ -11,7 +11,7 @@
     <string name="guard_battery">电池优化</string>
     <string name="guard_exempt">已豁免</string>
     <string name="guard_managed">系统管理</string>
-    <string name="guard_last">上次中断</string>
+    <string name="guard_last">最近的中断</string>
     <string name="guard_memory">系统因内存不足回收了 VPN</string>
     <string name="guard_crash">VPN 进程崩溃或无响应</string>
     <string name="guard_stop">系统记录了一次停止请求</string>

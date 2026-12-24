@@ -11,7 +11,7 @@
     <string name="guard_battery">تحسين البطارية</string>
     <string name="guard_exempt">مستثنى</string>
     <string name="guard_managed">يديره النظام</string>
-    <string name="guard_last">آخر انقطاع</string>
+    <string name="guard_last">الانقطاعات الأخيرة</string>
     <string name="guard_memory">أوقف النظام VPN بسبب نقص الذاكرة</string>
     <string name="guard_crash">تعطلت خدمة VPN أو لم تستجب</string>
     <string name="guard_stop">سجّل النظام طلب إيقاف</string>

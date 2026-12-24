@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">صفحة ويب</string>
+    <string name="sg_scan">امسح بكاميرا الجهاز الآخر واتبع الصفحة.</string>
+    <string name="sg_title">الاتصال عبر Weave هذا</string>
+    <string name="sg_expired">انتهت صلاحية هذه الصفحة. اطلب رمزًا جديدًا.</string>
+    <string name="sg_apple_mobile">في Safari، أدخل اسم شبكة Wi-Fi الحالية ونزّل ملف التعريف، ثم ثبّته من الإعدادات ← عام ← VPN وإدارة الجهاز.</string>
+    <string name="sg_wifi_name">اسم شبكة Wi-Fi</string>
+    <string name="sg_download">تنزيل ملف التعريف</string>
+    <string name="sg_apple_manual">أو افتح الإعدادات ← Wi-Fi ← ⓘ ← تكوين الوكيل ← يدوي، وشغّل المصادقة وأدخل القيم أدناه.</string>
+    <string name="sg_mac">افتح إعدادات النظام ← الشبكة ← شبكتك ← التفاصيل ← الوكلاء، وشغّل التكوين التلقائي للوكيل والصق هذا العنوان. أدخل اسم المستخدم وكلمة المرور أدناه عند الطلب.</string>
+    <string name="sg_windows">افتح الإعدادات ← الشبكة والإنترنت ← الوكيل ← استخدام برنامج نصي للإعداد والصق هذا العنوان. أدخل اسم المستخدم وكلمة المرور أدناه عند الطلب.</string>
+    <string name="sg_android">مع Weave أو تطبيق وكيل آخر، أضف عقدة HTTP أو SOCKS5 بالقيم أدناه. للمتصفح فقط، اختر التكوين التلقائي للوكيل في تفاصيل Wi-Fi والصق هذا العنوان.</string>
+    <string name="sg_linux">اضبط وكيل النظام على تلقائي والصق هذا العنوان.</string>
+    <string name="sg_setup_address">عنوان الإعداد (PAC)</string>
+    <string name="sg_server">الخادم</string>
+    <string name="sg_port">المنفذ</string>
+    <string name="sg_user">اسم المستخدم</string>
+    <string name="sg_password">كلمة المرور</string>
+    <string name="sg_remove">ألغِ هذه الإعدادات عند التوقف عن استخدام هذا الاتصال.</string>
+    <string name="share_until_restart">إعادة تشغيل هذا الهاتف تنهي كل أذونات الوصول.</string>
+    <string name="guard_all">عرض الكل (⁦%1$d⁩)</string>
+</resources>

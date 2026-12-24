@@ -11,7 +11,7 @@
     <string name="guard_battery">배터리 최적화</string>
     <string name="guard_exempt">제외됨</string>
     <string name="guard_managed">시스템 관리</string>
-    <string name="guard_last">최근 중단</string>
+    <string name="guard_last">최근 중단 기록</string>
     <string name="guard_memory">메모리 부족으로 VPN이 종료되었습니다</string>
     <string name="guard_crash">VPN이 비정상 종료되었거나 응답하지 않았습니다</string>
     <string name="guard_stop">시스템에 중지 요청이 기록되었습니다</string>

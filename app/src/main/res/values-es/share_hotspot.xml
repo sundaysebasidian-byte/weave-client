@@ -7,7 +7,7 @@
     <string name="share_pair_device">Vincular dispositivo</string>
     <string name="share_manage_devices">Gestionar dispositivos vinculados</string>
     <string name="share_scan_on_other">En el otro dispositivo: Weave → Suscripciones → Añadir → Escanear QR. Selecciona el nodo importado y conecta. No reenvíes el código.</string>
-    <string name="share_quick_limits">Acceso: %1$s min · %2$s KiB/s por dispositivo</string>
+    <string name="share_quick_limits">Acceso: %1$s · %2$s KiB/s por dispositivo</string>
     <string name="share_tune_limits">Ajustar duración, velocidad o nodo</string>
     <string name="share_make_code">Crear código de vinculación</string>
     <string name="share_revoke">Revocar acceso</string>

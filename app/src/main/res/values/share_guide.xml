@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Web page</string>
+    <string name="sg_scan">Scan with the camera of the other device and follow the page.</string>
+    <string name="sg_title">Connect through this Weave</string>
+    <string name="sg_expired">This page has expired. Ask for a new code.</string>
+    <string name="sg_apple_mobile">In Safari, enter the name of the Wi-Fi you are using and download the profile. Then install it in Settings → General → VPN &amp; Device Management.</string>
+    <string name="sg_wifi_name">Wi-Fi name</string>
+    <string name="sg_download">Download profile</string>
+    <string name="sg_apple_manual">Or open Settings → Wi-Fi → ⓘ → Configure Proxy → Manual, turn on Authentication and enter the values below.</string>
+    <string name="sg_mac">Open System Settings → Network → your network → Details → Proxies, turn on Automatic proxy configuration and paste this address. Enter the username and password below when asked.</string>
+    <string name="sg_windows">Open Settings → Network &amp; internet → Proxy → Use setup script and paste this address. Enter the username and password below when asked.</string>
+    <string name="sg_android">With Weave or another proxy app, add an HTTP or SOCKS5 node with the values below. For the browser only, set Proxy auto-config in the Wi-Fi details and paste this address.</string>
+    <string name="sg_linux">Set the system proxy to Automatic and paste this address.</string>
+    <string name="sg_setup_address">Setup address (PAC)</string>
+    <string name="sg_server">Server</string>
+    <string name="sg_port">Port</string>
+    <string name="sg_user">Username</string>
+    <string name="sg_password">Password</string>
+    <string name="sg_remove">Undo these settings when you stop using this connection.</string>
+    <string name="share_until_restart">Restarting this phone ends all access.</string>
+    <string name="guard_all">Show all (%1$d)</string>
+</resources>

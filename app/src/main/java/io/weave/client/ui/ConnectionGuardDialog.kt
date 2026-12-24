@@ -58,6 +58,7 @@ internal fun ConnectionGuardDialog(
     var lockdown by remember { mutableStateOf<Boolean?>(null) }
     var manualExpansion by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var unavailable by rememberSaveable { mutableStateOf(false) }
+    var allInterruptions by rememberSaveable { mutableStateOf(false) }
     val guide = remember { backgroundGuide(Build.MANUFACTURER, Build.BRAND) }
     LaunchedEffect(lifecycle, runtime.state, runtime.pathStatus, runtime.systemAlwaysOn) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -88,7 +89,7 @@ internal fun ConnectionGuardDialog(
     val live = runtime.state == ConnectionState.CONNECTED
     val always = runtime.systemAlwaysOn.takeIf { live }
     val restricted = device.restricted == true
-    val expanded = manualExpansion ?: (restricted || device.last?.reason == Interruption.MEMORY)
+    val expanded = manualExpansion ?: (restricted || device.interruptions.firstOrNull()?.reason == Interruption.MEMORY)
     val colors = MaterialTheme.colorScheme
     val ink = when {
         restricted -> colors.error
@@ -134,21 +135,10 @@ internal fun ConnectionGuardDialog(
                     Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
                     WeaveSwitch(checked = boot, onCheckedChange = null)
                 }
-                device.last?.let { event ->
+                if (device.interruptions.isNotEmpty()) {
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
                     Spacer(Modifier.height(12.dp))
-                    val stamp = if (event.time > 0) DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                        .format(Date(event.time)) else ""
-                    Text(listOf(stringResource(R.string.guard_last), stamp).filter(String::isNotBlank).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall, translate = false)
-                    Text(stringResource(when (event.reason) {
-                        Interruption.MEMORY -> R.string.guard_memory
-                        Interruption.CRASH -> R.string.guard_crash
-                        Interruption.SYSTEM_STOP -> R.string.guard_stop
-                        Interruption.NETWORK -> R.string.guard_network
-                        Interruption.REVOKED -> R.string.guard_revoked
-                        Interruption.UNKNOWN -> R.string.guard_unknown
-                    }), color = colors.onSurface, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                    InterruptionList(device.interruptions, allInterruptions) { allInterruptions = true }
                 }
                 Spacer(Modifier.height(6.dp))
                 Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
@@ -177,6 +167,36 @@ internal fun ConnectionGuardDialog(
         },
     )
 }
+
+/** The newest few; the rest on request, so the settings below stay in reach. */
+@Composable
+private fun InterruptionList(events: List<GuardEvent>, all: Boolean, onAll: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
+    val format = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale) }
+    Text(stringResource(R.string.guard_last), style = MaterialTheme.typography.labelSmall, translate = false)
+    Column(Modifier.padding(top = 4.dp, bottom = 8.dp).testTag("guard-history")) {
+        for (event in if (all) events else events.take(SHOWN_INTERRUPTIONS)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Text(stringResource(when (event.reason) {
+                    Interruption.MEMORY -> R.string.guard_memory
+                    Interruption.CRASH -> R.string.guard_crash
+                    Interruption.SYSTEM_STOP -> R.string.guard_stop
+                    Interruption.NETWORK -> R.string.guard_network
+                    Interruption.REVOKED -> R.string.guard_revoked
+                    Interruption.UNKNOWN -> R.string.guard_unknown
+                }), color = colors.onSurface, translate = false)
+                if (event.time > 0) Text(format.format(Date(event.time)), style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                    color = colors.onSurfaceVariant, translate = false)
+            }
+        }
+        if (!all && events.size > SHOWN_INTERRUPTIONS) TextButton(onClick = onAll, modifier = Modifier.testTag("guard-history-all")) {
+            Text(stringResource(R.string.guard_all, events.size), translate = false)
+        }
+    }
+}
+
+private const val SHOWN_INTERRUPTIONS = 3
 
 @Composable
 private fun GuardRow(

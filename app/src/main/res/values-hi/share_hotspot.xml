@@ -7,7 +7,7 @@
     <string name="share_pair_device">डिवाइस पेयर करें</string>
     <string name="share_manage_devices">पेयर किए गए डिवाइस प्रबंधित करें</string>
     <string name="share_scan_on_other">दूसरे डिवाइस पर: Weave → सदस्यताएँ → जोड़ें → QR स्कैन करें। इंपोर्ट किया गया नोड चुनें और कनेक्ट करें। कोड किसी और को न भेजें।</string>
-    <string name="share_quick_limits">पहुँच: %1$s मिनट · हर डिवाइस के लिए %2$s KiB/s</string>
+    <string name="share_quick_limits">पहुँच: %1$s · हर डिवाइस के लिए %2$s KiB/s</string>
     <string name="share_tune_limits">समय, गति और नोड बदलें</string>
     <string name="share_make_code">पेयरिंग कोड बनाएँ</string>
     <string name="share_revoke">पहुँच रद्द करें</string>

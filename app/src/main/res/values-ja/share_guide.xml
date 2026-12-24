@@ -1,0 +1,22 @@
+<resources>
+    <string name="sg_page">Web ページ</string>
+    <string name="sg_scan">別の端末のカメラで読み取り、ページの案内に従ってください。</string>
+    <string name="sg_title">この Weave 経由で接続</string>
+    <string name="sg_expired">このページは期限切れです。新しいコードを受け取ってください。</string>
+    <string name="sg_apple_mobile">Safari で接続中の Wi-Fi の名前を入力してプロファイルをダウンロードし、「設定 → 一般 → VPN とデバイス管理」でインストールします。</string>
+    <string name="sg_wifi_name">Wi-Fi の名前</string>
+    <string name="sg_download">プロファイルをダウンロード</string>
+    <string name="sg_apple_manual">または「設定 → Wi-Fi → ⓘ → プロキシを構成 → 手動」で「認証」をオンにし、下の値を入力します。</string>
+    <string name="sg_mac">「システム設定 → ネットワーク → 接続中のネットワーク → 詳細 → プロキシ」で「自動プロキシ構成」をオンにし、このアドレスを貼り付けます。求められたら下のユーザー名とパスワードを入力します。</string>
+    <string name="sg_windows">「設定 → ネットワークとインターネット → プロキシ → セットアップスクリプトを使う」を開き、このアドレスを貼り付けます。求められたら下のユーザー名とパスワードを入力します。</string>
+    <string name="sg_android">Weave などのプロキシアプリがある場合は、下の値で HTTP か SOCKS5 のノードを追加します。ブラウザーだけなら、Wi-Fi の詳細でプロキシを自動設定にし、このアドレスを貼り付けます。</string>
+    <string name="sg_linux">システムのプロキシを「自動」にし、このアドレスを貼り付けます。</string>
+    <string name="sg_setup_address">自動設定アドレス（PAC）</string>
+    <string name="sg_server">サーバー</string>
+    <string name="sg_port">ポート</string>
+    <string name="sg_user">ユーザー名</string>
+    <string name="sg_password">パスワード</string>
+    <string name="sg_remove">使い終わったら、この設定を元に戻してください。</string>
+    <string name="share_until_restart">この端末を再起動すると、すべての許可が無効になります。</string>
+    <string name="guard_all">すべて表示（%1$d）</string>
+</resources>

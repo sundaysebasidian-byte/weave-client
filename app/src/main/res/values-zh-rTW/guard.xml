@@ -11,7 +11,7 @@
     <string name="guard_battery">電池最佳化</string>
     <string name="guard_exempt">已排除</string>
     <string name="guard_managed">系統管理</string>
-    <string name="guard_last">上次中斷</string>
+    <string name="guard_last">最近的中斷</string>
     <string name="guard_memory">系統因記憶體不足回收了 VPN</string>
     <string name="guard_crash">VPN 處理程序當機或無回應</string>
     <string name="guard_stop">系統記錄了一次停止要求</string>

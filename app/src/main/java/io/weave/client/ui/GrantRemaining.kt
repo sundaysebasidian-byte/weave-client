@@ -4,11 +4,13 @@ package io.weave.client.ui
 internal fun formatGrantRemaining(remainingMs: Long): String {
     if (remainingMs <= 0) return "0:00"
     val seconds = 1L + (remainingMs - 1L) / 1_000L
-    val hours = seconds / 3_600L
+    val days = seconds / 86_400L
+    val hours = seconds / 3_600L % 24
     val minutes = seconds / 60L % 60
     val rest = seconds % 60
     return buildString {
-        if (hours > 0) {
+        if (days > 0) append(days).append(" d ")
+        if (days > 0 || hours > 0) {
             append(hours).append(':')
             if (minutes < 10) append('0')
         }

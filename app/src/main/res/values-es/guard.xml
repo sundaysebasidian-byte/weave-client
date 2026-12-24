@@ -11,7 +11,7 @@
     <string name="guard_battery">Optimización de batería</string>
     <string name="guard_exempt">Exenta</string>
     <string name="guard_managed">Sistema</string>
-    <string name="guard_last">Última interrupción</string>
+    <string name="guard_last">Interrupciones recientes</string>
     <string name="guard_memory">Android cerró la VPN por falta de memoria</string>
     <string name="guard_crash">La VPN falló o dejó de responder</string>
     <string name="guard_stop">Android registró una solicitud de parada</string>

@@ -26,6 +26,8 @@ import io.weave.client.core.bridge.NativeBridge
 import io.weave.client.core.control.AppControlRuntime
 import io.weave.client.core.control.LiveControls
 import io.weave.client.core.hotspot.HotspotShare
+import io.weave.client.core.share.GuideScope
+import io.weave.client.core.share.ShareGuideServer
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.engine.MihomoEngineAdapter
@@ -80,6 +82,7 @@ class WeaveVpnService : VpnService() {
     private val configAssembler by lazy { MihomoConfigAssembler(this) }
     private val routeStore by lazy { AppRouteStore(this) }
     private val guard by lazy { ConnectionGuard(this) }
+    private val shareGuide by lazy { ShareGuideServer(this) }
     private var offlineRecord: Job? = null
     private val settingsStore by lazy { RuntimeSettingsStore(this) }
     private val recoveryVault by lazy { RecoveryVault(this) }
@@ -599,6 +602,7 @@ class WeaveVpnService : VpnService() {
         networkRecoveryJob?.cancel()
         outboundRecoveryJob?.cancel()
         serviceScope.cancel()
+        shareGuide.close()
         // Never block the main thread here: engine.stop() waits for the core lifecycle lock,
         // which a running health check can hold for many seconds. The next start in this process
         // waits for this job, so a quick reconnect cannot race the old teardown.
@@ -1459,6 +1463,10 @@ class WeaveVpnService : VpnService() {
                 error("Sharing authorization changed during activation")
             }
             HotspotShare.of(this).coreStarted(prepared.ipMode.ipv6Enabled)
+            shareGuide.update(if (!prepared.lanSharing) null else GuideScope(
+                addresses = if (prepared.sharePolicy.restricted) prepared.trustedLink?.addresses.orEmpty() else null,
+                hotspotOnly = prepared.sharePolicy.hotspotOnly, wifi = prepared.sharePolicy.wifi?.ssid,
+            ))
             return true
         } finally {
             if (!handedToCore) {
@@ -1723,6 +1731,7 @@ class WeaveVpnService : VpnService() {
     }.getOrNull()
 
     private suspend fun stopSession() {
+        shareGuide.close()
         HotspotShare.of(this).vpnStopped()
         controls.stop()
         try {

@@ -12,6 +12,8 @@ class SettingsHubModelsTest {
         assertEquals("9:59", formatGrantRemaining(598_001L))
         assertEquals("1:00:00", formatGrantRemaining(3_600_000L))
         assertEquals("2:05:09", formatGrantRemaining(7_509_000L))
+        assertEquals("1 d 0:00:01", formatGrantRemaining(86_401_000L))
+        assertEquals("7 d 0:00:00", formatGrantRemaining(604_800_000L))
     }
 
     @Test fun shareFlowStageFollowsSwitchAddressAndGuests() {

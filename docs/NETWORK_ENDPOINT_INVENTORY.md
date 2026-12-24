@@ -5,6 +5,7 @@
 | 类别 | 端点/来源 | 触发条件 | 发送或返回的信息 |
 | --- | --- | --- | --- |
 | Android 本地内核观测 | 应用私有 cache 下 `core-observation/api.sock`（Unix socket，非 TCP） | 用户点击“读取实际命中”，或选择“链路终端”外观并停留在已连接的首页 | 父目录显式 0700；手动视图最多展示 40 条、两分钟清除；极客首页可见时每 3 秒读取并仅展示前 8 条，离开页面或退到后台即停。不保留响应中的源/目标地址、域名和规则匹配值，不向第三方发送快照 |
+| Weave Share 设置网页（入站） | `http://{手机的本地网络地址}:7892/{密钥}/`，含 `proxy.pac` 和 `weave.mobileconfig` | 用户开启 Weave Share 且 VPN 已连接时监听，由接收设备打开 | 密钥由共享用户名和密码推出，凭据失效后返回 404。返回该凭据、端口和设置步骤；请求只读取路径、语言和系统类型，不保存。明文 HTTP，不经过外网 |
 | 短时下载测速 | `https://speed.cloudflare.com/__down?bytes=1048576` | 用户点击首页或检测中心的测速按钮且 VPN 已连接 | 请求与 DNS 查询绑定到启动时的 Android VPN 网络。默认 1 次，可关闭或选 2、4 次，每次最多读取 1 MiB，拒绝重定向，正文不会落盘。界面分别显示 HTTPS 响应耗时与正文读取吞吐 |
 | Android Weave Next 版本检查 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50&page={页码}` | 官方签名 ARM64 版打开应用时默认检查，每 24 小时最多一次；可在「关于 → 应用更新」关闭，仍可手动检查 | 匿名 HTTPS 请求；GitHub 可见请求出口 IP 及常规 HTTP 信息。无订阅、分流规则、设备标识或诊断上报；开关和检查时间仅保存在本机 |
 | Android Weave Next 安装包下载 | 同仓库 `https://github.com/sundaysebasidian-byte/weave-client/releases/download/{已验证标签}/{对应 ARM64 APK 文件名}`，仅允许跳转到匹配该仓库附件路径的 `https://release-assets.githubusercontent.com` | 用户主动点击「下载并验证」 | 附件主机可见请求出口 IP 及常规 HTTP 信息；安装包在本机验证，只有用户通过系统选择器保存后才能在「文件」中发起安装；Weave 不自行安装 |
