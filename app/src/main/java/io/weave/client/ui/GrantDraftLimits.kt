@@ -21,3 +21,6 @@ internal fun grantDuration(minutes: Int): String = when {
 
 internal fun grantRate(kibPerSec: Int): String =
     if (kibPerSec >= 1_024 && kibPerSec % 1_024 == 0) "${kibPerSec / 1_024} MiB/s" else "$kibPerSec KiB/s"
+
+/** Keeps "20 MiB/s" in reading order inside right-to-left text. */
+internal fun leftToRight(value: String): String = "\u2066$value\u2069"

@@ -230,43 +230,45 @@ internal fun ShareGrantDialog(
                             WeaveActionRow(
                                 Icons.Rounded.Tune, stringResource(R.string.share_tune_limits), { advanced = true }, Modifier.testTag("share-options"),
                                 supporting = listOfNotNull(
-                                    minutes.toIntOrNull()?.let(::grantDuration), rate.toIntOrNull()?.let(::grantRate),
+                                    minutes.toIntOrNull()?.let { leftToRight(grantDuration(it)) }, rate.toIntOrNull()?.let { leftToRight(grantRate(it)) },
                                     grantExitLabel(groupId, node, null, groupNames, copy),
                                 ).joinToString(" · "),
                                 translateSupporting = false, translateTitle = false,
                             )
                         }
                         if (advanced) item {
-                            if (!custom) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                (listOf(15, 60, 8 * 60, 24 * 60, MAX_GRANT_MINUTES) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
-                                    FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text(grantDuration(duration), translate = false) })
-                                }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (!custom) {
-                                    (listOf(256, 1024, 5 * 1024, MAX_GRANT_KIB) + listOfNotNull(rate.toIntOrNull())).distinct().sorted().forEach { speed ->
-                                        FilterChip(rate == speed.toString(), { rate = speed.toString() }, { Text(grantRate(speed), translate = false) })
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (!custom) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    (listOf(15, 60, 8 * 60, 24 * 60, MAX_GRANT_MINUTES) + listOfNotNull(minutes.toIntOrNull())).distinct().sorted().forEach { duration ->
+                                        FilterChip(minutes == duration.toString(), { minutes = duration.toString() }, { Text(leftToRight(grantDuration(duration)), translate = false) })
                                     }
                                 }
-                                FilterChip(custom, {
-                                    if (custom) { minutes = minutes.toInt().toString(); rate = rate.toInt().toString() }
-                                    custom = !custom
-                                }, { Text("自定义") }, enabled = !busy && (!custom || limits != null))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (!custom) {
+                                        (listOf(256, 1024, 5 * 1024, MAX_GRANT_KIB) + listOfNotNull(rate.toIntOrNull())).distinct().sorted().forEach { speed ->
+                                            FilterChip(rate == speed.toString(), { rate = speed.toString() }, { Text(leftToRight(grantRate(speed)), translate = false) })
+                                        }
+                                    }
+                                    FilterChip(custom, {
+                                        if (custom) { minutes = minutes.toInt().toString(); rate = rate.toInt().toString() }
+                                        custom = !custom
+                                    }, { Text("自定义") }, enabled = !busy && (!custom || limits != null))
+                                }
+                                if (custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(minutes, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) minutes = it },
+                                        label = { Text("1–$MAX_GRANT_MINUTES min", translate = false) }, singleLine = true, enabled = !busy,
+                                        isError = minutes.toIntOrNull() !in 1..MAX_GRANT_MINUTES,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                                    OutlinedTextField(rate, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) rate = it },
+                                        label = { Text("1–$MAX_GRANT_KIB KiB/s", translate = false) }, singleLine = true, enabled = !busy,
+                                        isError = rate.toIntOrNull() !in 1..MAX_GRANT_KIB,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
+                                }
+                                if ((minutes.toIntOrNull() ?: 0) > 60) Text(stringResource(R.string.share_until_restart), translate = false,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
+                                WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                             }
-                            if (custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(minutes, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) minutes = it },
-                                    label = { Text("1–$MAX_GRANT_MINUTES min", translate = false) }, singleLine = true, enabled = !busy,
-                                    isError = minutes.toIntOrNull() !in 1..MAX_GRANT_MINUTES,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                                OutlinedTextField(rate, { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) rate = it },
-                                    label = { Text("1–$MAX_GRANT_KIB KiB/s", translate = false) }, singleLine = true, enabled = !busy,
-                                    isError = rate.toIntOrNull() !in 1..MAX_GRANT_KIB,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
-                            }
-                            if ((minutes.toIntOrNull() ?: 0) > 60) Text(stringResource(R.string.share_until_restart), translate = false,
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
-                            WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                         }
                         if (advanced) items(exitPools, key = { "group.${it.id}" }) { pool ->
                             WeaveChoiceRow(pool.name, groupId == pool.id, { groupId = pool.id; node = null },

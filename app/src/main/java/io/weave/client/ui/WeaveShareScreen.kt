@@ -327,7 +327,7 @@ internal fun WeaveShareScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
                     )
                     devices.forEachIndexed { index, device ->
-                        if (index > 0) SettingsRowDivider()
+                        if (index > 0) SettingsRowDivider(inset = WeaveUiTokens.iconTile + 12.dp)
                         ShareDeviceRow(device, now) { openDevice = device.key }
                     }
                 }
@@ -396,7 +396,14 @@ internal fun WeaveShareScreen(
             onDisconnect = { live -> live.map { api.disconnectSharedDevice(it.key, runtime.revision) }.all { it } },
             onRevoke = { user ->
                 // Finish a committed revocation even if the page is closed.
-                withContext(NonCancellable) { revokeGrant(app, api, store, checkNotNull(epoch), user, runtimeActive).also { readGrants() } }
+                withContext(NonCancellable) {
+                    failed = false
+                    val revoked = revokeGrant(app, api, store, checkNotNull(epoch), user, runtimeActive)
+                    // The dialog closes with the removed grant, so the page has to say that the tunnel was stopped.
+                    if (!revoked) failed = true
+                    readGrants()
+                    revoked
+                }
             },
             onBlock = { mac, blocked -> direct.block(mac, blocked) },
             onDismiss = { openDevice = null },
@@ -643,7 +650,7 @@ private fun ShareDeviceDialog(
                         if (device is ShareDevice.Hotspot && device.device.name != null) ShareFact("MAC", device.device.mac)
                         if (grant != null) {
                             ShareFact(copy("出口"), exitName(grant.node, grant.groupId, nodes, groups))
-                            ShareFact(stringResource(R.string.hs_limit), grantRate(grant.maxBytesPerSec / 1024))
+                            ShareFact(stringResource(R.string.hs_limit), leftToRight(grantRate(grant.maxBytesPerSec / 1024)))
                         }
                         if (live.isNotEmpty()) {
                             val up = if (live.all { it.uploadComplete }) format(live.sumOf { it.uploaded }) else "—"
