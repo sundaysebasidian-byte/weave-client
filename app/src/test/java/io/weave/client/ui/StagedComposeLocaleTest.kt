@@ -23,11 +23,12 @@ class StagedComposeLocaleTest {
     }
 
     /** A catalog that fails its own checks silently drops the language from the app. */
-    @Test fun packagedCatalogsLoadAndMatchTheirSources() {
+    @Test fun packagedCatalogsPassTheirChecksAndMatchTheirSources() {
         val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first(File::isDirectory)
         for (seal in PackagedReleaseCopyAsset.Seal.entries) {
             val packaged = File(assets, checkNotNull(ReleaseCopyCatalog.assetPath(seal.tag)))
-            packaged.inputStream().use { ReleaseCopyCatalog.loadVerified(seal.tag, it) }
+            packaged.inputStream().use { assertTrue(ReleaseCopyCatalog.verifySeal(seal.tag, it)) }
+            assertEquals(seal.tag, ReleaseCopyCatalog.ROW_COUNT, packaged.readLines().size)
             assertEquals(seal.tag, File(directory, seal.tag.substringBefore('-') + ".jsonl").readText(), packaged.readText())
         }
     }
