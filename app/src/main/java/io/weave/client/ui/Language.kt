@@ -2908,6 +2908,10 @@ private data class CachedTranslationTable(
 private var cachedTranslationTable: CachedTranslationTable? = null
 private val TRANSLATION_CACHE_LOCK = Any()
 
+internal fun preloadTranslations(language: WeaveLanguage) {
+    if (language != WeaveLanguage.SIMPLIFIED_CHINESE) translationTable(language)
+}
+
 internal fun translationTable(language: WeaveLanguage): Map<String, String> {
     cachedTranslationTable?.takeIf { it.language == language }?.let { return it.values }
     return synchronized(TRANSLATION_CACHE_LOCK) {

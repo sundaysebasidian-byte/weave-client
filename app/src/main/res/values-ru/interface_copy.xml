@@ -18,7 +18,6 @@
     <string name="share_credentials_warning">Используйте доверенную локальную сеть. Вход в прокси не шифрует локальное подключение. Отключите общий доступ после использования.</string>
     <string name="qr_scan_hint">Введите QR-код; зажмите для фокуса. Фотографии не берутся или не сохранены.</string>
     <string name="settings_vpn_lock">В настройках VPN Android включите постоянный VPN и блокировку соединений без VPN.</string>
-    <string name="privacy_asn_estimate">Регион, ASN и тип прокси для этого выхода определены сторонними сервисами и могут быть неточными.</string>
     <string name="rules_empty_help">Добавьте домен или диапазон IP, затем выберите прямое подключение, прокси или блокировку.</string>
     <string name="settings_release_update_help">Версия для Android ARM64 проверяет обновления на GitHub. Автопроверку можно отключить в обновлениях приложения. Скачайте пакет вручную и подтвердите установку в Android.</string>
     <string name="karing_manual_hint">Прямой импорт из Karing недоступен. Выберите другой способ ниже.</string>

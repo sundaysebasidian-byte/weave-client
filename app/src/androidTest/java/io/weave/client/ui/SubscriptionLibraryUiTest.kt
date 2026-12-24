@@ -153,6 +153,14 @@ class SubscriptionLibraryUiTest {
         (LIB_IDS - expected.toSet()).forEach { tag("subscription-card-$it").assertDoesNotExist() }
     }
 
+    /** Finishes the search like a person would: on a short screen the title gives way to the keyboard. */
+    private fun assertNodeCount(count: Int, search: Boolean = true) {
+        if (search) tag("node-preview-search").performImeAction()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("node-preview-count") and hasText(en("$count 个节点"))).fetchSemanticsNodes().size == 1
+        }
+    }
+
     @Test fun nodeOrbitLimitsResultsToItsSubscriptionAndNeverOpensTheEditorOrRefreshes() {
         nodes.value = listOf(
             ProxyNode("1", "Tokyo 01", "", "a", "socks5", null),
@@ -163,13 +171,13 @@ class SubscriptionLibraryUiTest {
         start()
         scrollTo("subscription-card-a")
         tag("subscription-nodes-a").performClick()
-        tag("node-preview-count").assertTextContains(en("3 个节点"))
+        assertNodeCount(3, search = false)
         compose.onNodeWithText("Other provider").assertDoesNotExist()
         tag("node-preview-search").performTextInput("socks5")
-        tag("node-preview-count").assertTextContains(en("2 个节点"))
+        assertNodeCount(2)
         compose.onNodeWithText("Paris").assertDoesNotExist()
         compose.runOnIdle { nodes.value = nodes.value!!.drop(1) }
-        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        assertNodeCount(1)
         compose.onNodeWithText("Tokyo 02").assertIsDisplayed()
         compose.runOnIdle { subscriptions.value = LIBRARY.drop(1) }
         tag("node-preview-list").assertDoesNotExist()
@@ -187,10 +195,10 @@ class SubscriptionLibraryUiTest {
         scrollTo("subscription-card-a")
         tag("subscription-nodes-a").performClick()
         tag("node-preview-search").performTextReplacement("us · tokyo")
-        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        assertNodeCount(1)
         compose.onNodeWithText("US · Tokyo").assertIsDisplayed()
         compose.runOnIdle { nodes.value = listOf(us) }
-        tag("node-preview-count").assertTextContains(en("0 个节点"))
+        assertNodeCount(0)
         tag("node-preview-search").performTextReplacement("tokyo")
         compose.onNodeWithText(us.name).assertIsDisplayed()
     }
@@ -202,7 +210,7 @@ class SubscriptionLibraryUiTest {
         start()
         scrollTo("subscription-card-a")
         tag("subscription-nodes-a").performClick()
-        tag("node-preview-count").assertTextContains(en("96 个节点"))
+        assertNodeCount(96, search = false)
         val results = tag("node-preview-list")
         fun resultNamed(name: String) =
             compose.onNode(hasAnyAncestor(hasTestTag("node-preview-list")) and hasText(name))
@@ -210,7 +218,7 @@ class SubscriptionLibraryUiTest {
         resultNamed("Fixture 070").assertIsDisplayed()
         tag("node-preview-search").assertIsDisplayed()
         tag("node-preview-search").performTextReplacement("Fixture 008")
-        tag("node-preview-count").assertTextContains(en("1 个节点"))
+        assertNodeCount(1)
         resultNamed("Fixture 008").assertIsDisplayed()
         resultNamed("Fixture 070").assertDoesNotExist()
     }

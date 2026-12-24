@@ -1,7 +1,6 @@
 <resources>
     <string name="usage_guide">Guía de uso</string>
     <string name="diag_overview">Resumen</string>
-    <string name="share_pair">Vincular</string>
     <string name="share_devices">Dispositivos</string>
     <string name="share_off">Uso compartido desactivado.</string>
     <string name="share_connect_first">Conecta Weave para compartir.</string>

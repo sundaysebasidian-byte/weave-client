@@ -410,7 +410,10 @@ internal fun StatusBlock(
     val density = LocalDensity.current
     val fontScale = density.fontScale
     // Display type is already large; past 1.3x it grows more slowly so long translations still fit.
-    val headline = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Medium).let { style ->
+    // In a very short window (split screen, small phones) the usual size would push the line below it under the dock.
+    val shortWindow = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 520
+    val headline = (if (shortWindow) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium)
+        .copy(fontWeight = FontWeight.Medium).let { style ->
         if (fontScale <= 1.3f) style else style.copy(
             fontSize = style.fontSize * (1.3f / fontScale + (1f - 1.3f / fontScale) * 0.45f),
             lineHeight = style.lineHeight * (1.3f / fontScale + (1f - 1.3f / fontScale) * 0.45f),
@@ -586,18 +589,20 @@ internal fun LiveMetrics(
         texts.maxOf { measurer.measure(it, style, softWrap = false).size.width }
     val labelWidth = remember(measurer, labelStyle, labels, density) { widest(labels, labelStyle) }
     val largeWidth = remember(measurer, large, samples, density) { widest(samples, large) }
-    // Compact width is only consulted by the middle, horizontal layout. Skip shaping eight
-    // samples up front on a wide tablet and in the full-width accessibility stack.
     val compactWidth = remember(measurer, compact, samples, density) {
         lazy(LazyThreadSafetyMode.NONE) { widest(samples, compact) }
     }
-    val narrowWidth = remember(measurer, narrow, samples, density) { widest(samples, narrow) }
+    val narrowWidth = remember(measurer, narrow, samples, density) {
+        lazy(LazyThreadSafetyMode.NONE) { widest(samples, narrow) }
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.sectionLabelHorizontal)) {
         val gap = 8.dp
         val dividerWidth = 0.5.dp
         // Weighted cells can differ by a pixel; keep a small inset for actual font shaping.
         val cellWidth = with(density) { ((maxWidth - gap * 4 - dividerWidth * 2) / 3 - 2.dp).toPx().toInt() }
-        val horizontal = cellWidth >= maxOf(labelWidth, narrowWidth)
+        // Shaping the samples is slow, so a smaller size is measured only when the next larger one is too wide.
+        val horizontal = cellWidth >= labelWidth &&
+            (cellWidth >= largeWidth || cellWidth >= compactWidth.value || cellWidth >= narrowWidth.value)
         val useLarge = if (horizontal) cellWidth >= largeWidth else
             packaged == null || with(density) { maxWidth.toPx() } >= largeWidth
         val valueStyle = when {

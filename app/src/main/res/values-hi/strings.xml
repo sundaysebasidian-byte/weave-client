@@ -12,7 +12,6 @@
     <string name="tile_connected">कनेक्ट है</string>
     <string name="tile_disconnected">कनेक्ट नहीं है</string>
     <string name="tile_connecting">कनेक्ट हो रहा है…</string>
-    <string name="tile_needs_app">VPN की अनुमति देने के लिए Weave खोलें</string>
     <string name="shortcut_connect_short">कनेक्ट करें</string>
     <string name="shortcut_connect_long">Weave कनेक्ट करें</string>
     <string name="shortcut_disconnect_short">डिस्कनेक्ट करें</string>
@@ -42,16 +41,10 @@
     <string name="app_picker_empty">मिलता-जुलता ऐप नहीं मिला</string>
     <string name="app_picker_add">%1$s जोड़ें</string>
     <string name="app_picker_close">बंद करें</string>
-    <string name="about_github_description">प्रोजेक्ट देखें और उसे स्टार देकर समर्थन करें।</string>
     <string name="about_github_unavailable">GitHub की लिंक नहीं खुल सकी।</string>
     <string name="migration_paste">लगाएं और इम्पोर्ट करें</string>
     <string name="migration_paste_description">मूल ऐप से सदस्यता लिंक या कॉन्फ़िगरेशन कॉपी करें, फिर ‘पेस्ट और इंपोर्ट करें’ पर टैप करें।</string>
     <string name="migration_empty_clipboard">क्लिपबोर्ड में कोई समर्थित टेक्स्ट नहीं है</string>
-    <string name="home_speed_test">स्पीड टेस्ट</string>
-    <string name="home_latency_measured">HTTPS का जवाब मिलने का समय</string>
-    <string name="home_download_measured">डाउनलोड नमूना</string>
-    <string name="home_measurement_starting">मेंसुरमेंट शुरू हो रहा है…</string>
-    <string name="privacy_check_external_requests">इस जाँच में सूची वाले सर्वर को अनुरोध भेजे जाते हैं।</string>
     <string name="backup_read_legacy_password">पासवर्ड के सिर्फ़ पहले 128 अक्षरों से पुराना बैकअप पढ़ें</string>
     <string name="group_editor_unlisted_members">चुने गए नोड जो मौजूदा सूची में नहीं हैं</string>
     <string name="backup_picker_interrupted">बैकअप की प्रक्रिया रुक गई। पासवर्ड फिर से डालें और फ़ाइल दोबारा चुनें।</string>

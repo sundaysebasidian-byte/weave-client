@@ -25,8 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -49,7 +50,7 @@ private val WeaveEasing = CubicBezierEasing(0.45f, 0.05f, 0.3f, 1f)
 private const val WEAVE_MS = 1700
 private const val TAU = (2 * PI).toFloat()
 private const val POINTS = 161
-private const val GLINT_WASHES = 24
+private const val GLINT_WASHES = 12
 /** The most of the line, around its middle, that the loop is tied in. */
 private const val LOOP_WINDOW = 0.3f
 
@@ -65,6 +66,10 @@ private val Companions = listOf(
 /** 0 for an idle link, about 0.5 at 100 KB/s, 0.75 at 1 MB/s and 1 from 10 MB/s. */
 private fun trafficLevel(bytesPerSecond: Long): Float =
     (log10(1f + bytesPerSecond.coerceAtLeast(0L) / 1024f) / 4f).coerceIn(0f, 1f)
+
+/** Just under two display frames at 60 Hz (30 fps) and one (60 fps); each wait ends on the next frame. */
+private const val IDLE_FRAME_GAP_MS = 26L
+private const val WOVEN_FRAME_GAP_MS = 10L
 
 private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
     val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
@@ -165,7 +170,7 @@ internal fun WeaveStrands(
             var last = 0L
             while (elapsed < limit) {
                 withInfiniteAnimationFrameNanos { now ->
-                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
                     last = now
                     elapsed += dt
                     val rate = if (currentStage == WeaveStage.WOVEN) currentTraffic() else 0L
@@ -175,6 +180,13 @@ internal fun WeaveStrands(
                     }
                     boost.floatValue += (target - boost.floatValue) * (dt * 1.2f).coerceAtMost(1f)
                     clock.floatValue = advanceWeaveClock(clock.floatValue, dt * (speed.value + boost.floatValue * 1.4f))
+                }
+                // At rest the thread moves a few pixels a second and the glint is a soft wash, so a
+                // fast display need not redraw them at its full rate. Transitions still do.
+                when (currentStage) {
+                    WeaveStage.IDLE -> if (tension.value == 0f) delay(IDLE_FRAME_GAP_MS)
+                    WeaveStage.WOVEN -> if (tension.value == 1f) delay(WOVEN_FRAME_GAP_MS)
+                    else -> Unit
                 }
             }
         }
@@ -202,18 +214,17 @@ internal fun WeaveStrands(
                 val x0 = w * 0.06f
                 val x1 = w * 0.94f
                 val gridStep = 18.dp.toPx()
-                val warpPath = Path().apply {
+                val warpEnds = buildList {
                     var x = gridStep / 2f
                     while (x < w) {
-                        moveTo(x, 0f)
-                        lineTo(x, h)
+                        add(Offset(x, 0f))
+                        add(Offset(x, h))
                         x += gridStep
                     }
                 }
                 val warpBrush = Brush.verticalGradient(
                     0f to Color.Transparent, 0.3f to warp, 0.7f to warp, 1f to Color.Transparent,
                 )
-                val hairline = Stroke(1f)
                 val companionStroke = Stroke(0.6.dp.toPx(), cap = StrokeCap.Round)
                 val companionBrushes = Companions.map { c ->
                     Brush.horizontalGradient(
@@ -322,7 +333,7 @@ internal fun WeaveStrands(
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
                         sag = fr * h * 0.22f, drawn = drawn,
                     )
-                    drawPath(warpPath, warpBrush, style = hairline)
+                    drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
 
                     stroke.taper(drawn, maxWidth, minWidth)
 

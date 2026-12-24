@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -51,6 +52,12 @@ class SubscriptionDetailScrollTest {
         }
     }
 
+    /** The keyboard may shorten the list right after a scroll, so scroll again until the row stays visible. */
+    private fun assertReachable(label: String) = compose.waitUntil(5_000) {
+        compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText(label))
+        compose.onNodeWithText(label).isDisplayed()
+    }
+
     @Test fun subscriptionSearchFindsDisplayedOrdinalAndRawProtocol() {
         val nodes = List(10) { ProxyNode("id-$it", "Tokyo", "", "fixture", "HTTP", null) }
         compose.setContent { WeaveTheme {
@@ -62,13 +69,11 @@ class SubscriptionDetailScrollTest {
         list.performScrollToNode(hasText("搜索节点或协议"))
         val field = compose.onNodeWithText("搜索节点或协议")
         field.performTextReplacement("#3 · tokyo")
-        list.performScrollToNode(hasText("#3 · Tokyo"))
-        compose.onNodeWithText("#3 · Tokyo").assertIsDisplayed()
+        assertReachable("#3 · Tokyo")
         compose.onNodeWithText("#2 · Tokyo").assertDoesNotExist()
         list.performScrollToNode(hasText("搜索节点或协议"))
         field.performTextReplacement("http")
-        list.performScrollToNode(hasText("#2 · Tokyo"))
-        compose.onNodeWithText("#2 · Tokyo").assertIsDisplayed()
+        assertReachable("#2 · Tokyo")
     }
 
     @Test fun pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults() {
@@ -123,6 +128,7 @@ class SubscriptionDetailScrollTest {
         name.performTextReplacement("New name")
         compose.runOnIdle { state.value = state.value.copy(revision = 1L) }
         name.assertTextContains("New name")
+        compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasText("保存名称"))
         save.performClick()
         compose.runOnIdle { assertEquals(listOf("New name"), renamed) }
     }

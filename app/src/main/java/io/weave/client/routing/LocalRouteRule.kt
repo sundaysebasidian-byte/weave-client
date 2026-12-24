@@ -38,8 +38,6 @@ data class LocalRouteRule(
     val groupId: String? = null,
 )
 
-class LocalRouteRuleException(message: String) : IllegalArgumentException(message)
-
 /** Strict, offline validation shared by the editor, matcher and compiler. */
 object LocalRouteRuleValidator {
     const val MAX_RULES = 256

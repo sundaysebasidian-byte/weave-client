@@ -5,33 +5,22 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,138 +32,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import io.weave.client.data.RecoveryEvidence
 import io.weave.client.data.localEvidence
 import io.weave.client.BuildConfig
-import io.weave.client.core.diagnostics.PrivacyObservation
-import io.weave.client.core.diagnostics.PrivacyObservationReport
 import io.weave.client.policy.PolicyPack
 import io.weave.client.policy.PolicyPackIntegrity
-import io.weave.client.ui.LocalWeaveLanguage
-import java.text.DateFormat
-import java.util.Date
-
-@Composable
-private fun PrivacyObservatoryDialog(
-    report: PrivacyObservationReport,
-    ipQualityState: IpQualityProbeState,
-    browserResult: BrowserPrivacyResult?,
-    onRunActiveChecks: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val language = LocalWeaveLanguage.current
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("隐私观测", fontWeight = FontWeight.Bold)
-                Text(
-                    report.summary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-        },
-        text = {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 540.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                item {
-                    Text(
-                        "生成时间：${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(report.generatedAtEpochMillis))}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                item {
-                    Button(
-                        onClick = onRunActiveChecks,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(WeaveIcons.Eye, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("运行 WebRTC 与浏览器身份检测")
-                    }
-                }
-                if (ipQualityState.running) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(9.dp))
-                            Text("正在读取 HTTPS 代理出口…", fontSize = 12.sp)
-                        }
-                    }
-                }
-                ipQualityState.error?.let { error ->
-                    item {
-                        Text(
-                            error,
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-                browserResult?.let { result ->
-                    item { WebRtcExitCrossCheck(result, ipQualityState, language) }
-                }
-                items(
-                    items = report.observations,
-                    key = { it.id },
-                    contentType = { "privacy-observation" },
-                ) { observation ->
-                    ObservatoryRow(observation)
-                }
-                item {
-                    Text(
-                        "已确认仅表示本机连接或系统状态；已配置表示保存的设置。实际防护效果仍需独立核验。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 16.sp,
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
-}
-
-@Composable
-private fun ObservatoryRow(observation: PrivacyObservation) {
-    val (icon, color, label) = when (observation.state) {
-        io.weave.client.core.diagnostics.ObservatoryState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
-        io.weave.client.core.diagnostics.ObservatoryState.CONFIGURED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
-        io.weave.client.core.diagnostics.ObservatoryState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
-        io.weave.client.core.diagnostics.ObservatoryState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
-        io.weave.client.core.diagnostics.ObservatoryState.NOT_TESTED -> Triple(Icons.Rounded.MoreHoriz, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
-    }
-    WeaveEvidenceRow(
-        icon = icon,
-        color = color,
-        stateLabel = label,
-        title = observation.title,
-        detail = observation.detail,
-    )
-}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable

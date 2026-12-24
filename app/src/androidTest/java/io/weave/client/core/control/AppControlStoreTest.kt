@@ -84,7 +84,10 @@ class AppControlStoreTest {
             .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val manager = context.getSystemService(NotificationManager::class.java)
         val alerts = AppAlerts(context)
-        fun shown() = manager.activeNotifications.filter { it.notification.channelId == AppAlerts.CHANNEL }
+        // Android 16 adds its own summary to a group of notifications, in the same channel.
+        fun shown() = manager.activeNotifications.filter {
+            it.notification.channelId == AppAlerts.CHANNEL && it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0
+        }
         fun await(count: Int) {
             repeat((watchdogMillis(local = 5_000, hosted = 60_000) / 100).toInt()) { if (shown().size == count) return; Thread.sleep(100) }
             assertEquals(count, shown().size)

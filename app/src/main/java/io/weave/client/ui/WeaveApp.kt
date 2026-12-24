@@ -366,7 +366,7 @@ internal fun WeaveNavigationDock(
                             measurer.measure(full, labelStyle.copy(fontWeight = FontWeight.SemiBold),
                                 softWrap = false).size.width
                         }
-                        val label = if (width <= constraints.maxWidth) full else stringResource(
+                        val label = if (width + with(LocalDensity.current) { 8.dp.roundToPx() } <= constraints.maxWidth) full else stringResource(
                             when (item) {
                                 Destination.HOME -> R.string.compact_tab_home
                                 Destination.ROUTES -> R.string.compact_tab_routes

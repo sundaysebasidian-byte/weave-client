@@ -18,7 +18,6 @@
     <string name="share_credentials_warning">सिर्फ़ भरोसेमंद लोकल नेटवर्क पर इस्तेमाल करें। प्रॉक्सी लॉगिन से लोकल कनेक्शन एन्क्रिप्ट नहीं होता। काम पूरा होने पर शेयरिंग बंद करें।</string>
     <string name="qr_scan_hint">कोई फोटो लिया या बचाया नहीं जाता ।</string>
     <string name="settings_vpn_lock">Android की VPN सेटिंग में हमेशा चालू VPN और VPN के बिना कनेक्शन ब्लॉक करने का विकल्प चालू करें।</string>
-    <string name="privacy_asn_estimate">इस निकास के क्षेत्र, ASN और प्रॉक्सी की पहचान बाहरी सेवाओं के अनुमान हैं।</string>
     <string name="rules_empty_help">डोमेन या IP रेंज जोड़ें, फिर सीधा कनेक्शन, प्रॉक्सी या ब्लॉक चुनें।</string>
     <string name="settings_release_update_help">Android ARM64 संस्करण GitHub पर अपडेट जाँचता है। ऐप अपडेट में अपने आप जाँचने का विकल्प बंद कर सकते हैं। पैकेज खुद डाउनलोड करें और Android में इंस्टॉल करने की पुष्टि करें।</string>
     <string name="karing_manual_hint">Karing से सीधे इंपोर्ट नहीं कर सकते। नीचे कोई दूसरा तरीका चुनें।</string>

@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 177
-        versionName = "0.8.9"
+        versionCode = 178
+        versionName = "0.8.10"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("String", "BUNDLED_CMFA_VERSION", "\"$cmfaVersion\"")
@@ -101,6 +101,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             matchingFallbacks += listOf("release")
+            // Installs over the device-test build and keeps its data, to measure a filled profile.
+            if (isolatedDeviceTest) applicationIdSuffix = ".acceptance"
         }
     }
 
@@ -125,6 +127,8 @@ android {
     androidResources {
         // Runtime caches are not distribution assets, even if a local core test created one.
         ignoreAssetsPattern = "${ignoreAssetsPattern.orEmpty()}:cache.db"
+        // Libraries bring about eighty languages; keep the ones that the app itself offers.
+        localeFilters += listOf("en", "zh-rCN", "zh-rTW", "ja", "ko", "es", "fr", "de", "ru", "ar", "hi")
     }
 
     ndkVersion = "29.0.14206865"
@@ -173,6 +177,9 @@ android {
         // ordinary filesystem libraries instead of relying on direct APK mmap support.
         jniLibs.useLegacyPackaging = true
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // Kotlin reflection metadata and the messages of a certificate reviewer that R8 removes.
+        resources.excludes += "**/*.kotlin_builtins"
+        resources.excludes += "/org/bouncycastle/x509/CertPathReviewerMessages*.properties"
     }
 }
 

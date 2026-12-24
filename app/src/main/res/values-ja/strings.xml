@@ -12,7 +12,6 @@
     <string name="tile_connected">接続済み</string>
     <string name="tile_disconnected">オフ</string>
     <string name="tile_connecting">接続中…</string>
-    <string name="tile_needs_app">Weave を開いて VPN を許可してください</string>
     <string name="shortcut_connect_short">接続</string>
     <string name="shortcut_connect_long">Weave に接続</string>
     <string name="shortcut_disconnect_short">切断</string>
@@ -41,16 +40,10 @@
     <string name="app_picker_empty">一致するランチャーアプリはありません</string>
     <string name="app_picker_add">%1$s を追加</string>
     <string name="app_picker_close">閉じる</string>
-    <string name="about_github_description">プロジェクトを表示してスターで応援</string>
     <string name="about_github_unavailable">この GitHub リンクを開けるアプリがありません</string>
     <string name="migration_paste">貼り付けてインポート</string>
     <string name="migration_paste_description">元のアプリで購読リンクまたは設定をコピーし、「貼り付けてインポート」をタップしてください。</string>
     <string name="migration_empty_clipboard">クリップボードに対応するテキストがありません</string>
-    <string name="home_speed_test">ネットワーク速度テスト</string>
-    <string name="home_latency_measured">HTTPS 応答時間</string>
-    <string name="home_download_measured">ダウンロードの測定値</string>
-    <string name="home_measurement_starting">測定を開始しています…</string>
-    <string name="privacy_check_external_requests">テストでは、表示されたサービスにリクエストを送信します。</string>
     <string name="backup_read_legacy_password">パスワードの先頭 128 文字だけで旧版のバックアップを読み込む</string>
     <string name="group_editor_unlisted_members">現在の一覧にない選択済みノード</string>
     <string name="backup_picker_interrupted">バックアップ操作が中断されました。パスワードを再入力し、ファイルを選び直してください。</string>

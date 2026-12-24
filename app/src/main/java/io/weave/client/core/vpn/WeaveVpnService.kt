@@ -317,7 +317,13 @@ class WeaveVpnService : VpnService() {
         if (teardown == null && !NativeBridge.isLoaded) {
             // A fresh :vpn process. Anything left in the runtime cache belongs to a process that
             // was killed before it could clean up, and may contain decrypted provider payloads.
-            teardown = TEARDOWN_SCOPE.launch { engine.stop() }
+            val cleanup = TEARDOWN_SCOPE.launch { engine.stop() }
+            teardown = cleanup
+            // The core takes as long to load as a configuration to assemble, so do both at once.
+            serviceScope.launch {
+                cleanup.join()
+                engine.warmUp()
+            }
         }
         underlyingNetworkMonitor.start()
         serviceScope.launch {
@@ -1481,7 +1487,7 @@ class WeaveVpnService : VpnService() {
         val deadline = SystemClock.elapsedRealtime() + 5_000L
         do {
             if (systemVpnRoute() == true) return
-            delay(50)
+            delay(10)
         } while (SystemClock.elapsedRealtime() < deadline)
         fail(RuntimeFailure.VPN_ROUTE_NOT_READY)
     }

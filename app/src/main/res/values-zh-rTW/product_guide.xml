@@ -1,7 +1,6 @@
 <resources>
     <string name="usage_guide">使用指南</string>
     <string name="diag_overview">總覽</string>
-    <string name="share_pair">配對</string>
     <string name="share_devices">裝置</string>
     <string name="share_off">共享已關閉。</string>
     <string name="share_connect_first">請先連線 Weave，再使用共享。</string>
