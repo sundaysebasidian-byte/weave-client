@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">Añadir dispositivo</string>
+    <string name="sp_how">¿Cómo se conectará?</string>
+    <string name="sp_web">Configurar en el navegador</string>
+    <string name="sp_web_for">Ordenadores y iPhone, sin aplicación</string>
+    <string name="sp_app">Tiene una aplicación de proxy</string>
+    <string name="sp_app_for">Escanear un código para añadir un nodo</string>
+    <string name="sp_hot">Solo conectarse al punto de acceso</string>
+    <string name="sp_hot_for">Televisores y consolas · requiere Shizuku o root</string>
+    <string name="sp_using">Dispositivos en uso: %1$d</string>
+    <string name="sp_ready">Listo para dispositivos</string>
+    <string name="sp_online">Conectado</string>
+    <string name="sp_offline">Sin conexión</string>
+    <string name="sp_left">quedan %1$s</string>
+    <string name="sp_none">Aún no hay dispositivos</string>
+    <string name="sp_scope">Dónde compartir</string>
+    <string name="sp_any">Cualquier red local</string>
+    <string name="sp_locked">Desactiva el uso compartido para ampliarlo.</string>
+</resources>

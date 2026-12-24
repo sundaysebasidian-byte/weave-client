@@ -41,13 +41,13 @@
     <string name="hs_ready">Point d’accès désactivé</string>
     <string name="hs_starting">Démarrage du point d’accès</string>
     <string name="hs_turn_on">Activer le point d’accès</string>
-    <string name="hs_android13">Nécessite Android 13 ou version ultérieure. Utilisez plutôt le proxy.</string>
+    <string name="hs_android13">Nécessite Android 13 ou version ultérieure.</string>
     <string name="hs_no_access">Android ne permet de rediriger le point d’accès qu’avec Shizuku ou root.</string>
     <string name="hs_get_shizuku">Obtenir Shizuku</string>
     <string name="hs_open_shizuku">Démarrer Shizuku</string>
     <string name="hs_not_allowed">Weave n’est pas encore autorisé.</string>
     <string name="hs_allow">Autoriser</string>
-    <string name="hs_unsupported">Le système de ce téléphone ne le permet pas. Utilisez plutôt le proxy.</string>
+    <string name="hs_unsupported">Le système de ce téléphone ne le permet pas.</string>
     <string name="hs_failed">Android n’a pas activé le point d’accès (%1$d).</string>
     <string name="hs_bypassed">Point d’accès désactivé : le système contournait Weave.</string>
     <string name="hs_stuck">Android n’a pas désactivé le point d’accès. Désactivez-le dans les paramètres système.</string>
@@ -63,5 +63,4 @@
     <string name="hs_unblock">Autoriser à nouveau</string>
     <string name="hs_blocked">Appareils bloqués</string>
     <string name="hs_block_failed">Ce téléphone ne peut pas bloquer un seul appareil.</string>
-    <string name="hs_proxy_tab">Proxy</string>
 </resources>

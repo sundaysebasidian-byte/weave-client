@@ -2,7 +2,6 @@
     <string name="share_grant_label">名前（任意）</string>
     <string name="share_grant_rename">名前を変更</string>
     <string name="share_active_bytes">接続中：%1$d · ↑ %2$s · ↓ %3$s</string>
-    <string name="share_counter_scope">現在の接続のみを集計し、終了した接続は含みません。— はデータ不足を示します。</string>
     <string name="share_observation_incomplete">接続一覧は不完全です。すべての共有を停止するには Weave Share をオフにしてください。</string>
     <string name="tun_ip_saved">保存済みの設定：%1$s</string>
     <string name="tun_ip_installed">Android VPN に適用中：%1$s</string>

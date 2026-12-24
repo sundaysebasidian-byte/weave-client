@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">新增裝置</string>
+    <string name="sp_how">對方怎麼連線？</string>
+    <string name="sp_web">用瀏覽器設定</string>
+    <string name="sp_web_for">電腦、iPhone，不用安裝應用程式</string>
+    <string name="sp_app">已有代理應用程式</string>
+    <string name="sp_app_for">掃碼新增節點</string>
+    <string name="sp_hot">連上熱點就能用</string>
+    <string name="sp_hot_for">電視、遊戲機 · 需要 Shizuku 或 root</string>
+    <string name="sp_using">正在使用的裝置：%1$d</string>
+    <string name="sp_ready">可以新增裝置</string>
+    <string name="sp_online">已連線</string>
+    <string name="sp_offline">未連線</string>
+    <string name="sp_left">剩餘 %1$s</string>
+    <string name="sp_none">尚無裝置</string>
+    <string name="sp_scope">分享範圍</string>
+    <string name="sp_any">所有區域網路</string>
+    <string name="sp_locked">關閉分享後才能擴大範圍。</string>
+</resources>

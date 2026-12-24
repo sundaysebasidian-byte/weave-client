@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">Добавить устройство</string>
+    <string name="sp_how">Как оно подключится?</string>
+    <string name="sp_web">Настроить в браузере</string>
+    <string name="sp_web_for">Компьютеры и iPhone, без приложения</string>
+    <string name="sp_app">Есть прокси-приложение</string>
+    <string name="sp_app_for">Отсканировать код и добавить узел</string>
+    <string name="sp_hot">Просто подключиться к точке доступа</string>
+    <string name="sp_hot_for">Телевизоры и приставки · нужен Shizuku или root</string>
+    <string name="sp_using">Активных устройств: %1$d</string>
+    <string name="sp_ready">Можно добавлять устройства</string>
+    <string name="sp_online">Подключено</string>
+    <string name="sp_offline">Не подключено</string>
+    <string name="sp_left">осталось %1$s</string>
+    <string name="sp_none">Устройств пока нет</string>
+    <string name="sp_scope">Где открыт доступ</string>
+    <string name="sp_any">Любая локальная сеть</string>
+    <string name="sp_locked">Чтобы расширить, выключите общий доступ.</string>
+</resources>

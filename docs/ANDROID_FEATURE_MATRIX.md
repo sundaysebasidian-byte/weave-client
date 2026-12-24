@@ -3,7 +3,7 @@
 这份矩阵用于约束 Android 客户端不出现“写了入口但运行时没接通”的能力。`已实现`表示 UI、
 持久化、配置编译和现有 CMFA/Mihomo 数据面已经形成闭环；`后续`不会在当前界面伪装成可用。
 
-| 能力 | 0.8.11 状态 | 实现边界 |
+| 能力 | 0.8.12 状态 | 实现边界 |
 |---|---|---|
 | Clash YAML 协议节点 | 已实现 | Mihomo provider 可承载 VLESS/Reality、VMess、Trojan、Hysteria/Hysteria2、TUIC、WireGuard、Shadowsocks/SSR、SOCKS5、HTTP、AnyTLS 与 OpenVPN；实际字段兼容性由锁定的内核版本决定 |
 | URI / Base64 / sing-box / Xray JSON / SIP008 / WireGuard / OpenVPN | 已实现 | 导入、二维码、粘贴文本和文件统一转换为本地 Clash provider；写错或不支持的节点会跳过，并列出数量、名称和原因，全部不可用时拒绝导入；内核拒绝的节点在连接时排除，指向它的分流会被阻断 |
@@ -62,7 +62,7 @@
 | 离线策略包 | 已实现 | `weave-policy/v1` 本地 JSON；SHA-256 必须匹配，可选 Ed25519 签名，Keystore 加密保存；规则值和数量有上限，未签名包需人工复核 |
 | LAN Sync 2.0 | 已实现基础 | 可按订阅选择导出、二维码后核对发送端显示的 6 位短码；WVLAN001 保持 macOS/iOS 兼容，同名同源订阅在 Android 侧经审计原位更新 |
 | Weave Share：设置网页 | 已实现 | 共享开启时在 7892 端口提供，只对本地网络地址应答，需要由共享账号推出的地址。内含 iPhone / iPad 描述文件和 Mac、Windows、Android、Linux 的自动代理地址（PAC）。PAC 不能携带用户名和密码；描述文件的安装未在真机上验证 |
-| Weave Share：临时授权 | 已实现 | 最长 7 天，同时最多 32 个；限时由应用和内核各检查一次，重启手机后失效 |
+| Weave Share：临时授权 | 已实现 | 默认 1 天、20 MiB/s，最长 7 天，同时最多 32 个；限时由应用和内核各检查一次，重启手机后失效 |
 | Weave Share：热点直连 | 已实现 | Android 13+，需 Shizuku 或 root。热点设备零配置经过内核，可单独指定出口、限总速、阻止设备；只能按整个热点选出口和统计，不能按设备。模拟器上用第二台设备验证过，各厂商 ROM 未验证 |
 
 当前 Android 功能不等于 Windows、Linux 或 iOS 已实现。macOS 的独立能力与 Apple Network

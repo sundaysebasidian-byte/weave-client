@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">기기 추가</string>
+    <string name="sp_how">어떻게 연결할까요?</string>
+    <string name="sp_web">브라우저에서 설정</string>
+    <string name="sp_web_for">컴퓨터와 iPhone, 앱 설치 불필요</string>
+    <string name="sp_app">프록시 앱이 있음</string>
+    <string name="sp_app_for">코드를 스캔해 노드 추가</string>
+    <string name="sp_hot">핫스팟에 연결하기만 하면 됨</string>
+    <string name="sp_hot_for">TV와 게임기 · Shizuku 또는 루트 필요</string>
+    <string name="sp_using">사용 중인 기기: %1$d</string>
+    <string name="sp_ready">기기를 추가할 수 있음</string>
+    <string name="sp_online">연결됨</string>
+    <string name="sp_offline">연결 안 됨</string>
+    <string name="sp_left">%1$s 남음</string>
+    <string name="sp_none">아직 기기가 없음</string>
+    <string name="sp_scope">공유 범위</string>
+    <string name="sp_any">모든 로컬 네트워크</string>
+    <string name="sp_locked">범위를 넓히려면 공유를 끄세요.</string>
+</resources>

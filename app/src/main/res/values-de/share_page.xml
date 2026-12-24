@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">Gerät hinzufügen</string>
+    <string name="sp_how">Wie soll es sich verbinden?</string>
+    <string name="sp_web">Im Browser einrichten</string>
+    <string name="sp_web_for">Computer und iPhones, ohne App</string>
+    <string name="sp_app">Proxy-App ist vorhanden</string>
+    <string name="sp_app_for">Code scannen und Knoten hinzufügen</string>
+    <string name="sp_hot">Nur mit dem Hotspot verbinden</string>
+    <string name="sp_hot_for">Fernseher und Konsolen · benötigt Shizuku oder Root</string>
+    <string name="sp_using">Aktive Geräte: %1$d</string>
+    <string name="sp_ready">Bereit für Geräte</string>
+    <string name="sp_online">Verbunden</string>
+    <string name="sp_offline">Nicht verbunden</string>
+    <string name="sp_left">noch %1$s</string>
+    <string name="sp_none">Noch keine Geräte</string>
+    <string name="sp_scope">Freigabebereich</string>
+    <string name="sp_any">Jedes lokale Netzwerk</string>
+    <string name="sp_locked">Zum Erweitern die Freigabe ausschalten.</string>
+</resources>

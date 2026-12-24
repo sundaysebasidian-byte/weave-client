@@ -93,6 +93,10 @@ private class LiveHotspotAccess(private val app: Context) : HotspotAccessPort {
     override fun reload() { WeaveVpnService.reloadAfterSave(app) }
 }
 
+/** Devices that are in use; Android keeps a blocked one in its list until the address lease ends. */
+internal fun HotspotStatus.attached(): List<HotspotDevice> =
+    if (stage == HotspotStage.ON) devices.filter { it.mac !in wifi?.blocked.orEmpty() } else emptyList()
+
 @Stable
 internal class HotspotPageState(private val port: HotspotAccessPort, private val scope: CoroutineScope) {
     var settings by mutableStateOf<HotspotSettings?>(null)
@@ -104,6 +108,8 @@ internal class HotspotPageState(private val port: HotspotAccessPort, private val
     var blockFailed by mutableStateOf(false)
         private set
     var choosingExit by mutableStateOf(false)
+    /** The hotspot dialog is open, so its state matters even while the hotspot is not in use. */
+    var opened by mutableStateOf(false)
     private var busy = false
 
     suspend fun watch(connected: Boolean) {
@@ -113,7 +119,7 @@ internal class HotspotPageState(private val port: HotspotAccessPort, private val
             return
         }
         while (true) {
-            if (!busy) status = port.status()
+            if (!busy && (settings?.enabled == true || opened)) status = port.status()
             delay(1_000)
         }
     }
@@ -226,29 +232,11 @@ internal fun LazyListScope.hotspotSharePage(
                 }
             }
         }
-        if (on) {
-            val blocked = status?.wifi?.blocked.orEmpty()
-            // Android keeps a blocked device in its list until the address lease ends.
-            val devices = status?.devices.orEmpty().filter { it.mac !in blocked }
-            item { HotspotTotals(devices.size, status?.upload ?: 0, status?.download ?: 0) }
-            if (state.blockFailed) item {
-                Text(stringResource(R.string.hs_block_failed), color = MaterialTheme.colorScheme.error, translate = false)
-            }
-            items(devices, key = HotspotDevice::mac) { device ->
-                HotspotRow(device.name ?: device.mac, device.address, stringResource(R.string.hs_block)) { state.block(device.mac, true) }
-            }
-            if (blocked.isNotEmpty()) {
-                item { Text(stringResource(R.string.hs_blocked), fontWeight = FontWeight.SemiBold, translate = false) }
-                items(blocked, key = { "blocked.$it" }) { mac ->
-                    HotspotRow(mac, null, stringResource(R.string.hs_unblock)) { state.block(mac, false) }
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun rememberByteFormat(): (Long) -> String {
+internal fun rememberByteFormat(): (Long) -> String {
     val context = LocalContext.current
     val configuration = LocalResources.current.configuration
     // Byte units follow the app language, not the process default locale.
@@ -257,10 +245,9 @@ private fun rememberByteFormat(): (Long) -> String {
 }
 
 @Composable
-private fun HotspotState(state: HotspotPageState, settings: HotspotSettings, status: HotspotStatus?, connected: Boolean) {
-    val context = LocalContext.current
+internal fun hotspotMessage(settings: HotspotSettings, status: HotspotStatus?, connected: Boolean): Pair<String, WeaveStatusTone> {
     val problem = status?.problem
-    val (message, tone) = when {
+    return when {
         !settings.enabled -> stringResource(R.string.share_off) to WeaveStatusTone.NEUTRAL
         !connected -> stringResource(R.string.share_connect_first) to WeaveStatusTone.CAUTION
         status == null -> stringResource(R.string.hs_starting) to WeaveStatusTone.NEUTRAL
@@ -278,6 +265,13 @@ private fun HotspotState(state: HotspotPageState, settings: HotspotSettings, sta
         status.stage == HotspotStage.READY -> stringResource(R.string.hs_ready) to WeaveStatusTone.NEUTRAL
         else -> stringResource(R.string.hs_starting) to WeaveStatusTone.PROGRESS
     }
+}
+
+@Composable
+private fun HotspotState(state: HotspotPageState, settings: HotspotSettings, status: HotspotStatus?, connected: Boolean) {
+    val context = LocalContext.current
+    val problem = status?.problem
+    val (message, tone) = hotspotMessage(settings, status, connected)
     val starting = settings.enabled && connected && problem == null && status?.stage != HotspotStage.ON && status?.stage != HotspotStage.READY
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WeaveStatusPill(message, tone, inProgress = starting, translate = false)
@@ -310,43 +304,11 @@ private fun HotspotJoin(wifi: HotspotWifi) {
         code = withContext(Dispatchers.Default) { QrCodeGenerator.create(payload).asImageBitmap() }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
-            code?.let { Image(it, localizedContentDescription("二维码"), Modifier.size(200.dp)) }
-        }
+        ShareCode(code)
         ShareCopyRow(stringResource(R.string.hs_network), wifi.ssid)
         if (wifi.passphrase.isNullOrEmpty()) {
             Text(stringResource(R.string.hs_open), color = MaterialTheme.colorScheme.error, translate = false)
         } else ShareCopyRow(rememberAppOwnedCopy()("密码"), wifi.passphrase, monospace = true)
-    }
-}
-
-@Composable
-private fun HotspotTotals(count: Int, upload: Long, download: Long) {
-    val format = rememberByteFormat()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.share_devices), fontWeight = FontWeight.SemiBold, translate = false)
-        WeaveCountBadge(count.toString(), translate = false)
-        Text("↑ ${format(upload)} · ↓ ${format(download)}", Modifier.weight(1f), translate = false,
-            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End)
-    }
-}
-
-@Composable
-private fun HotspotRow(title: String, detail: String?, action: String, onAction: () -> Unit) {
-    Surface(shape = WeaveRowShape, color = weaveToneContainer(WeaveStatusTone.NEUTRAL)) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.Smartphone, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f)) {
-                Text(title, translate = false, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                detail?.let {
-                    Text(it, translate = false, style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            TextButton(onAction) { Text(action, translate = false) }
-        }
     }
 }
 

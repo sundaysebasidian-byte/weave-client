@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">إضافة جهاز</string>
+    <string name="sp_how">كيف سيتصل الجهاز؟</string>
+    <string name="sp_web">الإعداد في المتصفح</string>
+    <string name="sp_web_for">أجهزة الكمبيوتر وiPhone، دون تطبيق</string>
+    <string name="sp_app">يوجد عليه تطبيق وكيل</string>
+    <string name="sp_app_for">مسح رمز لإضافة عقدة</string>
+    <string name="sp_hot">الاتصال بنقطة الاتصال فقط</string>
+    <string name="sp_hot_for">أجهزة التلفاز والألعاب · يتطلب Shizuku أو root</string>
+    <string name="sp_using">الأجهزة المستخدمة: ⁦%1$d⁩</string>
+    <string name="sp_ready">جاهز لإضافة الأجهزة</string>
+    <string name="sp_online">متصل</string>
+    <string name="sp_offline">غير متصل</string>
+    <string name="sp_left">المتبقي ⁦%1$s⁩</string>
+    <string name="sp_none">لا توجد أجهزة بعد</string>
+    <string name="sp_scope">نطاق المشاركة</string>
+    <string name="sp_any">أي شبكة محلية</string>
+    <string name="sp_locked">أوقف المشاركة لتوسيع النطاق.</string>
+</resources>

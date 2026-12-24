@@ -6,8 +6,6 @@
     <string name="share_flow_exit">Выход</string>
     <string name="share_copied">Скопировано</string>
     <string name="share_address_label">Адрес</string>
-    <string name="share_grant_timer">Осталось %1$s · %2$s</string>
-    <string name="share_traffic_split">Загрузка по устройствам</string>
     <string name="privacy_coverage">Актуальные результаты есть в %1$d из %2$d областей</string>
     <string name="privacy_run_browser">Проверить браузер</string>
     <string name="privacy_sites_verified">Подтверждено</string>

@@ -2,7 +2,6 @@
     <string name="share_grant_label">名称（可选）</string>
     <string name="share_grant_rename">改名</string>
     <string name="share_active_bytes">活跃连接：%1$d · ↑ %2$s · ↓ %3$s</string>
-    <string name="share_counter_scope">仅统计活跃连接。「—」表示数据不完整。</string>
     <string name="share_observation_incomplete">连接列表不完整。若要停止所有共享，请关闭 Weave Share。</string>
     <string name="tun_ip_saved">已保存的设置：%1$s</string>
     <string name="tun_ip_installed">Android VPN 已应用：%1$s</string>

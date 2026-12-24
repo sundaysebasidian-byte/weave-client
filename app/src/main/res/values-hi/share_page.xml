@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">डिवाइस जोड़ें</string>
+    <string name="sp_how">यह कैसे कनेक्ट होगा?</string>
+    <string name="sp_web">ब्राउज़र में सेट करें</string>
+    <string name="sp_web_for">कंप्यूटर और iPhone, ऐप की ज़रूरत नहीं</string>
+    <string name="sp_app">इसमें प्रॉक्सी ऐप है</string>
+    <string name="sp_app_for">नोड जोड़ने के लिए कोड स्कैन करें</string>
+    <string name="sp_hot">बस हॉटस्पॉट से जुड़ें</string>
+    <string name="sp_hot_for">टीवी और गेम कंसोल · Shizuku या root चाहिए</string>
+    <string name="sp_using">इस्तेमाल में डिवाइस: %1$d</string>
+    <string name="sp_ready">डिवाइस जोड़ने के लिए तैयार</string>
+    <string name="sp_online">कनेक्टेड</string>
+    <string name="sp_offline">कनेक्ट नहीं है</string>
+    <string name="sp_left">%1$s शेष</string>
+    <string name="sp_none">अभी कोई डिवाइस नहीं</string>
+    <string name="sp_scope">कहाँ साझा करें</string>
+    <string name="sp_any">कोई भी लोकल नेटवर्क</string>
+    <string name="sp_locked">दायरा बढ़ाने के लिए साझाकरण बंद करें।</string>
+</resources>

@@ -41,13 +41,13 @@
     <string name="hs_ready">हॉटस्पॉट बंद है</string>
     <string name="hs_starting">हॉटस्पॉट चालू हो रहा है</string>
     <string name="hs_turn_on">हॉटस्पॉट चालू करें</string>
-    <string name="hs_android13">Android 13 या नया चाहिए। इसके बजाय प्रॉक्सी इस्तेमाल करें।</string>
+    <string name="hs_android13">Android 13 या नया चाहिए।</string>
     <string name="hs_no_access">Android सिर्फ़ Shizuku या रूट से हॉटस्पॉट का रूट बदलने देता है।</string>
     <string name="hs_get_shizuku">Shizuku पाएँ</string>
     <string name="hs_open_shizuku">Shizuku शुरू करें</string>
     <string name="hs_not_allowed">Weave को अभी अनुमति नहीं मिली है।</string>
     <string name="hs_allow">अनुमति दें</string>
-    <string name="hs_unsupported">इस फ़ोन का सिस्टम इसे सपोर्ट नहीं करता। इसके बजाय प्रॉक्सी इस्तेमाल करें।</string>
+    <string name="hs_unsupported">इस फ़ोन का सिस्टम इसे सपोर्ट नहीं करता।</string>
     <string name="hs_failed">Android ने हॉटस्पॉट चालू नहीं किया (%1$d)।</string>
     <string name="hs_bypassed">हॉटस्पॉट बंद किया गया: सिस्टम उसे Weave के बाहर से भेजता रहा।</string>
     <string name="hs_stuck">Android ने हॉटस्पॉट बंद नहीं किया। इसे सिस्टम सेटिंग में बंद करें।</string>
@@ -63,5 +63,4 @@
     <string name="hs_unblock">फिर अनुमति दें</string>
     <string name="hs_blocked">ब्लॉक किए गए डिवाइस</string>
     <string name="hs_block_failed">यह फ़ोन अलग-अलग डिवाइस ब्लॉक नहीं कर सकता।</string>
-    <string name="hs_proxy_tab">प्रॉक्सी</string>
 </resources>

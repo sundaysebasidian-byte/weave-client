@@ -41,13 +41,13 @@
     <string name="hs_ready">テザリングはオフです</string>
     <string name="hs_starting">テザリングを開始中</string>
     <string name="hs_turn_on">テザリングをオンにする</string>
-    <string name="hs_android13">Android 13 以降が必要です。代わりにプロキシを使えます。</string>
+    <string name="hs_android13">Android 13 以降が必要です。</string>
     <string name="hs_no_access">テザリングの経路変更には Shizuku か root が必要です。</string>
     <string name="hs_get_shizuku">Shizuku を入手</string>
     <string name="hs_open_shizuku">Shizuku を起動</string>
     <string name="hs_not_allowed">Weave はまだ許可されていません。</string>
     <string name="hs_allow">許可</string>
-    <string name="hs_unsupported">この端末のシステムは対応していません。代わりにプロキシを使えます。</string>
+    <string name="hs_unsupported">この端末のシステムは対応していません。</string>
     <string name="hs_failed">テザリングを開始できませんでした(%1$d)。</string>
     <string name="hs_bypassed">通信が Weave を迂回し続けたため、テザリングを停止しました。</string>
     <string name="hs_stuck">テザリングを停止できませんでした。システム設定でオフにしてください。</string>
@@ -63,5 +63,4 @@
     <string name="hs_unblock">許可に戻す</string>
     <string name="hs_blocked">ブロックした機器</string>
     <string name="hs_block_failed">この端末では機器を個別にブロックできません。</string>
-    <string name="hs_proxy_tab">プロキシ</string>
 </resources>

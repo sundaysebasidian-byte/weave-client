@@ -6,8 +6,6 @@
     <string name="share_flow_exit">出口</string>
     <string name="share_copied">已复制</string>
     <string name="share_address_label">地址</string>
-    <string name="share_grant_timer">剩余 %1$s · %2$s</string>
-    <string name="share_traffic_split">各设备下载占比</string>
     <string name="privacy_coverage">%2$d 项中有 %1$d 项已有最新结果</string>
     <string name="privacy_run_browser">检测浏览器</string>
     <string name="privacy_sites_verified">已验证</string>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_add">デバイスを追加</string>
+    <string name="sp_how">どのように接続しますか？</string>
+    <string name="sp_web">ブラウザーで設定</string>
+    <string name="sp_web_for">パソコンや iPhone。アプリは不要</string>
+    <string name="sp_app">プロキシアプリがある</string>
+    <string name="sp_app_for">コードを読み取ってノードを追加</string>
+    <string name="sp_hot">テザリングにつなぐだけ</string>
+    <string name="sp_hot_for">テレビやゲーム機 · Shizuku または root が必要</string>
+    <string name="sp_using">使用中のデバイス：%1$d</string>
+    <string name="sp_ready">デバイスを追加できます</string>
+    <string name="sp_online">接続中</string>
+    <string name="sp_offline">未接続</string>
+    <string name="sp_left">残り %1$s</string>
+    <string name="sp_none">デバイスはまだありません</string>
+    <string name="sp_scope">共有する範囲</string>
+    <string name="sp_any">すべてのローカルネットワーク</string>
+    <string name="sp_locked">範囲を広げるには共有をオフにしてください。</string>
+</resources>

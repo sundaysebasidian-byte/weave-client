@@ -41,13 +41,13 @@
     <string name="hs_ready">Hotspot is off</string>
     <string name="hs_starting">Starting the hotspot</string>
     <string name="hs_turn_on">Turn on hotspot</string>
-    <string name="hs_android13">Needs Android 13 or later. Use a proxy instead.</string>
+    <string name="hs_android13">Needs Android 13 or later.</string>
     <string name="hs_no_access">Android only lets Shizuku or root route the hotspot.</string>
     <string name="hs_get_shizuku">Get Shizuku</string>
     <string name="hs_open_shizuku">Start Shizuku</string>
     <string name="hs_not_allowed">Weave has no permission yet.</string>
     <string name="hs_allow">Allow</string>
-    <string name="hs_unsupported">This phone’s system does not support it. Use a proxy instead.</string>
+    <string name="hs_unsupported">This phone’s system does not support it.</string>
     <string name="hs_failed">Android did not turn the hotspot on (%1$d).</string>
     <string name="hs_bypassed">Hotspot turned off: the system kept routing it around Weave.</string>
     <string name="hs_stuck">Android did not turn the hotspot off. Turn it off in system settings.</string>
@@ -63,5 +63,4 @@
     <string name="hs_unblock">Allow again</string>
     <string name="hs_blocked">Blocked devices</string>
     <string name="hs_block_failed">This phone cannot block single devices.</string>
-    <string name="hs_proxy_tab">Proxy</string>
 </resources>

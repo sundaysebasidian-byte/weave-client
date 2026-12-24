@@ -16,8 +16,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
@@ -73,25 +71,21 @@ class HotspotSharePageUiTest {
         }
     }
 
-    private fun reach(id: Int) = context.getString(id).also { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(it)) }
-
     private val on = HotspotStatus(
         HotspotStage.ON, devices = listOf(HotspotDevice("02:00:00:00:00:01", "Tablet", "192.168.40.2"), HotspotDevice("02:00:00:00:00:02", null, "192.168.40.3")),
         upload = 12_400_000, download = 384_000_000, wifi = HotspotWifi("Demo Hotspot", "fixture-pass", 1, emptyList()), access = AccessState.SHIZUKU,
     )
 
-    @Test fun runningHotspotShowsTheJoinCodeAndControlsItsDevices() {
+    @Test fun runningHotspotShowsTheJoinCodeAndLeavesOutBlockedDevices() {
         val port = FakePort(HotspotSettings(enabled = true), on)
         show(port)
         compose.onNodeWithText(context.getString(R.string.hs_on)).assertIsDisplayed()
         compose.onNodeWithText("Demo Hotspot").assertExists()
         capture("hotspot-on")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Tablet"))
-        capture("hotspot-devices")
-        compose.onAllNodes(hasText(context.getString(R.string.hs_block)))[0].performClick()
+        assertEquals(2, port.status.attached().size)
+        compose.runOnIdle { state.block("02:00:00:00:00:01", true) }
         compose.waitUntil(5_000) { "block" in port.actions }
-        reach(R.string.hs_unblock)
-        compose.onNodeWithText(context.getString(R.string.hs_blocked)).assertExists()
+        compose.waitUntil(5_000) { state.status?.attached()?.map(HotspotDevice::mac) == listOf("02:00:00:00:00:02") }
     }
 
     @Test fun missingAccessOffersOneNextStep() {
