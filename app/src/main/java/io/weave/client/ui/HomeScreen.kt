@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -158,10 +159,11 @@ internal fun HomeScreen(
     }
     val exitState = remember(
         state.connectionState, state.activeNode, state.defaultRouteTarget, state.routingMode,
-        state.hasUsableSubscription, state.retainedConfiguration,
+        state.hasUsableSubscription, state.retainedConfiguration, state.connectedSince,
     ) {
         DashboardState(
             connectionState = state.connectionState,
+            connectedSince = state.connectedSince,
             // The saved choice must not inherit the previous exit's protocol or latency.
             activeNode = state.activeNode.takeIf { state.retainedConfiguration == null },
             defaultRouteTarget = state.defaultRouteTarget,
@@ -418,9 +420,10 @@ internal fun StatusBlock(
         modifier = Modifier
             .padding(horizontal = 24.dp)
             .fillMaxWidth()
-            .testTag("home-hero")
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .testTag("home-hero"),
     ) {
+        // Only the state itself is announced; the clock below would speak every second.
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusMark(glyph = hero.glyph, tone = hero.tone)
             Spacer(Modifier.width(8.dp))
@@ -438,6 +441,7 @@ internal fun StatusBlock(
             style = headline,
             maxLines = 2,
         )
+        }
         Spacer(Modifier.height(10.dp))
         val exitLines = if (fontScale >= 1.6f) 2 else 1
         val exitStyle = MaterialTheme.typography.bodyLarge.merge(TabularNumbers)
@@ -449,15 +453,37 @@ internal fun StatusBlock(
         } else {
             Modifier
         }
-        MaterialText(
+        val summaryModifier = if (trafficDiameter > 0.dp) exitModifier.padding(end = trafficDiameter + 8.dp) else exitModifier
+        // While connected the capsule already names the exit and mode, so this line tells the time.
+        if (exit.connectionState == ConnectionState.CONNECTED && exit.connectedSince > 0 && exit.retainedConfiguration == null) {
+            SessionClock(exit.connectedSince, exitStyle, muted, summaryModifier)
+        } else MaterialText(
             text = exitSummary(exit, fixedName, rememberAppOwnedCopy()),
-            modifier = if (trafficDiameter > 0.dp) exitModifier.padding(end = trafficDiameter + 8.dp) else exitModifier,
+            modifier = summaryModifier,
             color = muted,
             style = exitStyle,
             maxLines = exitLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+private fun SessionClock(since: Long, style: TextStyle, color: Color, modifier: Modifier) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val seconds by androidx.compose.runtime.produceState((System.currentTimeMillis() - since) / 1000, since, owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val elapsed = System.currentTimeMillis() - since
+                value = elapsed / 1000
+                kotlinx.coroutines.delay(1000 - Math.floorMod(elapsed, 1000L))
+            }
+        }
+    }
+    RollingText(
+        android.text.format.DateUtils.formatElapsedTime(seconds.coerceAtLeast(0)), style = style, color = color,
+        modifier = modifier.testTag("home-session-clock"),
+    )
 }
 
 /** The exit and the routing mode in one summary. */
@@ -697,8 +723,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
         node != null -> NodeDisplayName.core(node.name)
         else -> target?.exitLabel(copy) ?: copy("自动选择")
     }
-    val latency = node?.latencyMs?.takeIf { it in 1..10_000 }
-    // Facts only: how the exit was chosen, the protocol and measured latency.
+    // Facts only: how the exit was chosen and its protocol. The readings above show the latency.
     val meta = when (readiness) {
         ExitReadiness.MISSING -> "" // The full fallback rule lives below the status, outside the narrow control.
         ExitReadiness.INVALID -> copy(HeroDetail.EXIT_INVALID.source)
@@ -708,7 +733,6 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                 routeKindLabel(selected.kind).takeUnless { it == selected.label && node == null }
             }?.let(copy),
             node?.protocol?.takeIf { it.isNotBlank() },
-            latency?.let { "$it ms" },
         ).joinToString(" · ")
     }
     val monogram = remember(title) { io.weave.client.domain.ExitMonogram.of(title) }
@@ -762,21 +786,8 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                 )
             }
             if (meta.isNotBlank()) {
-                // Only the measured latency takes the accent; the protocol and exit kind stay quiet.
-                val latencyText = latency?.let { "$it ms" }
-                val accent = scheme.secondary
-                val annotated = remember(meta, latencyText, accent) {
-                    androidx.compose.ui.text.buildAnnotatedString {
-                        if (latencyText != null && meta.endsWith(latencyText)) {
-                            append(meta.removeSuffix(latencyText))
-                            withStyle(androidx.compose.ui.text.SpanStyle(color = accent)) { append(latencyText) }
-                        } else {
-                            append(meta)
-                        }
-                    }
-                }
                 androidx.compose.material3.Text(
-                    annotated,
+                    meta,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = scheme.onSurfaceVariant,

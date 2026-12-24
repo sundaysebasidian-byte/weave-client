@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -145,7 +144,6 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
 
     WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("相同节点") }, text = {
         LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { Text("仅合并显示完全相同的配置；原订阅、收藏和路由不变。") }
             message?.let { info -> item { Text(info) } }
             receipt?.let { written ->
                 item { TextButton(enabled = !busy && !reading, onClick = { mutate(written.group, written.label, true) }) { Text("撤回标签改动") } }

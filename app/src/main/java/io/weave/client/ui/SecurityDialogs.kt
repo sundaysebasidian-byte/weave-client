@@ -235,14 +235,8 @@ internal fun RecoveryCenterDialog(
                         style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                     )
                     state.lastHealthyRevision?.let {
-                        Text("最近可用快照：$it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("最近可用快照：${it.removeSuffix(" subscriptions")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
-                    Text(
-                        "恢复中心不保存订阅 URL、节点凭据或明文配置；解除安全模式后需要你主动重新连接。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 16.sp,
-                    )
                 }
                 WeaveToolSection {
                     androidx.compose.material3.OutlinedButton(
@@ -300,11 +294,6 @@ internal fun PolicyPackDialog(
         title = {
             Column {
                 Text("离线策略包", fontWeight = FontWeight.Bold)
-                Text(
-                    "规则只在本机保存和编译，不依赖远程规则服务器",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
             }
         },
         text = {

@@ -23,8 +23,8 @@ import io.weave.client.domain.ConnectionState
 
 @Composable
 internal fun ConnectionActionsDialog(
-    state: ConnectionState, onDismiss: () -> Unit, onChooseExit: () -> Unit,
-    onDiagnostics: () -> Unit, onConnections: () -> Unit, onLogs: () -> Unit, onRecovery: () -> Unit,
+    state: ConnectionState, onDismiss: () -> Unit,
+    onConnections: () -> Unit, onRecovery: () -> Unit,
     onRecords: (diagnose: Boolean) -> Unit = {},
 ) {
     var timer by remember { mutableStateOf(false) }
@@ -40,14 +40,8 @@ internal fun ConnectionActionsDialog(
                 Modifier.bleed(8.dp).heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                WeaveActionRow(Icons.Rounded.Route, "更换出口", onChooseExit,
-                    enabled = state != ConnectionState.CONNECTING,
-                    modifier = Modifier.testTag("connection-actions-exit"))
-                WeaveActionRow(WeaveIcons.Shield, "网络与隐私检测", onDiagnostics,
-                    modifier = Modifier.testTag("connection-actions-diagnostics"))
                 WeaveActionRow(Icons.Rounded.SyncAlt, "实时连接", onConnections,
                     enabled = state == ConnectionState.CONNECTED,
-                    supporting = if (state != ConnectionState.CONNECTED) "连接后可查看实时连接。" else null,
                     modifier = Modifier.testTag("connection-actions-records"))
                 WeaveActionRow(Icons.Rounded.History, stringResource(R.string.rec_title), { onRecords(false) },
                     enabled = state == ConnectionState.CONNECTED,
@@ -55,7 +49,6 @@ internal fun ConnectionActionsDialog(
                 WeaveActionRow(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title), { onRecords(true) },
                     enabled = state == ConnectionState.CONNECTED,
                     modifier = Modifier.testTag("connection-actions-diagnose"))
-                WeaveActionRow(Icons.Rounded.Tune, "内核日志", onLogs)
                 if (state == ConnectionState.CONNECTED) {
                     WeaveActionRow(WeaveIcons.Timer, stringResource(R.string.power_timer), { timer = true })
                 }

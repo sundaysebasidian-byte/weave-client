@@ -33,7 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -349,12 +348,6 @@ private fun DnsProbePanel(
             .heightIn(max = 520.dp)
             .verticalScroll(rememberScrollState()),
     ) {
-        Text(
-            "耗时包括加密连接和 DNS 回包。只有收到有效地址才算通过。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-        )
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = onProbe,

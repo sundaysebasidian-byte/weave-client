@@ -223,7 +223,9 @@ class DiagnosticSummaryUiTest {
             org.junit.Assert.assertNull(session.request)
             org.junit.Assert.assertNull(session.error)
         }
-        compose.onNodeWithTag("diagnostic-dismiss-or-cancel").performClick()
+        compose.onNodeWithTag("diagnostic-dismiss-or-cancel").assertDoesNotExist()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitUntil(5_000) { !dialogVisible }
         compose.onNodeWithTag("diagnostic-tabs").assertDoesNotExist()
         compose.runOnIdle {
             callbacks[2].second("late error after dismiss")

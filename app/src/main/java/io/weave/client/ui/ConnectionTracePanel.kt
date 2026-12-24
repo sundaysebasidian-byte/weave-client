@@ -87,7 +87,6 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
     }
     Column {
         Text(l("内核实际命中"), style = MaterialTheme.typography.titleSmall)
-        Text(l("仅手动读取当前活跃连接；不保存域名或地址，结果两分钟后清除。链路按内核返回顺序显示。"), fontSize = 12.sp)
         TextButton(enabled = bound && !coreBusy && runtime.state == ConnectionState.CONNECTED, onClick = {
             if (coreBusy) return@TextButton
             val expectedRevision = runtime.revision

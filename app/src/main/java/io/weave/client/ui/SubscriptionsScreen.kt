@@ -98,7 +98,6 @@ import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -175,6 +174,8 @@ internal fun SubscriptionsScreen(
             LaunchedEffect(id) { previewId = null }
         }
     }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    if (adding) AddSheet(migrationSubtitle, { adding = false }, onAddFrom, onCreateManual, onMigrate, onTransfer)
     fun resetFilters() {
         focusManager.clearFocus()
         options = PlanOptions()
@@ -212,8 +213,7 @@ internal fun SubscriptionsScreen(
                 hasRemote = hasRemote,
                 refreshing = refreshState.running,
                 onRefresh = onRefresh,
-                onAdd = onAdd,
-                onCreateManual = onCreateManual,
+                onAdd = { adding = true },
             )
         }
 
@@ -283,6 +283,7 @@ internal fun SubscriptionsScreen(
                         sourceName = it.name
                     },
                     onSearchDone = { focusManager.clearFocus() },
+                    showFind = filtering || subscriptions.size > 1,
                 )
             }
             if (projection == null) {
@@ -316,34 +317,6 @@ internal fun SubscriptionsScreen(
                     onRefresh = onRefreshSubscription?.takeIf { subscription.remote }
                         ?.let { refresh -> { refresh(subscription.id) } },
                 )
-            }
-            item(key = "more-import") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WeaveSectionHeading("添加方式")
-                    AddMethodTiles(onAddFrom = onAddFrom)
-                    LiquidGlassPanel(
-                        modifier = Modifier
-                            .padding(horizontal = WeaveUiTokens.screenHorizontal)
-                            .fillMaxWidth(),
-                        shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
-                    ) {
-                        Column {
-                            ImportOptionRow(
-                                icon = Icons.Rounded.SyncAlt,
-                                title = "从其他客户端迁移",
-                                subtitle = migrationSubtitle,
-                                onClick = onMigrate,
-                            )
-                            WeaveDivider()
-                            ImportOptionRow(
-                                icon = Icons.Rounded.Wifi,
-                                title = "订阅互传",
-                                subtitle = null,
-                                onClick = onTransfer,
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -396,12 +369,10 @@ private fun SubscriptionsHeader(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
-    onCreateManual: (() -> Unit)?,
 ) {
     LibraryHeader(
         title = "订阅",
         modifier = Modifier.tuck(top = WeaveUiTokens.largeTitleRise, bottom = 4.dp),
-        pill = { if (onCreateManual != null) ManualNodeButton(onCreateManual) },
     ) {
         if (onTools != null) HeaderActionButton(
             icon = Icons.Rounded.Tune,
@@ -425,16 +396,34 @@ private fun SubscriptionsHeader(
     }
 }
 
+/** Every way to add nodes, in one place. */
 @Composable
-private fun ManualNodeButton(onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Text(
-            androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), translate = false, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-            modifier = Modifier.background(scheme.surfaceVariant, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-    }
+private fun AddSheet(
+    migrationSubtitle: String?,
+    onDismiss: () -> Unit,
+    onAddFrom: (SubscriptionSourceKind) -> Unit,
+    onCreateManual: (() -> Unit)?,
+    onMigrate: () -> Unit,
+    onTransfer: () -> Unit,
+) {
+    fun leave(action: () -> Unit) { onDismiss(); action() }
+    WeaveDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加订阅") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("subscription-add-sheet"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AddMethodTiles({ kind -> leave { onAddFrom(kind) } }, Modifier)
+                Column(Modifier.bleed(8.dp)) {
+                    if (onCreateManual != null) WeaveActionRow(
+                        Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), { leave(onCreateManual) },
+                    )
+                    WeaveActionRow(Icons.Rounded.SyncAlt, "从其他客户端迁移", { leave(onMigrate) }, supporting = migrationSubtitle)
+                    WeaveActionRow(Icons.Rounded.Wifi, "订阅互传", { leave(onTransfer) })
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 /** The guide and the subscription library expose the same three real actions. */
@@ -1073,7 +1062,13 @@ private fun SubscriptionFindControls(
     source: SubscriptionSourceFilter,
     onSourceChange: (SubscriptionSourceFilter) -> Unit,
     onSearchDone: () -> Unit,
+    showFind: Boolean = true,
 ) {
+    // One subscription needs no search; keep only what acts on it.
+    if (!showFind) {
+        Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), Arrangement.End) { actions() }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), verticalAlignment = Alignment.CenterVertically) {

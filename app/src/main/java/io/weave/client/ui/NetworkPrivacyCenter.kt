@@ -10,6 +10,7 @@ import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -225,14 +226,15 @@ internal fun NetworkPrivacyCenterDialog(
         )
     }
 
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(WeaveIcons.Shield, contentDescription = null) },
-        title = {
-            Text(l("网络与隐私检测"), fontWeight = FontWeight.Bold)
+    WeaveToolScreen(
+        title = l("网络与隐私检测"),
+        onDismiss = onDismiss,
+        actions = {
+            // Stops the run but keeps the page and earlier results open.
+            if (running) TextButton(onClick = onCancel, modifier = Modifier.testTag("diagnostic-dismiss-or-cancel")) { Text(l("取消检测")) }
         },
-        text = {
-            Column {
+    ) {
+            Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                 // Keep the probe owned by the dialog, outside LazyColumn's recycling lifecycle.
                 if (browserRunning) {
                     key(browserProbeRequest) {
@@ -258,7 +260,7 @@ internal fun NetworkPrivacyCenterDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(DiagnosticSection.entries, key = { it.name }) { tab ->
-                        androidx.compose.material3.FilterChip(
+                        FilterChip(
                             selected = section == tab, onClick = { section = tab },
                             label = { Text(tab.label?.let(::l) ?: stringResource(when (tab) {
                                 DiagnosticSection.HISTORY -> R.string.link_history_title
@@ -275,29 +277,11 @@ internal fun NetworkPrivacyCenterDialog(
                 }
                 LazyColumn(
                     state = key(section) { androidx.compose.foundation.lazy.rememberLazyListState() },
-                    modifier = Modifier.heightIn(max = 650.dp).testTag("network-privacy-list"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f).testTag("network-privacy-list"),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (section == DiagnosticSection.HISTORY) item { LinkHistoryPanel() }
-                    if (section == DiagnosticSection.OVERVIEW) item {
-                        Button(
-                            onClick = onRunFullCheck,
-                            enabled = !running,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (running) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            } else {
-                                Icon(Icons.Rounded.Speed, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(if (running) l("检测中…") else l("运行完整检测"))
-                        }
-                    }
                     if (section == DiagnosticSection.OVERVIEW) item {
                         DiagnosticsSummary(
                             report = report,
@@ -309,6 +293,25 @@ internal fun NetworkPrivacyCenterDialog(
                             leaks = leaks,
                             webRtc = webRtc.verdict,
                             onSection = { section = it },
+                            action = {
+                                Button(
+                                    onClick = onRunFullCheck,
+                                    enabled = !running,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (running) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    } else {
+                                        Icon(Icons.Rounded.Speed, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text(if (running) l("检测中…") else l("运行完整检测"))
+                                }
+                            },
                         )
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
@@ -377,7 +380,6 @@ internal fun NetworkPrivacyCenterDialog(
                     }
 
                     if (section == DiagnosticSection.LOCAL) {
-                        item { DiagnosticsSectionTitle(stringResource(R.string.leak_title), WeaveIcons.Shield) }
                         if (leaks.running) item { DiagnosticProgress(l("检测中…")) }
                         if (leaks.unavailable) item { Text(l("网络尚未就绪，请连接并等待恢复后重试")) }
                         leaks.report?.let { measured ->
@@ -430,7 +432,6 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                     }
                     if (section == DiagnosticSection.EXIT) {
-                        item { DiagnosticsSectionTitle(l("IP 出口质量"), Icons.Rounded.Language) }
                         item {
                             Text(stringResource(R.string.privacy_route_retest),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -546,7 +547,6 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                     }
                     if (section == DiagnosticSection.SITES) {
-                        item { DiagnosticsSectionTitle(l("常用站点与解锁入口"), Icons.Rounded.Language) }
                         item {
                             Text(
                                 stringResource(R.string.net_route_scope),
@@ -627,7 +627,6 @@ internal fun NetworkPrivacyCenterDialog(
                             Text(stringResource(R.string.privacy_local_probe), style = MaterialTheme.typography.bodySmall)
                         }
                         browserResult?.let { browser ->
-                            item { DiagnosticsSectionTitle(l("浏览器隐私表面"), WeaveIcons.Eye) }
                             item {
                                 val (status, tone) = webRtcMetric(webRtc.verdict, l("未知"), l("检测中…"), l("未检测"))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -670,7 +669,6 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.DNS) item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DiagnosticsSectionTitle(l("解析路径"), WeaveIcons.Shield)
                             Text(stringResource(R.string.guide_dns), style = MaterialTheme.typography.bodySmall)
                             when {
                                 dns.running -> DiagnosticProgress(l("检测中…"))
@@ -712,16 +710,15 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            // While a run is active the button stops it and keeps the dialog and earlier results open.
-            TextButton(
-                onClick = if (running) onCancel else onDismiss,
-                modifier = Modifier.testTag("diagnostic-dismiss-or-cancel"),
-            ) { Text(l(if (running) "取消检测" else "完成")) }
-        },
-    )
+    }
 }
+
+private class EvidenceArea(
+    val section: DiagnosticSection,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val metric: Pair<String, EvidenceTone>,
+)
 
 @Composable
 private fun DiagnosticsSummary(
@@ -734,6 +731,7 @@ private fun DiagnosticsSummary(
     leaks: LeakProbeState,
     webRtc: WebRtcVerdict,
     onSection: (DiagnosticSection) -> Unit,
+    action: @Composable () -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
@@ -813,61 +811,34 @@ private fun DiagnosticsSummary(
         report.configurationUnknown -> unknown to EvidenceTone.UNKNOWN
         else -> stringResource(R.string.privacy_local_ok) to EvidenceTone.OBSERVED
     }
-    LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.compactPanelRadius),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    val covered = privacyEvidenceCoverage(
+        local = found != null,
+        exit = ip != null && ip.completedProbes > 0 && !ipState.stale && ipState.error == null && !ipState.running,
+        sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
+        browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
+        dns = dns.path != null && !dns.stale && !dns.running,
+    )
+    val areas = listOf(
+        EvidenceArea(DiagnosticSection.LOCAL, WeaveIcons.Shield, stringResource(R.string.leak_title), localMetric),
+        EvidenceArea(DiagnosticSection.EXIT, SettingsCategoryIcons.routing, copy("IP 出口"), ipMetric),
+        EvidenceArea(DiagnosticSection.BROWSER, WeaveIcons.Eye, copy("浏览器"), browserMetric),
+        EvidenceArea(DiagnosticSection.SITES, WeaveIcons.Apps, copy("站点"), siteMetric),
+        EvidenceArea(DiagnosticSection.DNS, WeaveIcons.Servers, "DNS", dnsMetric),
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        EvidenceRing(
+            areas.map { it.metric.second }, "$covered/$PRIVACY_EVIDENCE_AREAS", overall.first, overall.second,
+            stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS),
+        )
+        action()
+        LiquidGlassPanel(
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.panelRadius),
         ) {
-            val covered = privacyEvidenceCoverage(
-                local = found != null,
-                exit = ip != null && ip.completedProbes > 0 && !ipState.stale && ipState.error == null && !ipState.running,
-                sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
-                browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
-                dns = dns.path != null && !dns.stale && !dns.running,
-            )
-            val coverageLabel = stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                WeaveRing(
-                    fraction = covered / PRIVACY_EVIDENCE_AREAS.toFloat(),
-                    size = 56.dp,
-                    stroke = 5.dp,
-                    color = if (hasAttention || changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.semantics { contentDescription = coverageLabel },
-                ) {
-                    Text(
-                        "$covered/$PRIVACY_EVIDENCE_AREAS",
-                        style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
-                        fontWeight = FontWeight.SemiBold,
-                        translate = false,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    DiagnosticStatusStrip(copy("证据状态"), overall.first, overall.second)
-                }
-            }
-            val tiles = listOf(
-                Triple(DiagnosticSection.LOCAL, stringResource(R.string.leak_title), localMetric),
-                Triple(DiagnosticSection.EXIT, copy("IP 出口"), ipMetric),
-                Triple(DiagnosticSection.BROWSER, copy("浏览器"), browserMetric),
-                Triple(DiagnosticSection.SITES, copy("站点"), siteMetric),
-                Triple(DiagnosticSection.DNS, "DNS", dnsMetric),
-            )
-            BoxWithConstraints {
-                val columns = if (maxWidth < 270.dp || LocalDensity.current.fontScale > 1.25f) 1 else 2
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tiles.chunked(columns).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            row.forEach { (target, label, metric) ->
-                                DiagnosticEvidenceTile(Modifier.weight(1f), label, metric.first, metric.second) {
-                                    onSection(target)
-                                }
-                            }
-                        }
-                    }
+            Column {
+                areas.forEachIndexed { index, area ->
+                    if (index > 0) WeaveInsetDivider(Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal))
+                    EvidenceAreaRow(area.icon, area.label, area.metric.first, area.metric.second) { onSection(area.section) }
                 }
             }
         }
@@ -1187,7 +1158,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
     }
     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), elevation = 0.dp) {
-    Column(modifier = Modifier.heightIn(min = 92.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

@@ -61,10 +61,8 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -235,7 +233,7 @@ internal fun AppPickerDialog(
                 if (status == InstalledAppsStatus.FAILED) {
                     WeaveStateBlock(title = "无法读取应用列表", actionLabel = "重试", onAction = onRetry)
                 } else if (filtered == null) {
-                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (filtered.isEmpty()) {
                     Text(
                         stringResource(R.string.app_picker_empty),

@@ -243,10 +243,10 @@ internal fun NetworkRow(
 
 @Composable
 internal fun ControlSwitch(title: String, active: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, enabled = enabled, role = Role.Switch, onValueChange = change),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(active, enabled = enabled, role = Role.Switch, onValueChange = rememberToggleFeedback(change)),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), translate = false)
-        Switch(checked = active, onCheckedChange = null, enabled = enabled)
+        WeaveSwitch(checked = active, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -193,8 +193,6 @@ internal fun ClientExportImportDialog(
                             )
                         }
                         if (manualExpanded) {
-                            Text("先在来源客户端导出或分享，再由 Weave 解析。无需让 Weave 读取其他应用的私有数据。",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             Text("可用格式：Clash YAML、sing-box JSON、V2Ray JSON、节点 URI 与 Base64。完整应用备份、数据库和策略包不适用于此入口。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             if (confirmedClients.isNotEmpty()) {

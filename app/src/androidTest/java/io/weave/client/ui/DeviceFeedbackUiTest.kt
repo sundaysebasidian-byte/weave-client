@@ -134,15 +134,14 @@ class DeviceFeedbackUiTest {
         val state = mutableStateOf(ConnectionState.DISCONNECTED)
         var selected = ""
         compose.setContent { CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
-            WeaveTheme { ConnectionActionsDialog(state.value, {}, { selected = "exit" },
-                { selected = "diagnostics" }, { selected = "records" }, { selected = "logs" }, { selected = "recovery" }) }
+            WeaveTheme { ConnectionActionsDialog(state.value, {}, { selected = "records" }, { selected = "recovery" }) }
         } }
         compose.onNodeWithText("Settings").assertDoesNotExist()
         compose.onNodeWithTag("connection-actions-records").assertIsNotEnabled()
-        compose.onNodeWithTag("connection-actions-exit").performClick()
-        assertEquals("exit", selected)
-        compose.onNodeWithTag("connection-actions-diagnostics").performClick()
-        assertEquals("diagnostics", selected)
+        // The page itself already offers the exit and the privacy checks.
+        compose.onNodeWithText("Change exit").assertDoesNotExist()
+        compose.onNodeWithText("Recovery center").performClick()
+        assertEquals("recovery", selected)
         compose.runOnIdle { state.value = ConnectionState.CONNECTED }
         compose.onNodeWithTag("connection-actions-records").assertIsEnabled().performClick()
         assertEquals("records", selected)

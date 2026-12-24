@@ -105,7 +105,7 @@ internal fun WeaveDialog(
                         icon?.invoke()
                         if (title != null) {
                             Box(Modifier.weight(1f)) {
-                                ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.2).sp)) { title() }
+                                ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
                             }
                         }
                     }

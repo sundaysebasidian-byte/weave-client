@@ -175,13 +175,16 @@ class SettingsScreenUiTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
         )
-        compose.onNodeWithText("VPN 数据路径说明").performScrollTo().assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(1, disclosures) }
         compose.onNodeWithText("减弱引导动画").performScrollTo().assertIsDisplayed()
+        // The data path explanation is part of the security page instead of a second entry.
+        compose.onNodeWithTag("settings-jump-protection").performScrollTo().performClick()
+        compose.onNodeWithText("安全与隐私").performScrollTo().performClick()
+        compose.onNodeWithText("VPN 数据路径说明").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, disclosures) }
         capture("settings-about")
         compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
-        compose.onNodeWithText("外观与语言").assertDoesNotExist()
+        compose.onNodeWithText("外观与语言").assertIsDisplayed()
         compose.onNodeWithText("极简风").assertDoesNotExist()
         compose.onNodeWithText("艺术风").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()
@@ -238,13 +241,15 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextClearance()
         // Search still indexes both the information page and the separate help category.
         compose.onNodeWithTag("settings-search").performTextInput("关于")
-        compose.onNodeWithText("VPN 数据路径说明").assertExists()
+        compose.onNodeWithText("应用更新").assertExists()
         compose.onNodeWithText("减弱引导动画").assertDoesNotExist()
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("guide")
         compose.onNodeWithText(zhResources.getString(io.weave.client.R.string.usage_guide)).assertExists()
         compose.onNodeWithText("应用更新").assertDoesNotExist()
-        compose.onNodeWithText("VPN 数据路径说明").assertDoesNotExist()
+        compose.onNodeWithTag("settings-search").performTextClearance()
+        compose.onNodeWithTag("settings-search").performTextInput("VPN 数据路径")
+        compose.onNodeWithText("安全与隐私").assertExists()
         compose.onNodeWithTag("settings-search").performTextClearance()
         compose.onNodeWithTag("settings-search").performTextInput("更新　应用")
         compose.onNodeWithText("应用更新").performScrollTo().assertIsDisplayed()

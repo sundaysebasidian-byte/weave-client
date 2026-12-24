@@ -363,6 +363,19 @@ private val WeaveTypography = Typography(
     ),
 )
 
+/** Arabic letters join, so tracking pulls words apart and even breaks them across lines. */
+private val UntrackedTypography = WeaveTypography.run {
+    fun TextStyle.untracked() = copy(letterSpacing = 0.sp)
+    copy(
+        displayMedium = displayMedium.untracked(),
+        displaySmall = displaySmall.untracked(),
+        headlineLarge = headlineLarge.untracked(),
+        headlineMedium = headlineMedium.untracked(),
+        headlineSmall = headlineSmall.untracked(),
+        titleLarge = titleLarge.untracked(),
+    )
+}
+
 private val WeaveShapes = Shapes(
     extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(12.dp),
@@ -480,7 +493,7 @@ private fun WeaveResolvedTheme(
     CompositionLocalProvider(LocalWeavePalette provides palette, LocalGraphiteTones provides graphite) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = WeaveTypography,
+            typography = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) UntrackedTypography else WeaveTypography,
             shapes = WeaveShapes,
             content = {
                 // A transparent Scaffold/custom glass Box has no Surface to supply this.

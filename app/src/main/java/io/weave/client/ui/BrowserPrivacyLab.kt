@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -342,9 +344,15 @@ internal fun PrivacyProbeWebView(
     onError: (String) -> Unit,
 ) {
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(1.dp),
+        // A one-pixel-high page that takes no room. Without the clip its renderer paints over the
+        // whole area above it, hiding the screen's header while the check runs.
+        modifier = Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minHeight = 1, maxHeight = 1))
+            layout(placeable.width, 0) { placeable.place(0, 0) }
+        }.clipToBounds().fillMaxWidth(),
         factory = { context ->
             PrivacyProbeHostWebView(context).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
