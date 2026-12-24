@@ -494,6 +494,7 @@ private fun ModeDial(
     onPick: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dialLabel = localizedContentDescription("运行模式")
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // At large text sizes the labels would collide along the arc: offer the same three options
     // as rows instead, without shrinking the user's type.
@@ -570,7 +571,7 @@ private fun ModeDial(
         Box(
             Modifier
                 .testTag("home-mode-selector")
-                .semantics { contentDescription = "运行模式" }
+                .semantics { contentDescription = dialLabel }
                 .selectableGroup()
                 .pointerInput(rtl) {
                     awaitEachGesture {
@@ -684,7 +685,6 @@ private fun ModeDial(
                     fontFamily = FontFamily.Serif,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
                     maxLines = 1,
                 )
             } }

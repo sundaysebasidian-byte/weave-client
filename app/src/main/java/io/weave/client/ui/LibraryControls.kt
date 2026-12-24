@@ -169,7 +169,7 @@ internal fun LibrarySearchField(
 internal fun LibraryHeader(
     title: String,
     modifier: Modifier = Modifier,
-    pill: @Composable () -> Unit,
+    pill: @Composable () -> Unit = {},
     actions: @Composable () -> Unit,
 ) {
     Layout(

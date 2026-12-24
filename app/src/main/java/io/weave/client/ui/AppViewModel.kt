@@ -584,6 +584,7 @@ class AppViewModel internal constructor(
                         connectionState = runtime.state,
                         networkPathStatus = runtime.pathStatus,
                         retainedConfiguration = runtime.retainedConfiguration,
+                        connectedSince = runtime.connectedSince,
                         connectionFailure = runtime.message.takeIf { runtime.state == ConnectionState.ERROR },
                         statusMessage = newMessage ?: it.statusMessage,
                     )

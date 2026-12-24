@@ -1496,10 +1496,7 @@ fun WeaveApp(
         val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
         ConnectionActionsDialog(
             state = dashboard.connectionState, onDismiss = { showConnectionActions = false },
-            onChooseExit = { showConnectionActions = false; openDefaultRoutePicker() },
-            onDiagnostics = { showConnectionActions = false; showNetworkPrivacyCenter = true },
             onConnections = { showConnectionActions = false; showConnections = true },
-            onLogs = { showConnectionActions = false; showLogs = true },
             onRecords = { diagnose -> showConnectionActions = false; openRecords(diagnose) },
             onRecovery = { showConnectionActions = false; viewModel.refreshRecoveryState(); showRecoveryCenter = true },
         )

@@ -36,6 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -155,12 +157,16 @@ internal fun WeaveChoiceRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .weaveSelectionSurface(selected)
-            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = role, onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            })
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -280,7 +286,13 @@ internal fun WeaveSegmentedTabs(
     val graphite = isGraphite()
     val raisedTone = Graphite.raised
     val sunkenTone = Graphite.sunken
-    Row(
+    val haptics = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // One key slides between the segments, so the eye follows the change instead of finding it.
+    val position by androidx.compose.animation.core.animateFloatAsState(
+        selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0)).toFloat(), WeaveSprings.fastSpatial(), label = "segment",
+    )
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
@@ -291,10 +303,21 @@ internal fun WeaveSegmentedTabs(
                     Modifier.clip(track).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                 },
             )
-            .padding(3.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(3.dp),
     ) {
+    Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight()
+                .graphicsLayer { translationX = (size.width + 3.dp.toPx()) * position * if (rtl) -1f else 1f }
+                .then(
+                    if (graphite) Modifier.graphiteRaised(segment, raisedTone)
+                    else Modifier.clip(segment).background(MaterialTheme.colorScheme.surface)
+                        .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment),
+                ),
+        )
+        repeat(options.size - 1) { Spacer(Modifier.weight(1f)) }
+    }
+    Row(Modifier.fillMaxWidth().fillMaxHeight().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             Box(
@@ -302,17 +325,11 @@ internal fun WeaveSegmentedTabs(
                     .weight(1f)
                     .fillMaxHeight()
                     .heightIn(min = WeaveUiTokens.minTouchTarget)
-                    .then(
-                        when {
-                            selected && graphite -> Modifier.graphiteRaised(segment, raisedTone)
-                            selected -> Modifier
-                                .clip(segment)
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment)
-                            else -> Modifier.clip(segment)
-                        },
-                    )
-                    .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
+                    .clip(segment)
+                    .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = {
+                        if (!selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onSelect(index)
+                    })
                     .then(testTags.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -329,6 +346,7 @@ internal fun WeaveSegmentedTabs(
                 )
             }
         }
+    }
     }
 }
 

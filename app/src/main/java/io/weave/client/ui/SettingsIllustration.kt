@@ -40,7 +40,7 @@ internal object SettingsCategoryIcons {
         "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0", "M9 9a3 3 0 1 1 5 2.2c-1 .9-2 1.1-2 2.8M12 17v.2")
 }
 
-internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE }
+internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE, LIVE, DIAGNOSE, MEASURE, PRIVACY }
 
 @Composable
 internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkPreferences, diameter: androidx.compose.ui.unit.Dp) {
@@ -50,6 +50,10 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
         SettingsIllustration.STRATEGY -> scheme.secondary
         SettingsIllustration.SHARE -> if (preferences.lanSharing) scheme.secondary else scheme.onSurfaceVariant
         SettingsIllustration.UPDATE -> if (preferences.subscriptionAutoUpdateHours > 0) scheme.tertiary else scheme.onSurfaceVariant
+        SettingsIllustration.LIVE -> scheme.primary
+        SettingsIllustration.DIAGNOSE -> scheme.secondary
+        SettingsIllustration.MEASURE -> scheme.tertiary
+        SettingsIllustration.PRIVACY -> scheme.primary
     }
     Box(Modifier.size(diameter).drawWithCache {
         val glow = Brush.radialGradient(
@@ -117,6 +121,51 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
                                 1.45.dp.toPx(), StrokeCap.Round)
                         }
                     }
+                }
+                SettingsIllustration.LIVE -> {
+                    // Threads running both ways, each carrying one packet.
+                    for (i in -3..3) {
+                        val y = i * radius / 3.4f
+                        val w = kotlin.math.sqrt(radius * radius - y * y)
+                        drawLine(ink.copy(alpha = 0.42f), center + Offset(-w, y), center + Offset(w, y), hairline.width, StrokeCap.Round)
+                        val at = w * (((i + 3) * 5 % 7) / 3.5f - 0.86f)
+                        val tint = if (i % 2 == 0) ink else scheme.tertiary
+                        drawLine(tint, center + Offset(at - radius * 0.2f, y), center + Offset(at, y), 1.5.dp.toPx(), StrokeCap.Round)
+                        drawCircle(tint, 1.7.dp.toPx(), center + Offset(at, y))
+                    }
+                }
+                SettingsIllustration.DIAGNOSE -> {
+                    val lens = center - Offset(radius * 0.18f, radius * 0.18f)
+                    for (i in 1..4) drawCircle(ink.copy(alpha = 0.34f + 0.14f * i), radius * (0.12f + 0.175f * i), lens, style = hairline)
+                    drawLine(ink, lens + Offset(radius * 0.6f, radius * 0.6f), center + Offset(radius * 0.92f, radius * 0.92f), 2.dp.toPx(), StrokeCap.Round)
+                    drawCircle(scheme.tertiary, 2.2.dp.toPx(), lens)
+                }
+                SettingsIllustration.MEASURE -> {
+                    val pivot = center + Offset(0f, radius * 0.38f)
+                    for (i in 0..18) {
+                        rotate(-108f + i * 12f, pivot) {
+                            val major = i % 6 == 0
+                            drawLine(ink.copy(alpha = if (major) 0.95f else 0.5f), pivot - Offset(0f, radius * 1.1f),
+                                pivot - Offset(0f, radius * if (major) 0.84f else 0.95f), 1.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
+                    rotate(38f, pivot) { drawLine(ink, pivot, pivot - Offset(0f, radius * 0.74f), 1.4.dp.toPx(), StrokeCap.Round) }
+                    drawCircle(ink, 2.2.dp.toPx(), pivot)
+                }
+                SettingsIllustration.PRIVACY -> {
+                    // An eye drawn from nested lids.
+                    val lid = Path()
+                    for (i in 1..4) {
+                        val h = radius * 0.31f * i
+                        lid.rewind()
+                        lid.moveTo(center.x - radius, center.y)
+                        lid.quadraticTo(center.x, center.y - h, center.x + radius, center.y)
+                        lid.quadraticTo(center.x, center.y + h, center.x - radius, center.y)
+                        drawPath(lid, ink.copy(alpha = 0.3f + 0.15f * i), style = hairline)
+                    }
+                    drawCircle(scheme.surface, radius * 0.3f)
+                    drawCircle(ink, radius * 0.3f, style = Stroke(1.2.dp.toPx()))
+                    drawCircle(scheme.tertiary, 2.2.dp.toPx())
                 }
             }
         }

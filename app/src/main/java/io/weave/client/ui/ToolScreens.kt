@@ -20,7 +20,6 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.horizontalScroll
@@ -53,13 +52,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -207,12 +203,6 @@ internal fun SubscriptionAutoUpdateDialog(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        "只刷新 HTTPS 远程订阅。节点变化通过安全审计后才会生效；影响已固定出口的更新会保留旧版本并提醒你预览。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                    )
                     Column {
                         intervals.forEach { option ->
                             val selected = selectedHours == option
@@ -224,7 +214,7 @@ internal fun SubscriptionAutoUpdateDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                RadioButton(selected = selected, onClick = null)
+                                WeaveChoiceMark(selected)
                                 Text(
                                     if (option == 0) "关闭" else "$option 小时",
                                     modifier = Modifier.weight(1f),
@@ -249,7 +239,6 @@ internal fun SubscriptionAutoUpdateDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("仅在不计流量的网络", fontWeight = FontWeight.SemiBold)
-                            Text("通常是 Wi‑Fi；避免消耗移动数据", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         }
                         WeaveSwitch(checked = unmetered, onCheckedChange = null, enabled = selectedHours > 0)
                     }
@@ -551,7 +540,7 @@ private fun ConnectedSessionScreen(
                 keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
-            androidx.compose.material3.FilterChip(
+            FilterChip(
                 selected = byApp,
                 onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },
                 modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps"),
@@ -616,7 +605,7 @@ private fun ConnectedSessionScreen(
                 }
             }
             if (grouped && visible.isNotEmpty()) {
-                if (groups == null) item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (groups == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 else items(groups, key = { "app:${it.uid}" }) { group -> SocketGroupRow(group) { selectedUid = it } }
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(

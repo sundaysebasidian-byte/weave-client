@@ -261,7 +261,6 @@ class WeaveVpnService : VpnService() {
     private var preferredUnderlyingNetwork: Network? = null
     @Volatile
     private var connectedStatus = "已连接"
-    @Volatile private var connectedAtMillis = 0L
     private var trafficNotificationJob: Job? = null
     private var screenReceiverRegistered = false
     private val screenReceiver = object : BroadcastReceiver() {
@@ -1525,7 +1524,6 @@ class WeaveVpnService : VpnService() {
         } else {
             "已连接 · ${prepared.assembled.usableSubscriptions} 个订阅"
         }
-        if (connectedAtMillis == 0L) connectedAtMillis = System.currentTimeMillis()
         refreshConnectedNotification()
     }
 
@@ -1538,13 +1536,11 @@ class WeaveVpnService : VpnService() {
             NetworkPathStatus.RECOVERING -> "正在恢复代理连接"
             else -> connectedStatus
         }
-        // Pausing the sampler for a retained route must not reset the session clock.
-        notifyStatus(status, keepSession = true)
+        notifyStatus(status)
         if (status == connectedStatus) startTrafficNotification()
     }
 
-    private fun notifyStatus(status: String, keepSession: Boolean = false) {
-        if (!keepSession) connectedAtMillis = 0L
+    private fun notifyStatus(status: String) {
         if (status != connectedStatus) stopTrafficNotification()
         getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID, buildNotification(status),
@@ -1819,7 +1815,7 @@ class WeaveVpnService : VpnService() {
     private fun buildNotification(status: String, detail: String? = null, exit: String? = null): Notification =
         connectionNotification(
             this, cachedLanguage, status, detail, exit,
-            connectedSince = if (status == connectedStatus) connectedAtMillis else 0L,
+            connectedSince = if (status == connectedStatus) VpnRuntimeState.snapshot.value.connectedSince else 0L,
             canDisconnect = !startOwnership.isSystemManaged(platformAlwaysOn()),
         )
 

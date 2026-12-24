@@ -2,13 +2,14 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,11 +52,11 @@ internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
     val changed = initial?.second != selected || alerts != alertsAtOpen
     WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("此订阅的更新周期") },
         text = { Column {
-            Text("全局关闭时不会自动更新。服务商建议仅供参考，Android 可因网络或电量延后更新。")
             SourceCadence.entries.forEach { item ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == item, enabled = initial != null && !busy,
                     role = Role.RadioButton, onClick = { selected = item }), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected == item, onClick = null)
+                    WeaveChoiceMark(selected == item)
+                    Spacer(Modifier.width(12.dp))
                     Text(item.label)
                 }
             }

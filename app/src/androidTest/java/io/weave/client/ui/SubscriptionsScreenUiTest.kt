@@ -15,8 +15,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -109,7 +109,7 @@ class SubscriptionsScreenUiTest {
 
         val actions = listOf(SubscriptionSourceKind.REMOTE, SubscriptionSourceKind.LOCAL_FILE, SubscriptionSourceKind.QR_CODE)
         actions.forEach { kind ->
-            compose.onNodeWithTag("subscription-list").performScrollToNode(hasTestTag("subscription-add-${kind.name}"))
+            compose.onNodeWithContentDescription("添加订阅").performClick()
             compose.onNodeWithTag("subscription-add-${kind.name}").performClick()
         }
         assertEquals(actions, added)

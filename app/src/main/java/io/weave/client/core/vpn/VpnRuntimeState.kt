@@ -27,6 +27,8 @@ data class VpnRuntimeSnapshot(
     val systemManagedSession: Boolean = false,
     val retainedConfiguration: RetainedConfiguration? = null,
     val installedPrivacy: PrivacyConfiguration? = null,
+    /** Wall-clock start of this session, kept through recoveries; 0 while there is none. */
+    val connectedSince: Long = 0,
 )
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
@@ -93,6 +95,7 @@ object VpnRuntimeState {
             installedPrivacy = previous.installedPrivacy.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
             systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
+            connectedSince = if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) previous.connectedSince else 0,
         )
         if (state != ConnectionState.CONNECTED) mutableExitName.value = null
     }
@@ -118,6 +121,7 @@ object VpnRuntimeState {
             retainedConfiguration = retainedConfiguration,
             installedPrivacy = installedPrivacy?.takeIf { it.ipv6Mode == ipMode },
             systemManagedSession = previous.systemManagedSession,
+            connectedSince = previous.connectedSince.takeIf { it > 0 } ?: System.currentTimeMillis(),
         )
     }
 

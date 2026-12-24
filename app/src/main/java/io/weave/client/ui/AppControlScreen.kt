@@ -17,14 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.AppBlocking
-import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,9 +65,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class ControlTool(val title: Int, val icon: ImageVector, val keywords: List<String>) {
-    APPS(R.string.ctl_title, Icons.Rounded.AppBlocking, listOf("firewall", "block", "background", "metered", "limit", "quota", "data")),
-    REPORT(R.string.rpt_title, Icons.Rounded.Assessment, listOf("report", "weekly", "monthly", "stability", "alert")),
-    CAPTURE(R.string.cap_title, Icons.Rounded.FiberManualRecord, listOf("PCAP", "Wireshark", "packets")),
+    APPS(R.string.ctl_title, WeaveIcons.AppLimit, listOf("firewall", "block", "background", "metered", "limit", "quota", "data")),
+    REPORT(R.string.rpt_title, WeaveIcons.Report, listOf("report", "weekly", "monthly", "stability", "alert")),
+    CAPTURE(R.string.cap_title, WeaveIcons.Record, listOf("PCAP", "Wireshark", "packets")),
 }
 
 /** Other packages with the same system ID are limited together; null means the app cannot be limited. */

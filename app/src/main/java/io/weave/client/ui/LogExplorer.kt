@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.OutlinedTextField
 import io.weave.client.core.diagnostics.CoreApi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -60,7 +59,7 @@ internal fun LogTools(current: LogView, apply: (LogView) -> Unit) {
         ChoiceChips(listOf(null) + CoreApi.LEVELS, draft.level, { it ?: stringResource(R.string.library_all) }) {
             update(draft.copy(level = it))
         }
-        androidx.compose.material3.FilterChip(
+        FilterChip(
             selected = draft.fold, onClick = { update(draft.copy(fold = !draft.fold)) },
             modifier = Modifier.testTag("log-fold"),
             label = { Text(stringResource(R.string.library_fold), translate = false) },

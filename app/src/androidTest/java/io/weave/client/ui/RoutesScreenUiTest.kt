@@ -117,7 +117,7 @@ class RoutesScreenUiTest {
         }
         val list = compose.onNodeWithTag("routes-list")
         list.performScrollToKey("mode-notice")
-        compose.onNodeWithTag("routes-edit-for-later").assertIsDisplayed()
+        compose.onNodeWithTag("routes-mode-notice").assertIsDisplayed()
         list.performScrollToKey("default-exit")
         val exit = compose.onNodeWithTag("routes-default-exit").assertTextContains("直连")
         assertFalse(exit.fetchSemanticsNode().config.contains(SemanticsProperties.Selected))

@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,7 +56,7 @@ internal fun LinkHistoryContent(state: LinkHistoryView, enable: (Boolean) -> Uni
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Switch(checked = state.enabled, onCheckedChange = enable, modifier = Modifier.testTag("link-history-toggle")
+            WeaveSwitch(checked = state.enabled, onCheckedChange = enable, modifier = Modifier.testTag("link-history-toggle")
                 .semantics { contentDescription = label })
         }
         Text(stringResource(R.string.link_history_boundary), style = MaterialTheme.typography.bodySmall,

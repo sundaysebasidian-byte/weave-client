@@ -9,6 +9,21 @@ internal object WeaveIcons {
             "M12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z",
         )
     }
+    val Shapes by lazy {
+        strokeIcon("shapes", "M12 3.5l4.2 7H7.8z", "M4.5 14h5.5v5.5H4.5z", "M17 13.8a2.9 2.9 0 1 0 0 5.8a2.9 2.9 0 1 0 0-5.8z")
+    }
+    val AppLimit by lazy {
+        strokeIcon(
+            "app-limit",
+            "M17.5 9V5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3",
+            "M17 12.6a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM14.3 13.9l5.5 5.5M11 6h2",
+        )
+    }
+    val Report by lazy { strokeIcon("report", "M4 20h16M6.5 16.5v-5M12 16.5v-11M17.5 16.5v-8") }
+    val Motion by lazy { strokeIcon("motion", "M3.5 8h9.5a2.7 2.7 0 1 0-2.7-2.7", "M3.5 12h14.2a2.8 2.8 0 1 1-2.8 2.8", "M3.5 16h6.2a2.3 2.3 0 1 1-2.3 2.3") }
+    val Record by lazy {
+        strokeIcon("record", "M12 3.8a8.2 8.2 0 1 0 0 16.4a8.2 8.2 0 1 0 0-16.4z", "M12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z")
+    }
     val Pie by lazy { strokeIcon("pie", "M10.5 4.2a8.2 8.2 0 1 0 9.3 9.3h-9.3z", "M14.2 3.6a8.2 8.2 0 0 1 6.2 6.2h-6.2z") }
     val Filter by lazy { strokeIcon("filter", "M4 7h16M7 12h10M10 17h4") }
     val Servers by lazy {

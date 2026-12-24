@@ -44,14 +44,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -160,7 +156,7 @@ internal fun RuleSetsScreen(
                 item {
                     EmptyState(
                         title = "还没有规则集",
-                        body = "添加 HTTPS 地址的域名列表、IP 网段列表或经典规则，选择直连、代理或阻止。应用规则仍然优先。",
+                        body = null,
                     )
                 }
             }
@@ -501,7 +497,6 @@ internal fun CustomGroupsScreen(
     }
     WeaveToolScreen(
         title = "Weave Chain",
-        subtitle = "跨订阅组合节点；设置入口节点后成为链式代理",
         onDismiss = onDismiss,
         actions = {
             HeaderActionButton(
@@ -775,8 +770,6 @@ private fun CustomGroupEditor(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Weave Chain", fontWeight = FontWeight.SemiBold, translate = false)
-                                Text("先连接入口节点，再由成员节点访问目标；延迟会叠加", fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.width(12.dp))
                             WeaveSwitch(checked = chained, enabled = !saving, onCheckedChange = { enabled ->
@@ -924,7 +917,7 @@ private fun CustomGroupEditor(
                                 }.padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                RadioButton(selected = role == HopPicker.ENTRY && entry == ref, onClick = null)
+                                WeaveChoiceMark(role == HopPicker.ENTRY && entry == ref)
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1225,7 +1218,7 @@ internal fun BackupScreen(
 @Composable
 internal fun EmptyState(
     title: String,
-    body: String,
+    body: String?,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Add,
 ) {
     WeaveStateBlock(title = title, message = body, icon = icon)

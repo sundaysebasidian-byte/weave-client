@@ -56,6 +56,7 @@ internal object CoreIpc {
     const val KEY_REVISION = "revision"
     const val KEY_LOCKDOWN = "lockdown"
     internal const val KEY_ALWAYS_ON = "always_on"
+    internal const val KEY_CONNECTED_SINCE = "connected_since"
     private const val KEY_SYSTEM_MANAGED_SESSION = "system_managed_session"
 
     private const val KEY_STATE = "state"
@@ -98,6 +99,7 @@ internal object CoreIpc {
         }
         if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
         if (alwaysOn != null) putBoolean(KEY_ALWAYS_ON, alwaysOn)
+        if (snapshot.connectedSince > 0) putLong(KEY_CONNECTED_SINCE, snapshot.connectedSince)
         if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
             putBoolean(KEY_SYSTEM_MANAGED_SESSION, true)
         }
@@ -121,6 +123,7 @@ internal object CoreIpc {
             systemManagedSession = state != ConnectionState.DISCONNECTED && bundle.getBoolean(KEY_SYSTEM_MANAGED_SESSION),
             configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
             installedTunIpMode = ipMode,
+            connectedSince = bundle.getLong(KEY_CONNECTED_SINCE),
             installedPrivacy = if (state == ConnectionState.CONNECTED && ipMode != null) {
                 bundle.getBundle(KEY_PRIVACY)?.decodePrivacy(ipMode)
             } else null,

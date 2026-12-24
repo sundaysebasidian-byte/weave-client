@@ -380,5 +380,7 @@ data class DashboardState(
     val connectionFailure: String? = null,
     val retainedConfiguration: RetainedConfiguration? = null,
     val sessionTraffic: SessionTraffic? = null,
+    /** Wall-clock start of the running session, or 0. */
+    val connectedSince: Long = 0,
     val startupCheck: StartupCheck = StartupCheck.COMPLETE,
 )

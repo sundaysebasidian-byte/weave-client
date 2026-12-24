@@ -42,7 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,11 +107,6 @@ internal fun LocalRouteRulesDialog(
             Column {
                 Text("本地域名 / IP 规则", fontWeight = FontWeight.Bold)
                 if (onBatch != null) PowerButton(io.weave.client.R.string.power_rules, "rule-workshop") { workshop = true }
-                Text(
-                    "只在本机生效；应用规则优先于这里的规则",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
             }
         },
         text = {
@@ -121,21 +115,13 @@ internal fun LocalRouteRulesDialog(
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 item {
-                    Text(
-                        "规则按列表从上到下匹配。域名和 CIDR 会在连接前编译为 Mihomo 规则，不解析、不上传输入内容。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-                item {
                     // Every option is visible as a chip; the old buttons cycled blindly through
                     // values. Selection still only changes the local form state.
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("规则类型", style = MaterialTheme.typography.labelLarge)
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LocalRuleType.entries.forEach { option ->
-                                androidx.compose.material3.FilterChip(
+                                FilterChip(
                                     selected = type == option,
                                     onClick = { type = option },
                                     label = { Text(option.label) },
@@ -145,14 +131,14 @@ internal fun LocalRouteRulesDialog(
                         Text("命中后", style = MaterialTheme.typography.labelLarge)
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LocalRuleAction.entries.forEach { option ->
-                                androidx.compose.material3.FilterChip(
+                                FilterChip(
                                     selected = group == null && action == option,
                                     onClick = { group = null; action = option },
                                     label = { Text(option.label) },
                                 )
                             }
                             groups.forEach { (id, label) ->
-                                androidx.compose.material3.FilterChip(selected = group == id,
+                                FilterChip(selected = group == id,
                                     onClick = { group = id; action = LocalRuleAction.REJECT }, label = { Text(label, translate = false) })
                             }
                         }
@@ -423,7 +409,7 @@ internal fun RouteLensDialog(
                                 Text("协议", style = MaterialTheme.typography.labelMedium)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     RouteLensTransport.entries.forEach { option ->
-                                        androidx.compose.material3.FilterChip(
+                                        FilterChip(
                                             selected = protocol == option,
                                             onClick = { protocol = option },
                                             label = { Text(option.name, translate = false) },

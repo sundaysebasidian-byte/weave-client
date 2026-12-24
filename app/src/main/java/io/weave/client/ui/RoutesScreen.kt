@@ -255,7 +255,7 @@ internal fun RoutesScreen(
         }
         if (visible == null) {
             item(key = "routes:loading") {
-                androidx.compose.material3.LinearProgressIndicator(
+                LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
                 )
             }
@@ -271,11 +271,6 @@ internal fun RoutesScreen(
             item(key = "routes:direct") {
                 Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                     RouteCounts(visible, null, false, stackCounts, ::selectGroup, onAddToCategory)
-                }
-            }
-            entranceItem("routes", "empty", 6) {
-                RouteGroupPanel(modifier = Modifier.padding(top = 24.dp)) {
-                    RouteActionRow(icon = Icons.Rounded.Add, label = "添加规则", onClick = onAdd)
                 }
             }
             return@LazyColumn
@@ -635,26 +630,16 @@ private fun RouteCounts(
 /** Rule mode is off: say so once and offer the way back. */
 @Composable
 private fun ModeNotice(routingMode: RoutingMode, onBackToRules: () -> Unit) {
-    RouteGroupPanel(modifier = Modifier.padding(top = 20.dp)) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(ModeIcons.getValue(routingMode), null, tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (routingMode == RoutingMode.GLOBAL) "全局模式下分流不生效" else "直连模式下分流不生效",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
+    RouteGroupPanel(modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(ModeIcons.getValue(routingMode), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
-                stringResource(R.string.route_edit_for_later),
-                modifier = Modifier.padding(top = 4.dp).testTag("routes-edit-for-later"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                translate = false,
+                if (routingMode == RoutingMode.GLOBAL) "全局模式下分流不生效" else "直连模式下分流不生效",
+                modifier = Modifier.weight(1f).testTag("routes-mode-notice"),
+                style = MaterialTheme.typography.titleSmall,
             )
-            TextButton(onClick = onBackToRules,
-                modifier = Modifier.align(Alignment.End).testTag("routes-back-to-rules")) {
+            TextButton(onClick = onBackToRules, modifier = Modifier.testTag("routes-back-to-rules")) {
                 Text("切回规则", fontWeight = FontWeight.SemiBold)
             }
         }
@@ -736,26 +721,6 @@ private fun RoutePanelPiece(
     }
 }
 
-@Composable
-private fun RouteActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
-            .padding(horizontal = WeaveUiTokens.rowHorizontal),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-    }
-}
-
-/**
- * Direct and blocked apps fold into one row each with their badges stacked; a tap opens the list
- * in place. Proxied apps stay listed, since their exits are what people change most.
- */
 @Composable
 private fun CollapsedGroup(
     label: String,

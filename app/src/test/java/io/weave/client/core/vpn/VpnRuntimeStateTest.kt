@@ -63,6 +63,20 @@ class VpnRuntimeStateTest {
         }
     }
 
+    @Test fun `a recovery keeps the session clock and only a disconnect resets it`() {
+        fun connect() = VpnRuntimeState.tunnelConnected(null, NetworkPathStatus.TUN_READY, Ipv6Mode.DUAL_STACK, emptySet())
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        connect()
+        val started = VpnRuntimeState.snapshot.value.connectedSince
+        assertTrue(started > 0)
+        VpnRuntimeState.update(ConnectionState.CONNECTING)
+        assertEquals(started, VpnRuntimeState.snapshot.value.connectedSince)
+        connect()
+        assertEquals(started, VpnRuntimeState.snapshot.value.connectedSince)
+        VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+        assertEquals(0L, VpnRuntimeState.snapshot.value.connectedSince)
+    }
+
     @Test fun `tunnel start is not reachability evidence`() {
         VpnRuntimeState.update(ConnectionState.DISCONNECTED)
         VpnRuntimeState.update(ConnectionState.CONNECTING)

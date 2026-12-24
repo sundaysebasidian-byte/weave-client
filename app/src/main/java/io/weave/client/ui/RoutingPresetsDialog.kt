@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,8 +88,6 @@ internal fun RoutingPresetsDialog(
                     Text(androidx.compose.ui.res.stringResource(io.weave.client.R.string.overlay_title), translate = false)
                 }
                 TextButton(enabled = !busy, onClick = { yamlReview = true }) { Text("检查路由 YAML") }
-                Text(copy("仅保存下列四项设置，不包含节点、密钥或完整配置。"), translate = false,
-                    style = MaterialTheme.typography.bodySmall)
                 if (current != null && target != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         RoutingPresetSlot.entries.forEach { slot ->
