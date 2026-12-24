@@ -20,10 +20,16 @@ class RouteIconLegibilityTest {
         assertEquals(Matte.THEME, sample(0xFF901D4E.toInt(), 0xFFFCFCFC.toInt()))
     }
 
+    @Test fun roundIconBringsItsOwnPlateButAFilledGlyphDoesNot() {
+        fun filled(share: Int) = sample(*IntArray(100) { if (it < share) 0xFFFFFFFF.toInt() else 0 })
+        assertEquals(Matte.PLATE, filled(74))
+        assertEquals(Matte.DARK, filled(50))
+    }
+
     @Test fun balancedOppositeInksGetAStableNeutralMatteButTinyAccentsDoNot() {
         assertEquals("MID", sample(0, 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0).name)
-        assertEquals(Matte.LIGHT, sample(0, *IntArray(11) { 0xFF000000.toInt() }, 0xFFFFFFFF.toInt()))
-        assertEquals(Matte.DARK, sample(0, *IntArray(11) { 0xFFFFFFFF.toInt() }, 0xFF000000.toInt()))
+        assertEquals(Matte.LIGHT, sample(*IntArray(12), *IntArray(11) { 0xFF000000.toInt() }, 0xFFFFFFFF.toInt()))
+        assertEquals(Matte.DARK, sample(*IntArray(12), *IntArray(11) { 0xFFFFFFFF.toInt() }, 0xFF000000.toInt()))
     }
 
     @Test fun sparseGridHitsRequestAnExactPassButOrdinaryIconsDoNot() {

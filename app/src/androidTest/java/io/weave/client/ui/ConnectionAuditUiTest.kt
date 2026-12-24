@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsSelected
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,7 +24,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.weave.client.WeaveLocales
@@ -101,12 +104,10 @@ class ConnectionAuditUiTest {
             }
         }
         val list = compose.onNodeWithTag("exit-picker-list")
-        list.performScrollToNode(hasText(provider.name))
-        compose.onNodeWithText(provider.name).performClick()
-        compose.onNodeWithContentDescription(en("更换订阅")).assertIsDisplayed()
         restore.emulateSavedInstanceStateRestore()
         assertTrue(list.fetchSemanticsNode().boundsInRoot.height > 0f)
-        compose.onNodeWithTag("picker-current-exit").assertTextContains("JP · Tokyo-01", substring = true)
+        list.performScrollToNode(hasText("JP · Tokyo-01"))
+        compose.onNodeWithText("JP · Tokyo-01").assertIsSelected()
         for (label in listOf("JP · Tokyo-01", "US · Tokyo-01")) {
             list.performScrollToNode(hasText(label))
             compose.onNodeWithText(label).assertIsDisplayed()
@@ -131,70 +132,70 @@ class ConnectionAuditUiTest {
                     SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
             }
         }
-        compose.onNodeWithText(provider.name).performClick()
+        compose.onNodeWithTag("exit-picker-search-toggle").performClick()
         val list = compose.onNodeWithTag("exit-picker-list")
         val field = compose.onNode(hasSetTextAction())
+        field.assertIsFocused()
         val usLabel = "US · Tokyo-01"
-        fun assertQuery(expected: String) {
-            field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(expected)))
-        }
-        fun search(query: String) {
-            list.performScrollToNode(hasSetTextAction())
-            field.performTextReplacement(query)
-            assertQuery(query)
-            val resultIndex = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
-            assertTrue(resultIndex("node.us") >= 0)
-            assertEquals(-1, resultIndex("node.jp"))
-            // Finish the real IME Search action before measuring the scrollable result.
-            field.performImeAction()
-            list.performScrollToNode(hasText(usLabel))
-            compose.onNodeWithText(usLabel).assertIsDisplayed()
-        }
-        search("us · tokyo-01")
-        compose.onNodeWithText("JP · Tokyo-01").assertDoesNotExist()
+        field.performTextReplacement("us · tokyo-01")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("JP · Tokyo-01").fetchSemanticsNodes().isEmpty() }
+        val resultIndex = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        assertTrue(resultIndex("node.us") >= 0)
+        assertEquals(-1, resultIndex("node.jp"))
+        // While searching, the page holds only matches.
         compose.onNodeWithText("自动选择").assertDoesNotExist()
-        list.performScrollToNode(hasSetTextAction())
-        compose.onNodeWithContentDescription("清除搜索").performClick()
-        assertQuery("")
-        list.performScrollToNode(hasText("只看收藏"))
-        compose.onNodeWithText("只看收藏").performClick()
-        search("US")
-        compose.onNodeWithText(usLabel).assertIsDisplayed().performClick()
+        field.performImeAction()
+        compose.onNodeWithText(usLabel).assertIsDisplayed()
+        compose.onNodeWithTag("exit-picker-search-toggle").performClick()
+        compose.onNodeWithText("自动选择").assertIsDisplayed()
+        // The starred node leads the list, above every region.
+        val placed = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        assertTrue(placed("node.us") < placed("node.jp"))
+        list.performScrollToNode(hasText(usLabel))
+        compose.onNodeWithText(usLabel).performClick()
         compose.runOnIdle {
             assertEquals(RouteTarget(RouteKind.FIXED, "Tokyo-01", provider.id, "us"), chosen.single())
         }
     }
 
-    @Test fun deepExitSearchReturnsToTheFieldWithoutLosingTheQuery() {
+    @Test fun deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode() {
         val provider = Subscription("fixture", "Transit", 180)
         val nodes = List(180) { ProxyNode("n$it", "Station $it", "", provider.id, "HTTP", null) }
         val chosen = mutableListOf<RouteTarget>()
         compose.setContent {
             FixtureShell {
-                DefaultRouteTargetDialog(emptySet(), {}, {}, null, listOf(provider), nodes,
+                DefaultRouteTargetDialog(emptySet(), {}, {},
+                    RouteTarget(RouteKind.FIXED, "Station 120", provider.id, "n120"), listOf(provider), nodes,
                     SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
             }
         }
-        compose.onNodeWithText(provider.name).performClick()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Station 120").assertIsDisplayed() }.isSuccess }
+        compose.onNodeWithText("Station 120").assertIsSelected()
+        // The search button is in the title bar, so no scrolling back is needed.
+        compose.onNodeWithTag("exit-picker-search-toggle").assertIsDisplayed().performClick()
         val field = compose.onNode(hasSetTextAction())
-        field.performTextReplacement("Station")
-        field.assertIsFocused().assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Station")),
-        )
-        // Scroll the broad list without explicitly dismissing its keyboard.
-        val action = compose.onNodeWithContentDescription("搜索节点或协议")
-        action.assertDoesNotExist()
-        compose.onNodeWithTag("exit-picker-list").performScrollToIndex(130)
-        action.assertIsDisplayed().performClick()
-        field.assertIsDisplayed().assertIsFocused().assertTextContains("Station")
-        field.performTextReplacement("station 179")
-        field.assertIsFocused().assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("station 179")),
-        )
-        // A short dialog may require an actual scroll while the keyboard remains open.
-        compose.onNodeWithTag("exit-picker-list").performScrollToNode(hasText("Station 179"))
+        field.assertIsDisplayed().assertIsFocused().performTextReplacement("station 179")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Station 120").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Station 179").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("n179", chosen.single().nodeId) }
+    }
+
+    @Test fun holdingANodeStarsItWithoutChoosingIt() {
+        val provider = Subscription("fixture", "Transit", 2)
+        val nodes = List(2) { ProxyNode("n$it", "Station $it", "", provider.id, "HTTP", null) }
+        val starred = mutableListOf<String>()
+        val chosen = mutableListOf<RouteTarget>()
+        compose.setContent {
+            FixtureShell {
+                DefaultRouteTargetDialog(emptySet(), { starred.add(it.id) }, {}, null, listOf(provider), nodes,
+                    SubscriptionHealthState(), false, {}, {}, { chosen.add(it) })
+            }
+        }
+        compose.onNodeWithText("Station 1").performTouchInput { longClick() }
+        compose.runOnIdle {
+            assertEquals(listOf("n1"), starred)
+            assertTrue(chosen.isEmpty())
+        }
     }
 
     @Test fun emptyProviderListOffersDirectOnlyWhenThePolicyAllowsIt() {
@@ -261,7 +262,7 @@ class ConnectionAuditUiTest {
         assertTrue(exit().top < button().bottom && button().top < exit().bottom)
     }
 
-    @Test fun selectedFixedExitRemainsDistinguishableInTheHeaderAndCapsule() {
+    @Test fun selectedFixedExitRemainsDistinguishableInTheCapsule() {
         val selected = RouteTarget(RouteKind.FIXED, "Tokyo-01", "provider", "second")
         val nodes = mutableStateOf(listOf(
             ProxyNode("first", "🇯🇵 Tokyo-01", "", "provider", "test", null),
@@ -276,15 +277,14 @@ class ConnectionAuditUiTest {
         }
         fun checkLabel(text: String) {
             compose.onNodeWithTag("home-exit-choice").assertTextContains(text)
-            compose.onNodeWithText("$text · ", substring = true).assertExists()
         }
         checkLabel("US · Tokyo-01")
         compose.runOnIdle { nodes.value = nodes.value.map { it.copy(name = "Tokyo-01") } }
         checkLabel("#2 · Tokyo-01")
     }
 
-    @Test fun missingExitHintIsCompleteAndImportedNodeIsNotTranslated() {
-        val state = mutableStateOf(DashboardState(coreAvailable = true, hasUsableSubscription = true))
+    @Test fun missingExitReadsWholeAndImportedNodeIsNotTranslated() {
+        val state = mutableStateOf(DashboardState(coreAvailable = true, hasUsableSubscription = false))
         compose.setContent {
             FixtureShell(WeaveLanguage.ENGLISH, 2f) {
                 Box(Modifier.requiredWidth(320.dp)) {
@@ -293,8 +293,6 @@ class ConnectionAuditUiTest {
                 }
             }
         }
-        val hint = compose.onNodeWithTag("home-automatic-exit").performScrollTo().assertIsDisplayed()
-        assertFalse(layout(hint).hasVisualOverflow)
         val chooser = compose.onNodeWithText(en("选择出口"), useUnmergedTree = true)
         val choice = layout(chooser.assertIsDisplayed())
         assertFalse(
@@ -306,10 +304,12 @@ class ConnectionAuditUiTest {
             assertEquals("Split action word: ${word.value}",
                 choice.getLineForOffset(word.range.first), choice.getLineForOffset(word.range.last))
         }
+        // With a subscription the app picks by itself, so nothing is missing.
+        compose.runOnIdle { state.value = state.value.copy(hasUsableSubscription = true) }
+        compose.onNodeWithTag("home-exit-choice").assertTextContains(en("自动选择"))
         compose.runOnIdle {
             state.value = state.value.copy(defaultRouteTarget = RouteTarget(RouteKind.FIXED, "直连", "provider", "node"))
         }
-        compose.onNodeWithTag("home-automatic-exit").assertDoesNotExist()
         compose.onNodeWithTag("home-exit-choice").assertTextContains("直连")
     }
 }

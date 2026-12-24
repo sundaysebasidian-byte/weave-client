@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.ProxyNode
 
-private val ProxyNode.regionHint: String?
+internal val ProxyNode.regionHint: String?
     get() = region.takeIf { it.isNotBlank() } ?: io.weave.client.domain.ExitMonogram.of(name)
 
 internal enum class ProbeFilter { ALL, OK, LOSS, TIMEOUT, UNKNOWN }

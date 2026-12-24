@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,6 +164,9 @@ internal fun WeaveToolScreen(
     onDismiss: () -> Unit,
     /** Blocks screenshots/recents previews; dialog windows do not inherit the activity flag. */
     secure: Boolean = false,
+    /** False for a name the user or a provider chose. */
+    translateTitle: Boolean = true,
+    translateSubtitle: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -299,7 +301,7 @@ internal fun WeaveToolScreen(
                             Text(
                                 title,
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
+                                translate = translateTitle,
                                 maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics { heading() },
@@ -307,6 +309,7 @@ internal fun WeaveToolScreen(
                             if (subtitle != null) {
                                 Text(
                                     subtitle,
+                                    translate = translateSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,

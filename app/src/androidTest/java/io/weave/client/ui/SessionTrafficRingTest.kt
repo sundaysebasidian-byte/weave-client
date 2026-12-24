@@ -33,9 +33,9 @@ class SessionTrafficRingTest {
         ring.assertDoesNotExist()
         val before = compose.onNodeWithTag("home-hero").fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { state.value = sample.state.copy(sessionTraffic = SessionTraffic(0, 0)) }
-        ring.assertHasClickAction().assertContentDescriptionContains("Session total 0 B")
+        ring.assertDoesNotExist()
         compose.runOnIdle { state.value = sample.state.copy(sessionTraffic = SessionTraffic(524288, 1048576)) }
-        ring.assertContentDescriptionContains("Session total 1.5 MB").performClick()
+        ring.assertHasClickAction().assertContentDescriptionContains("Session total 1.5 MB").performClick()
         compose.onNodeWithTag("session-breakdown").assertIsDisplayed()
         compose.onNodeWithText("512 KB", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("1.0 MB", useUnmergedTree = true).assertIsDisplayed()

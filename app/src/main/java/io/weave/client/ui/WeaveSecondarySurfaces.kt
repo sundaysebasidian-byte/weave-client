@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +76,15 @@ import androidx.compose.ui.unit.sp
 /** Row radius shared by choice rows, node rows and picker targets. */
 internal val WeaveRowShape = RoundedCornerShape(16.dp)
 
+/** The one colour of anything chosen: the pale primary under the current tab of the dock. */
+@Composable
+internal fun weaveSelectedColor(): Color =
+    if (isGraphite()) Graphite.raised else MaterialTheme.colorScheme.primaryContainer
+
+@Composable
+internal fun weaveOnSelectedColor(): Color =
+    if (isGraphite()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+
 /**
  * The single "this is the current choice" treatment: a faint primary wash that fades in and out.
  * It is always paired with a choice mark or selected semantics so the state is not carried by
@@ -84,11 +92,9 @@ internal val WeaveRowShape = RoundedCornerShape(16.dp)
  */
 @Composable
 internal fun Modifier.weaveSelectionSurface(selected: Boolean, shape: Shape = WeaveRowShape): Modifier {
-    val primary = MaterialTheme.colorScheme.primary
-    // Pearl is bright, so graphite needs less of it for the same lift.
-    val strength = if (isGraphite()) 0.065f else 0.085f
+    val tone = weaveSelectedColor()
     val wash by androidx.compose.animation.animateColorAsState(
-        primary.copy(alpha = if (selected) strength else 0f),
+        if (selected) tone else tone.copy(alpha = 0f),
         WeaveMotion.quick(),
         label = "selection-wash",
     )
@@ -312,8 +318,7 @@ internal fun WeaveSegmentedTabs(
                 .graphicsLayer { translationX = (size.width + 3.dp.toPx()) * position * if (rtl) -1f else 1f }
                 .then(
                     if (graphite) Modifier.graphiteRaised(segment, raisedTone)
-                    else Modifier.clip(segment).background(MaterialTheme.colorScheme.surface)
-                        .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f), segment),
+                    else Modifier.clip(segment).background(weaveSelectedColor()),
                 ),
         )
         repeat(options.size - 1) { Spacer(Modifier.weight(1f)) }
@@ -340,7 +345,7 @@ internal fun WeaveSegmentedTabs(
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) weaveOnSelectedColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

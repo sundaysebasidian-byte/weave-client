@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.hasStateDescription
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -65,8 +66,8 @@ class NativeNodeLayoutMatrixTest(private val width: Int, private val scale: Floa
     @Test fun actualAndroidViewportAndFontKeepNodeAndEvidenceReadable() {
         val showDialog = mutableStateOf(false)
         compose.setContent { CompositionLocalProvider(LocalWeaveLanguage provides language) { WeaveTheme {
-            if (!showDialog.value) Surface(Modifier.fillMaxWidth().padding(horizontal = 48.dp)) {
-                SelectableNodeOptionRow(false, {}, node, health, true, true, {})
+            if (!showDialog.value) Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                SelectableNodeOptionRow(false, {}, node, health, true, true, {}, showProtocol = true)
             }
             if (showDialog.value) DefaultRouteTargetDialog(emptySet(), {}, {},
                 RouteTarget(RouteKind.FIXED, node.name, subscriptionId = node.subscriptionId, nodeId = node.id),
@@ -81,8 +82,7 @@ class NativeNodeLayoutMatrixTest(private val width: Int, private val scale: Floa
         assertEquals("Protocol must remain horizontal", 1, protocol.lineCount)
         assertAllGlyphsVisible(protocol)
         assertAllGlyphsVisible(layout("picker-name-fixture"))
-        compose.onNodeWithText(localizeWeaveText("超时", language), useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText(probeResultText(3, 0, language), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasStateDescription("${node.protocol} " + nodeProbeResultText(health, true, language).replace('\n', ' '))).assertIsDisplayed()
         val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "qa/rc108").apply { mkdirs() }
         File(dir, "layout-$width-$scale-${language.name}.json").writeText(
             """{"widthDp":$width,"fontScale":$scale,"language":"${language.name}","actualAndroidConfiguration":true,"protocolSingleLine":true,"allNameGlyphsVisible":true,"vpnOrNetwork":false}""",
@@ -91,13 +91,8 @@ class NativeNodeLayoutMatrixTest(private val width: Int, private val scale: Floa
             width == 320 && scale == 2f && language == WeaveLanguage.GERMAN) {
             compose.runOnIdle { showDialog.value = true }
             compose.waitForIdle()
-            compose.onNodeWithText("Fixture subscription").performClick()
-            compose.onNode(hasScrollAction(), useUnmergedTree = true).performScrollToNode(hasTestTag("picker-name-fixture"))
+            compose.onNodeWithTag("exit-picker-list", useUnmergedTree = true).performScrollToNode(hasTestTag("picker-name-fixture"))
             compose.onNodeWithTag("picker-name-fixture", useUnmergedTree = true).assertIsDisplayed()
-            val status = compose.onAllNodesWithText(localizeWeaveText("超时", language), useUnmergedTree = true).onFirst()
-            val statusLayout = layout(status)
-            assertEquals("Probe status must remain a whole word in the actual dialog", 1, statusLayout.lineCount)
-            assertAllGlyphsVisible(statusLayout)
             capture(if (language == WeaveLanguage.ENGLISH) "after-default-exit-english.png" else "after-default-exit-german-large.png")
         }
     }

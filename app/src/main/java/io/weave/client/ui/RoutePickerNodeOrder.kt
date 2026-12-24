@@ -80,15 +80,18 @@ internal fun rememberRankedPickerNodes(
     favoritesOnly: Boolean = false,
     subscriptionId: String? = null,
     nameHints: Map<String, String>? = emptyMap(),
+    /** Leave the rows as the provider listed them. */
+    keepOrder: Boolean = false,
 ): RankedPickerNodes? {
     // Updated latency can reorder the same selectable rows. A different provider, catalog,
     // or favorites-only selection invalidates those rows immediately.
     val scope = remember(nodes, subscriptionId, favoritesOnly, favorites.takeIf { favoritesOnly }) { Any() }
     val providerRows = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId) }
-    val rank = remember(providerRows, health, favorites, favoritesOnly) {
+    val rank = remember(providerRows, health, favorites, favoritesOnly, keepOrder) {
         { checkActive: () -> Unit ->
             val score: ((String) -> Int?)? = if (health.isEmpty) null else { name -> health[name]?.qualityScoreMs }
-            if (favoritesOnly && favorites.isEmpty()) emptyList()
+            if (keepOrder) providerRows.get(checkActive)
+            else if (favoritesOnly && favorites.isEmpty()) emptyList()
             else {
                 val candidates = providerRows.get(checkActive)
                 if (!favoritesOnly && candidates.size in 513..PACKED_RANKING_LIMIT) {

@@ -62,6 +62,6 @@ internal object WeaveUiTokens {
     val capsuleHorizontal: Dp = 20.dp
     val capsuleButton: Dp = 48.dp
     /** Height of the woven status line under the headline. */
-    val weaveMinHeight: Dp = 168.dp
+    val weaveMinHeight: Dp = 128.dp
     val weaveMaxHeight: Dp = 400.dp
 }

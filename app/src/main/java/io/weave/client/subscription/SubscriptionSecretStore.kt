@@ -345,7 +345,7 @@ class SubscriptionSecretStore(
             .putLong(key(entry.id, "updated_at"), updated)
         entry.metadata?.let { writeRemoteMetadata(editor, entry.id, it) }
         val record = StoredSubscription(entry.id, name, entry.parsed.nodeCount, entry.parsed.format,
-            nodes.sortedByFoldedName { it.name }, true,
+            nodes, true,
             if (entry.metadata != null) entry.metadata.usage else old?.usage, updated,
             if (entry.metadata != null) entry.metadata.updateIntervalHours else old?.updateIntervalHours,
             manualNode = entry.source.isManualSource())
@@ -629,7 +629,8 @@ class SubscriptionSecretStore(
             name = name,
             nodeCount = snapshot.getInt(key(id, "nodes"), 0),
             format = format,
-            nodes = if (includeNodes) readNodeMetadata(id, snapshot, startup).sortedByFoldedName { it.name } else emptyList(),
+            // As the provider listed them; pages that need another order sort for themselves.
+            nodes = if (includeNodes) readNodeMetadata(id, snapshot, startup) else emptyList(),
             hasPayload = payloadFile(id, snapshot).isFile,
             usage = SubscriptionUsage.decode(snapshot.getString(key(id, "usage"), null)),
             updatedAtMillis = snapshot.getLong(key(id, "updated_at"), 0L).takeIf { it > 0L },

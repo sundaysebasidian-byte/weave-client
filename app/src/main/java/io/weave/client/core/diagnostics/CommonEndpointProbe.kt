@@ -117,6 +117,17 @@ class CommonEndpointProbe(
         )
     }
 
+    /** Milliseconds for one small request to come back, or null when it does not. */
+    internal suspend fun checkLink(): Int? = try {
+        val response = transport.get(LINK_CHECK_URL, LINK_TIMEOUT_MILLIS)
+        response.elapsedMillis.coerceIn(1L, 10_000L).toInt().takeIf { response.statusCode == 204 }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
     private suspend fun probe(endpoint: CommonEndpoint): CommonEndpointResult = try {
         val response = transport.get(endpoint.url, timeoutMillis)
         val status = response.statusCode
@@ -188,6 +199,8 @@ class CommonEndpointProbe(
         // Keep a blocked region from holding the complete diagnostics surface for several
         // seconds. At most three requests run together, with results published individually.
         const val DEFAULT_TIMEOUT_MILLIS = 2_500
+        private const val LINK_TIMEOUT_MILLIS = 5_000
+        internal const val LINK_CHECK_URL = "https://www.gstatic.com/generate_204"
 
         /** Neither OpenAI nor Anthropic offers its service there, as of December 2026. */
         val UNSERVED_REGIONS = setOf("CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU")

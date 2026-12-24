@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.onNodeWithTag
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -17,12 +18,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.platform.app.InstrumentationRegistry
@@ -83,7 +82,10 @@ class StagedLocaleDeviceTest {
             ) {
                 WeaveTheme {
                     AppPickerDialog(
-                        apps = listOf(InstalledApp(fixturePackage, fixtureName, "A", 0xFFE3F0FF)),
+                        apps = listOf(
+                            InstalledApp(fixturePackage, fixtureName, "A", 0xFFE3F0FF),
+                            InstalledApp("$fixturePackage.second", "$fixtureName 2", "A", 0xFFE3F0FF),
+                        ),
                         onDismiss = {},
                         onSelect = { selectedPackages += it },
                     )
@@ -95,18 +97,11 @@ class StagedLocaleDeviceTest {
             compose.runOnIdle { selection.value = if (tag == systemTag) null else tag }
             val resources = resourcesFor(tag)
             compose.onNodeWithText(resources.getString(R.string.app_picker_title)).assertIsDisplayed()
-            val add = compose.onNodeWithContentDescription(
-                resources.getString(R.string.app_picker_add, fixtureName), useUnmergedTree = true,
-            ).assertIsDisplayed()
-            val label = compose.onNodeWithText(fixtureName, useUnmergedTree = true).assertIsDisplayed()
-            val addX = add.fetchSemanticsNode().boundsInRoot.center.x
-            val labelX = label.fetchSemanticsNode().boundsInRoot.center.x
-            assertTrue(tag, if (tag == "ar-EG") addX < labelX else addX > labelX)
-
-            val textLayouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(fixturePackage, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(textLayouts) }
-            assertEquals(ResolvedTextDirection.Ltr, textLayouts.single().getBidiRunDirection(0))
+            val first = compose.onNodeWithTag("app-cell-$fixturePackage").assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(resources.getString(R.string.app_picker_add, fixtureName), first.config[SemanticsActions.OnClick].label)
+            val firstX = first.boundsInRoot.center.x
+            val secondX = compose.onNodeWithTag("app-cell-$fixturePackage.second").fetchSemanticsNode().boundsInRoot.center.x
+            assertTrue(tag, if (tag == "ar-EG") firstX > secondX else firstX < secondX)
             val directory = File(target.getExternalFilesDir(null), "qa/staged-locales").apply { mkdirs() }
             File(directory, "picker-$tag.png").outputStream().use {
                 assertTrue(compose.onNode(isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))

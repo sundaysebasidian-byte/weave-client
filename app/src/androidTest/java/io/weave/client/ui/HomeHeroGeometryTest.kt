@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import android.graphics.Bitmap
@@ -135,7 +136,7 @@ class HomeHeroGeometryTest {
             HomeFixtureContent(HomeFixtures.byName("connected-unverified"), WeaveLanguage.ENGLISH)
         }
         compose.onNodeWithText(label("已连接")).assertIsDisplayed()
-        compose.onNodeWithText(label("连通性未检测")).assertIsDisplayed()
+        compose.onNodeWithTextAbsent(label("连通性未检测"))
         compose.onNodeWithContentDescription(label("断开")).assertIsDisplayed()
         // The old hero repeated the state as a pill and explained itself in a sentence.
         compose.onNodeWithTextAbsent(label("隧道已建立"))
@@ -148,19 +149,35 @@ class HomeHeroGeometryTest {
     }
 
     @Test
-    fun onlyAVerifiedExitGetsTheCheckMark() {
+    fun anOrdinaryConnectionLeavesItsStateToTheLine() {
         val case = mutableStateOf(HomeFixtures.byName("connected-unverified"))
-        compose.setContent { HomeFixtureContent(case.value, WeaveLanguage.SIMPLIFIED_CHINESE) }
-        compose.onNodeWithTag("home-hero-glyph-link").assertIsDisplayed()
-        compose.onNodeWithTagAbsent("home-hero-glyph-check")
-
-        compose.runOnIdle { case.value = HomeFixtures.byName("connected-verified") }
-        compose.waitForIdle()
-        compose.onNodeWithTag("home-hero-glyph-check").assertIsDisplayed()
-        compose.onNodeWithText("出口已验证").assertIsDisplayed()
-        compose.onNodeWithTagAbsent("home-hero-glyph-link")
-
-        // A tunnel that is waiting or recovering has no proof either.
+        val check = mutableStateOf<LinkCheck?>(null)
+        var checks = 0
+        compose.setContent {
+            FixtureShell {
+                HomeScreen(
+                    onScrolling = {}, state = case.value.state, onConnect = {}, onModeSelected = {}, onDefaultRouteClick = {},
+                    onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp),
+                    linkCheck = check.value, onCheckLink = { checks++ },
+                )
+            }
+        }
+        val link = compose.onNodeWithTag("home-link")
+        compose.onNodeWithTextAbsent("连通性未检测")
+        link.assertContentDescriptionEquals("连通性未检测").performClick()
+        compose.runOnIdle { assertEquals(1, checks); check.value = LinkCheck(running = true) }
+        // A second tap while the first is on its way does nothing.
+        link.assertIsNotEnabled()
+        compose.runOnIdle { check.value = LinkCheck(running = false, latencyMs = null) }
+        link.assertContentDescriptionEquals("请检查出口或网络")
+        compose.onNodeWithText("请检查出口或网络").assertIsDisplayed()
+        compose.runOnIdle {
+            check.value = null
+            case.value = HomeFixtures.byName("connected-verified")
+        }
+        link.assertContentDescriptionEquals("出口已验证")
+        compose.onNodeWithTextAbsent("出口已验证")
+        // A tunnel that is waiting or recovering says so in words.
         listOf("connected-recovering", "connected-waiting-network").forEach { name ->
             compose.runOnIdle { case.value = HomeFixtures.byName(name) }
             compose.waitForIdle()

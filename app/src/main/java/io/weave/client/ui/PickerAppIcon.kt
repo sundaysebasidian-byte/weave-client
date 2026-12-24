@@ -40,10 +40,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun rememberPickerIcons(): PickerIconCache<InstalledApp, RouteIconArtwork> {
     val manager = LocalContext.current.packageManager
-    val size = with(LocalDensity.current) { 42.dp.roundToPx() }.coerceIn(1, 128)
+    val size = with(LocalDensity.current) { 48.dp.roundToPx() }.coerceIn(1, 144)
     return remember(manager, size) {
-        // At most 2 concurrent reads; 32 ARGB thumbnails, at most 2 MiB of cached pixels.
-        PickerIconCache(32, Dispatchers.IO.limitedParallelism(2)) { app: InstalledApp ->
+        // At most 2 concurrent reads; 64 ARGB thumbnails (a screen and a half of the grid), at most
+        // 5.1 MiB of cached pixels.
+        PickerIconCache(64, Dispatchers.IO.limitedParallelism(2)) { app: InstalledApp ->
             loadRouteIconArtwork(manager, app, size)
         }
     }
@@ -131,15 +132,17 @@ internal fun RouteAppBadge(
         RouteIconLegibility.Matte.LIGHT -> Color(RouteIconLegibility.LIGHT_MATTE)
         RouteIconLegibility.Matte.DARK -> Color(RouteIconLegibility.DARK_MATTE)
         RouteIconLegibility.Matte.MID -> Color(RouteIconLegibility.MID_MATTE)
+        RouteIconLegibility.Matte.PLATE -> Color.Transparent
         RouteIconLegibility.Matte.THEME -> MaterialTheme.colorScheme.surfaceVariant
         else -> requireNotNull(badge).background
     }
     val frame = modifier.size(size).clearAndSetSemantics {}.clip(shape).background(backdrop)
-    val outlined = if (compact || artwork == null) frame else
+    val plate = artwork?.matte == RouteIconLegibility.Matte.PLATE
+    val outlined = if (compact || artwork == null || plate) frame else
         frame.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), shape)
     Box(outlined, contentAlignment = Alignment.Center) {
         if (artwork != null) {
-            Image(artwork.image, contentDescription = null, modifier = Modifier.size(imageSize))
+            Image(artwork.image, contentDescription = null, modifier = Modifier.size(if (plate) size else imageSize))
         } else {
             Text(
                 monogram, color = requireNotNull(badge).content,
@@ -151,8 +154,10 @@ internal fun RouteAppBadge(
 }
 
 @Composable
-internal fun PickerAppIcon(app: InstalledApp, icons: PickerIconCache<InstalledApp, RouteIconArtwork>) {
+internal fun PickerAppIcon(
+    app: InstalledApp, icons: PickerIconCache<InstalledApp, RouteIconArtwork>, size: Dp = 42.dp,
+) {
     var artwork by remember(app, icons) { mutableStateOf(icons.cachedImage(app)) }
     if (artwork == null) LaunchedEffect(app, icons) { artwork = icons.get(app) }
-    RouteAppBadge(artwork, app.monogram, app.tint, 42.dp, 38.dp, 13.dp)
+    RouteAppBadge(artwork, app.monogram, app.tint, size, size - 4.dp, size * 0.31f)
 }

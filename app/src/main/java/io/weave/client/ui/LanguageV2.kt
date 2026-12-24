@@ -675,7 +675,7 @@ internal val V2_TRANSLATIONS: Map<String, SupplementalTranslation> = mapOf(
 
     // Connect tab: status overview, exit guidance, mode descriptions and live data
     "连接状态" to SupplementalTranslation("Connection status", "連線狀態", "接続状態", "État de la connexion", "Verbindungsstatus"),
-    "连接未建立" to SupplementalTranslation("Connection failed", "連線未建立", "接続できませんでした", "Connexion non établie", "Verbindung nicht hergestellt"),
+    "连接未建立" to SupplementalTranslation("Connection failed", "連線未建立", "接続できませんでした", "Échec de connexion", "Fehlgeschlagen"),
     "正在建立隧道并校验配置，请稍候。" to SupplementalTranslation("Setting up the tunnel and validating the configuration. Please wait.", "正在建立通道並驗證設定，請稍候。", "トンネルを確立し、設定を検証しています。しばらくお待ちください。", "Établissement du tunnel et vérification de la configuration. Patientez.", "Tunnel wird aufgebaut und Konfiguration geprüft. Bitte warten."),
     "连接未能建立。可直接重试，或更换出口后再连接。" to SupplementalTranslation("The connection could not be established. Retry, or change the exit and connect again.", "連線未能建立。可直接重試，或更換出口後再連線。", "接続を確立できませんでした。再試行するか、出口を変更してから接続してください。", "La connexion n’a pas pu être établie. Réessayez ou changez de sortie avant de vous reconnecter.", "Die Verbindung konnte nicht hergestellt werden. Erneut versuchen oder Ausgang wechseln und neu verbinden."),
     "下一步：在下方选择出口，然后连接。" to SupplementalTranslation("Next: choose an exit below, then connect.", "下一步：在下方選擇出口，然後連線。", "次へ：下で出口を選んでから接続します。", "Étape suivante : choisissez une sortie ci-dessous, puis connectez-vous.", "Nächster Schritt: unten einen Ausgang wählen, dann verbinden."),

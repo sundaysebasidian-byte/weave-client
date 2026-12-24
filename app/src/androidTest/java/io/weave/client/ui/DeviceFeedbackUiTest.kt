@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.hasStateDescription
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -58,9 +59,9 @@ class DeviceFeedbackUiTest {
             CompositionLocalProvider(LocalWeaveLanguage provides value.language,
                 LocalDensity provides Density(LocalDensity.current.density, value.scale)) {
                 WeaveTheme {
-                    // Match the dialog's usable width after its outer and inner horizontal insets.
-                    Surface(Modifier.requiredWidth((value.screenWidth - 96).dp).padding(0.dp)) {
-                        SelectableNodeOptionRow(false, {}, node, health, true, true, {})
+                    // The page keeps 20 dp on either side.
+                    Surface(Modifier.requiredWidth((value.screenWidth - 40).dp).padding(0.dp)) {
+                        SelectableNodeOptionRow(false, {}, node, health, true, true, {}, showProtocol = true)
                     }
                 }
             }
@@ -74,8 +75,7 @@ class DeviceFeedbackUiTest {
             assertTrue(protocol.getLineRight(0) <= protocol.size.width + 1f)
             val name = layout("picker-name-fixture")
             assertEquals(name.layoutInput.text.length, name.getLineEnd(name.lineCount - 1, visibleEnd = true))
-            compose.onNodeWithText(localizeWeaveText("超时", value.language), useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText(probeResultText(3, 0, value.language), useUnmergedTree = true).assertIsDisplayed()
+            compose.onNode(hasStateDescription("${node.protocol} " + nodeProbeResultText(health, true, value.language).replace('\n', ' '))).assertIsDisplayed()
             if (value.screenWidth == 360 && value.scale == 1f && value.language == WeaveLanguage.ENGLISH) capture("after-node-english.png")
             if (value.screenWidth == 320 && value.scale == 2f && value.language == WeaveLanguage.GERMAN) capture("after-node-german-large.png")
         }

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -124,7 +125,7 @@ class PrimaryFlowRegressionTest {
         }
     }
 
-    @Test fun editingAFixedExitStartsAtTheSubscriptionAndLocalPolicyOverview() {
+    @Test fun editingAFixedExitStartsAtItsSubscriptionAndSwitchesInPlace() {
         val selected = mutableListOf<RouteTarget>()
         val first = Subscription("first", "Previous provider", 2)
         val second = Subscription("second", "Other provider", 3)
@@ -148,16 +149,11 @@ class PrimaryFlowRegressionTest {
                 }
             }
         }
-        val overview = compose.onNodeWithText("选择订阅")
-        overview.assertIsDisplayed()
-        compose.onNodeWithText("Previous provider").performClick()
-        compose.onNodeWithText("自动选择").assertIsDisplayed()
-        compose.onNodeWithText("更换订阅").performClick()
-        overview.assertIsDisplayed()
-        compose.onNodeWithText("本地策略").performClick()
+        // Opens on the subscription in use; one that cannot run is not offered.
+        compose.onNodeWithText("Previous provider").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("Missing provider").assertDoesNotExist()
         compose.onNodeWithText("直连").assertIsDisplayed()
-        compose.onNodeWithText("订阅").performClick()
-        compose.onNodeWithText("Other provider").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Other provider").performClick().assertIsSelected()
         compose.onNodeWithText("自动选择").performClick()
         compose.runOnIdle { assertEquals(second.id, selected.single().subscriptionId) }
     }

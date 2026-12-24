@@ -223,4 +223,18 @@ class CommonEndpointProbeTest {
         assertEquals("US", CommonEndpointProbe.region("fl=1\nip=192.0.2.1\nloc=US\ntls=TLSv1.3\n"))
         assertEquals(null, CommonEndpointProbe.region("loc=<b>\n"))
     }
+
+    @Test
+    fun `a link check is one request and only an empty 204 counts`() = runBlocking {
+        val asked = mutableListOf<String>()
+        suspend fun check(status: Int, millis: Long = 40) = CommonEndpointProbe(CommonEndpointHttpTransport { url, _ ->
+            asked += url
+            CommonEndpointHttpResponse(statusCode = status, elapsedMillis = millis)
+        }).checkLink()
+        assertEquals(40, check(204))
+        assertEquals(1, check(204, millis = 0))
+        assertEquals(null, check(200))
+        assertEquals(List(3) { CommonEndpointProbe.LINK_CHECK_URL }, asked)
+        assertEquals(null, CommonEndpointProbe(CommonEndpointHttpTransport { _, _ -> throw SocketTimeoutException() }).checkLink())
+    }
 }
