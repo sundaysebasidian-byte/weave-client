@@ -1,10 +1,35 @@
 package io.weave.client.ui
 
 import androidx.activity.compose.BackHandler
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.LayoutDirection
@@ -12,12 +37,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.rounded.Tune
 import io.weave.client.R
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,8 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.collapse
-import androidx.compose.ui.semantics.expand
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,28 +61,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,16 +86,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,14 +100,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.domain.AppRoute
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
 import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.WeavePalette
-import io.weave.client.ui.LocalWeaveLanguage
 import io.weave.client.ui.theme.LocalWeavePalette
 
 @Composable
@@ -118,240 +125,417 @@ internal fun RoutesScreen(
     onAddToCategory: (RouteTarget?) -> Unit = { onAdd() },
     reselectRevision: Int = 0,
     onOpenPlans: (() -> Unit)? = null,
+    /** False until a subscription can carry traffic; only then is there an exit to pick by itself. */
+    hasExit: Boolean = true,
+    /** An app was dragged to another column. The proxy column has no target of its own. */
+    onMove: (String, RouteKind?) -> Unit = { _, _ -> },
 ) {
     val focusManager = LocalFocusManager.current
     fun openRoute(packageName: String) {
         focusManager.clearFocus()
         onRouteClick(packageName)
     }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var routeQuery by rememberSaveable { mutableStateOf("") }
-    val searching = routeQuery.isNotBlank()
-    val term = routeQuery.trim()
+    fun closeSearch() {
+        focusManager.clearFocus()
+        routeQuery = ""
+        searchOpen = false
+    }
+    val searching = searchOpen && routeQuery.isNotBlank()
+    val term = if (searching) routeQuery.trim() else ""
     val scope = remember(routes, term) { Any() }
     val project = remember(scope) { { check: () -> Unit -> groupRoutes(routes, term, check) } }
-    // Non-search changes must publish the keyed rows atomically so an app edit or insertion
-    // does not briefly collapse the list and lose the scroll anchor (even above the threshold).
+    // Changes other than typing publish at once, so an edit never collapses the picture for a frame.
     val visible = if (searching) {
         rememberNodeProjection(routes.size, scope, project, debounceMillis = 90)
     } else remember(project) { project {} }
-    var directOpen by rememberSaveable { mutableStateOf(false) }
-    var blockedOpen by rememberSaveable { mutableStateOf(false) }
-    var selectedGroup by rememberSaveable { mutableStateOf<RouteDot?>(null) }
-    // A search may temporarily hide every app in a selected group. Removing its last saved rule clears it.
-    val focused = selectedGroup?.takeIf { routes.isNotEmpty() && (searching || visible?.count(it) != 0) }
-    val showDirect = directOpen || searching || focused == RouteDot.DIRECT
-    val showBlocked = blockedOpen || searching || focused == RouteDot.BLOCK
     val listState = rememberSmoothLazyListState()
-    val stackCounts = libraryWidthAtFontScale() < 250.dp
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
-    fun clearSelection() {
-        focusManager.clearFocus()
-        routeQuery = ""
-        selectedGroup = null
-    }
-    BackHandler(enabled = searching || focused != null) {
-        focusManager.clearFocus()
-        if (searching) routeQuery = "" else selectedGroup = null
-    }
+    BackHandler(enabled = searchOpen) { closeSearch() }
     LaunchedEffect(reselectRevision) {
         if (reselectRevision != handledReselect) {
             handledReselect = reselectRevision
-            clearSelection()
+            closeSearch()
             listState.animateScrollToItem(0)
         }
     }
-    if (focused == null && selectedGroup != null) {
-        androidx.compose.runtime.SideEffect { selectedGroup = null }
-    }
-    fun selectGroup(dot: RouteDot, count: Int) {
-        focusManager.clearFocus()
-        if (count == 0 && !searching) {
-            onAddToCategory(dot.target)
-        } else {
-            selectedGroup = dot.takeUnless { it == selectedGroup }
-        }
-    }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .weaveScrollRefreshRate(listState)
-            .weaveCompactTitle("分流", listState)
-            .fillMaxSize()
-            .padding(bottom = contentPadding.calculateBottomPadding())
-            .testTag("routes-list"),
-        contentPadding = PaddingValues(
-            // Key and accessibility jumps place a row at the leading content inset. Keep that
-            // edge below the compact title, not inside its protected touch area.
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.compactTitleHeight,
-            bottom = 24.dp,
-        ),
-    ) {
-        entranceItem("routes", "header", 0) {
-            RoutesHeader(
-                routingMode = routingMode,
-                domesticDirect = domesticDirect,
-                onPreset = onPreset,
-                onOpenPlans = onOpenPlans,
-                onRouteLens = onRouteLens,
-                onAdd = onAdd,
-            )
-        }
-        if (routingMode != RoutingMode.RULE) {
-            entranceItem("routes", "mode-notice", 1) {
-                ModeNotice(routingMode = routingMode, onBackToRules = { onModeSelected(RoutingMode.RULE) })
+    val drag = remember { RouteDrag() }
+    val haptics = LocalHapticFeedback.current
+    val columnWidth = (LocalConfiguration.current.screenWidthDp.dp - WeaveUiTokens.screenHorizontal * 2 - COLUMN_GAP * 2) / 3
+    val move by rememberUpdatedState(onMove)
+    Box(Modifier.fillMaxSize().onGloballyPositioned { drag.root = it }) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weaveScrollRefreshRate(listState)
+                .weaveCompactTitle("分流", listState)
+                .fillMaxSize()
+                .padding(bottom = contentPadding.calculateBottomPadding())
+                .testTag("routes-list"),
+            contentPadding = PaddingValues(
+                // Key and accessibility jumps place a row at the leading content inset. Keep that
+                // edge below the compact title, not inside its protected touch area.
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.compactTitleHeight,
+                bottom = 24.dp,
+            ),
+        ) {
+            entranceItem("routes", "header", 0) {
+                RoutesHeader(
+                    routingMode = routingMode, domesticDirect = domesticDirect, onPreset = onPreset,
+                    onOpenPlans = onOpenPlans, onRouteLens = onRouteLens,
+                    searchOpen = searchOpen,
+                    onSearch = if (routes.size < SEARCH_FROM && !searchOpen) null else ({ if (searchOpen) closeSearch() else searchOpen = true }),
+                )
             }
-        }
-        if (!searching && onDefaultTarget != null) {
-            entranceItem("routes", "default-exit", 2) {
-                RouteGroupPanel {
-                    val copy = rememberAppOwnedCopy()
-                    val label = defaultTarget?.label.orEmpty()
-                    val supporting = when {
-                        routingMode == RoutingMode.DIRECT -> copy("直连模式下不使用出口")
-                        label.isBlank() -> copy("尚未选择出口")
-                        defaultTarget?.kind == RouteKind.AUTO || defaultTarget?.kind == RouteKind.DIRECT ||
-                            label == INVALID_EXIT_LABEL -> copy(label)
-                        // Routes describes the saved default, never a transient live exit.
-                        else -> rememberFixedExitDisplayName(defaultTarget, defaultExitNodes) ?: label
-                    }
-                    WeaveActionRow(
-                        title = "默认出口",
-                        supporting = supporting,
-                        translateSupporting = false,
-                        icon = if (stackCounts) null else Icons.Rounded.Route,
-                        onClick = onDefaultTarget,
-                        modifier = Modifier.padding(horizontal = 8.dp).testTag("routes-default-exit"),
-                    )
-                }
-            }
-        }
-        entranceItem("routes", "counts", 3) {
-            Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-                if (searching && visible != null) {
-                    Text(
-                        stringResource(R.string.route_filter_counts, focused?.let(visible::count) ?: visible.size, routes.size),
-                        modifier = Modifier.padding(bottom = 6.dp).testTag("routes-filter-counts"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        translate = false,
-                    )
-                }
-                if (!searching && !stackCounts) RouteThreads(visible, focused)
-                if (routes.isNotEmpty() || searching) {
-                    RouteCounts(visible, focused, searching, stackCounts, ::selectGroup, onAddToCategory)
-                }
-            }
-        }
-        if (routes.isNotEmpty() || searching) {
-            entranceItem("routes", "route-search", 4) {
+            if (searchOpen) item(key = "route-search") {
                 LibrarySearchField(
                     label = "搜索应用或包名",
                     tag = "routes-search",
                     query = routeQuery,
                     onQueryChange = { routeQuery = boundedSearchInput(it, 100) },
                     onSearch = { focusManager.clearFocus() },
+                    autoFocus = true,
                 )
             }
+            if (visible == null) {
+                item(key = "routes:loading") {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
+                    )
+                }
+                return@LazyColumn
+            }
+            if (searching) {
+                if (visible.isEmpty) item(key = "routes-no-match") {
+                    WeaveStateBlock(title = "没有匹配的规则", actionLabel = "清除搜索", onAction = { routeQuery = "" })
+                }
+                items(
+                    visible.proxied + visible.direct + visible.blocked,
+                    key = { routeItemKey(it.packageName) }, contentType = { "app-route" },
+                ) { route ->
+                    AppRouteRow(route, onClick = { openRoute(route.packageName) })
+                }
+                return@LazyColumn
+            }
+            if (routingMode != RoutingMode.RULE) {
+                entranceItem("routes", "mode-notice", 1) {
+                    ModeNotice(routingMode = routingMode, onBackToRules = { onModeSelected(RoutingMode.RULE) })
+                }
+            }
+            entranceItem("routes", "default-exit", 2) {
+                ExitSource(defaultTarget, defaultExitNodes, hasExit, active = routingMode != RoutingMode.DIRECT, onClick = onDefaultTarget)
+            }
+            entranceItem("routes", "strands", 3) { RouteStrands(visible, drag.over) }
+            val lists = listOf(visible.proxied, visible.direct, visible.blocked)
+            // A slot is kept after the last app of every column for its add button.
+            val longest = lists.maxOf { it.size } + 1
+            val perRow = if (longest <= ONE_ABREAST) 1 else (columnWidth / ICON_CELL).toInt().coerceIn(1, 6)
+            val rows = (longest + perRow - 1) / perRow
+            items(rows, key = { "routes:row:$it" }, contentType = { "routes-row" }) { row ->
+                Row(
+                    Modifier
+                        .then(EntranceRowSlots.ROUTES.key(row)?.let { Modifier.weaveEntrance(it, 4 + row, enabled = true) } ?: Modifier)
+                        .fillMaxWidth()
+                        .padding(horizontal = WeaveUiTokens.screenHorizontal)
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
+                ) {
+                    RouteDot.entries.forEach { dot ->
+                        RouteColumnPiece(
+                            dot, first = row == 0, last = row == rows - 1, lit = drag.over == dot,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            val apps = lists[dot.ordinal]
+                            for (slot in row * perRow until (row + 1) * perRow) when {
+                                slot < apps.size -> key(apps[slot].packageName) {
+                                    HangingApp(
+                                        apps[slot], dot, defaultTarget, drag,
+                                        onClick = { openRoute(apps[slot].packageName) },
+                                        onMove = { pkg, to ->
+                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            move(pkg, to.target?.kind)
+                                        },
+                                    )
+                                }
+                                slot == apps.size -> AddToColumn(dot) { onAddToCategory(dot.target) }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        if (visible == null) {
-            item(key = "routes:loading") {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
+        DraggedApp(drag)
+    }
+}
+
+private val COLUMN_GAP = 10.dp
+private val ICON_CELL = 52.dp
+private const val ONE_ABREAST = 5
+private const val SEARCH_FROM = 12
+
+/** The app being carried between columns. Only the finger's position changes while it moves. */
+private class RouteDrag {
+    var root: LayoutCoordinates? = null
+    var app by mutableStateOf<AppRoute?>(null)
+    var over by mutableStateOf<RouteDot?>(null)
+    var at by mutableStateOf(Offset.Zero)
+
+    fun moveTo(position: Offset, rtl: Boolean) {
+        at = position
+        val width = root?.size?.width ?: return
+        val index = (position.x / width * RouteDot.entries.size).toInt().coerceIn(0, RouteDot.entries.lastIndex)
+        over = RouteDot.entries[if (rtl) RouteDot.entries.lastIndex - index else index]
+    }
+
+    fun end() {
+        app = null
+        over = null
+    }
+}
+
+@Composable
+private fun DraggedApp(drag: RouteDrag) {
+    val app = drag.app ?: return
+    val half = with(LocalDensity.current) { 28.dp.toPx() }
+    Box(
+        Modifier
+            .absoluteOffset { IntOffset((drag.at.x - half).roundToInt(), (drag.at.y - half).roundToInt()) }
+            .shadow(14.dp, RoundedCornerShape(18.dp), clip = false),
+    ) {
+        RouteAppBadge(rememberRouteIconArtwork(app.packageName, 44.dp), app.monogram, app.tint, 56.dp, 50.dp, 18.dp)
+    }
+}
+
+/** The one exit every proxied strand comes from. */
+@Composable
+private fun ExitSource(
+    target: RouteTarget?, nodes: List<ProxyNode>, hasExit: Boolean, active: Boolean, onClick: (() -> Unit)?,
+) {
+    val copy = rememberAppOwnedCopy()
+    val label = target?.label.orEmpty()
+    val name = when {
+        label.isBlank() -> copy(if (hasExit) "自动选择" else "选择出口")
+        target?.kind == RouteKind.AUTO || target?.kind == RouteKind.DIRECT || label == INVALID_EXIT_LABEL -> copy(label)
+        // Routes describes the saved default, never a transient live exit.
+        else -> rememberFixedExitDisplayName(target, nodes) ?: label
+    }
+    val description = localizedContentDescription("默认出口")
+    Row(
+        Modifier
+            .padding(horizontal = WeaveUiTokens.screenHorizontal)
+            .fillMaxWidth()
+            .weaveCard(false)
+            .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = description, onClick = onClick))
+            .testTag("routes-default-exit")
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .graphicsLayer { alpha = if (active) 1f else 0.45f },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (label == INVALID_EXIT_LABEL) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, translate = false,
+        )
+        if (onClick != null) Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Bundles leave the exit together and open over their columns; more apps make a denser bundle. */
+@Composable
+private fun RouteStrands(groups: RouteScreenGroups, over: RouteDot?) {
+    val tints = RouteDot.entries.map { routeDotColor(it) }
+    val total = groups.size.coerceAtLeast(1)
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal).height(68.dp).drawWithCache {
+            val center = size.width / 2f
+            val gap = COLUMN_GAP.toPx()
+            val column = (size.width - gap * 2f) / 3f
+            val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+            val pen = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round)
+            val bundles = RouteDot.entries.map { dot ->
+                val count = groups.count(dot)
+                val strands = if (count == 0) 1 else 3 + (count.toFloat() / total * 5f).roundToInt()
+                val end = center + direction * (dot.ordinal - 1) * (column + gap)
+                val spread = column * 0.24f
+                Path().apply {
+                    for (index in 0 until strands) {
+                        val lane = if (strands == 1) 0f else index * 2f / (strands - 1) - 1f
+                        val start = center + (direction * (dot.ordinal - 1) + lane * 0.5f) * 5.dp.toPx()
+                        val finish = end + lane * spread
+                        moveTo(start, 0f)
+                        cubicTo(start, size.height * (0.52f - 0.06f * lane), finish, size.height * (0.30f + 0.06f * lane), finish, size.height)
+                    }
+                }
+            }
+            onDrawBehind {
+                bundles.forEachIndexed { index, path ->
+                    val dot = RouteDot.entries[index]
+                    val empty = groups.count(dot) == 0
+                    val alpha = when { over == dot -> 1f; over != null -> 0.25f; empty -> 0.3f; else -> 0.72f }
+                    drawPath(path, tints[index].copy(alpha = alpha), style = pen)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RouteColumnPiece(
+    dot: RouteDot, first: Boolean, last: Boolean, lit: Boolean, modifier: Modifier, content: @Composable () -> Unit,
+) {
+    val tint = routeDotColor(dot)
+    val wash by androidx.compose.animation.animateColorAsState(if (!lit && dot == RouteDot.PROXY) weaveSelectedColor() else tint.copy(alpha = if (lit) 0.26f else 0.11f), WeaveMotion.quick(), label = "column")
+    val top = if (first) 22.dp else 0.dp
+    val bottom = if (last) 22.dp else 0.dp
+    Column(
+        modifier
+            .background(wash, RoundedCornerShape(top, top, bottom, bottom))
+            .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (first) Row(
+            Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp).testTag("routes-column-${dot.name.lowercase()}").semantics { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(RouteIcons.getValue(dot), null, Modifier.size(15.dp), tint = tint)
+            Spacer(Modifier.width(4.dp))
+            Text(dot.label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { content() }
+    }
+}
+
+@Composable
+private fun HangingApp(
+    route: AppRoute, dot: RouteDot, defaultTarget: RouteTarget?, drag: RouteDrag,
+    onClick: () -> Unit, onMove: (String, RouteDot) -> Unit,
+) {
+    val observer = LocalRouteRowCompositionObserver.current
+    if (observer != null) DisposableEffect(observer, route.packageName) {
+        observer(route.packageName, true)
+        onDispose { observer(route.packageName, false) }
+    }
+    val haptics = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val copy = rememberAppOwnedCopy()
+    val target = route.target.exitLabel(copy)
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val current by rememberUpdatedState(route)
+    val moved by rememberUpdatedState(onMove)
+    val interaction = remember { MutableInteractionSource() }
+    val carried = drag.app?.packageName == route.packageName
+    // An app with an exit of its own says where it goes; the rest follow the card above.
+    val own = if (dot == RouteDot.PROXY && !route.target.sameExit(defaultTarget)) {
+        remember(route.target) { routeMark(route.target) }
+    } else null
+    Box(
+        Modifier
+            .size(ICON_CELL)
+            .pressScale(interaction, 0.92f)
+            .graphicsLayer { alpha = if (carried) 0.25f else 1f }
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            // Inside the press scale, like the gesture: measured outside it, the icon would drift from the finger.
+            .onGloballyPositioned { place = it }
+            .pointerInput(route.packageName, dot, rtl) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { start ->
+                        val root = drag.root
+                        val here = place
+                        if (root != null && here != null && here.isAttached) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            drag.app = current
+                            drag.moveTo(root.localPositionOf(here, start), rtl)
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val root = drag.root
+                        val here = place
+                        if (drag.app != null && root != null && here != null && here.isAttached) {
+                            val before = drag.over
+                            drag.moveTo(root.localPositionOf(here, change.position), rtl)
+                            if (drag.over != before) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                    },
+                    onDragEnd = {
+                        val to = drag.over
+                        drag.end()
+                        if (to != null && to != dot) moved(current.packageName, to)
+                    },
+                    onDragCancel = { drag.end() },
                 )
             }
-            return@LazyColumn
-        }
-        val (proxied, direct, blocked) = visible
-        if (searching && (visible.isEmpty || focused != null && visible.count(focused) == 0)) {
-            entranceItem("routes", "routes-no-match", 5) {
-                WeaveStateBlock(title = "没有匹配的规则", actionLabel = "清除搜索", onAction = { routeQuery = "" })
-            }
-        } else if (routes.isEmpty()) {
-            // With no rules the three endpoints are themselves the category add buttons.
-            item(key = "routes:direct") {
-                Box(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
-                    RouteCounts(visible, null, false, stackCounts, ::selectGroup, onAddToCategory)
+            .testTag("routes-app-${route.packageName}")
+            .semantics {
+                contentDescription = "${route.appName}, $target"
+                customActions = RouteDot.entries.filter { it != dot }.map { to ->
+                    CustomAccessibilityAction(copy(to.label)) { onMove(route.packageName, to); true }
                 }
-            }
-            return@LazyColumn
-        }
-        fun show(dot: RouteDot) = (focused == null || focused == dot) && (!searching || visible.count(dot) > 0)
-        if (show(RouteDot.PROXY)) {
-            entranceItem("routes", "proxy-label", 7) {
-                RoutePanelPiece(first = true, last = proxied.isEmpty(), topSpacing = 14.dp) {
-                    CollapsedGroup("代理", RouteDot.PROXY, proxied, true, expandable = focused == RouteDot.PROXY,
-                        onAdd = { onAddToCategory(null) }, onToggle = { selectedGroup = null })
-                }
-            }
-            itemsIndexed(
-                items = proxied,
-                key = { _, route -> routeItemKey(route.packageName) },
-                contentType = { _, _ -> "app-route" },
-            ) { index, route ->
-                // The rows of one panel rise together so the panel never splits mid-motion.
-                RoutePanelPiece(
-                    first = false,
-                    last = index == proxied.lastIndex,
-                    modifier = EntranceRowSlots.ROUTES.key(index)?.let { Modifier.weaveEntrance(it, 7) } ?: Modifier,
-                ) {
-                    AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
-                }
-            }
-        }
-        if (show(RouteDot.DIRECT)) {
-            item(key = "routes:direct") {
-                RoutePanelPiece(
-                    first = true,
-                    last = !show(RouteDot.BLOCK) && !showDirect,
-                    topSpacing = 12.dp,
-                ) {
-                    CollapsedGroup("直连", RouteDot.DIRECT, direct, showDirect, expandable = (focused != null || !searching) && direct.isNotEmpty(),
-                        onAdd = { onAddToCategory(RouteDot.DIRECT.target) }) {
-                        if (focused != null) selectedGroup = null else directOpen = !directOpen
-                    }
-                }
-            }
-            if (showDirect) {
-                itemsIndexed(
-                    items = direct,
-                    key = { _, route -> routeItemKey(route.packageName) },
-                    contentType = { _, _ -> "app-route" },
-                ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == direct.lastIndex && !show(RouteDot.BLOCK)) {
-                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
-                    }
-                }
-            }
-        }
-        if (show(RouteDot.BLOCK)) {
-            item(key = "routes:block") {
-                RoutePanelPiece(
-                    first = !show(RouteDot.DIRECT),
-                    last = !showBlocked || blocked.isEmpty(),
-                    topSpacing = if (!show(RouteDot.DIRECT)) 12.dp else 0.dp,
-                ) {
-                    CollapsedGroup("阻止", RouteDot.BLOCK, blocked, showBlocked, expandable = (focused != null || !searching) && blocked.isNotEmpty(),
-                        onAdd = { onAddToCategory(RouteDot.BLOCK.target) }) {
-                        if (focused != null) selectedGroup = null else blockedOpen = !blockedOpen
-                    }
-                }
-            }
-            if (showBlocked) {
-                itemsIndexed(
-                    items = blocked,
-                    key = { _, route -> routeItemKey(route.packageName) },
-                    contentType = { _, _ -> "app-route" },
-                ) { index, route ->
-                    RoutePanelPiece(first = false, last = index == blocked.lastIndex) {
-                        AppRouteRow(route, onAdd = { onAddToCategory(route.target) }, onClick = { openRoute(route.packageName) })
-                    }
-                }
-            }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        RouteAppBadge(
+            artwork = rememberRouteIconArtwork(route.packageName, 40.dp),
+            monogram = route.monogram, tint = route.tint, size = 42.dp, imageSize = 38.dp, radius = 13.dp,
+        )
+        if (own != null) Box(
+            Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 3.dp, vertical = 1.dp).clearAndSetSemantics {},
+        ) {
+            androidx.compose.material3.Text(own, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary, maxLines = 1)
         }
     }
 }
 
-private enum class RouteDot(val label: String, val target: RouteTarget?) {
+private fun RouteTarget.sameExit(other: RouteTarget?): Boolean =
+    if (other == null) kind == RouteKind.AUTO
+    else kind == other.kind && subscriptionId == other.subscriptionId && nodeId == other.nodeId && groupId == other.groupId
+
+/** Two letters for a place, or the first letters of a group; nothing for automatic. */
+internal fun routeMark(target: RouteTarget): String? = when (target.kind) {
+    RouteKind.FIXED -> io.weave.client.domain.ExitMonogram.of(target.label) ?: target.label.firstLetters()
+    RouteKind.GROUP -> target.label.firstLetters()
+    else -> null
+}
+
+private fun String.firstLetters(): String? {
+    val clean = trim()
+    if (clean.isEmpty()) return null
+    val count = if (clean[0].code < 0x2E80) 2 else 1
+    return clean.substring(0, clean.offsetByCodePoints(0, minOf(count, clean.codePointCount(0, clean.length)))).uppercase()
+}
+
+@Composable
+private fun AddToColumn(dot: RouteDot, onClick: () -> Unit) {
+    val tint = routeDotColor(dot)
+    val label = localizedContentDescription(dot.label) + " · " + localizedContentDescription("添加规则")
+    Box(
+        Modifier
+            .size(ICON_CELL)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("routes-group-${dot.name.lowercase()}")
+            .semantics { contentDescription = label }
+            .drawBehind {
+                val side = 42.dp.toPx()
+                val from = Offset((size.width - side) / 2f, (size.height - side) / 2f)
+                drawRoundRect(
+                    tint.copy(alpha = 0.45f), from, Size(side, side), CornerRadius(13.dp.toPx()),
+                    style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = tint.copy(alpha = 0.8f))
+    }
+}
+
+internal enum class RouteDot(val label: String, val target: RouteTarget?) {
     PROXY("代理", null),
     DIRECT("直连", RouteTarget(RouteKind.DIRECT, "直连")),
     BLOCK("阻止", RouteTarget(RouteKind.BLOCK, "阻止联网")),
@@ -363,15 +547,15 @@ private fun RouteScreenGroups.count(dot: RouteDot) = when (dot) {
     RouteDot.BLOCK -> blocked.size
 }
 
-/** Proxy is the primary color, direct a pale green and block the ochre, as on the token board. */
+/** Proxy takes the theme's own colour, direct the green of a good reading and block the red of an error. */
 @Composable
-private fun routeDotColor(dot: RouteDot): Color = when (dot) {
+internal fun routeDotColor(dot: RouteDot): Color = when (dot) {
     RouteDot.PROXY -> MaterialTheme.colorScheme.primary
-    RouteDot.DIRECT -> androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.surface, 0.42f)
-    RouteDot.BLOCK -> MaterialTheme.colorScheme.tertiary
+    RouteDot.DIRECT -> weaveToneColor(WeaveStatusTone.POSITIVE)
+    RouteDot.BLOCK -> MaterialTheme.colorScheme.error
 }
 
-private val RouteIcons: Map<RouteDot, ImageVector> by lazy {
+internal val RouteIcons: Map<RouteDot, ImageVector> by lazy {
     mapOf(
         RouteDot.PROXY to strokeIcon(
             "route-proxy",
@@ -390,7 +574,8 @@ private fun RoutesHeader(
     onPreset: (Boolean) -> Unit,
     onOpenPlans: (() -> Unit)?,
     onRouteLens: () -> Unit,
-    onAdd: () -> Unit,
+    searchOpen: Boolean,
+    onSearch: (() -> Unit)?,
 ) {
     LibraryHeader(
         title = "分流",
@@ -405,10 +590,11 @@ private fun RoutesHeader(
             contentDescription = localizedContentDescription("路由解释"),
             onClick = onRouteLens,
         )
-        HeaderActionButton(
-            icon = Icons.Rounded.Add,
-            contentDescription = localizedContentDescription("添加规则"),
-            onClick = onAdd,
+        if (onSearch != null) HeaderActionButton(
+            icon = if (searchOpen) Icons.Rounded.SearchOff else Icons.Rounded.Search,
+            contentDescription = localizedContentDescription(if (searchOpen) "清除搜索" else "搜索应用或包名"),
+            onClick = onSearch,
+            modifier = Modifier.testTag("routes-search-toggle"),
         )
     }
 }
@@ -487,146 +673,6 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
     }
 }
 
-/** Each fan shares the same origin. Its spread follows the share of saved rules, never traffic. */
-@Composable
-private fun RouteThreads(groups: RouteScreenGroups?, focused: RouteDot?) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
-    val surface = MaterialTheme.colorScheme.surface
-    val total = groups?.size ?: 0
-    Box(
-        Modifier.fillMaxWidth().height(if (total == 0) 108.dp else 76.dp).drawWithCache {
-            val centerX = size.width / 2
-            val endY = size.height - 5.dp.toPx()
-            val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
-            val filaments = RouteDot.entries.map { dot ->
-                val count = groups?.count(dot) ?: 0
-                val share = count.toFloat() / total.coerceAtLeast(1)
-                val spread = (5 + 17 * share).dp.toPx()
-                val endX = centerX + direction * (dot.ordinal - 1) * (size.width + 8.dp.toPx()) / 3
-                val tint = colors[dot.ordinal]
-                val active = focused == null || focused == dot
-                val brush = Brush.verticalGradient(
-                    0f to tint.copy(alpha = 0.04f),
-                    0.55f to tint.copy(alpha = if (!active) 0.09f else if (count == 0) 0.32f else 0.75f),
-                    1f to tint.copy(alpha = if (active) 0.72f else 0.18f),
-                )
-                val path = Path()
-                val steps = 3 + (share * 7).toInt()
-                for (i in -steps..steps) {
-                    val x = i.toFloat() / steps
-                    path.moveTo(centerX - x * spread * if (dot == RouteDot.DIRECT) 0.35f else 1f, 0f)
-                    if (dot == RouteDot.DIRECT) {
-                        // A spindle: it opens once and closes on its point, like its neighbours.
-                        path.cubicTo(centerX - x * spread * 1.5f, endY * 0.34f,
-                            centerX - x * spread * 1.5f, endY * 0.68f, endX, endY)
-                    } else {
-                        path.cubicTo(
-                            centerX + x * spread * 2, endY * (0.54f + 0.22f * x),
-                            endX - x * spread * 2, endY * (0.43f + 0.27f * x),
-                            endX, endY,
-                        )
-                    }
-                }
-                Triple(path, brush, Offset(endX, endY))
-            }
-            val pen = Stroke(0.72.dp.toPx(), cap = StrokeCap.Round)
-            onDrawBehind {
-                filaments.forEachIndexed { index, (path, brush, end) ->
-                    val tint = colors[index]
-                    drawPath(path, brush, style = pen)
-                    drawCircle(tint.copy(alpha = 0.11f), 7.dp.toPx(), end)
-                    drawCircle(surface, 4.dp.toPx(), end)
-                    drawCircle(tint, 2.7.dp.toPx(), end)
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun RouteCounts(
-    groups: RouteScreenGroups?,
-    focused: RouteDot?,
-    searching: Boolean,
-    stacked: Boolean,
-    onSelect: (RouteDot, Int) -> Unit,
-    onAdd: (RouteTarget?) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val add = localizedContentDescription("添加规则")
-    val tile: @Composable (RouteDot, Modifier) -> Unit = { dot, modifier ->
-        val count = groups?.count(dot)
-        val active = focused == dot
-        val enabled = count != null && (!searching || count > 0 || active)
-        val canAdd = !searching && count == 0
-        val tint = if (dot == RouteDot.DIRECT) scheme.secondary else routeDotColor(dot)
-        val shape = RoundedCornerShape(19.dp)
-        val interaction = remember { MutableInteractionSource() }
-        val wash by androidx.compose.animation.animateColorAsState(
-            tint.copy(alpha = if (active) 0.19f else 0.055f), WeaveMotion.quick(), label = "group-wash",
-        )
-        val tag = if (groups?.isEmpty == true && !searching) "group" else "count"
-        val endpoint = modifier.heightIn(min = WeaveUiTokens.minTouchTarget)
-            .pressScale(interaction, 0.96f)
-            .clip(shape).background(wash)
-            .border(if (active) 1.dp else 0.5.dp, tint.copy(alpha = if (active) 0.68f else 0.13f), shape)
-            .testTag("routes-$tag-${dot.name.lowercase()}")
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = androidx.compose.foundation.LocalIndication.current,
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = if (canAdd) add else null,
-                onLongClickLabel = add,
-                onLongClick = if (searching) null else ({ onAdd(dot.target) }),
-                onClick = { if (count != null) onSelect(dot, count) },
-            )
-            .semantics { if (!canAdd) selected = active }
-            .padding(horizontal = if (stacked) 16.dp else 6.dp, vertical = 9.dp)
-        val number: @Composable () -> Unit = {
-            if (canAdd && groups.isEmpty) {
-                Icon(RouteIcons.getValue(dot), null, tint = scheme.onSurface, modifier = Modifier.size(24.dp))
-            } else {
-                Text(count?.toString() ?: "—", style = MaterialTheme.typography.titleLarge.merge(TabularNumbers),
-                    color = scheme.onSurface, translate = false)
-            }
-        }
-        val label: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (canAdd || active) {
-                    Icon(if (canAdd) Icons.Rounded.Add else Icons.Rounded.CheckCircle, null,
-                        tint = scheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                }
-                Text(dot.label, fontSize = 13.sp, color = scheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium)
-            }
-        }
-        if (stacked) {
-            Row(endpoint, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Box(Modifier.weight(1f)) { label() }
-                number()
-            }
-        } else {
-            Column(endpoint, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                number()
-                label()
-            }
-        }
-    }
-    val band = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp)
-    if (stacked) {
-        Column(band, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RouteDot.entries.forEach { tile(it, Modifier.fillMaxWidth()) }
-        }
-    } else {
-        Row(band.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RouteDot.entries.forEach { tile(it, Modifier.weight(1f).fillMaxHeight()) }
-        }
-    }
-}
-
 /** Rule mode is off: say so once and offer the way back. */
 @Composable
 private fun ModeNotice(routingMode: RoutingMode, onBackToRules: () -> Unit) {
@@ -658,139 +704,6 @@ private fun RouteGroupPanel(modifier: Modifier = Modifier, content: @Composable 
     }
 }
 
-/** Each lazy item paints its part of the same panel; no full border between rows. */
-@Composable
-private fun RoutePanelPiece(
-    first: Boolean,
-    last: Boolean,
-    topSpacing: Dp = 0.dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val top = if (first) WeaveUiTokens.panelRadius else 0.dp
-    val bottom = if (last) WeaveUiTokens.panelRadius else 0.dp
-    val shape = RoundedCornerShape(top, top, bottom, bottom)
-    val scheme = MaterialTheme.colorScheme
-    val graphite = isGraphite()
-    val lit = Color.White.copy(alpha = if (graphite) 0.05f else 0.35f)
-    val side = if (graphite) Color.White.copy(alpha = 0.055f) else scheme.outlineVariant
-    val rim = if (graphite) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant
-    Column(
-        modifier
-            .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = topSpacing)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(scheme.surface)
-            .drawWithCache {
-                // The same light as a single card: it enters along the first row and the rim catches
-                // it there, then thins down the sides.
-                val topLight = if (first) Brush.verticalGradient(listOf(lit, lit.copy(alpha = 0f))) else null
-                val stroke = WeaveUiTokens.panelBorderWidth.toPx()
-                val half = stroke / 2
-                val left = half
-                val right = size.width - half
-                val low = size.height - half
-                val radius = (WeaveUiTokens.panelRadius.toPx() - half)
-                    .coerceAtMost(minOf(right - left, low - half) / 2)
-                    .coerceAtLeast(0f)
-                fun cap(y: Float, topEdge: Boolean): Path = Path().apply {
-                    val capTop = if (topEdge) y else y - radius * 2
-                    val capBottom = capTop + radius * 2
-                    val sweep = if (topEdge) 90f else -90f
-                    arcTo(Rect(left, capTop, left + radius * 2, capBottom), 180f, sweep, false)
-                    lineTo(right - radius, y)
-                    arcTo(Rect(right - radius * 2, capTop, right, capBottom), if (topEdge) 270f else 90f, sweep, false)
-                }
-                val topCap = if (first) cap(half, true) else null
-                val bottomCap = if (last) cap(low, false) else null
-                onDrawWithContent {
-                    topLight?.let { drawRect(it) }
-                    drawContent()
-                    val start = if (first) half + radius else 0f
-                    val end = if (last) low - radius else size.height
-                    drawLine(side, Offset(left, start), Offset(left, end), stroke)
-                    drawLine(side, Offset(right, start), Offset(right, end), stroke)
-                    topCap?.let { drawPath(it, rim, style = Stroke(stroke)) }
-                    bottomCap?.let { drawPath(it, side, style = Stroke(stroke)) }
-                }
-            }
-            .padding(top = if (first) 2.dp else 0.dp, bottom = if (last) 2.dp else 0.dp),
-    ) {
-        if (!first) WeaveInsetDivider(Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal))
-        content()
-    }
-}
-
-@Composable
-private fun CollapsedGroup(
-    label: String,
-    dot: RouteDot,
-    routes: List<AppRoute>,
-    open: Boolean,
-    expandable: Boolean,
-    onAdd: () -> Unit,
-    onToggle: () -> Unit,
-) {
-    val chevron = disclosureRotation(open)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(role = Role.Button, onLongClickLabel = localizedContentDescription("添加规则"),
-                onLongClick = onAdd, onClick = if (expandable) onToggle else onAdd)
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
-            .padding(start = WeaveUiTokens.rowHorizontal, end = if (expandable) WeaveUiTokens.rowHorizontal else 2.dp)
-            .testTag("routes-group-${dot.name.lowercase()}")
-            .semantics {
-                if (expandable) {
-                    if (open) collapse { onToggle(); true } else expand { onToggle(); true }
-                }
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(routeDotColor(dot)))
-        Spacer(Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
-        if (!open) {
-            Row(
-                modifier = Modifier.clearAndSetSemantics {},
-                horizontalArrangement = Arrangement.spacedBy((-9).dp),
-            ) {
-                for (index in 0 until minOf(4, routes.size)) {
-                    val route = routes[index]
-                    androidx.compose.runtime.key(route.packageName) {
-                        RouteAppBadge(
-                            artwork = rememberRouteIconArtwork(route.packageName, 22.dp),
-                            monogram = RouteBadgeMonogram.first(route.monogram),
-                            tint = route.tint, size = 26.dp, imageSize = 22.dp, radius = 8.dp,
-                            modifier = Modifier.border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
-                            compact = true,
-                        )
-                    }
-                }
-            }
-            Text(
-                "${routes.size}",
-                style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                translate = false,
-                modifier = Modifier.padding(start = 2.dp, end = 4.dp),
-            )
-        }
-        IconButton(onClick = onAdd) {
-            Icon(Icons.Rounded.Add, localizedContentDescription(label) + " · " + localizedContentDescription("添加规则"),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(WeaveUiTokens.iconSize))
-        }
-        if (expandable) {
-            Icon(
-                Icons.Rounded.KeyboardArrowDown,
-                null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevron },
-            )
-        }
-    }
-}
-
 internal fun routeItemKey(packageName: String): String = "route:$packageName"
 
 /** Test-only observer; absent from ordinary row composition. */
@@ -799,7 +712,6 @@ internal val LocalRouteRowCompositionObserver = staticCompositionLocalOf<((Strin
 @Composable
 private fun AppRouteRow(
     route: AppRoute,
-    onAdd: () -> Unit,
     onClick: () -> Unit,
 ) {
     val observer = LocalRouteRowCompositionObserver.current
@@ -817,9 +729,10 @@ private fun AppRouteRow(
     }
     Row(
         modifier = Modifier
+            .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = 8.dp)
             .fillMaxWidth()
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onAdd,
-                onLongClickLabel = localizedContentDescription("添加规则"))
+            .weaveCard(false)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -852,7 +765,7 @@ private fun AppRouteRow(
             Icon(
                 RouteIcons.getValue(dot),
                 null,
-                tint = if (dot == RouteDot.BLOCK) scheme.tertiary else scheme.onSurfaceVariant,
+                tint = routeDotColor(dot),
                 modifier = Modifier.size(13.dp),
             )
             Spacer(Modifier.width(5.dp))

@@ -972,6 +972,7 @@ fun WeaveApp(
                 val routesDashboard = viewModel.dashboard.collectAsStateWithLifecycle()
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
+                val hasExit by remember(routesDashboard) { derivedStateOf { routesDashboard.value.hasUsableSubscription } }
                 var plans by remember { mutableStateOf(false) }
                 if (plans) AppPlans(viewModel) { plans = false }
                 RoutesScreen(
@@ -998,6 +999,23 @@ fun WeaveApp(
                         viewModel.nodes.collectAsStateWithLifecycle().value
                     } else emptyList(),
                     onDefaultTarget = { openDefaultRoutePicker() },
+                    hasExit = hasExit != false,
+                    onMove = { packageName, kind ->
+                        val target = when (kind) {
+                            RouteKind.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
+                            RouteKind.BLOCK -> RouteTarget(RouteKind.BLOCK, "阻止联网")
+                            else -> defaultTarget?.takeIf {
+                                it.kind == RouteKind.FIXED || it.kind == RouteKind.AUTO || it.kind == RouteKind.GROUP
+                            }
+                        }
+                        val epoch = viewModel.groupProfileEpoch.value
+                        val route = routes.firstOrNull { it.packageName == packageName }
+                        if (epoch != null && route != null) {
+                            if (target != null) viewModel.setRouteTarget(epoch, packageName, target) { result ->
+                                result.onFailure { routePickerError = it.message ?: "本机配置已变化，请关闭后重新编辑" }
+                            } else editingRoute = AppRouteSelection(epoch, packageName, route.appName, route.target)
+                        }
+                    },
                 )
             }
             Destination.SUBSCRIPTIONS -> {
@@ -1010,7 +1028,6 @@ fun WeaveApp(
                 SubscriptionsScreen(
                     onTools = { tools = true },
                     reselectRevision = subscriptionsReselectRevision,
-                    nodes = viewModel.nodes.collectAsStateWithLifecycle().value,
                     subscriptions = subscriptions,
                     migrationClients = migrationClients,
                     onAdd = ::openImport,
@@ -1150,7 +1167,7 @@ fun WeaveApp(
         }
         val childVisible = importDraft.visible || showDefaultRoutePicker || disclosureMode != null
         if (!childVisible) {
-            fun startGuideImport(source: io.weave.client.domain.SubscriptionSourceKind? = null) {
+            fun startGuideImport(source: ImportEntry? = null) {
                 if (!quickStart.visible || quickStart.step != QuickStartStep.IMPORT ||
                     quickStart.action != QuickStartAction.NONE) return
                 quickStart = quickStart.beginAction(QuickStartAction.IMPORT)
@@ -1267,7 +1284,9 @@ fun WeaveApp(
         RouteLensDialog(
             routes = routes,
             mode = dashboard.routingMode,
-            defaultTarget = dashboard.defaultRouteTarget,
+            // Without a chosen exit the core picks one itself, as the Routes page says.
+            defaultTarget = dashboard.defaultRouteTarget
+                ?: RouteTarget(RouteKind.AUTO, "自动选择").takeIf { dashboard.hasUsableSubscription == true },
             preferences = networkPreferences,
             localRules = localRouteRuleState.rules,
             usableGroups = localGroupNames,
@@ -1912,6 +1931,13 @@ fun WeaveApp(
                 } ?: SubscriptionHealthState(subscriptionId = subscriptionId),
                 vpnConnected = exitStatus.vpnConnected,
                 onCheckHealth = { viewModel.checkSubscriptionHealth(subscriptionId) },
+                nowMillis = remember(subscription) { System.currentTimeMillis() },
+                // The update belongs to the list, which shows its progress and its result.
+                onRefresh = if (!subscription.remote) null else ({
+                    viewModel.closeSubscriptionEditor()
+                    managedSubscriptionId = null
+                    viewModel.refreshRemoteSubscription(subscriptionId)
+                }),
                 onDismiss = {
                     if (!editorState.running) {
                         viewModel.closeSubscriptionEditor()

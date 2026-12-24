@@ -1,56 +1,53 @@
 package io.weave.client.ui
 
-import io.weave.client.domain.SubscriptionSourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SubscriptionSourceDispatchTest {
     @Test fun explicitPendingSourceOpensOnlyOnceEvenAfterRemount() {
-        var pending: SubscriptionSourceKind? = SubscriptionSourceKind.QR_CODE
-        val opened = mutableListOf<SubscriptionSourceKind>()
-        fun consume(source: SubscriptionSourceKind): Boolean {
+        var pending: ImportEntry? = ImportEntry.SCAN
+        val opened = mutableListOf<ImportEntry>()
+        fun consume(source: ImportEntry): Boolean {
             if (pending != source) return false
             pending = null
             return true
         }
-        fun dispatch(request: SubscriptionSourceKind?) = dispatchSubscriptionSource(
+        fun dispatch(request: ImportEntry?) = dispatchImportEntry(
             request, false, ::consume,
-            { opened += SubscriptionSourceKind.QR_CODE },
-            { opened += SubscriptionSourceKind.LOCAL_FILE },
+            { opened += it },
         )
 
         dispatch(pending)
-        dispatch(SubscriptionSourceKind.QR_CODE)
+        dispatch(ImportEntry.SCAN)
         dispatch(pending)
         assertNull(pending)
-        assertEquals(listOf(SubscriptionSourceKind.QR_CODE), opened)
+        assertEquals(listOf(ImportEntry.SCAN), opened)
     }
 
     @Test fun busyOrSupersededRequestCannotOpenAPicker() {
-        var pending: SubscriptionSourceKind? = SubscriptionSourceKind.LOCAL_FILE
-        val opened = mutableListOf<SubscriptionSourceKind>()
-        fun consume(source: SubscriptionSourceKind): Boolean {
+        var pending: ImportEntry? = ImportEntry.FILE
+        val opened = mutableListOf<ImportEntry>()
+        fun consume(source: ImportEntry): Boolean {
             if (pending != source) return false
             pending = null
             return true
         }
-        fun dispatch(request: SubscriptionSourceKind?, busy: Boolean) = dispatchSubscriptionSource(
+        fun dispatch(request: ImportEntry?, busy: Boolean) = dispatchImportEntry(
             request, busy, ::consume,
-            { opened += SubscriptionSourceKind.QR_CODE },
-            { opened += SubscriptionSourceKind.LOCAL_FILE },
+            { opened += it },
         )
 
-        dispatch(SubscriptionSourceKind.QR_CODE, false)
-        assertEquals(SubscriptionSourceKind.LOCAL_FILE, pending)
+        dispatch(ImportEntry.SCAN, false)
+        assertEquals(ImportEntry.FILE, pending)
         dispatch(pending, true)
-        dispatch(SubscriptionSourceKind.LOCAL_FILE, false)
+        dispatch(ImportEntry.FILE, false)
         assertNull(pending)
-        assertEquals(emptyList<SubscriptionSourceKind>(), opened)
+        assertEquals(emptyList<ImportEntry>(), opened)
 
-        pending = SubscriptionSourceKind.LOCAL_FILE
+        pending = ImportEntry.FILE
         dispatch(pending, false)
         assertNull(pending)
-        assertEquals(listOf(SubscriptionSourceKind.LOCAL_FILE), opened)
+        assertEquals(listOf(ImportEntry.FILE), opened)
     }
 }

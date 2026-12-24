@@ -739,7 +739,6 @@ private fun DiagnosticsSummary(
     val checking = ipState.running || endpointState.running || browserRunning || dns.running || downloadRunning || leaks.running
     val changed = ipState.stale || endpointState.stale || dns.stale || leaks.stale
     val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
-    val localWarning = report.attentionCount > 0
     val ip = ipState.report
     val endpoints = endpointState.report
     val ipAttention = ip != null && (
@@ -749,6 +748,8 @@ private fun DiagnosticsSummary(
     val sitesAttention = endpoints != null && endpoints.results.isNotEmpty() && endpoints.availableCount == 0
     val dnsAttention = dns.path?.answered == false
     val found = leaks.report?.takeUnless { leaks.stale }
+    // Settings alone are no result: nothing is coloured until a check has run.
+    val localWarning = found != null && report.attentionCount > 0
     val hasAttention = (found?.leaks ?: 0) > 0 || localWarning || webRtc.leak || ipAttention || sitesAttention || dnsAttention
     val webRtcErrorOrUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN)
     val untested = copy("未检测")
@@ -758,7 +759,7 @@ private fun DiagnosticsSummary(
 
     val overall = when {
         checking -> testing to EvidenceTone.RUNNING
-        changed -> retest to EvidenceTone.ATTENTION
+        changed -> retest to EvidenceTone.QUIET
         hasAttention -> copy("注意") to EvidenceTone.ATTENTION
         explicitFailure || webRtcErrorOrUnknown ->
             unknown to EvidenceTone.UNKNOWN
@@ -768,7 +769,7 @@ private fun DiagnosticsSummary(
     }
     val ipMetric = when {
         ipState.running -> testing to EvidenceTone.RUNNING
-        ipState.stale -> retest to EvidenceTone.ATTENTION
+        ipState.stale -> retest to EvidenceTone.QUIET
         ipState.error != null -> unknown to EvidenceTone.UNKNOWN
         ip == null -> untested to EvidenceTone.QUIET
         ip.crossFamilyRegionMismatch -> copy("注意") to EvidenceTone.ATTENTION
@@ -783,7 +784,7 @@ private fun DiagnosticsSummary(
     val siteMetric = when {
         endpointState.running ->
             "${endpointState.progress.size}/${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}" to EvidenceTone.RUNNING
-        endpointState.stale -> retest to EvidenceTone.ATTENTION
+        endpointState.stale -> retest to EvidenceTone.QUIET
         endpointState.error != null -> unknown to EvidenceTone.UNKNOWN
         endpoints == null -> untested to EvidenceTone.QUIET
         endpoints.results.isEmpty() -> unknown to EvidenceTone.UNKNOWN
@@ -792,7 +793,7 @@ private fun DiagnosticsSummary(
     }
     val dnsMetric = when {
         dns.running -> testing to EvidenceTone.RUNNING
-        dns.stale -> retest to EvidenceTone.ATTENTION
+        dns.stale -> retest to EvidenceTone.QUIET
         dns.failure != null -> unknown to EvidenceTone.UNKNOWN
         dns.path == null -> untested to EvidenceTone.QUIET
         dns.path.answered -> "${dns.path.elapsedMs} ms" to EvidenceTone.OBSERVED
@@ -801,15 +802,13 @@ private fun DiagnosticsSummary(
     // Most local rows can only be "configured", so a verified/total ratio read like a failing score.
     val localMetric = when {
         leaks.running -> testing to EvidenceTone.RUNNING
-        leaks.stale -> retest to EvidenceTone.ATTENTION
+        leaks.stale -> retest to EvidenceTone.QUIET
         found != null && found.leaks > 0 -> stringResource(R.string.leak_count, found.leaks) to EvidenceTone.ATTENTION
         found != null && found.confirmed == 0 -> unknown to EvidenceTone.UNKNOWN
+        localWarning && found?.notices == 0 -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
         found != null && found.notices > 0 -> stringResource(R.string.leak_notice, found.notices) to EvidenceTone.ATTENTION
         found != null -> stringResource(R.string.leak_none) to EvidenceTone.OBSERVED
-        report.observations.isEmpty() -> untested to EvidenceTone.QUIET
-        localWarning -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
-        report.configurationUnknown -> unknown to EvidenceTone.UNKNOWN
-        else -> stringResource(R.string.privacy_local_ok) to EvidenceTone.OBSERVED
+        else -> untested to EvidenceTone.QUIET
     }
     val covered = privacyEvidenceCoverage(
         local = found != null,

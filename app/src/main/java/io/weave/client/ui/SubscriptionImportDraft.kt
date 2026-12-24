@@ -3,13 +3,15 @@ package io.weave.client.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.weave.client.domain.SubscriptionSourceKind
+
+/** The ways to bring a subscription in. */
+internal enum class ImportEntry { LINK, SCAN, IMAGE, FILE }
 
 /** Activity ViewModel only. No Bundle, SavedStateHandle, persistent storage or printable payload. */
 internal class SubscriptionImportDraft {
     var visible by mutableStateOf(false)
         private set
-    var startWith by mutableStateOf<SubscriptionSourceKind?>(null)
+    var startWith by mutableStateOf<ImportEntry?>(null)
         private set
     var name by mutableStateOf("")
     var text by mutableStateOf("")
@@ -19,14 +21,14 @@ internal class SubscriptionImportDraft {
     var cameraDenied by mutableStateOf(false)
     var pickerUnavailable by mutableStateOf(false)
 
-    fun open(source: SubscriptionSourceKind? = null, guide: Boolean = false) {
+    fun open(source: ImportEntry? = null, guide: Boolean = false) {
         if (visible) return
         startWith = source
         fromGuide = guide
         visible = true
     }
 
-    fun consume(source: SubscriptionSourceKind): Boolean {
+    fun consume(source: ImportEntry): Boolean {
         if (startWith != source) return false
         startWith = null
         return true

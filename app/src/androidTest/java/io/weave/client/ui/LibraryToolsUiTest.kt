@@ -107,7 +107,8 @@ class LibraryToolsUiTest {
                 SubscriptionEditorState(), SubscriptionHealthState(), false,
                 {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
         } }
-        compose.onNodeWithTag("node-compare").performClick()
+        compose.onNodeWithTag("subscription-menu").performClick()
+        compose.onNodeWithTag("node-compare").performScrollTo().performClick()
         val list = compose.onNodeWithTag("subscription-detail-list")
         fun box(index: Int): SemanticsNodeInteraction {
             val tag = "compare-id-$index"
@@ -118,7 +119,7 @@ class LibraryToolsUiTest {
         box(3).assertIsNotEnabled()
         box(1).performClick()
         box(3).assertIsEnabled().performClick()
-        compose.onNodeWithTag("node-compare").performClick()
+        compose.onNodeWithTag("node-compare-show").performClick()
         compose.onAllNodesWithText("—").assertCountEquals(9)
     }
 

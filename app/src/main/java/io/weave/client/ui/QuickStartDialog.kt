@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.weave.client.domain.SubscriptionSourceKind
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -131,7 +130,7 @@ internal fun QuickStartDialog(
     onBack: () -> Unit,
     onDismiss: () -> Unit,
     directMode: Boolean = false,
-    onImportSource: (SubscriptionSourceKind) -> Unit = { onPrimaryAction() },
+    onImportSource: (ImportEntry) -> Unit = { onPrimaryAction() },
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val state = GuideState(hasNodes, hasProxyTarget, connected, connecting, connectionError, reducedMotion, directMode)
@@ -273,7 +272,7 @@ private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> 
 private fun StepPage(
     step: QuickStartStep,
     state: GuideState,
-    onImportSource: (SubscriptionSourceKind) -> Unit,
+    onImportSource: (ImportEntry) -> Unit,
     onReducedMotionChange: (Boolean) -> Unit,
     onPrimaryAction: () -> Unit,
     onNext: () -> Unit,
@@ -336,7 +335,7 @@ private fun StepHeading(step: QuickStartStep, title: String, description: String
 }
 
 @Composable
-private fun ImportBody(state: GuideState, onImportSource: (SubscriptionSourceKind) -> Unit) {
+private fun ImportBody(state: GuideState, onImportSource: (ImportEntry) -> Unit) {
     StepHeading(
         step = QuickStartStep.IMPORT,
         title = if (state.hasNodes) "订阅已准备好" else "导入你的订阅",

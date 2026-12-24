@@ -13,13 +13,13 @@ import org.junit.Test
 class SubscriptionAuditTest {
     @Test fun inMemoryDraftIsNotPrintableOrReplayableAndIsClearedWhenClosed() {
         val draft = SubscriptionImportDraft()
-        draft.open(SubscriptionSourceKind.QR_CODE, guide = true)
-        assertTrue(draft.consume(SubscriptionSourceKind.QR_CODE))
+        draft.open(ImportEntry.SCAN, guide = true)
+        assertTrue(draft.consume(ImportEntry.SCAN))
         draft.name = "Local fixture"
         draft.text = "https://example.invalid/test\nss://fixture#demo"
         draft.cameraDenied = true
-        assertFalse(draft.consume(SubscriptionSourceKind.QR_CODE))
-        draft.open(SubscriptionSourceKind.LOCAL_FILE)
+        assertFalse(draft.consume(ImportEntry.SCAN))
+        draft.open(ImportEntry.FILE)
         assertNull(draft.startWith)
         assertTrue(draft.visible && draft.fromGuide)
         assertFalse(draft.toString().contains("fixture"))

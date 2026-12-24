@@ -19,19 +19,22 @@ class LocalRuleDraftCompletionTest {
                 onToggle = { _, _ -> }, onDelete = {}, onDismiss = {},
             )
         } }
-        fun element(label: String): SemanticsNodeInteraction {
-            compose.onNode(hasScrollAction()).performScrollToNode(hasText(label))
-            return compose.onNodeWithText(label)
-        }
-        element("例如 google.com").performTextInput("example.invalid")
-        element("添加规则").performClick()
-        element("阻止").performClick()
+        val add = compose.onNodeWithTag("local-rule-add")
+        val value = compose.onNodeWithTag("local-rule-value")
+        val save = compose.onNodeWithTag("local-rule-save")
+        add.performClick()
+        value.performTextInput("example.invalid")
+        save.performScrollTo().performClick()
+        compose.onNodeWithText("阻止").performScrollTo().performClick()
         compose.runOnIdle { pending[0].second(true) }
-        element("添加规则").assertIsEnabled().performClick()
+        save.performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(listOf(LocalRuleAction.DIRECT, LocalRuleAction.REJECT), pending.map { it.first })
             pending[1].second(true)
         }
-        element("添加规则").assertIsNotEnabled()
+        // A saved rule closes the sheet, and the next one starts empty.
+        save.assertDoesNotExist()
+        add.performClick()
+        save.performScrollTo().assertIsNotEnabled()
     }
 }

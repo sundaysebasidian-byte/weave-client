@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
-import io.weave.client.domain.ProxyNode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,7 +37,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.mutableLongStateOf
@@ -46,24 +44,24 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.JoinInner
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +83,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import io.weave.client.apps.InstalledApp
 import io.weave.client.domain.Subscription
-import io.weave.client.domain.SubscriptionSourceKind
 import io.weave.client.ui.LocalWeaveLanguage
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
@@ -105,11 +102,10 @@ internal fun SubscriptionsScreen(
     onRefreshSubscription: ((String) -> Unit)? = null,
     onRetryFailed: ((Set<String>) -> Unit)? = null,
     nowMillis: Long? = null,
-    onAddFrom: (SubscriptionSourceKind) -> Unit = { onAdd() },
+    onAddFrom: (ImportEntry) -> Unit = { onAdd() },
     onCancelRefresh: (() -> Unit)? = null,
     onCreateManual: (() -> Unit)? = null,
     onManageManual: (() -> Unit)? = null,
-    nodes: List<ProxyNode>? = null,
     reselectRevision: Int = 0,
     onTools: (() -> Unit)? = null,
     onRefreshMatching: ((Set<String>) -> Unit)? = null,
@@ -141,7 +137,6 @@ internal fun SubscriptionsScreen(
     val hasRemote = remember(subscriptions) { subscriptions.any { it.remote } }
     val hasManual = remember(subscriptions) { subscriptions.any { it.manualNode } }
     val now = rememberListClock(nowMillis, projection?.hasTimeLabels == true)
-    val visibleNodes = projection?.nodeCount ?: 0L
     // Search only hides cards. Reconcile notices against the entire live library.
     val status = remember(refreshState, subscriptions) { refreshState.forLibrary(subscriptions) }
     val outcomeFor = remember(status.results) { subscriptionRefreshLookup(status.results) }
@@ -156,15 +151,6 @@ internal fun SubscriptionsScreen(
         null
     }
     val listState = rememberSmoothLazyListState()
-    var previewId by remember { mutableStateOf<String?>(null) }
-    previewId?.let { id ->
-        val subscription = subscriptions.firstOrNull { it.id == id }
-        if (subscription != null && nodes != null) {
-            SubscriptionNodesPreview(subscription, nodes) { previewId = null }
-        } else {
-            LaunchedEffect(id) { previewId = null }
-        }
-    }
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) AddSheet(migrationSubtitle, { adding = false }, onAddFrom, onCreateManual, onMigrate, onTransfer)
     fun resetFilters() {
@@ -224,42 +210,16 @@ internal fun SubscriptionsScreen(
                 )
             }
         } else {
-            entranceItem("subscriptions", "summary", 3) {
-                Row(
-                    modifier = Modifier
-                        // Larger type wraps this line and needs the room a 48dp row leaves around it.
-                        .then(if (LocalDensity.current.fontScale > 1.15f) Modifier else Modifier.tuck(top = 8.dp, bottom = 12.dp))
-                        .heightIn(min = 48.dp)
-                        .fillMaxWidth()
-                        // A text button carries 12dp of its own padding.
-                        .padding(start = WeaveUiTokens.sectionLabelHorizontal, end = WeaveUiTokens.sectionLabelHorizontal - 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (projection == null) "—" else listOf(
-                            if (filtering) "显示 ${visible.size} / ${subscriptions.size} 个订阅" else "${subscriptions.size} 个订阅",
-                            "共 $visibleNodes 个节点",
-                        ).joinToString(" · ", transform = copy),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("subscription-count")
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                        translate = false,
-                    )
-                    if (onManageManual != null && hasManual) {
-                        TextButton(onClick = onManageManual) { Text("整理手动节点") }
-                    }
-                    if (subscriptions.size > 1) {
-                        androidx.compose.material3.TextButton(onClick = { focusManager.clearFocus(); showExactReview = true }) { Text("相同节点") }
-                    }
-                }
-            }
             entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
                     actions = {
-                        PlanDashboard(visible, onSubscriptionClick)
+                        if (onManageManual != null && hasManual) HeaderActionButton(
+                            Icons.Rounded.Checklist, localizedContentDescription("整理手动节点"), onManageManual,
+                        )
+                        if (subscriptions.size > 1) HeaderActionButton(
+                            Icons.Rounded.JoinInner, localizedContentDescription("相同节点"),
+                            { focusManager.clearFocus(); showExactReview = true },
+                        )
                         if (filtering && !status.running && onRefreshMatching != null) {
                             RefreshMatching(visible, onRefreshMatching)
                         }
@@ -275,6 +235,7 @@ internal fun SubscriptionsScreen(
                     },
                     onSearchDone = { focusManager.clearFocus() },
                     showFind = filtering || subscriptions.size > 1,
+                    found = if (filtering && projection != null) copy("显示 ${visible.size} / ${subscriptions.size} 个订阅") else null,
                 )
             }
             if (projection == null) {
@@ -300,10 +261,6 @@ internal fun SubscriptionsScreen(
                     refreshing = refreshState.running && refreshState.currentId == subscription.id,
                     refreshEnabled = !refreshState.running,
                     onClick = { focusManager.clearFocus(); onSubscriptionClick(subscription.id) },
-                    onPreview = if (nodes == null || subscription.nodeCount <= 0) null else ({
-                        focusManager.clearFocus()
-                        previewId = subscription.id
-                    }),
                     // Only a declared remote source can be fetched again; local files have no URL.
                     onRefresh = onRefreshSubscription?.takeIf { subscription.remote }
                         ?.let { refresh -> { refresh(subscription.id) } },
@@ -392,54 +349,38 @@ private fun SubscriptionsHeader(
 private fun AddSheet(
     migrationSubtitle: String?,
     onDismiss: () -> Unit,
-    onAddFrom: (SubscriptionSourceKind) -> Unit,
+    onAddFrom: (ImportEntry) -> Unit,
     onCreateManual: (() -> Unit)?,
     onMigrate: () -> Unit,
     onTransfer: () -> Unit,
 ) {
     fun leave(action: () -> Unit) { onDismiss(); action() }
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("添加订阅") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).testTag("subscription-add-sheet"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AddMethodTiles({ kind -> leave { onAddFrom(kind) } }, Modifier)
-                Column(Modifier.bleed(8.dp)) {
-                    if (onCreateManual != null) WeaveActionRow(
-                        Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), { leave(onCreateManual) },
-                    )
-                    WeaveActionRow(Icons.Rounded.SyncAlt, "从其他客户端迁移", { leave(onMigrate) }, supporting = migrationSubtitle)
-                    WeaveActionRow(Icons.Rounded.Wifi, "订阅互传", { leave(onTransfer) })
-                }
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+    WeaveSheet(onDismiss, Modifier.testTag("subscription-add-sheet"), title = "添加订阅") {
+        AddMethodTiles({ kind -> leave { onAddFrom(kind) } }, Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+        if (onCreateManual != null) WeaveActionRow(
+            Icons.Rounded.Tune, androidx.compose.ui.res.stringResource(io.weave.client.R.string.net_manual_add), { leave(onCreateManual) },
+        )
+        WeaveActionRow(Icons.Rounded.SyncAlt, "从其他客户端迁移", { leave(onMigrate) }, supporting = migrationSubtitle)
+        WeaveActionRow(Icons.Rounded.Wifi, "订阅互传", { leave(onTransfer) })
+    }
 }
 
-/** The guide and the subscription library expose the same three real actions. */
+/** The guide, the library and the import form share these entries. */
 @Composable
 internal fun AddMethodTiles(
-    onAddFrom: (SubscriptionSourceKind) -> Unit,
+    onAddFrom: (ImportEntry) -> Unit,
     modifier: Modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
+    entries: List<ImportEntry> = ImportEntry.entries,
+    enabled: Boolean = true,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxWidth / LocalDensity.current.fontScale < 270.dp
-        val methods = listOf(
-            Triple(SubscriptionSourceKind.REMOTE, "链接", AddMethodIcons.link),
-            Triple(SubscriptionSourceKind.QR_CODE, "二维码", AddMethodIcons.qr),
-            Triple(SubscriptionSourceKind.LOCAL_FILE, "文件", AddMethodIcons.file),
-        )
-        if (compact) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                methods.forEach { (kind, label, icon) ->
-                    AddMethodTile(Modifier.fillMaxWidth(), kind, label, icon, true, onAddFrom)
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                methods.forEach { (kind, label, icon) ->
-                    AddMethodTile(Modifier.weight(1f), kind, label, icon, false, onAddFrom)
+        // Side by side while the labels fit, otherwise two by two.
+        val perRow = if (maxWidth / LocalDensity.current.fontScale / entries.size < 64.dp) 2 else entries.size
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            entries.chunked(perRow).forEach { line ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.forEach { AddMethodTile(Modifier.weight(1f), it, enabled, onAddFrom) }
+                    repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -447,40 +388,37 @@ internal fun AddMethodTiles(
 }
 
 @Composable
-private fun AddMethodTile(
-    modifier: Modifier,
-    kind: SubscriptionSourceKind,
-    label: String,
-    icon: ImageVector,
-    compact: Boolean,
-    onAddFrom: (SubscriptionSourceKind) -> Unit,
-) {
+private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onAddFrom: (ImportEntry) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(19.dp)
-    val tile = modifier
-        .heightIn(min = if (compact) WeaveUiTokens.minTouchTarget else 84.dp)
-        .pressScale(interaction, pressedScale = 0.96f)
-        .clip(shape)
-        .background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f))))
-        .border(0.5.dp, weaveRimBrush(), shape)
-        .clickable(
-            interactionSource = interaction,
-            indication = androidx.compose.foundation.LocalIndication.current,
-            role = Role.Button,
-        ) { onAddFrom(kind) }
-        .testTag("subscription-add-${kind.name}")
-        .padding(14.dp)
-    val content: @Composable () -> Unit = {
-        Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    val (label, icon) = when (kind) {
+        ImportEntry.LINK -> rememberAppOwnedCopy()("链接") to AddMethodIcons.link
+        ImportEntry.SCAN -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_scan) to AddMethodIcons.qr
+        ImportEntry.IMAGE -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_image) to AddMethodIcons.image
+        ImportEntry.FILE -> rememberAppOwnedCopy()("文件") to AddMethodIcons.file
     }
-    if (compact) {
-        Row(tile, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            content()
-        }
-    } else {
-        Column(tile, verticalArrangement = Arrangement.spacedBy(18.dp)) { content() }
+    Column(
+        modifier
+            .pressScale(interaction, pressedScale = 0.96f)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f))))
+            .border(0.5.dp, weaveRimBrush(), shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+            ) { onAddFrom(kind) }
+            .testTag("subscription-add-${kind.name}")
+            .heightIn(min = 88.dp)
+            .padding(horizontal = 4.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = if (enabled) scheme.primary else scheme.outline, modifier = Modifier.size(24.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, translate = false,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -502,7 +440,13 @@ private object AddMethodIcons {
         )
     }
     val file by lazy { strokeIcon("add-file", "M7 3h7l5 5v13H7z", "M14 3v5h5") }
-    val cloud by lazy { strokeIcon("subscription-cloud", "M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.8 3.8 0 0 1 17.5 18z") }
+    val image by lazy {
+        strokeIcon(
+            "add-image",
+            "M6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4z",
+            "M8.2 9.2h.01M4.5 17l4.6-4.4 3.4 3.2 2.7-2.6 4.6 4.2",
+        )
+    }
     val alert by lazy { strokeIcon("subscription-alert", "M12 7v6M12 17h.01") }
 }
 
@@ -751,24 +695,12 @@ private fun SubscriptionCard(
     refreshEnabled: Boolean,
     onClick: () -> Unit,
     onRefresh: (() -> Unit)?,
-    onPreview: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val showSourceIcon = onPreview == null || libraryWidthAtFontScale() >= 360.dp
-    val quota = subscription.quota
-    val hasBar = quota != null && quota.totalBytes > 0
-    val fraction = quota?.usedFraction ?: 0f
     val copy = rememberAppOwnedCopy()
-    val language = LocalWeaveLanguage.current
-    val now = nowMillis
-    // Expiry is evaluated on its own so a provider that declares no traffic limit still shows it.
-    val expireAt = quota?.expireAtMillis
-    val expiry = subscriptionExpiryStatus(expireAt, now)
-    val expired = expiry == SubscriptionExpiryStatus.EXPIRED
-    val attention = expired || expiry == SubscriptionExpiryStatus.EXPIRING_SOON
-    val showUsage = quota != null && (hasBar || quota.usedBytes > 0)
-    val showExpiry = expiry != SubscriptionExpiryStatus.UNKNOWN && expireAt != null
+    val quota = subscription.quota
+    val expiry = subscriptionExpiryStatus(quota?.expireAtMillis, nowMillis)
     val outcome = refreshResult?.succeeded
     val failed = outcome == false && !refreshResult.reviewRequired
 
@@ -780,204 +712,113 @@ private fun SubscriptionCard(
         shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
         onClick = onClick,
     ) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (showSourceIcon) {
-                    if (subscription.enabled) WeaveIconTile(
-                        AddMethodIcons.cloud, container = scheme.primaryContainer, tint = scheme.onPrimaryContainer,
-                    ) else WeaveIconTile(
-                        AddMethodIcons.cloud, container = scheme.surfaceVariant, tint = scheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    // The user's own subscription name leads and is never translated.
-                    Text(
-                        subscription.name,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        translate = false,
-                    )
-                    Text(
-                        listOfNotNull(
-                            copy("${subscription.nodeCount} 个节点"),
-                            subscription.updatedAtMillis?.let { copy(relativeTime(it, now)) },
-                        ).joinToString(" · "),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        modifier = Modifier.padding(top = 1.dp),
-                        translate = false,
-                    )
-                    // Progress or a quiet success stays in the text column; problems become a chip.
-                    val outcomeModifier = Modifier
-                        .padding(top = 2.dp)
-                        .testTag("subscription-outcome-${subscription.id}")
-                    when {
-                        refreshing -> Text(
-                            "正在刷新",
-                            color = scheme.primary,
-                            fontSize = 12.sp,
-                            modifier = outcomeModifier,
-                        )
-                        refreshResult?.reviewRequired == true -> AttentionChip(
-                            "需确认更新",
-                            Modifier.padding(top = 6.dp),
-                            textTag = "subscription-outcome-${subscription.id}",
-                        )
-                        failed -> AttentionChip(
-                            "更新失败",
-                            Modifier.padding(top = 6.dp),
-                            textTag = "subscription-outcome-${subscription.id}",
-                        )
-                        outcome == true -> Text(
-                            "已更新",
-                            color = scheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            modifier = outcomeModifier,
-                        )
-                        !subscription.enabled -> WeaveStatusPill(
-                            text = "已停用",
-                            tone = WeaveStatusTone.NEUTRAL,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        expired -> AttentionChip("已到期", Modifier.padding(top = 6.dp))
-                    }
-                }
-                if (onRefresh != null) {
-                    val updateLabel = copy("更新订阅") + " " + subscription.name
-                    val busyLabel = copy("正在刷新")
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = refreshEnabled,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("subscription-refresh-${subscription.id}")
-                            .semantics {
-                                contentDescription = updateLabel
-                                if (refreshing) stateDescription = busyLabel
-                            },
-                    ) {
-                        if (refreshing) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(WeaveUiTokens.iconSize))
-                        }
-                    }
-                }
-                // Last, so the orbits stay in one column whether or not a source can refresh.
-                if (onPreview != null) SubscriptionOrbitButton(subscription, onPreview)
-            }
-            // Usage is shown only when the provider reports it; an empty bar would be noise. A
-            // missing total is never presented as unlimited or as "0 B" left: only the bar needs it.
-            // Provider-declared expiry informs only; it never blocks connecting.
-            if (showUsage || showExpiry) {
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier
-                        .padding(end = 8.dp)
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(scheme.outlineVariant),
+        Row(
+            Modifier.padding(start = 22.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The user's own subscription name leads and is never translated.
+                Text(
+                    subscription.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (subscription.enabled) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    translate = false,
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.padding(end = 8.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    if (showUsage) {
-                        val used = remember(quota.usedBytes) { io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes) }
-                        val total = remember(hasBar, quota.totalBytes) {
-                            if (hasBar) io.weave.client.domain.TrafficFormat.bytes(quota.totalBytes) else null
-                        }
-                        MaterialText(
-                            androidx.compose.ui.text.buildAnnotatedString {
-                                withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Medium)) {
-                                    append(used)
-                                }
-                                if (total != null) {
-                                    withStyle(androidx.compose.ui.text.SpanStyle(color = scheme.onSurfaceVariant)) {
-                                        append(" / $total")
-                                    }
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                            fontSize = 13.sp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subscription-usage-${subscription.id}")
-                                .semantics { contentDescription = copy("已用") + " " + used + if (total != null) " / $total" else "" },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (showExpiry) {
-                        val staged = LocalStagedWeaveLocale.current
-                        val released = LocalReleasedAppCopy.current
-                        val zone = java.util.TimeZone.getDefault()
-                        val expiryText = remember(expireAt, expiry, language, staged, released, zone) {
-                            subscriptionExpiryText(expireAt, expiry, language, staged, released, zone)
-                        }
-                        Text(
-                            expiryText,
-                            color = if (attention) scheme.tertiary else scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                            fontSize = 12.sp,
-                            fontWeight = if (attention) FontWeight.Medium else null,
-                            modifier = Modifier
-                                .padding(start = 12.dp)
-                                .testTag("subscription-expiry-${subscription.id}"),
-                            translate = false,
-                        )
-                    }
-                }
-                if (hasBar) {
-                    val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = fraction,
-                        animationSpec = WeaveMotion.standard(),
-                        label = "quota",
+                SubscriptionFigures(subscription, expiry)
+                val tag = "subscription-outcome-${subscription.id}"
+                when {
+                    refreshing -> Text("正在刷新", color = scheme.primary, fontSize = 12.sp, modifier = Modifier.testTag(tag))
+                    refreshResult?.reviewRequired == true -> AttentionChip("需确认更新", Modifier.padding(top = 4.dp), textTag = tag)
+                    failed -> AttentionChip("更新失败", Modifier.padding(top = 4.dp), textTag = tag)
+                    outcome == true -> Text("已更新", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.testTag(tag))
+                    !subscription.enabled -> WeaveStatusPill(
+                        text = "已停用", tone = WeaveStatusTone.NEUTRAL, modifier = Modifier.padding(top = 4.dp),
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .testTag("subscription-quota-${subscription.id}")
-                            .progressSemantics(fraction)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceVariant),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(if (expired || fraction >= 0.8f) scheme.tertiary else scheme.primary),
-                        )
-                    }
+                    expiry == SubscriptionExpiryStatus.EXPIRED -> AttentionChip("已到期", Modifier.padding(top = 4.dp))
                 }
-            }
-            if (failed && onRefresh != null) {
-                Spacer(Modifier.height(14.dp))
-                Button(
+                if (failed && onRefresh != null) Button(
                     onClick = onRefresh,
                     enabled = refreshEnabled,
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 14.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("subscription-retry-${subscription.id}"),
+                    modifier = Modifier.padding(top = 6.dp).height(36.dp).testTag("subscription-retry-${subscription.id}"),
                 ) {
                     Text("重试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            Spacer(Modifier.width(12.dp))
+            val plain = quota == null || (quota.totalBytes <= 0 && (quota.expireAtMillis ?: 0L) <= 0L)
+            SubscriptionRing(
+                quota = quota, nowMillis = nowMillis, enabled = subscription.enabled, busy = refreshing,
+                modifier = Modifier.size(88.dp).then(
+                    if (quota == null || quota.totalBytes <= 0) Modifier
+                    else Modifier.testTag("subscription-quota-${subscription.id}").progressSemantics(quota.usedFraction),
+                ),
+            ) {
+                when {
+                    onRefresh != null -> {
+                        val updateLabel = copy("更新订阅") + " " + subscription.name
+                        val busyLabel = copy("正在刷新")
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = refreshEnabled,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("subscription-refresh-${subscription.id}")
+                                .semantics {
+                                    contentDescription = updateLabel
+                                    if (refreshing) stateDescription = busyLabel
+                                },
+                        ) {
+                            Icon(
+                                Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp),
+                                tint = scheme.onSurfaceVariant.copy(alpha = if (refreshing) 0.3f else 0.75f),
+                            )
+                        }
+                    }
+                    plain -> NodeOrbit(subscription.nodeCount, Modifier.size(44.dp))
+                }
+            }
         }
     }
+}
+
+/** One quiet line: the traffic when the provider reports it, otherwise the nodes. */
+@Composable
+internal fun SubscriptionFigures(subscription: Subscription, expiry: SubscriptionExpiryStatus, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val copy = rememberAppOwnedCopy()
+    val quota = subscription.quota
+    val small = MaterialTheme.typography.bodySmall.merge(TabularNumbers)
+    val total = quota?.totalBytes?.takeIf { it > 0 }?.let { io.weave.client.domain.TrafficFormat.bytes(it) }
+    // A missing total is never presented as unlimited or as "0 B" left.
+    if (quota != null && (total != null || quota.usedBytes > 0)) {
+        val used = io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes)
+        val line = if (total != null) "$used / $total" else used
+        val spoken = copy("已用") + " " + line
+        Text(
+            line, color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, translate = false,
+            modifier = modifier.testTag("subscription-usage-${subscription.id}").semantics { contentDescription = spoken },
+        )
+    } else {
+        Text("${subscription.nodeCount} 个节点", color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, modifier = modifier)
+    }
+    val expireAt = quota?.expireAtMillis
+    if (expiry == SubscriptionExpiryStatus.UNKNOWN || expireAt == null) return
+    val attention = expiry == SubscriptionExpiryStatus.EXPIRED || expiry == SubscriptionExpiryStatus.EXPIRING_SOON
+    val language = LocalWeaveLanguage.current
+    val staged = LocalStagedWeaveLocale.current
+    val released = LocalReleasedAppCopy.current
+    val zone = java.util.TimeZone.getDefault()
+    val until = remember(expireAt, expiry, language, staged, released, zone) {
+        subscriptionExpiryText(expireAt, expiry, language, staged, released, zone)
+    }
+    val tag = modifier.testTag("subscription-expiry-${subscription.id}")
+    // The ticks already draw an ordinary date; it is written out only when it is close.
+    if (attention) Text(until, color = scheme.tertiary, style = small, fontSize = 12.sp, translate = false, modifier = tag)
+    else Spacer(tag.size(1.dp).semantics { text = androidx.compose.ui.text.AnnotatedString(until) })
 }
 
 /** A small ochre chip for a subscription that needs the user: failed, awaiting review or expired. */
@@ -1054,6 +895,8 @@ private fun SubscriptionFindControls(
     onSourceChange: (SubscriptionSourceFilter) -> Unit,
     onSearchDone: () -> Unit,
     showFind: Boolean = true,
+    /** Spoken, not drawn: the cards already show what is left. */
+    found: String? = null,
 ) {
     // One subscription needs no search; keep only what acts on it.
     if (!showFind) {
@@ -1064,6 +907,10 @@ private fun SubscriptionFindControls(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
+                if (found != null) Box(Modifier.matchParentSize().testTag("subscription-count").semantics {
+                    text = androidx.compose.ui.text.AnnotatedString(found)
+                    liveRegion = LiveRegionMode.Polite
+                })
                 LibrarySearchField("搜索订阅名称", "subscription-search", query, onQueryChange, onSearchDone, endPadding = WeaveUiTokens.headerActionSlack * 2)
             }
             actions()

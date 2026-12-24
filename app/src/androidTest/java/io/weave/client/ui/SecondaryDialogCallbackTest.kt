@@ -2,7 +2,6 @@ package io.weave.client.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,15 +72,12 @@ class SecondaryDialogCallbackTest {
         compose.setContent { WeaveTheme {
             LocalRouteRulesDialog(LocalRouteRuleState(), { type, value, action, done -> submitted = Triple(type, value, action); done(false) }, { _, _ -> }, {}, {})
         } }
-        fun scroll(text: String): SemanticsNodeInteraction {
-            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex), useUnmergedTree = true).performScrollToNode(hasText(text))
-            return compose.onNodeWithText(text)
-        }
-        scroll("IPv4 网段").performClick()
-        scroll("阻止").performClick()
-        scroll("例如 203.0.113.0/24")
-        compose.onNode(hasSetTextAction()).performTextInput("203.0.113.0/24")
-        scroll("添加规则").performClick()
+        compose.onNodeWithTag("local-rule-add").performClick()
+        compose.onNodeWithText("IPv4 网段").performScrollTo().performClick()
+        compose.onNodeWithText("阻止").performScrollTo().performClick()
+        compose.onNodeWithText("例如 203.0.113.0/24").assertExists()
+        compose.onNodeWithTag("local-rule-value").performTextInput("203.0.113.0/24")
+        compose.onNodeWithTag("local-rule-save").performScrollTo().performClick()
         assertEquals(Triple(LocalRuleType.IP_CIDR, "203.0.113.0/24", LocalRuleAction.REJECT), submitted)
         capture("local-rule-choices.png")
     }

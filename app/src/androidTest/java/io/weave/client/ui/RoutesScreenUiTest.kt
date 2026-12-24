@@ -15,18 +15,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -37,7 +32,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -122,7 +116,7 @@ class RoutesScreenUiTest {
         val exit = compose.onNodeWithTag("routes-default-exit").assertTextContains("直连")
         assertFalse(exit.fetchSemanticsNode().config.contains(SemanticsProperties.Selected))
         exit.performClick()
-        list.performScrollToKey("routes:direct")
+        list.performScrollToKey("routes:row:0")
         compose.onNodeWithTag("routes-group-direct").performClick()
         compose.runOnIdle { assertEquals(1, opened); assertEquals(1, added) }
     }
@@ -185,16 +179,13 @@ class RoutesScreenUiTest {
         }
 
         compose.onNodeWithText("大陆直连 · 海外代理").assertIsDisplayed()
-        compose.onNodeWithText("ChatGPT").assertIsDisplayed()
-        // Direct and blocked apps are folded until asked for.
-        assertEquals(0, compose.onAllNodesWithText("微信").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("routes-app-com.openai.chat").assertIsDisplayed()
+        val proxy = compose.onNodeWithTag("routes-column-proxy").fetchSemanticsNode().boundsInRoot
+        val direct = compose.onNodeWithTag("routes-column-direct").fetchSemanticsNode().boundsInRoot
+        assertTrue(proxy.right < direct.left)
         capture("routes-rule")
-
-        compose.onNodeWithTag("routes-list").performScrollToKey("routes:direct")
-        compose.onNodeWithTag("routes-group-direct").performClick()
-        compose.onNodeWithText("微信").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("routes-app-com.tencent.mm").assertIsDisplayed().performClick()
         assertEquals(listOf("com.tencent.mm"), clicked)
-        capture("routes-direct-open")
 
         compose.onNodeWithTag("routes-list").performScrollToKey("header")
         compose.onNodeWithTag("routes-preset").performClick()
@@ -207,24 +198,23 @@ class RoutesScreenUiTest {
         capture("routes-global")
         compose.onNodeWithTag("routes-back-to-rules").performClick()
         compose.runOnIdle { assertEquals(RoutingMode.RULE, mode.value) }
-        compose.onNodeWithTag("routes-list").performScrollToKey("header")
-        compose.onNodeWithContentDescription("添加规则").assertIsDisplayed()
+        compose.onNodeWithTag("routes-group-proxy").assertIsDisplayed()
     }
 
-    @Test fun proxyRoutesUseViewportComposition() = assertViewport(RouteKind.AUTO, null)
+    @Test fun proxyRoutesUseViewportComposition() = assertViewport(RouteKind.AUTO)
 
-    @Test fun directRoutesUseViewportCompositionAfterExpanding() = assertViewport(RouteKind.DIRECT, "direct")
+    @Test fun directRoutesUseViewportComposition() = assertViewport(RouteKind.DIRECT)
 
-    @Test fun blockedRoutesUseViewportCompositionAfterExpanding() = assertViewport(RouteKind.BLOCK, "block")
+    @Test fun blockedRoutesUseViewportComposition() = assertViewport(RouteKind.BLOCK)
 
     @Test fun routeSearchKeyboardCanCloseWithoutChangingTheResult() {
         val rule = AppRoute("tools.work.chat", "Messages", "M", RouteTarget(RouteKind.DIRECT, "直连"), 0)
         compose.setContent { WeaveTheme {
-            RoutesScreen({}, listOf(rule), {}, {}, {}, PaddingValues(0.dp))
+            RoutesScreen({}, listOf(rule) + rows(RouteKind.AUTO).take(12), {}, {}, {}, PaddingValues(0.dp))
         } }
+        compose.onNodeWithTag("routes-search-toggle").performClick()
         val search = compose.onNodeWithTag("routes-search")
-        compose.onNodeWithTag("routes-list").performScrollToKey("route-search")
-        search.performClick().assertIsFocused()
+        search.assertIsFocused()
         search.performTextInput("Messages tools.work")
         search.performImeAction()
         search.assertIsNotFocused()
@@ -233,113 +223,77 @@ class RoutesScreenUiTest {
         captureUxJourney(compose.onNodeWithTag("routes-list"), "ux10-route-search.png")
     }
 
-    @Test fun insertionAndReorderKeepPackageAnchorAndOpenGroup() {
+    @Test fun insertionAndReorderKeepTheScrollPositionAndOpenTheRightApp() {
         val original = rows(RouteKind.DIRECT)
         val current = mutableStateOf(original)
         val clicked = mutableListOf<String>()
         showViewport({ current.value }, { clicked += it })
         val list = compose.onNodeWithTag("routes-list")
-        list.performScrollToKey("routes:direct")
-        compose.onNodeWithTag("routes-group-direct").performSemanticsAction(SemanticsActions.Expand)
-        val anchor = original[256]
-        list.performScrollToKey(routeItemKey(anchor.packageName))
-        val row = compose.onNodeWithText(anchor.appName).assertIsDisplayed()
-        val top = row.fetchSemanticsNode().boundsInRoot.top
-        val listTop = list.fetchSemanticsNode().boundsInRoot.top
-        // The preceding row is drawn behind the compact title, but a physical tap on the
-        // title must not activate it. A tap on the keyed row below must still work.
-        list.performTouchInput {
-            val band = WeaveUiTokens.compactTitleHeight.toPx()
-            assertTrue("anchor under compact title", top - listTop >= band - 1f)
-            click(Offset(center.x, top - listTop - band / 2f))
-        }
-        compose.runOnIdle { assertTrue(clicked.isEmpty()) }
-
+        list.performScrollToKey("routes:row:20")
+        fun row() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = row()
         compose.runOnIdle {
             val inserted = original.first().copy(packageName = "fixture.inserted", appName = "Inserted")
             current.value = listOf(inserted, original[1], original[0]) + original.drop(2)
         }
-        assertEquals("anchor moved", top, row.fetchSemanticsNode().boundsInRoot.top, 1f)
-        row.assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(listOf(anchor.packageName), clicked) }
-
-        list.performScrollToKey("routes:direct")
-        compose.onNodeWithTag("routes-group-direct").performSemanticsAction(SemanticsActions.Collapse)
-        assertEquals(0, compose.onAllNodesWithText(original.first().appName).fetchSemanticsNodes().size)
+        assertEquals("picture moved", before, row(), 1f)
+        list.performScrollToKey("routes:row:0")
+        compose.onNodeWithTag("routes-app-${original[1].packageName}").performClick()
+        compose.runOnIdle { assertEquals(listOf(original[1].packageName), clicked) }
     }
 
-    private fun assertViewport(kind: RouteKind, foldedKey: String?) {
+    @Test fun draggingAnAppToAnotherColumnChangesItsExitOnce() {
+        val moves = mutableListOf<Pair<String, RouteKind?>>()
+        val clicked = mutableListOf<String>()
+        compose.setContent {
+            FixtureShell(WeaveLanguage.ENGLISH) {
+                RoutesScreen({}, routes, { clicked += it }, {}, {}, PaddingValues(0.dp), onMove = { pkg, kind -> moves += pkg to kind })
+            }
+        }
+        val from = compose.onNodeWithTag("routes-app-com.openai.chat").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+        fun drag(to: String) {
+            val end = compose.onNodeWithTag(to).fetchSemanticsNode().boundsInRoot.center
+            compose.onNodeWithTag("routes-app-com.openai.chat").performTouchInput {
+                down(center)
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+                moveBy(Offset((end.x - from.x) / 2f, 0f))
+                moveBy(Offset((end.x - from.x) / 2f, 0f))
+                up()
+            }
+        }
+        drag("routes-column-proxy")
+        compose.runOnIdle { assertTrue(moves.isEmpty()) }
+        drag("routes-column-block")
+        compose.runOnIdle {
+            assertEquals(listOf("com.openai.chat" to RouteKind.BLOCK), moves)
+            assertTrue(clicked.isEmpty())
+        }
+    }
+
+    private fun assertViewport(kind: RouteKind) {
         val fixtures = rows(kind)
-        val active = linkedSetOf<String>()
         val entered = linkedSetOf<String>()
         val clicked = mutableListOf<String>()
-        showViewport({ fixtures }, { clicked += it }) { pkg, isActive ->
-            if (isActive) {
-                entered += pkg
-                active += pkg
-            } else active -= pkg
-        }
+        showViewport({ fixtures }, { clicked += it }) { pkg, isActive -> if (isActive) entered += pkg }
         val list = compose.onNodeWithTag("routes-list")
-        if (foldedKey != null) {
-            list.performScrollToNode(hasTestTag("routes-group-$foldedKey"))
-            compose.runOnIdle { assertTrue(entered.isEmpty()) }
-            assertEquals(0, compose.onAllNodesWithText("Q").fetchSemanticsNodes().size)
-            compose.onNodeWithTag("routes-group-$foldedKey").performSemanticsAction(SemanticsActions.Expand)
-        }
-
         val first = fixtures.first()
         val last = fixtures.last()
-        for (step in 0 until 12) {
-            val displayed = runCatching { compose.onNodeWithText(first.appName).assertIsDisplayed() }.isSuccess
-            if (displayed) break
-            list.performTouchInput { swipeUp(startY = center.y + 32f, endY = center.y - 32f, durationMillis = 400) }
-        }
-        compose.onNodeWithText(first.appName).assertIsDisplayed()
+        list.performScrollToKey("routes:row:0")
+        compose.onNodeWithTag("routes-app-${first.packageName}").assertIsDisplayed()
         compose.runOnIdle {
-            assertTrue(first.packageName in active)
+            assertTrue(first.packageName in entered)
             assertFalse(last.packageName in entered)
-            assertTrue("Composed ${entered.size} route rows before touching the tail", entered.size < 64)
+            assertTrue("Composed ${entered.size} apps before touching the tail", entered.size < 64)
         }
-        list.performScrollToKey(routeItemKey(last.packageName))
-        compose.onNodeWithText(last.appName).assertIsDisplayed().performClick()
-        compose.runOnIdle {
-            assertTrue(last.packageName in entered)
-            assertEquals(listOf(last.packageName), clicked)
-        }
+        list.performScrollToNode(hasTestTag("routes-app-${last.packageName}"))
+        compose.onNodeWithTag("routes-app-${last.packageName}").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(last.packageName), clicked) }
     }
 
-    @Test fun tappingAThreadNarrowsSearchWithoutChangingThePolicyOrExpansionState() {
-        val clicks = mutableListOf<String>()
-        val catalog = mutableStateOf(routes)
-        showViewport(routeRows = { catalog.value }, onClick = { clicks += it })
+    @Test fun searchFindsAnAppByPackage() {
+        showViewport(routeRows = { routes + rows(RouteKind.AUTO).take(12) }, onClick = {})
         val list = compose.onNodeWithTag("routes-list")
-        val direct = compose.onNodeWithTag("routes-count-direct")
-        direct.performClick().assertIsSelected()
-        list.performScrollToKey(routeItemKey("com.tencent.mm"))
-        compose.onNodeWithText("微信").assertIsDisplayed()
-        fun hasRule(pkg: String): Boolean =
-            list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey](routeItemKey(pkg)) >= 0
-        assertFalse(hasRule("com.openai.chat"))
-        list.performScrollToKey("route-search")
-        val search = compose.onNodeWithTag("routes-search")
-        search.performTextInput("com.openai")
-        search.performImeAction()
-        assertFalse(hasRule("com.openai.chat"))
-        list.performScrollToKey("counts")
-        direct.assertIsSelected().performClick()
-        assertTrue(hasRule("com.openai.chat"))
-        compose.onNodeWithTag("routes-search-clear").performClick()
-        assertFalse(hasRule("com.tencent.mm"))
-        direct.performClick()
-        compose.runOnIdle { catalog.value = routes.filterNot { it.target.kind == RouteKind.DIRECT } }
-        assertTrue(hasRule("com.openai.chat"))
-        compose.runOnIdle { assertTrue(clicks.isEmpty()) }
-    }
-
-    @Test fun searchFindsAppsInsideFoldedGroupsByPackage() {
-        showViewport(routeRows = { routes }, onClick = {})
-        val list = compose.onNodeWithTag("routes-list")
-        list.performScrollToKey("route-search")
+        compose.onNodeWithTag("routes-search-toggle").performClick()
         compose.onNodeWithTag("routes-search").performTextInput("COM.TENCENT")
         list.performScrollToKey(routeItemKey("com.tencent.mm"))
         compose.onNodeWithText("微信").assertIsDisplayed()
@@ -358,6 +312,7 @@ class RoutesScreenUiTest {
         val clicked = mutableListOf<String>()
         showViewport(routeRows = { catalog }, onClick = { clicked += it })
         val list = compose.onNodeWithTag("routes-list")
+        compose.onNodeWithTag("routes-search-toggle").performClick()
         val search = compose.onNodeWithTag("routes-search")
         fun index(route: AppRoute) =
             list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey](routeItemKey(route.packageName))
@@ -390,11 +345,6 @@ class RoutesScreenUiTest {
         compose.waitUntil(timeoutMillis = 5_000) { latest.all { index(it) >= 0 } }
         assertEquals(-1, index(old))
         assertEquals(-1, index(superseded))
-        list.performScrollToKey("counts")
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        compose.onNodeWithTag("routes-filter-counts").assertIsDisplayed()
-            .assertTextEquals(context.getString(R.string.route_filter_counts, latest.size, catalog.size))
-        listOf("0", "2", "1").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         list.performScrollToKey(routeItemKey(picked.packageName))
         compose.onNodeWithText(picked.appName).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf(picked.packageName), clicked) }
