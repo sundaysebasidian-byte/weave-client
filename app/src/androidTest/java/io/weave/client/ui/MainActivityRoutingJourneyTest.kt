@@ -80,16 +80,20 @@ class MainActivityRoutingJourneyTest {
                 val app = compose.onNode(appRow)
                 app.assertIsDisplayed()
                 app.performClick()
-                val direct = compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog()))
-                direct.assertIsDisplayed()
+                val exit = compose.onNode(hasText(localizeWeaveText("自动选择", language)) and hasAnyAncestor(isDialog()))
+                fun awaitChoices() = compose.waitUntil(10_000) { runCatching { exit.assertIsDisplayed() }.isSuccess }
+                awaitChoices()
+                // The proxy column only offers proxy exits; direct and blocked have columns of their own.
+                compose.onNode(hasText(localizeWeaveText("直连", language)) and hasAnyAncestor(isDialog())).assertDoesNotExist()
                 assertFalse(routes.load().any { it.packageName == packageName })
                 compose.onNode(hasContentDescription(localizeWeaveText("返回", language)) and hasAnyAncestor(isDialog())).performClick()
                 search.assert(hasText(packageName))
                 app.performClick()
+                awaitChoices()
                 assertFalse(routes.load().any { it.packageName == packageName })
-                direct.performClick()
+                exit.performClick()
                 compose.waitUntil(10_000) {
-                    routes.load().singleOrNull { it.packageName == packageName }?.target?.kind == RouteKind.DIRECT
+                    routes.load().singleOrNull { it.packageName == packageName }?.target?.kind == RouteKind.AUTO
                 }
             }
         } finally {
