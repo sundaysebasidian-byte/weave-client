@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -58,8 +57,6 @@ internal class OneStroke(val count: Int) {
     val length = FloatArray(count)
 
     private val wave = StrandWave(count, 0.8f)
-    private val ripples = StrandWave(count, 9f)
-    private val swell = StrandWave(count, 2.3f)
     private val envelope = FloatArray(count) { sin(PI.toFloat() * (it.toFloat() / (count - 1))) }
     // Window changes only on resize. Keep the unit loop independent of the breathing radius.
     private val loopX = FloatArray(count)
@@ -88,29 +85,19 @@ internal class OneStroke(val count: Int) {
     /**
      * Places the visible prefix. [radius] is the loop's size (0 for a straight thread), [drift] the idle
      * swell and [driftPhase] its travel, [sag] how far the end of a failed attempt drops over the
-     * last [sagSpan] of the visible part, not of the unpainted line. [ripple] is the height of the
-     * short waves of a slow path; they rest around the loop, so it keeps its shape.
+     * last [sagSpan] of the visible part, not of the unpainted line.
      */
     fun shape(
         x0: Float, x1: Float, base: Float, radius: Float, window: Float,
         drift: Float, driftPhase: Float, sag: Float = 0f, sagSpan: Float = 0.16f, drawn: Int = count,
-        ripple: Float = 0f, ripplePhase: Float = 0f,
     ) {
         val last = count - 1
         if (radius > 0f) prepareLoop(window)
         wave.shift(driftPhase)
-        if (ripple > 0f) {
-            ripples.shift(ripplePhase)
-            swell.shift(-ripplePhase * 0.5f)
-        }
         for (i in 0 until drawn) {
             val u = i.toFloat() / last
             var px = x0 + (x1 - x0) * u
             var py = base + drift * wave.value(i) * envelope[i]
-            if (ripple > 0f) {
-                val clear = if (radius > 0f) ((abs(u - 0.5f) - window * 0.5f) / 0.1f).coerceIn(0f, 1f) else 1f
-                py += ripple * ripples.value(i) * (0.72f + 0.28f * swell.value(i)) * envelope[i] * clear
-            }
             if (radius > 0f) {
                 px += radius * loopX[i]
                 py -= radius * loopY[i] * 0.7f

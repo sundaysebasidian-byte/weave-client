@@ -25,7 +25,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
@@ -84,33 +83,6 @@ internal fun homeMotionAllowed(): Boolean =
     (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
 
 /**
- * What the app knows about the path, as the line shows it: dashed until something has been
- * measured, level when it is quick, rippled when it is slow and red when nothing came back.
- */
-internal data class LinkLook(
-    val measured: Boolean = false,
-    val checking: Boolean = false,
-    /** 0 for a quick path, 1 for a barely usable one. */
-    val roughness: Float = 0f,
-    val broken: Boolean = false,
-) {
-    companion object {
-        private const val QUICK_MS = 150f
-        private const val SLOW_MS = 800f
-
-        fun of(verified: Boolean, checking: Boolean, failed: Boolean, latencyMs: Int?): LinkLook = when {
-            checking -> LinkLook(checking = true)
-            failed -> LinkLook(measured = true, roughness = 1f, broken = true)
-            !verified && latencyMs == null -> LinkLook()
-            else -> {
-                val rough = (((latencyMs ?: 0) - QUICK_MS) / (SLOW_MS - QUICK_MS)).coerceIn(0f, 1f)
-                LinkLook(measured = true, roughness = rough, broken = rough == 1f)
-            }
-        }
-    }
-}
-
-/**
  * The home screen's centrepiece: one calligraphic stroke in the palette's ink. At rest it lies
  * across the page with a few loose hairlines beside it. Connecting writes the stroke from left to
  * right and ties a single loop at its middle, where the line passes over itself; once connected a
@@ -127,7 +99,6 @@ internal fun WeaveStrands(
     modifier: Modifier = Modifier,
     traffic: () -> Long = { 0L },
     onKnotTied: () -> Unit = {},
-    link: LinkLook = LinkLook(measured = true),
 ) {
     val scheme = MaterialTheme.colorScheme
     val live = weaveLiveTone()
@@ -162,12 +133,6 @@ internal fun WeaveStrands(
         },
         tween(1600, easing = FastOutSlowInEasing),
         label = "weave-speed",
-    )
-    val untested = stage == WeaveStage.WOVEN && !link.measured
-    val dashes = animateFloatAsState(if (untested) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "weave-dashes")
-    val marching by rememberUpdatedState(untested && link.checking)
-    val rough = animateFloatAsState(
-        if (stage == WeaveStage.WOVEN) link.roughness else 0f, tween(1100, easing = WeaveEasing), label = "weave-ripple",
     )
     val fray = animateFloatAsState(if (frayed) 1f else 0f, tween(1100, easing = WeaveEasing), label = "weave-fray")
     val glow = animateFloatAsState(if (knotReady) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "weave-glint")
@@ -228,11 +193,7 @@ internal fun WeaveStrands(
     }
 
     val ink = animateColorAsState(
-        when {
-            frayed -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            stage == WeaveStage.WOVEN && link.broken -> scheme.error
-            else -> scheme.primary
-        },
+        if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary,
         WeaveMotion.standard(), label = "weave-ink",
     ).value
     val warp = scheme.onSurface.copy(alpha = 0.035f)
@@ -278,7 +239,6 @@ internal fun WeaveStrands(
                 // The loop spans about two radii of the line on any width, so it keeps its shape.
                 val window = min(LOOP_WINDOW, 2f * maxRadius / (x1 - x0).coerceAtLeast(1f))
                 val driftHeight = 5.dp.toPx()
-                val rippleHeight = 9.dp.toPx()
                 val spreadMax = 11.dp.toPx()
                 val spreadAt = FloatArray(POINTS) { i ->
                     val edge = abs(i.toFloat() / (POINTS - 1) - 0.5f) - window / 2f
@@ -290,14 +250,6 @@ internal fun WeaveStrands(
                 val ry = FloatArray(POINTS)
                 val body = Path()
                 val companionPath = Path()
-                val dashPath = Path()
-                val dashOn = 5.dp.toPx()
-                val dashOff = 7.dp.toPx()
-                fun dashStroke(phase: Float) = Stroke(
-                    maxWidth * 0.8f, cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashOn, dashOff), phase),
-                )
-                val stillDashes = dashStroke(0f)
 
                 // The stroke as a filled outline, so its width can swell and taper along the line.
                 fun outline(i0: Int, i1: Int, extra: Float, drawn: Int): Path {
@@ -380,7 +332,6 @@ internal fun WeaveStrands(
                         x0, x1, base, radius, window,
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
                         sag = fr * h * 0.22f, drawn = drawn,
-                        ripple = rough.value * rippleHeight, ripplePhase = -TAU * 0.4f * t,
                     )
                     drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
 
@@ -406,18 +357,9 @@ internal fun WeaveStrands(
                         drawPath(companionPath, companionBrushes[index], style = companionStroke)
                     }
 
-                    // An untested path is the same line, dashed; the dashes run while it is checked.
-                    val dash = dashes.value
-                    if (dash > 0.01f) {
-                        dashPath.rewind()
-                        dashPath.moveTo(stroke.x[0], stroke.y[0])
-                        for (i in 1 until drawn) dashPath.lineTo(stroke.x[i], stroke.y[i])
-                        val style = if (marching) dashStroke(-(dashOn + dashOff) * 3f * t) else stillDashes
-                        drawPath(dashPath, ink, alpha = dash, style = style)
-                    }
-                    if (dash < 0.99f) drawPath(outline(0, drawn - 1, 0f, drawn), ink, alpha = 1f - dash)
+                    drawPath(outline(0, drawn - 1, 0f, drawn), ink)
 
-                    val g = glow.value * (1f - dash)
+                    val g = glow.value
                     val position = (t * 0.12f) % 1.5f - 0.25f
                     val total = if (g > 0.01f && !writing && position in -0.09f..1.09f) stroke.measure(drawn) else 0f
                     val centre = position * total
@@ -426,7 +368,7 @@ internal fun WeaveStrands(
                     if (under) drawGlint(centre, total * 0.09f, total, drawn, g)
 
                     // Where the loop crosses itself the second pass goes over the first.
-                    val crossing = if (ten > 0.5f && fr == 0f && dash < 0.01f) OneStroke.crossing((x1 - x0) * window, radius) else null
+                    val crossing = if (ten > 0.5f && fr == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
                     if (crossing != null) {
                         val j = (((0.5f - window / 2f) + window * (1f - crossing)) * (POINTS - 1)).roundToInt()
                         if (j + 4 < drawn) {

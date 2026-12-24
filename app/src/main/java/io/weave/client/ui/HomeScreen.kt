@@ -213,7 +213,6 @@ internal fun HomeScreen(
                 stage = weaveStage(state.connectionState),
                 path = state.networkPathStatus,
                 check = linkCheck,
-                latencyMs = latency,
                 traffic = { currentTraffic },
                 onCheck = onCheckLink,
                 modifier = Modifier.fillMaxSize().weaveEntrance("home/weave", 2),
@@ -327,23 +326,18 @@ internal fun HomeScreen(
 /** The answer to a tap on the line: how long one small request through the tunnel took. */
 internal data class LinkCheck(val running: Boolean, val latencyMs: Int? = null)
 
-/** The page's line, telling how the path is doing. A tap measures it. */
+/** The page's stroke. A tap measures the path; the reading below shows the answer. */
 @Composable
 private fun LinkLine(
     stage: WeaveStage,
     path: io.weave.client.domain.NetworkPathStatus,
     check: LinkCheck?,
-    latencyMs: Int?,
     traffic: () -> Long,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val verified = path == io.weave.client.domain.NetworkPathStatus.VERIFIED
     val failed = check != null && !check.running && check.latencyMs == null
-    val look = remember(verified, check, latencyMs) {
-        // An engine's reading for the node is not proof of the whole path, so it cannot fill the line in.
-        LinkLook.of(verified, checking = check?.running == true, failed = failed, latencyMs = if (verified) latencyMs else check?.latencyMs)
-    }
     val connected = stage == WeaveStage.WOVEN
     val haptics = LocalHapticFeedback.current
     val wasChecking = remember { booleanArrayOf(false) }
@@ -364,7 +358,6 @@ private fun LinkLine(
     WeaveStrands(
         stage = stage,
         traffic = traffic,
-        link = look,
         modifier = modifier.testTag("home-link").then(
             if (!connected) Modifier else Modifier
                 .clickable(
