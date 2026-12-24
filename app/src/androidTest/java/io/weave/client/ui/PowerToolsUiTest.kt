@@ -41,8 +41,13 @@ class PowerToolsUiTest {
             }
         }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Japan")
-        compose.onNodeWithTag("power-list").performScrollToNode(hasTestTag("all-members"))
-        compose.onNodeWithTag("all-members").performClick()
+        // Typing brings the keyboard, which may push the row out again while it is being reached.
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithTag("power-list").performScrollToNode(hasTestTag("all-members"))
+                compose.onNodeWithTag("all-members").performClick()
+            }.isSuccess
+        }
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
         compose.onNodeWithTag("review-group").performClick()
         compose.onNodeWithTag("power-apply").performClick()
