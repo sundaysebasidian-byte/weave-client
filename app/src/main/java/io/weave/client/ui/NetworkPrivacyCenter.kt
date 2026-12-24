@@ -8,7 +8,6 @@ import android.content.Intent
 import android.webkit.WebView
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,11 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -516,8 +513,6 @@ internal fun NetworkPrivacyCenterDialog(
                                     }
                                     Text(caption, translate = false)
                                 }
-                                Text(stringResource(R.string.net_download_scope),
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (downloadState.running) {
                                     DiagnosticProgress(stringResource(R.string.privacy_download_running))
                                 }
@@ -548,12 +543,6 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.SITES) {
                         item {
-                            Text(
-                                stringResource(R.string.net_route_scope),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                                lineHeight = 17.sp,
-                            )
                         }
                         if (endpointState.running) {
                             item { DiagnosticProgress(label = l("正在测试常用站点…") + " ${endpointState.progress.size} / ${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}") }
@@ -624,7 +613,6 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.BROWSER) {
                         item {
-                            Text(stringResource(R.string.privacy_local_probe), style = MaterialTheme.typography.bodySmall)
                         }
                         browserResult?.let { browser ->
                             item {
@@ -658,7 +646,6 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                         item {
                             ExternalPrivacyLinks(
-                                description = stringResource(R.string.privacy_external_browser),
                                 links = listOf(
                                     l("WebRTC 泄漏测试") to "https://browserleaks.com/webrtc",
                                     l("浏览器身份表面") to "https://browserleaks.com/javascript",
@@ -669,7 +656,6 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.DNS) item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.guide_dns), style = MaterialTheme.typography.bodySmall)
                             when {
                                 dns.running -> DiagnosticProgress(l("检测中…"))
                                 dns.failure == PrivacyDnsFailure.NO_TUNNEL -> Text(l("网络尚未就绪，请连接并等待恢复后重试"))
@@ -687,7 +673,6 @@ internal fun NetworkPrivacyCenterDialog(
                                 sectionOnly = onRunDnsCheck != null,
                             )
                             ExternalPrivacyLinks(
-                                description = stringResource(R.string.privacy_dns_external),
                                 links = listOf(l("DNS 泄漏测试") to "https://www.dnsleaktest.com/"),
                                 onOpen = ::openExternal,
                             )
@@ -702,8 +687,6 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                             if (showScope) {
                                 Text(stringResource(R.string.net_active_disclosure),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(stringResource(R.string.privacy_report_storage),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -895,25 +878,9 @@ private fun DiagnosticSectionRunButton(
 private fun ExternalPrivacyLinks(
     links: List<Pair<String, String>>,
     onOpen: (String) -> Unit,
-    description: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title), Icons.Rounded.Language)
-        if (description != null) {
-            Text(
-                description,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                lineHeight = 16.sp,
-                translate = false,
-            )
-        }
-        Text(
-            stringResource(R.string.privacy_external_route_scope),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            translate = false,
-        )
         links.forEach { (label, url) ->
             TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
                 Text(label, modifier = Modifier.weight(1f), translate = false)
@@ -1078,11 +1045,6 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
                 released = LocalReleasedAppCopy.current,
             ),
             fontSize = 12.sp,
-        )
-        Text(
-            stringResource(R.string.net_latency_scope),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

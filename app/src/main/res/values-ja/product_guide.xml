@@ -9,9 +9,8 @@
     <string name="share_trust_api">信頼済み Wi-Fi には Android 12 以降が必要です。</string>
     <string name="share_show_pairing">ペア設定コードと認証情報を表示</string>
     <string name="guide_connect">サブスクリプションを取り込み、接続画面で出口を選びます。接続をタップし、Android の VPN 接続を許可してください。</string>
-    <string name="guide_routes">ルールモードで分類を長押しするとアプリを追加できます。既存のアプリを長押しすると同じ出口を使えます。タップするとルールを編集できます。</string>
+    <string name="guide_routes">ルールモードで列の「+」をタップするとアプリを追加できます。アイコンを長押しして別の列へドラッグすると経路が変わります。タップすると出口を指定できます。</string>
     <string name="guide_privacy">接続後に完全チェックを実行し、分類をタップして結果を確認します。ネットワークや出口を変更したら再実行してください。</string>
     <string name="guide_share">同じ Wi-Fi またはこの端末のテザリングにつなぎ、Weave を接続してから「デバイスを追加」を押し、相手の接続方法を選びます。</string>
-    <string name="guide_dns">コアが現在のリゾルバで example.com を照会します。応答が確認できるのはこの照会のみです。他のアプリの DNS 経路は異なる場合があります。</string>
     <string name="settings_help_category">ヘルプ</string>
 </resources>

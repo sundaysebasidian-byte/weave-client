@@ -9,9 +9,8 @@
     <string name="share_trust_api">Le Wi-Fi de confiance nécessite Android 12 ou ultérieur.</string>
     <string name="share_show_pairing">Afficher le code et les identifiants</string>
     <string name="guide_connect">Importez un abonnement, choisissez une sortie sur l’écran de connexion, connectez-vous et acceptez la demande VPN d’Android.</string>
-    <string name="guide_routes">En mode règles, maintenez une catégorie pour ajouter une application. Maintenez une application pour reprendre sa sortie. Touchez-la pour modifier sa règle.</string>
+    <string name="guide_routes">En mode Règles, touchez + dans une colonne pour ajouter des applis. Maintenez une icône et faites-la glisser vers une autre colonne pour changer sa route. Touchez-la pour choisir sa sortie.</string>
     <string name="guide_privacy">Connectez-vous, lancez le contrôle complet et ouvrez une catégorie. Relancez-le après un changement de réseau ou de sortie.</string>
     <string name="guide_share">Rejoignez le même Wi-Fi ou le point d’accès de ce téléphone, connectez Weave ici, puis touchez « Ajouter un appareil » et choisissez le mode de connexion.</string>
-    <string name="guide_dns">Le moteur interroge example.com via ses résolveurs actifs. La réponse ne valide que cette requête. Les autres applications peuvent utiliser un autre chemin DNS.</string>
     <string name="settings_help_category">Aide</string>
 </resources>

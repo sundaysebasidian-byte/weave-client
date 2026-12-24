@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">Entrada no válida o duplicada en la línea %1$d.</string>
     <string name="local_hosts_limit">Se admiten hasta 8192 caracteres y 32 entradas.</string>
     <string name="local_dns_title">Comparaciones de resolvedores guardadas</string>
-    <string name="local_dns_scope">Puedes guardar manualmente una comparación completada entre resolvedores predefinidos. Solo se conserva la hora, el protocolo de transporte y el número medido de respuestas e intentos. No se guardan datos de resolvedores personalizados ni de consultas. Se conservan hasta 12 pruebas. Las de más de 7 días se eliminan al abrir el historial.</string>
     <string name="local_dns_save">Guardar esta prueba</string>
     <string name="local_dns_saved">Guardada</string>
     <string name="local_evidence_clear">Borrar historial</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">El historial local no está disponible.</string>
     <string name="local_traffic_short">Resumen</string>
     <string name="local_traffic_title">Resumen de conexiones</string>
-    <string name="local_traffic_scope">Solo se cuentan los cambios entre dos muestras visibles en la pantalla de conexiones cuando está en primer plano. Las filas nuevas no representan todas las conexiones, coincidencias de reglas ni rechazos. No se guardan destinos, identificadores de aplicaciones ni el texto de las reglas. Los registros caducados se eliminan al abrir el historial.</string>
     <string name="local_traffic_keep">Conservar en este dispositivo</string>
     <string name="local_traffic_off">Desactivar y borrar</string>
     <string name="local_traffic_days">%1$d d</string>

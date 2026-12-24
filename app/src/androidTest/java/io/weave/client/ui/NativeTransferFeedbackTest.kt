@@ -127,7 +127,6 @@ class NativeTransferFeedbackTest(private val width: Int, private val scale: Floa
         compose.runOnIdle { state.value = LanTransferState(running = true) }
         scrollToTag("lan-transfer-export").assertIsNotEnabled()
         scrollToTag("lan-transfer-tab-import").assertIsNotEnabled()
-        compose.onNodeWithText(localizeWeaveText("关闭", language)).assertIsNotEnabled()
         assertEquals(0, exports)
     }
     @Test fun activeExportKeepsEveryCodeDigitVisibleAndTabSwitchIsPassive() {

@@ -12,7 +12,6 @@
     <string name="mt_latency">遅延</string>
     <string name="mt_jitter">ジッター</string>
     <string name="mt_failed">失敗率</string>
-    <string name="mt_compare_note">各回線で同時に HTTPS リクエストを %1$s 回送信します。</string>
     <string name="mt_contacts">%1$s に接続します。</string>
     <string name="mt_own_server">自分のサーバー</string>
     <string name="mt_down">ダウンロード</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">公開鍵</string>
     <string name="mt_signature">署名方式</string>
     <string name="mt_node_server">ノードのサーバー</string>
-    <string name="mt_path_note">ローカルネットワークから直接つながる経路を測定します。プロキシ内部の経路は見えません。</string>
     <string name="mt_mtu_path">経路 MTU</string>
     <string name="mt_mtu_link">端末の MTU</string>
     <string name="mt_mtu_unknown">対象が ping に応答しないため測定できません</string>

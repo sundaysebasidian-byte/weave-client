@@ -109,8 +109,6 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
         }
         if (!coreError && snapshotRevision > 0 && coreEntries.isEmpty()) Text(l("当前无活跃连接证据"), fontSize = 12.sp)
         Text(l("应用连接记录"), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.trace_scope),
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val canStart = bound && runtime.state == ConnectionState.CONNECTED && android.os.Build.VERSION.SDK_INT >= 29
         // Never squeeze one translation into the remainder of another button's line.
         Column(Modifier.fillMaxWidth().testTag("trace-actions")) {

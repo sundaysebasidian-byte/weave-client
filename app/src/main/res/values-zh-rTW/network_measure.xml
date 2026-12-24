@@ -12,7 +12,6 @@
     <string name="mt_latency">延遲</string>
     <string name="mt_jitter">抖動</string>
     <string name="mt_failed">失敗率</string>
-    <string name="mt_compare_note">每條線路同時傳送 %1$s 次 HTTPS 請求。</string>
     <string name="mt_contacts">會連線至 %1$s。</string>
     <string name="mt_own_server">自己的伺服器</string>
     <string name="mt_down">下載</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">公鑰</string>
     <string name="mt_signature">簽章演算法</string>
     <string name="mt_node_server">節點伺服器</string>
-    <string name="mt_path_note">測的是本地網路直連目標的路徑，代理內部的路徑看不到。</string>
     <string name="mt_mtu_path">路徑 MTU</string>
     <string name="mt_mtu_link">本機 MTU</string>
     <string name="mt_mtu_unknown">目標不回應 ping，無法測量</string>

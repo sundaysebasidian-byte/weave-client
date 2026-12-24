@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">Historique réseau</string>
-    <string name="link_history_scope">Lorsque Weave est visible, seuls les changements de type de réseau par défaut et de validation par Android sont conservés. Aucun nom de réseau, adresse IP ou contenu consulté. La désactivation efface cet historique. À chaque utilisation, seuls les 64 derniers changements sur 7 jours sont conservés.</string>
+    <string name="link_history_scope">Lorsque Weave est visible, seuls les changements de type de réseau par défaut et de validation par Android sont conservés.</string>
     <string name="link_history_switch">Enregistrer sur cet appareil</string>
     <string name="link_history_read_error">Historique indisponible. Réessayez ou effacez-le et désactivez l’enregistrement.</string>
     <string name="link_history_disable_clear">Effacer et désactiver</string>

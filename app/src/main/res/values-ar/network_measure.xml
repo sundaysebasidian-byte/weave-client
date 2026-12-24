@@ -12,7 +12,6 @@
     <string name="mt_latency">زمن الاستجابة</string>
     <string name="mt_jitter">التذبذب</string>
     <string name="mt_failed">نسبة الفشل</string>
-    <string name="mt_compare_note">يرسل %1$s من طلبات HTTPS عبر كل خط في الوقت نفسه.</string>
     <string name="mt_contacts">يتصل بـ %1$s.</string>
     <string name="mt_own_server">خادم خاص</string>
     <string name="mt_down">التنزيل</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">المفتاح العام</string>
     <string name="mt_signature">التوقيع</string>
     <string name="mt_node_server">خادم العقدة</string>
-    <string name="mt_path_note">يقيس المسار المباشر من الشبكة المحلية. لا يمكن رؤية المسار داخل الوكيل.</string>
     <string name="mt_mtu_path">MTU المسار</string>
     <string name="mt_mtu_link">MTU الجهاز</string>
     <string name="mt_mtu_unknown">الهدف لا يستجيب لـ ping، لذا يتعذر القياس</string>

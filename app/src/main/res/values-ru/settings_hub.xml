@@ -19,11 +19,9 @@
     <string name="privacy_webrtc_host_exposed">WebRTC раскрывает публичный адрес этого устройства, который не совпадает с выходом прокси.</string>
     <string name="privacy_webrtc_leak">Возможна утечка</string>
     <string name="privacy_webrtc_ok">Совпадает с выходом</string>
-    <string name="privacy_local_ok">Предупреждений нет</string>
     <string name="privacy_local_attention">Проверить: %1$d</string>
     <string name="privacy_about_check">Куда обращается проверка</string>
     <string name="privacy_external_title">Проверить в системном браузере</string>
-    <string name="privacy_external_route_scope">Сайт может увидеть выходной IP браузера. Браузер может использовать другой маршрут.</string>
     <string name="privacy_fix_block_stun">Включить блокировку UDP STUN</string>
     <string name="privacy_fix_ipv4_only">Переключиться на только IPv4</string>
     <string name="privacy_recheck_section">Перепроверить этот раздел</string>
@@ -32,7 +30,6 @@
     <string name="privacy_webrtc_unmatched_host">Обнаружен публичный host-адрес без прокси-выхода того же семейства.</string>
     <string name="privacy_download_running">Измерение скорости загрузки…</string>
     <string name="privacy_link_ip_test">Проверка IP и выхода</string>
-    <string name="dns_transport_custom_note">Протокол определяется схемой каждого пользовательского URL DNS</string>
     <string name="dns_fake_ip_requires_ipv4">Требуется включённый IPv4</string>
     <string name="dns_probe_tap_apply">Нажмите на доступный резолвер, чтобы выбрать его</string>
     <string name="settings_delete_confirm_title">Удалить этот элемент?</string>

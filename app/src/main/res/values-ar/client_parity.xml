@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">يعمل في وضع القواعد فقط</string>
     <string name="dup_title">العقد المكررة</string>
     <string name="dup_merge">اختبار المكرر مرة واحدة</string>
-    <string name="dup_detail">يشمل العقد ذات معلمات الاتصال المتطابقة فقط. لا تتغيّر العقد المختارة للتطبيقات والقواعد والمجموعات.</string>
     <string name="dup_scope">يسري عندما يشمل الاختيار التلقائي كل الاشتراكات.</string>
     <string name="dup_none">لا توجد عقد مكررة</string>
     <string name="ovr_title">تجاوز الإعدادات</string>
     <string name="ovr_enabled">مُفعّل</string>
     <string name="ovr_problem">قيمة غير صالحة: ⁦%1$s⁩</string>
     <string name="ovr_ignored">لن يُطبَّق</string>
-    <string name="svc_info">المخارج التي اخترتها للذكاء الاصطناعي والمراسلة والبث وغيرها. عند تداخل القوائم تُطبَّق الفئة الأعلى في القائمة.</string>
-    <string name="ovr_info">القواعد الواردة في ملف YAML الخاص بك. يبقى عند تحديث الاشتراكات ولا يمكنه تغيير واجهة VPN أو واجهة التحكم أو منافذ الاستماع.</string>
     <string name="svc_update_failed">فشل التحديث. ستبقى القوائم الحالية مستخدمة.</string>
     <string name="hs_tab">نقطة الاتصال</string>
     <string name="hs_switch">نقطة الاتصال عبر Weave</string>

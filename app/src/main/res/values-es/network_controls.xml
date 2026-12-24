@@ -44,7 +44,6 @@
     <string name="net_speed_label">Prueba de descarga</string>
     <string name="net_speed_off">La medición de descarga está desactivada en Perfiles de red.</string>
     <string name="net_quotas">Consumo de la suscripción</string>
-    <string name="net_source_data">Datos del proveedor. La actualización solo solicita las cabeceras. Define el día de reinicio para obtener estimaciones.</string>
     <string name="net_refresh_usage">Actualizar consumo</string>
     <string name="net_reset_day">Día de reinicio mensual</string>
     <string name="net_estimate">Quedan unos %1$d días · reinicio el %2$s</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">Actualizado</string>
     <string name="net_manual">Nodo manual</string>
     <string name="net_manual_add">Nuevo nodo</string>
-    <string name="net_copy_node">Crear una copia local de %1$s</string>
     <string name="net_copy_short">Copia local</string>
     <string name="net_copy_invalid">No es posible copiar todos estos parámetros sin perder datos.</string>
     <string name="net_manual_note">Se excluye de la selección automática hasta que lo actives.</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">Copia completa</string>
     <string name="restore_rules_scope">Solo reglas locales</string>
     <string name="restore_apps_scope">Solo rutas de apps</string>
-    <string name="restore_only_note">Solo se sustituirá esta sección. Los nodos y grupos a los que hace referencia deben existir en este dispositivo.</string>
-    <string name="backup_scenes_note">Incluye los perfiles de red y las reglas de dominio. Las excepciones temporales y los identificadores de Wi-Fi de confianza permanecen en este dispositivo.</string>
     <string name="net_select">Manual</string>
     <string name="overlay_title">Importar rutas de Clash</string>
     <string name="overlay_instructions">Pega el YAML tras importar los nodos. Se usan nombres únicos para vincularlos. Las reglas locales tienen prioridad. Se omiten referencias externas y scripts.</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">Cifra ambas contraseñas en el dispositivo y sube los cambios. Revisa antes de restaurar.</string>
     <string name="dav_pending">Ver copia descargada</string>
     <string name="dav_stop">Detener y borrar las credenciales</string>
-    <string name="dav_info">Usa contraseñas distintas. La transferencia manual no guarda credenciales.</string>
     <string name="dns_watch">Observar · 12 × 10 s</string>
     <string name="dns_changes">Cambios de respuesta · %1$d</string>
     <string name="dn_stop">Detener</string>

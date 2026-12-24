@@ -6,4 +6,11 @@
     <string name="node_history">測定履歴</string>
     <string name="node_copy_here">端末にコピー</string>
     <string name="more_actions">その他</string>
+    <string name="dns_domestic">中国国内</string>
+    <string name="dns_overseas">海外</string>
+    <string name="backup_forgotten">パスワードを忘れると復元できません</string>
+    <string name="log_error">エラー</string>
+    <string name="log_warning">警告</string>
+    <string name="log_info">情報</string>
+    <string name="log_debug">デバッグ</string>
 </resources>

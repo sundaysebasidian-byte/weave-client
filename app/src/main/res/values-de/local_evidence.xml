@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">Ungültiger oder doppelter Eintrag in Zeile %1$d.</string>
     <string name="local_hosts_limit">Höchstens 8192 Zeichen und 32 Einträge.</string>
     <string name="local_dns_title">Gespeicherte Resolver-Vergleiche</string>
-    <string name="local_dns_scope">Abgeschlossene Vergleiche der Voreinstellungen kannst du manuell speichern. Erfasst werden nur der Zeitpunkt, das Transportprotokoll und die gemessenen Antworten und Versuche. Daten zu eigenen Resolvern oder Anfragen werden nicht gespeichert. Beim Öffnen des Verlaufs werden Einträge gelöscht, die älter als 7 Tage sind. Es bleiben höchstens 12 Durchläufe erhalten.</string>
     <string name="local_dns_save">Diesen Durchlauf speichern</string>
     <string name="local_dns_saved">Gespeichert</string>
     <string name="local_evidence_clear">Verlauf löschen</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">Lokaler Verlauf nicht verfügbar.</string>
     <string name="local_traffic_short">Übersicht</string>
     <string name="local_traffic_title">Verbindungsübersicht</string>
-    <string name="local_traffic_scope">Gezählt werden nur Änderungen zwischen sichtbaren Stichproben in der Verbindungsansicht im Vordergrund. Neue Zeilen erfassen nicht alle Verbindungen, Regelübereinstimmungen oder Ablehnungen. Ziele, App-Kennungen und Regeltexte werden nicht gespeichert. Beim Öffnen werden abgelaufene Einträge entfernt.</string>
     <string name="local_traffic_keep">Auf diesem Gerät speichern</string>
     <string name="local_traffic_off">Aus und löschen</string>
     <string name="local_traffic_days">%1$d Tage</string>

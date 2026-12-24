@@ -40,7 +40,10 @@ class ImportDialogOwnershipUiTest {
             val dialog = localizeWeaveText("从客户端导入订阅", model.language.value)
             compose.onNodeWithText(tab)
                 .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
-            compose.onNodeWithTag("subscription-list").performScrollToNode(hasText(migration))
+            compose.onNodeWithTag("subscription-list")
+                .performScrollToNode(hasText(localizeWeaveText("添加订阅", model.language.value)))
+            compose.onNodeWithText(localizeWeaveText("添加订阅", model.language.value))
+                .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
             compose.onNodeWithText(migration)
                 .performSemanticsAction(SemanticsActions.OnClick) { action -> check(action()) }
             compose.onNodeWithText(dialog).assertIsDisplayed()

@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">पंक्ति %1$d में गलत या दोहराई गई प्रविष्टि है।</string>
     <string name="local_hosts_limit">अधिकतम 8192 वर्ण और 32 प्रविष्टियाँ।</string>
     <string name="local_dns_title">रिज़ॉल्वर की सहेजी गई तुलनाएँ</string>
-    <string name="local_dns_scope">प्रीसेट रिज़ॉल्वर की पूरी हुई तुलना मैन्युअल रूप से सहेजें। केवल समय, ट्रांसपोर्ट प्रोटोकॉल और मापी गई प्रतिक्रियाओं और कोशिशों की संख्या रखी जाती है। कस्टम रिज़ॉल्वर या क्वेरी का डेटा नहीं रखा जाता। ज़्यादा से ज़्यादा 12 दौर रखे जाते हैं। इतिहास खोलने पर 7 दिन से पुराने रिकॉर्ड हटा दिए जाते हैं।</string>
     <string name="local_dns_save">यह दौर सहेजें</string>
     <string name="local_dns_saved">सहेजा गया</string>
     <string name="local_evidence_clear">इतिहास मिटाएँ</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">स्थानीय इतिहास उपलब्ध नहीं है।</string>
     <string name="local_traffic_short">झलक</string>
     <string name="local_traffic_title">कनेक्शन की झलक</string>
-    <string name="local_traffic_scope">सिर्फ़ सामने खुली कनेक्शन स्क्रीन पर लगातार दो नमूनों के बीच के बदलाव गिने जाते हैं। नई पंक्तियों की संख्या सभी कनेक्शन, नियम मिलान या अस्वीकृतियाँ नहीं बताती। गंतव्य, ऐप आईडी या नियमों का टेक्स्ट नहीं रखा जाता। इतिहास खोलने पर पुराने रिकॉर्ड हटा दिए जाते हैं।</string>
     <string name="local_traffic_keep">इस डिवाइस पर रखें</string>
     <string name="local_traffic_off">बंद करें और मिटाएँ</string>
     <string name="local_traffic_days">%1$d दिन</string>

@@ -44,7 +44,6 @@
     <string name="app_picker_search">البحث باسم التطبيق أو الحزمة</string>
     <string name="app_picker_empty">لا توجد تطبيقات مطابقة في مشغّل التطبيقات</string>
     <string name="app_picker_add">إضافة ⁨%1$s⁩</string>
-    <string name="app_picker_close">إغلاق</string>
     <string name="about_github_unavailable">لا يوجد تطبيق يمكنه فتح رابط GitHub هذا</string>
     <string name="migration_paste">لصق واستيراد</string>
     <string name="migration_paste_description">انسخ رابط الاشتراك أو ملف التهيئة من التطبيق المصدر، ثم اضغط على لصق واستيراد.</string>

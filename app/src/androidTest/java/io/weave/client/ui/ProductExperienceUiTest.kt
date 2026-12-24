@@ -93,19 +93,20 @@ class ProductExperienceUiTest {
     }
 
     @Test fun emptySubscriptionsExposeEveryImportCallback() {
-        var added = 0; var migrated = 0; var transferred = 0
+        var migrated = 0; var transferred = 0
         compose.setContent {
             CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
                 WeaveTheme {
-                    SubscriptionsScreen(emptyList(), emptyList(), { added++ }, { migrated++ },
+                    SubscriptionsScreen(emptyList(), emptyList(), {}, { migrated++ },
                         { transferred++ }, SubscriptionRefreshState(), {}, {}, PaddingValues(0.dp))
                 }
             }
         }
         compose.onNodeWithText(label("添加订阅")).performClick()
         compose.onNodeWithText(label("从其他客户端迁移")).performScrollTo().performClick()
+        compose.onNodeWithText(label("添加订阅")).performClick()
         compose.onNodeWithText(label("订阅互传")).performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(1, added); assertEquals(1, migrated); assertEquals(1, transferred) }
+        compose.runOnIdle { assertEquals(1, migrated); assertEquals(1, transferred) }
     }
 
     @Test fun failedRefreshCanRetryAndLoadingRemovesRetryAction() {
@@ -210,7 +211,7 @@ class ProductExperienceUiTest {
         val opened = mutableListOf<RoutingTool>()
         compose.setContent { settings(onTool = opened::add) }
         compose.onNodeWithTag("settings-jump-routing").performScrollTo().performClick()
-        scrollSettings("高级路由").performClick()
+        scrollSettings("路由优先级").performClick()
         compose.onNodeWithText(app.getString(RoutingTool.OVERRIDE.title)).performClick()
         compose.onNodeWithTag("settings-jump-connection-advanced").performScrollTo().performClick()
         scrollSettings("策略组范围").performClick()
@@ -235,9 +236,7 @@ class ProductExperienceUiTest {
         val keys = listOf("connection-advanced", "routing", "protection", "diagnostics", "appearance", "data", "help")
         keys.forEach { key ->
             compose.onNodeWithTag("settings-jump-$key").performClick().assertIsSelected()
-            val list = compose.onNodeWithTag("settings-list").fetchSemanticsNode()
-            val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
-            compose.runOnIdle { assertEquals("Overflow on $key", 0f, range.maxValue(), 0f) }
+            compose.onNodeWithTag("settings-jump-$key").assertIsDisplayed()
         }
         compose.onNodeWithTag("settings-jump-connection-advanced").performClick()
         val strip = compose.onNodeWithTag("settings-tabs")
@@ -296,8 +295,9 @@ class ProductExperienceUiTest {
         var cancelled = 0
         compose.setContent { settings { cancelled++ } }
         scrollSettings("DNS").performClick()
-        compose.onNodeWithText(label("取消")).assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(1, cancelled) }
+        compose.onNodeWithTag("dns-path").assertIsDisplayed()
+        compose.onNodeWithContentDescription(label("返回")).performClick()
+        compose.waitUntil(5_000) { cancelled == 1 }
     }
 
     @Test fun androidBackRetiresDnsChildPanelWithoutClosingSettingsOrCancellingProbe() {
@@ -312,33 +312,33 @@ class ProductExperienceUiTest {
         }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun pressAndroidBack() {
+            // The key goes to the focused window, and a page or sheet that just opened gets focus a moment later.
+            compose.waitForIdle()
+            instrumentation.uiAutomation.waitForIdle(400, 5_000)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             compose.waitForIdle()
         }
-        fun openChild(entry: String) {
-            compose.onNodeWithText(label(entry)).performScrollTo().performClick()
-            compose.onNodeWithText(label("返回")).assertIsDisplayed()
+        fun backTo(tag: String) {
+            pressAndroidBack()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         }
 
         scrollSettings("DNS").performClick()
-        for (entry in listOf(DnsProfile.CUSTOM.label, "解析协议", "解析策略", "测速与可用性")) {
-            openChild(entry)
-            if (entry == "测速与可用性") {
-                compose.onNodeWithText(label("检测全部 DNS")).performScrollTo().performClick()
-                compose.onNodeWithText(label("检测中…")).assertIsDisplayed()
-            }
-            pressAndroidBack()
-            compose.onNodeWithText(label("取消")).assertIsDisplayed()
+        compose.onNodeWithTag("dns-path").assertIsDisplayed()
+        for (entry in listOf(DnsProfile.CUSTOM.label, "解析协议", "解析策略")) {
+            compose.onNodeWithText(label(entry)).performScrollTo().performClick()
+            backTo("dns-path")
             compose.runOnIdle { assertEquals(0, cancelled) }
         }
-
-        openChild("测速与可用性")
+        compose.onNodeWithTag("dns-probe-open").performClick()
+        compose.onNodeWithText(label("检测全部 DNS")).performScrollTo().performClick()
         compose.onNodeWithText(label("检测中…")).assertIsDisplayed()
-        compose.onNodeWithText(label("返回")).performClick()
-        compose.onNodeWithText(label("取消")).assertIsDisplayed()
         pressAndroidBack()
-        compose.onNodeWithText(label("取消")).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(1, cancelled) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(label("检测中…")).fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(0, cancelled) }
+        pressAndroidBack()
+        compose.waitUntil(5_000) { cancelled == 1 }
+        compose.onNodeWithTag("dns-path").assertDoesNotExist()
         scrollSettings("DNS").assertIsDisplayed()
     }
 

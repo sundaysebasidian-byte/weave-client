@@ -124,7 +124,7 @@ class SecondaryDialogCallbackTest {
         compose.onNodeWithText("Fixture policy error").assertIsDisplayed()
         assertEquals(0, imports)
         capture("policy-empty-error.png")
-        compose.onNodeWithText("完成").performClick()
-        assertEquals(1, dismissed)
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitUntil(5_000) { dismissed == 1 }
     }
 }

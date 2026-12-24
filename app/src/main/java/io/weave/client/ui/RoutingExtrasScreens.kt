@@ -212,7 +212,7 @@ internal fun DuplicateNodesScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 ControlSwitch(stringResource(R.string.dup_merge), merging, change = setMerging)
-                Text(stringResource(if (scope == StrategyScope.CROSS_SUBSCRIPTION) R.string.dup_detail else R.string.dup_scope), translate = false,
+                if (scope != StrategyScope.CROSS_SUBSCRIPTION) Text(stringResource(R.string.dup_scope), translate = false,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             if (found.isEmpty()) item { WeaveStateBlock(title = stringResource(R.string.dup_none), translate = false) }

@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">Applies in rule mode only</string>
     <string name="dup_title">Duplicate nodes</string>
     <string name="dup_merge">Test duplicates once</string>
-    <string name="dup_detail">Only nodes with identical connection parameters. Nodes chosen for apps, rules and groups do not change.</string>
     <string name="dup_scope">Takes effect when automatic selection covers all subscriptions.</string>
     <string name="dup_none">No duplicate nodes</string>
     <string name="ovr_title">Configuration override</string>
     <string name="ovr_enabled">Enabled</string>
     <string name="ovr_problem">Invalid value: %1$s</string>
     <string name="ovr_ignored">Not applied</string>
-    <string name="svc_info">The exits you chose for AI, messaging, streaming and other services. Where lists overlap, the category higher in the list applies.</string>
-    <string name="ovr_info">The rules in your own YAML. It is kept when subscriptions are updated and cannot change the VPN interface, control API or listening ports.</string>
     <string name="svc_update_failed">Update failed. The current lists stay in use.</string>
     <string name="hs_tab">Hotspot</string>
     <string name="hs_switch">Hotspot through Weave</string>

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -14,8 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,27 +35,25 @@ internal fun PowerSheet(
     apply: (() -> Unit)? = null, action: Int = R.string.power_apply,
     bar: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit,
 ) {
-    WeaveDialog(
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(stringResource(title), translate = false) },
-        text = {
-            Column {
-                bar()
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (error) Text(stringResource(R.string.power_failed), color = MaterialTheme.colorScheme.error, translate = false)
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 480.dp).testTag("power-list"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = content,
-                )
-            }
-        },
-        confirmButton = {
-            if (apply != null) PowerButton(action, "power-apply", !busy, apply)
-        },
-        dismissButton = { PowerButton(android.R.string.cancel, "power-close", !busy, dismiss) },
-    )
+    WeaveToolScreen(
+        title = stringResource(title), onDismiss = { if (!busy) dismiss() }, secure = true, translateTitle = false,
+    ) {
+        Column(Modifier.weight(1f).padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+            bar()
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            if (error) Text(stringResource(R.string.power_failed), color = MaterialTheme.colorScheme.error, translate = false)
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("power-list"),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+            if (apply != null) Button(
+                onClick = apply, enabled = !busy, shape = RoundedCornerShape(WeaveUiTokens.actionRadius),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).heightIn(min = WeaveUiTokens.actionHeight).testTag("power-apply"),
+            ) { Text(stringResource(action), translate = false) }
+        }
+    }
 }
 
 @Composable

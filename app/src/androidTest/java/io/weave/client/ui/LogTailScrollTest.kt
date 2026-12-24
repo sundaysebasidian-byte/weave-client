@@ -35,6 +35,9 @@ class LogTailScrollTest {
         fun emit(message: String, level: String = "info") = lines.trySend(CoreLogLine(level, message)).getOrThrow()
     }
 
+    private val errorLevel: String
+        get() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(io.weave.client.R.string.log_error)
+
     @Test fun draggingRetainsTheViewportAndJumpResumesTailFollowing() {
         val streams = LinkedBlockingQueue<Stream>()
         compose.setContent {
@@ -135,7 +138,7 @@ class LogTailScrollTest {
             compose.onAllNodesWithText("WARN  old warning").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("WARNING", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("error").performClick()
+        compose.onNodeWithText(errorLevel).performClick()
         compose.waitUntil("Error filter replaces the old stream", 10_000) { old.closed.get() && streams.isNotEmpty() }
         val (newLevel, current) = streams.remove()
         org.junit.Assert.assertEquals("error", newLevel)

@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">第 %1$d 行无效或域名重复。</string>
     <string name="local_hosts_limit">最多 8192 字符、32 条记录。</string>
     <string name="local_dns_title">已保存的解析器对照</string>
-    <string name="local_dns_scope">手动保存预设检测结果：时间、协议、应答数和尝试次数。不记录查询或自定义解析器。最多保留 12 轮；下次查看时清理超过 7 天的记录。</string>
     <string name="local_dns_save">保存本轮</string>
     <string name="local_dns_saved">已保存</string>
     <string name="local_evidence_clear">清空历史</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">无法读取或修改本机历史。</string>
     <string name="local_traffic_short">洞察</string>
     <string name="local_traffic_title">连接洞察</string>
-    <string name="local_traffic_scope">对比连接页前台采样，仅统计两次采样间的变化，不含完整连接或拦截记录。不保存地址、应用标识或规则内容；过期记录在下次查看时清理。</string>
     <string name="local_traffic_keep">在本机保留</string>
     <string name="local_traffic_off">关闭并清空</string>
     <string name="local_traffic_days">%1$d 天</string>

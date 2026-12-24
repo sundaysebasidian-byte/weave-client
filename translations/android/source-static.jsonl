@@ -299,7 +299,6 @@
 {"id":"加密","en":"Encrypted"}
 {"id":"加密 DNS 配置","en":"Encrypted DNS configuration"}
 {"id":"加密传输包无效","en":"Invalid encrypted transfer package"}
-{"id":"包含订阅、应用分流、默认出口、DNS 与路由设置、本地规则、远程规则集、自定义策略组和离线策略包。系统 HTTP 代理和局域网共享需要重新开启。","en":"Includes subscriptions, app routes, default exit, DNS and routing settings, local rules, remote rule sets, custom groups and offline policy packs. Re-enable the system HTTP proxy and LAN sharing separately."}
 {"id":"匹配规则","en":"Matching rule"}
 {"id":"协议","en":"Protocol"}
 {"id":"即将到期","en":"Expiring soon"}
@@ -326,7 +325,6 @@
 {"id":"另一个应用分享了一个订阅文件。导入前会完整校验，不执行其中的规则或控制面配置。","en":"Another app shared a subscription file. It is fully validated before import; its rules and control settings are not executed."}
 {"id":"另一个应用分享了一段订阅文本。导入前会完整校验。","en":"Another app shared subscription text. It is fully validated before import."}
 {"id":"另一个应用请求 Weave 从下面的 HTTPS 地址下载订阅。只有在你信任此来源时才导入。","en":"Another app asked Weave to download a subscription from the HTTPS address below. Import it only if you trust this source."}
-{"id":"只分享勾选的订阅，未勾选的不会包含在二维码或链接中。","en":"Only selected subscriptions are shared. Unchecked subscriptions are excluded from the QR code and link."}
 {"id":"只刷新 HTTPS 远程订阅。节点变化通过安全审计后才会生效；影响已固定出口的更新会保留旧版本并提醒你预览。","en":"Only HTTPS subscriptions are refreshed. Node changes apply after the safety audit; updates that affect pinned exits keep the old version and ask you to preview."}
 {"id":"只在打开应用时检查，每 24 小时最多一次。","en":"Checks only when you open the app, at most once every 24 hours."}
 {"id":"只在本机生效；应用规则优先于这里的规则","en":"Applies on this device only; app rules take priority over these rules"}
@@ -1231,7 +1229,6 @@
 {"id":"选择文件替换","en":"Choose a replacement file"}
 {"id":"选择本地订阅文件","en":"Choose a subscription file from your device"}
 {"id":"选择节点","en":"Choose node"}
-{"id":"选择要同步的订阅；同一订阅会先经过安全审计，再原位更新，不会重复堆叠副本。","en":"Choose subscriptions to sync; each source is audited and updated in place without duplicate copies."}
 {"id":"选择要导入的订阅","en":"Choose subscriptions to import"}
 {"id":"选择解析策略","en":"Choose resolution strategy"}
 {"id":"选择订阅","en":"Choose subscription"}

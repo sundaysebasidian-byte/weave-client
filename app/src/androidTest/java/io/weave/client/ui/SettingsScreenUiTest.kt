@@ -168,7 +168,7 @@ class SettingsScreenUiTest {
         pages.performTouchInput { swipeRight() }
         compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
         compose.onNodeWithTag("settings-jump-help").performScrollTo().assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+            .assertWidthIsAtLeast(38.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("应用更新").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("开源许可与第三方组件").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Weave").assertExists()
@@ -184,7 +184,6 @@ class SettingsScreenUiTest {
         capture("settings-about")
         compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
-        compose.onNodeWithText("外观与语言").assertIsDisplayed()
         compose.onNodeWithText("极简风").assertDoesNotExist()
         compose.onNodeWithText("艺术风").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()

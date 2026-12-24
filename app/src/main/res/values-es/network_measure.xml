@@ -12,7 +12,6 @@
     <string name="mt_latency">Latencia</string>
     <string name="mt_jitter">Fluctuación</string>
     <string name="mt_failed">Fallos</string>
-    <string name="mt_compare_note">Envía %1$s solicitudes HTTPS por cada línea al mismo tiempo.</string>
     <string name="mt_contacts">Se conecta a %1$s.</string>
     <string name="mt_own_server">Servidor propio</string>
     <string name="mt_down">Descarga</string>
@@ -49,7 +48,6 @@
     <string name="mt_key">Clave pública</string>
     <string name="mt_signature">Firma</string>
     <string name="mt_node_server">Servidor del nodo</string>
-    <string name="mt_path_note">Mide la ruta directa desde la red local. La ruta dentro de un proxy no se puede ver.</string>
     <string name="mt_mtu_path">MTU de la ruta</string>
     <string name="mt_mtu_link">MTU local</string>
     <string name="mt_mtu_unknown">El destino no responde a ping, no se puede medir</string>

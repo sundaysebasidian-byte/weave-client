@@ -9,11 +9,11 @@ import java.util.function.Consumer;
 /** One registry and I/O boundary for app-owned, APK-local release copy only. */
 final class PackagedReleaseCopyAsset {
     enum Seal {
-        AR("ar-EG", "العربية (مصر)", 202874, "53aea502a9bf04d39a49d182423928343961834befd0825055bb017286929f79"),
-        ES("es-MX", "Español (México)", 176945, "ba39fd614467aae7df9d74e08e0c70eaa0aebd06a89419737f2ee210849fa6b5"),
-        KO("ko-KR", "한국어 (대한민국)", 184819, "7d7feac3c53d10ae6c8980b256708744842b1342d7c23ce187ac849eb33bf2a5"),
-        RU("ru-RU", "Русский", 222584, "aa280a7bec11b36e8c6bfb5b4b483499c998a43bca90da8fd1212621ec69ee9d"),
-        HI("hi-IN", "हिन्दी", 251492, "de347d3d3a50f6967a1164ae80ab611e31e6168fb54ddc72afa9fadf91c76fe2");
+        AR("ar-EG", "العربية (مصر)", 201707, "26b03ac649449c294459ee9c37f176bbfce1c00cc534094da9659d92d6ccc183"),
+        ES("es-MX", "Español (México)", 175970, "6bf56dfa3560160503170329fa146364adbfcc664f28d311dc5149bd0984e58d"),
+        KO("ko-KR", "한국어 (대한민국)", 183833, "ddb8e014addec02f9968331dc94d20e3354dea9d65f3bf32221dcdeb1ee51e63"),
+        RU("ru-RU", "Русский", 221332, "874b9259d385eb8fbbc6106130c46f9711fcb78bf9104971007ab70f987e878d"),
+        HI("hi-IN", "हिन्दी", 249948, "b217f5d591b5063340e1be5c555447a78463d11e0842a3b59c73f5182f732ac8");
 
         final String tag;
         final String label;

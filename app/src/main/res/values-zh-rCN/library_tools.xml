@@ -14,8 +14,6 @@
     <string name="library_remaining">余量最少</string>
     <string name="library_updated">最近更新</string>
     <string name="library_nodes">节点最多</string>
-    <string name="library_plans">套餐用量</string>
-    <string name="library_balance">剩余 %1$s，共 %2$s</string>
     <string name="library_refresh">刷新筛选结果中已启用的 %1$d 个远程订阅？</string>
     <string name="library_region">地区</string>
     <string name="library_protocol">协议</string>

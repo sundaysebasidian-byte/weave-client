@@ -21,8 +21,9 @@ class InterruptedModalUiTest {
         }
 
         compose.onNodeWithText("理解并继续").assertDoesNotExist()
-        compose.onNodeWithText("关闭").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(0, continuations); assertEquals(1, dismissals); mode.value = VpnDisclosureMode.CONNECT }
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitUntil(5_000) { dismissals == 1 }
+        compose.runOnIdle { assertEquals(0, continuations); mode.value = VpnDisclosureMode.CONNECT }
         compose.onNodeWithText("理解并继续").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, continuations) }
     }
@@ -34,6 +35,7 @@ class InterruptedModalUiTest {
             }
         }
         compose.onNodeWithTag("vpn-disclosure-body").assert(hasScrollAction())
+        compose.onNodeWithTag("vpn-disclosure-more").performScrollTo().performClick()
         compose.onNodeWithText("第三方可见性").performScrollTo().assertIsDisplayed()
     }
 

@@ -1,5 +1,3 @@
 <resources>
-    <string name="route_filter_counts">全%2$d件中%1$d件が一致</string>
     <string name="route_live_history">リアルタイム記録</string>
-    <string name="route_simulated_result">シミュレーション結果</string>
 </resources>

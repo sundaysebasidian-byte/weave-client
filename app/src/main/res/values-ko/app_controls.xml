@@ -26,7 +26,6 @@
     <string name="ctl_off">한도는 Weave가 연결된 동안에만 적용됩니다</string>
     <string name="ctl_shared">시스템 ID를 공유하는 다음 앱에도 적용됩니다: %1$s</string>
     <string name="ctl_system">이 앱은 Android와 시스템 ID를 공유하거나 더 이상 설치되어 있지 않아 제한할 수 없습니다.</string>
-    <string name="ctl_note">한도를 설정한 시점부터 Weave를 거치는 트래픽만 제한하고 집계합니다. DNS 조회, ping, Android 다운로드 서비스가 받는 파일은 특정 앱과 연결할 수 없습니다. 표시된 화면이 하나도 없는 앱을 백그라운드로 봅니다. 위젯, 플로팅 창, 백그라운드 재생은 표시된 것으로 보지 않습니다. 전환 후 적용까지 약 1초 걸립니다.</string>
     <string name="ctl_alerts_off">알림이 꺼져 있어 미리 알림이 표시되지 않습니다</string>
     <string name="ctl_alerts_open">알림 설정</string>
     <string name="ctl_channel">앱 한도 및 노드 알림</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">최근 7일</string>
     <string name="rpt_month">최근 30일</string>
     <string name="rpt_alert">노드가 계속 실패하면 알림</string>
-    <string name="rpt_alert_note">앱이 이미 만드는 연결만 사용합니다. Weave는 추가 검사를 보내지 않습니다.</string>
     <string name="rpt_off">속도 테스트 기록이 꺼져 있습니다</string>
     <string name="rpt_keep">31일 보관</string>
     <string name="rpt_short">보관된 기록 일수: %1$s. 보고서는 해당 기간만 다룹니다.</string>
     <string name="rpt_empty">이 기간에 수동 속도 테스트가 없습니다</string>
-    <string name="rpt_source">수동 속도 테스트를 기준으로 합니다. 데이터가 있는 날: %2$s일 중 %1$s일.</string>
     <string name="rpt_few">테스트 부족</string>
     <string name="rpt_median">지연 중앙값 %1$s ms</string>
     <string name="rpt_spread">변동 폭 %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">작업을 완료할 수 없습니다</string>
     <string name="cap_delete">캡처 삭제</string>
     <string name="cap_delete_ask">이 휴대전화의 캡처가 삭제됩니다. 다른 곳에 저장한 파일은 유지됩니다.</string>
-    <string name="cap_note">파일에는 앱이 접속한 주소와 암호화되지 않은 내용이 표시됩니다. 삭제할 때까지 이 휴대전화에 남습니다. HTTPS는 복호화하지 않습니다. DNS 조회는 포함되지 않으며, Fake-IP 사용 시 원격 주소는 Fake-IP 주소입니다. 시스템 ID를 공유하는 앱은 함께 캡처됩니다.</string>
+    <string name="cap_note">파일에는 앱이 접속한 주소와 암호화되지 않은 내용이 표시됩니다.</string>
 </resources>

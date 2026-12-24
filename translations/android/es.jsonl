@@ -299,7 +299,6 @@
 {"id":"加密","text":"Cifrar"}
 {"id":"加密 DNS 配置","text":"Configuración de DNS cifrado"}
 {"id":"加密传输包无效","text":"Paquete de transferencia cifrado no válido"}
-{"id":"包含订阅、应用分流、默认出口、DNS 与路由设置、本地规则、远程规则集、自定义策略组和离线策略包。系统 HTTP 代理和局域网共享需要重新开启。","text":"Incluye suscripciones, enrutamiento por aplicación, salida predeterminada, ajustes de DNS y enrutamiento, reglas locales, conjuntos de reglas remotos, grupos de políticas personalizados y paquetes de políticas sin conexión. Tendrás que volver a activar el proxy HTTP del sistema y el uso compartido en la red local."}
 {"id":"匹配规则","text":"Regla coincidente"}
 {"id":"协议","text":"Protocolo"}
 {"id":"即将到期","text":"Vence pronto"}
@@ -326,7 +325,6 @@
 {"id":"另一个应用分享了一个订阅文件。导入前会完整校验，不执行其中的规则或控制面配置。","text":"Otra aplicación ha compartido un archivo de suscripción. Se comprobará por completo antes de importarlo. No se aplicarán las reglas ni la configuración del plano de control que contenga."}
 {"id":"另一个应用分享了一段订阅文本。导入前会完整校验。","text":"Otra aplicación ha compartido el texto de una suscripción. Se comprobará por completo antes de importarlo."}
 {"id":"另一个应用请求 Weave 从下面的 HTTPS 地址下载订阅。只有在你信任此来源时才导入。","text":"Otra aplicación ha pedido a Weave que descargue una suscripción desde la dirección HTTPS de abajo. Impórtala solo si confías en el origen."}
-{"id":"只分享勾选的订阅，未勾选的不会包含在二维码或链接中。","text":"Solo se compartirán las suscripciones marcadas. Las demás no se incluirán en el código QR ni en el enlace."}
 {"id":"只刷新 HTTPS 远程订阅。节点变化通过安全审计后才会生效；影响已固定出口的更新会保留旧版本并提醒你预览。","text":"Solo se actualizan las suscripciones remotas por HTTPS. Los cambios de nodo se aplican tras superar la revisión de seguridad. Si afectan a una salida fijada, se conserva la versión anterior y se te pedirá que revises los cambios."}
 {"id":"只在打开应用时检查，每 24 小时最多一次。","text":"Solo se comprueba al abrir la aplicación y, como máximo, una vez cada 24 horas."}
 {"id":"只在本机生效；应用规则优先于这里的规则","text":"Solo se aplica a este dispositivo. Las reglas por aplicación tienen prioridad."}
@@ -1231,7 +1229,6 @@
 {"id":"选择文件替换","text":"Elegir un archivo de reemplazo"}
 {"id":"选择本地订阅文件","text":"Elige un archivo de suscripción de tu dispositivo"}
 {"id":"选择节点","text":"Elegir nodo"}
-{"id":"选择要同步的订阅；同一订阅会先经过安全审计，再原位更新，不会重复堆叠副本。","text":"Elige las suscripciones que quieres sincronizar. Se revisa y actualiza cada origen sin crear copias."}
 {"id":"选择要导入的订阅","text":"Elige las suscripciones que quieres importar"}
 {"id":"选择解析策略","text":"Elegir estrategia de resolución"}
 {"id":"选择订阅","text":"Elegir suscripción"}

@@ -1,5 +1,10 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +35,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -451,15 +455,11 @@ internal fun WeaveStateBlock(
                 color = weaveToneColor(WeaveStatusTone.PROGRESS),
             )
         } else {
-            WeaveIconTile(
-                icon = icon,
-                tint = weaveToneColor(tone),
-                container = weaveToneContainer(tone),
-            )
+            StrandPicture(icon, if (tone == WeaveStatusTone.NEUTRAL) MaterialTheme.colorScheme.primary else weaveToneColor(tone))
         }
         Text(
             title,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             translate = translate,
         )
@@ -474,8 +474,34 @@ internal fun WeaveStateBlock(
             )
         }
         if (actionLabel != null && onAction != null) {
-            OutlinedButton(onClick = onAction) { Text(actionLabel) }
+            Button(onClick = onAction, modifier = Modifier.padding(top = 6.dp).heightIn(min = WeaveUiTokens.actionHeight),
+                shape = RoundedCornerShape(WeaveUiTokens.actionRadius)) { Text(actionLabel) }
         }
+    }
+}
+
+/** One strand running through the subject's icon: the small drawing shared by every empty page. */
+@Composable
+private fun StrandPicture(icon: ImageVector, ink: Color) {
+    Box(Modifier.size(width = 148.dp, height = 58.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val middle = size.height / 2f
+            val radius = 24.dp.toPx()
+            val swing = 11.dp.toPx()
+            val center = size.width / 2f
+            fun strand(from: Float, to: Float, up: Float) = Path().apply {
+                moveTo(from, middle)
+                cubicTo(from + (to - from) * 0.35f, middle - up, from + (to - from) * 0.65f, middle + up, to, middle)
+            }
+            val pen = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
+            val fade = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                0f to ink.copy(alpha = 0f), 0.34f to ink.copy(alpha = 0.6f), 0.66f to ink.copy(alpha = 0.6f), 1f to ink.copy(alpha = 0f),
+            )
+            drawPath(strand(0f, center - radius, swing), fade, style = pen)
+            drawPath(strand(center + radius, size.width, swing), fade, style = pen)
+            drawCircle(ink.copy(alpha = 0.6f), radius, style = pen)
+        }
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
     }
 }
 

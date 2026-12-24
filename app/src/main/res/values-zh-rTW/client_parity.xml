@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">僅在規則模式下生效</string>
     <string name="dup_title">重複節點</string>
     <string name="dup_merge">重複節點只測試一份</string>
-    <string name="dup_detail">僅限連線參數完全相同的節點。應用程式、規則和策略群組中選定的節點不變。</string>
     <string name="dup_scope">自動選擇範圍設為跨訂閱時生效。</string>
     <string name="dup_none">沒有重複節點</string>
     <string name="ovr_title">設定覆寫</string>
     <string name="ovr_enabled">啟用</string>
     <string name="ovr_problem">此處無效：%1$s</string>
     <string name="ovr_ignored">不會套用</string>
-    <string name="svc_info">為 AI、即時通訊、串流媒體等服務分類選定的出口；分類重疊時，靠前的分類生效。</string>
-    <string name="ovr_info">你自己寫的 YAML 裡的規則；更新訂閱後保留，不能改動 VPN 介面、控制介面和監聽連接埠。</string>
     <string name="svc_update_failed">更新失敗，繼續使用現有資料。</string>
     <string name="hs_tab">熱點直連</string>
     <string name="hs_switch">熱點走 Weave</string>

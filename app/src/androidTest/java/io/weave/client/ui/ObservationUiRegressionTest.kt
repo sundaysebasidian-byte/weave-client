@@ -44,6 +44,9 @@ class ObservationUiRegressionTest {
     private fun row(id: String) =
         CoreConnection(id, -1, "Fixture", "tcp", "$id.invalid", "", emptyList(), 0, 0, "")
 
+    private val errorLevel: String
+        get() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(io.weave.client.R.string.log_error)
+
     @Test fun compactControlsLeaveAListViewportAndTheirFinalActionReachable() {
         compose.setContent {
             Shell {
@@ -142,12 +145,12 @@ class ObservationUiRegressionTest {
         }
         compose.waitUntil(5_000) { starts.get() > 0 }
         compose.onNodeWithContentDescription("暂停").performClick()
-        compose.onNodeWithText("error").performClick()
+        compose.onNodeWithText(errorLevel).performClick()
         compose.onNodeWithText("日志已暂停").assertExists()
         val count = starts.get()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithContentDescription("继续").assertIsDisplayed()
-        compose.onNodeWithText("error").assertIsSelected()
+        compose.onNodeWithText(errorLevel).assertIsSelected()
         compose.mainClock.advanceTimeBy(5_000)
         assertEquals(count, starts.get())
     }

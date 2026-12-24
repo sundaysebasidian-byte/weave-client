@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">连接历史</string>
-    <string name="link_history_scope">Weave 在前台时，记录默认网络类型和 Android 联网验证的变化，不记录 Wi-Fi 名称、IP 或访问内容。最多保留近 7 天的 64 次变化；关闭即清空。</string>
+    <string name="link_history_scope">Weave 在前台时，记录默认网络类型和 Android 联网验证的变化，不记录 Wi-Fi 名称、IP 或访问内容。</string>
     <string name="link_history_switch">在本机记录</string>
     <string name="link_history_read_error">无法读取或保存记录。可重试，或清除数据并关闭记录。</string>
     <string name="link_history_disable_clear">清除并关闭</string>

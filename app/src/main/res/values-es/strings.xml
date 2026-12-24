@@ -41,7 +41,6 @@
     <string name="app_picker_search">Buscar por nombre de aplicación o paquete</string>
     <string name="app_picker_empty">No hay aplicaciones que coincidan</string>
     <string name="app_picker_add">Añadir %1$s</string>
-    <string name="app_picker_close">Cerrar</string>
     <string name="about_github_unavailable">Ninguna aplicación puede abrir este enlace de GitHub</string>
     <string name="migration_paste">Pegar e importar</string>
     <string name="migration_paste_description">Copia un enlace de suscripción o una configuración en la aplicación de origen y toca Pegar e importar.</string>

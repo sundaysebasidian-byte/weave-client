@@ -19,6 +19,17 @@ internal object WeaveIcons {
             "M17 12.6a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM14.3 13.9l5.5 5.5M11 6h2",
         )
     }
+    val Archive by lazy { strokeIcon("archive", "M3.5 4.5h17v4h-17z", "M5 8.5v9.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V8.5", "M10 12.3h4") }
+    val Layers by lazy { strokeIcon("layers", "M12 3.8l8.2 4.2l-8.2 4.2L3.8 8z", "M3.8 12l8.2 4.2l8.2-4.2", "M3.8 16l8.2 4.2l8.2-4.2") }
+    val Rules by lazy { strokeIcon("rules", "M9 6.5h11M9 12h11M9 17.5h11", "M4.5 6.5v.01M4.5 12v.01M4.5 17.5v.01") }
+    val Document by lazy { strokeIcon("document", "M7.5 3.5h6.7l4.3 4.3v11.2a1.5 1.5 0 0 1-1.5 1.5H7.5a1.5 1.5 0 0 1-1.5-1.5V5a1.5 1.5 0 0 1 1.5-1.5z", "M14 3.7V8h4.3", "M9.3 12.3h5.4M9.3 15.8h5.4") }
+    val Console by lazy { strokeIcon("console", "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 5z", "M7.5 9.5l2.7 2.5l-2.7 2.5", "M12.8 14.7h3.7") }
+    val Buoy by lazy { strokeIcon("buoy", "M12 3.8a8.2 8.2 0 1 0 0 16.4a8.2 8.2 0 1 0 0-16.4z", "M12 8.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4z", "M6.2 6.2l3.5 3.5M14.3 14.3l3.5 3.5M17.8 6.2l-3.5 3.5M9.7 14.3l-3.5 3.5") }
+    val Plug by lazy { strokeIcon("plug", "M9 3.5v4M15 3.5v4", "M6.5 7.5h11v4a5.5 5.5 0 0 1-11 0z", "M12 17v3.5") }
+    val Pulse by lazy { strokeIcon("pulse", "M3 12h4l2.6-6.5l4.8 13L17 12h4") }
+    val Update by lazy { strokeIcon("update", "M12 4v11M7.5 10.7L12 15.2l4.5-4.5", "M5 19.8h14") }
+    val Book by lazy { strokeIcon("book", "M12 6.8c-2-1.6-4.6-2-7.8-1.2v12.6c3.2-.8 5.800-.4 7.800 1.200c2-1.600 4.600-2 7.800-1.200V5.600c-3.200-.8-5.800-.4-7.800 1.200z", "M12 6.800v12.600") }
+    val Swatches by lazy { strokeIcon("swatches", "M9.200 5.200a5.400 5.400 0 1 0 0 10.800a5.400 5.400 0 1 0 0-10.800z", "M14.800 8a5.400 5.400 0 1 0 0 10.800a5.400 5.400 0 1 0 0-10.800z") }
     val Report by lazy { strokeIcon("report", "M4 20h16M6.5 16.5v-5M12 16.5v-11M17.5 16.5v-8") }
     val Motion by lazy { strokeIcon("motion", "M3.5 8h9.5a2.7 2.7 0 1 0-2.7-2.7", "M3.5 12h14.2a2.8 2.8 0 1 1-2.8 2.8", "M3.5 16h6.2a2.3 2.3 0 1 1-2.3 2.3") }
     val Record by lazy {

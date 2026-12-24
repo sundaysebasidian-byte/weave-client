@@ -14,7 +14,6 @@
     <string name="local_hosts_invalid">إدخال غير صالح أو مكرّر في السطر %1$d.</string>
     <string name="local_hosts_limit">الحدّ الأقصى 8192 حرفًا و32 إدخالًا.</string>
     <string name="local_dns_title">مقارنات محلّلات DNS المحفوظة</string>
-    <string name="local_dns_scope">احفظ المقارنة المكتملة للإعدادات المسبقة يدويًا. يُحتفظ فقط بوقت القياس وبروتوكول النقل وعدد الردود والمحاولات الفعلية. لا تُحفظ بيانات الاستعلامات أو المحلّلات المخصّصة. يُحتفظ بما يصل إلى 12 جولة، وتُزال السجلات التي مضى عليها أكثر من 7 أيام عند فتح السجل.</string>
     <string name="local_dns_save">حفظ هذه الجولة</string>
     <string name="local_dns_saved">تم الحفظ</string>
     <string name="local_evidence_clear">مسح السجل</string>
@@ -22,7 +21,6 @@
     <string name="local_evidence_error">السجل المحلي غير متاح.</string>
     <string name="local_traffic_short">نظرة عامة</string>
     <string name="local_traffic_title">نظرة عامة على الاتصالات</string>
-    <string name="local_traffic_scope">تُحتسب فقط التغييرات بين عينتين من قائمة الاتصالات الظاهرة في المقدّمة. لا يمثّل عدد الصفوف الجديدة جميع الاتصالات أو مطابقات القواعد أو حالات الرفض. لا تُحفظ الوجهات أو معرّفات التطبيقات أو نصوص القواعد. تُزال البيانات المنتهية عند فتح السجل.</string>
     <string name="local_traffic_keep">الاحتفاظ على هذا الجهاز</string>
     <string name="local_traffic_off">إيقاف ومسح</string>
     <string name="local_traffic_days">%1$d يوم</string>

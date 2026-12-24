@@ -2,6 +2,13 @@ package io.weave.client.ui
 
 
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,19 +47,19 @@ internal fun VpnDisclosureDialog(
     onDismiss: () -> Unit,
     onAcceptAndContinue: () -> Unit,
 ) {
-    val connecting = mode == VpnDisclosureMode.CONNECT && !accepted
-    val compact = useCompactDialogChrome()
-    val confirm: @Composable () -> Unit = {
-        TextButton(onClick = if (connecting) onAcceptAndContinue else onDismiss) {
-            Text(if (connecting) "理解并继续" else "关闭")
+    if (mode != VpnDisclosureMode.CONNECT || accepted) {
+        WeavePage(title = "VPN 数据路径说明", onDismiss = onDismiss, modifier = Modifier.testTag("vpn-disclosure-body")) {
+            DisclosureSummary()
+            DisclosureDetails()
         }
+        return
     }
-    val cancel: @Composable () -> Unit = {
-        TextButton(onClick = onDismiss) { Text("暂不连接") }
-    }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val compact = useCompactDialogChrome()
+    val confirm: @Composable () -> Unit = { TextButton(onClick = onAcceptAndContinue) { Text("理解并继续") } }
+    val cancel: @Composable () -> Unit = { TextButton(onClick = onDismiss) { Text("暂不连接") } }
     WeaveDialog(
         onDismissRequest = onDismiss,
-        icon = if (compact) null else { { Icon(WeaveIcons.Shield, contentDescription = null) } },
         title = if (compact) null else { { Text("VPN 数据路径说明") } },
         text = {
             Column(
@@ -67,37 +74,46 @@ internal fun VpnDisclosureDialog(
                         modifier = Modifier.semantics { heading() },
                     )
                 }
-                Text(
-                    "Weave 会建立本地 VPN 接口，以便把设备流量交给你选择的规则和代理节点。",
-                    lineHeight = 20.sp,
-                )
-                DisclosurePoint(
-                    "服务边界",
-                    "Weave 只提供本地客户端，不提供节点、线路、账号、托管 VPN 或集中式控制服务。",
-                )
-                DisclosurePoint("本机访问", "为执行按应用分流，Weave 会在设备内读取连接所属应用、DNS 请求和路由元数据。")
-                DisclosurePoint("不会上传", "当前版本不把访问域名、应用规则、节点凭据或流量记录发送到 Weave 服务器。")
-                DisclosurePoint("第三方可见性", "你选择的订阅提供方、代理节点和目标网站仍可能看到连接所必需的元数据。")
-                if (accepted || connecting) {
-                    Text(
-                        if (accepted) "你已经确认当前版本的说明。" else "继续表示你理解上述数据路径；这不会替代 Android 随后显示的系统 VPN 授权。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                    )
-                }
+                DisclosureSummary()
+                if (expanded) DisclosureDetails()
+                else TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("vpn-disclosure-more")) { Text("展开") }
                 if (compact) {
                     // One scroll container owns the whole disclosure, including the decisions.
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                        if (connecting) cancel()
+                        cancel()
                         confirm()
                     }
                 }
             }
         },
         confirmButton = { if (!compact) confirm() },
-        dismissButton = if (!connecting || compact) null else cancel,
+        dismissButton = if (compact) null else cancel,
     )
+}
+
+/** This phone, Weave, the chosen node and the open web, on one line. */
+@Composable
+private fun DisclosureSummary() {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        val stations = listOf(Icons.Rounded.PhoneAndroid, WeaveIcons.Shield, WeaveIcons.Servers, Icons.Rounded.Public)
+        stations.forEachIndexed { index, icon ->
+            if (index > 0) Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(1.5.dp).background(scheme.primary.copy(alpha = 0.45f), CircleShape))
+            Icon(icon, null, Modifier.size(if (index == 1) 30.dp else 24.dp), tint = if (index == 1) scheme.primary else scheme.onSurfaceVariant)
+        }
+    }
+    Text("Weave 会建立本地 VPN 接口，以便把设备流量交给你选择的规则和代理节点。", lineHeight = 22.sp)
+}
+
+@Composable
+private fun DisclosureDetails() {
+    DisclosurePoint(
+        "服务边界",
+        "Weave 只提供本地客户端，不提供节点、线路、账号、托管 VPN 或集中式控制服务。",
+    )
+    DisclosurePoint("本机访问", "为执行按应用分流，Weave 会在设备内读取连接所属应用、DNS 请求和路由元数据。")
+    DisclosurePoint("不会上传", "当前版本不把访问域名、应用规则、节点凭据或流量记录发送到 Weave 服务器。")
+    DisclosurePoint("第三方可见性", "你选择的订阅提供方、代理节点和目标网站仍可能看到连接所必需的元数据。")
 }
 
 @Composable

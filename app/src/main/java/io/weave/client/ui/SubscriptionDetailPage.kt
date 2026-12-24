@@ -220,6 +220,7 @@ internal fun SubscriptionManagerDialog(
         translateTitle = false,
         onDismiss = onDismiss,
         secure = true,
+        reachPage = true,
         actions = {
             HeaderActionButton(
                 Icons.Rounded.Speed,

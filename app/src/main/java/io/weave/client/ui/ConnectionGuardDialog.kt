@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.Box
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -10,9 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -96,76 +95,66 @@ internal fun ConnectionGuardDialog(
         always == true && lockdown == true -> colors.tertiary
         else -> colors.primary
     }
-    WeaveDialog(
-        onDismissRequest = onClose,
+    WeavePage(
+        title = stringResource(R.string.guard_title), translateTitle = false, onDismiss = onClose,
+        subtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} · Android ${Build.VERSION.RELEASE}",
         modifier = Modifier.testTag("guard-dialog"),
-        confirmButton = { TextButton(onClick = onClose) { Text("完成") } },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.guard_title), style = MaterialTheme.typography.headlineSmall,
-                            color = colors.onSurface)
-                        Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} · Android ${Build.VERSION.RELEASE}",
-                            style = MaterialTheme.typography.labelMedium, translate = false)
-                    }
-                    GuardShield(ink, live && !reducedMotion && homeMotionAllowed(), always == true && lockdown == true)
-                }
-                Spacer(Modifier.height(8.dp))
-                GuardRow(R.string.guard_always, when (always) {
-                    true -> if (lockdown == true) R.string.guard_block else R.string.guard_enabled
-                    false -> R.string.guard_off
-                    null -> R.string.guard_check
-                }, onClick = onVpn)
-                GuardRow(R.string.guard_bg, when (device.restricted) {
-                    true -> R.string.guard_limited
-                    false -> R.string.guard_clear
-                    null -> R.string.guard_check
-                }, alert = restricted) { settings(false) }
-                GuardRow(R.string.guard_battery, when (device.idleExempt) {
-                    true -> R.string.guard_exempt
-                    false -> R.string.guard_managed
-                    null -> R.string.guard_check
-                }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
-                        .testTag("guard-boot").toggleable(boot, role = Role.Switch, onValueChange = onBoot),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
-                    WeaveSwitch(checked = boot, onCheckedChange = null)
-                }
-                if (device.interruptions.isNotEmpty()) {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
-                    Spacer(Modifier.height(12.dp))
-                    InterruptionList(device.interruptions, allInterruptions) { allInterruptions = true }
-                }
-                Spacer(Modifier.height(6.dp))
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-                    .clickable(role = Role.Button) { manualExpansion = !expanded }.testTag("guard-guide")
-                    .background(ink.copy(alpha = .075f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.guard_guide), Modifier.weight(1f), color = ink)
-                        Icon(if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                            null, Modifier.size(20.dp), tint = ink)
-                    }
-                    if (expanded) {
-                        Text(stringResource(when (guide) {
-                            BackgroundGuide.VIVO -> R.string.guard_vivo
-                            BackgroundGuide.XIAOMI -> R.string.guard_xiaomi
-                            BackgroundGuide.OPPO -> R.string.guard_oppo
-                            BackgroundGuide.HUAWEI -> R.string.guard_huawei
-                            BackgroundGuide.SAMSUNG -> R.string.guard_samsung
-                            BackgroundGuide.ANDROID -> R.string.guard_android
-                        }), Modifier.padding(top = 10.dp), color = colors.onSurface)
-                        Text(stringResource(R.string.guard_limits), Modifier.padding(top = 8.dp),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (unavailable) Text(stringResource(R.string.guard_no_settings), color = colors.error)
+    ) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            GuardShield(ink, live && !reducedMotion && homeMotionAllowed(), always == true && lockdown == true)
+        }
+        GuardRow(R.string.guard_always, when (always) {
+            true -> if (lockdown == true) R.string.guard_block else R.string.guard_enabled
+            false -> R.string.guard_off
+            null -> R.string.guard_check
+        }, onClick = onVpn)
+        GuardRow(R.string.guard_bg, when (device.restricted) {
+            true -> R.string.guard_limited
+            false -> R.string.guard_clear
+            null -> R.string.guard_check
+        }, alert = restricted) { settings(false) }
+        GuardRow(R.string.guard_battery, when (device.idleExempt) {
+            true -> R.string.guard_exempt
+            false -> R.string.guard_managed
+            null -> R.string.guard_check
+        }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
+                .testTag("guard-boot").toggleable(boot, role = Role.Switch, onValueChange = onBoot),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
+            WeaveSwitch(checked = boot, onCheckedChange = null)
+        }
+        if (device.interruptions.isNotEmpty()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
+            Spacer(Modifier.height(12.dp))
+            InterruptionList(device.interruptions, allInterruptions) { allInterruptions = true }
+        }
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button) { manualExpansion = !expanded }.testTag("guard-guide")
+            .background(ink.copy(alpha = .075f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.guard_guide), Modifier.weight(1f), color = ink)
+                Icon(if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                    null, Modifier.size(20.dp), tint = ink)
             }
-        },
-    )
+            if (expanded) {
+                Text(stringResource(when (guide) {
+                    BackgroundGuide.VIVO -> R.string.guard_vivo
+                    BackgroundGuide.XIAOMI -> R.string.guard_xiaomi
+                    BackgroundGuide.OPPO -> R.string.guard_oppo
+                    BackgroundGuide.HUAWEI -> R.string.guard_huawei
+                    BackgroundGuide.SAMSUNG -> R.string.guard_samsung
+                    BackgroundGuide.ANDROID -> R.string.guard_android
+                }), Modifier.padding(top = 10.dp), color = colors.onSurface)
+                Text(stringResource(R.string.guard_limits), Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (unavailable) Text(stringResource(R.string.guard_no_settings), color = colors.error)
+    }
 }
 
 /** The newest few; the rest on request, so the settings below stay in reach. */
@@ -221,7 +210,7 @@ private fun GuardShield(ink: Color, animated: Boolean, closed: Boolean) {
     ) else null
     val secondary = MaterialTheme.colorScheme.tertiary
     val path = remember { Path() }
-    Canvas(Modifier.size(74.dp)) {
+    Canvas(Modifier.size(112.dp)) {
         val t = phase?.value ?: .48f
         val w = size.minDimension
         repeat(9) { i ->

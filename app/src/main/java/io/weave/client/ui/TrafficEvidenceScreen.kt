@@ -79,7 +79,6 @@ import kotlinx.coroutines.withContext
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("retention") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.local_traffic_scope), style = MaterialTheme.typography.bodySmall, translate = false)
                     Text(stringResource(R.string.local_traffic_keep), style = MaterialTheme.typography.titleSmall, translate = false)
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

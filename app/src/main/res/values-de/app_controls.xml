@@ -26,7 +26,6 @@
     <string name="ctl_off">Limits gelten nur, solange Weave verbunden ist</string>
     <string name="ctl_shared">Gilt auch für diese Apps mit derselben System-ID: %1$s</string>
     <string name="ctl_system">Diese App lässt sich nicht einschränken, weil sie ihre System-ID mit Android teilt oder nicht mehr installiert ist.</string>
-    <string name="ctl_note">Begrenzt und gezählt wird nur Datenverkehr über Weave, ab dem Festlegen des Limits. DNS-Abfragen, Ping und Downloads über den Android-Downloaddienst lassen sich keiner App zuordnen. Eine App ist im Hintergrund, wenn keine ihrer Ansichten sichtbar ist; Widgets, schwebende Fenster und Hintergrundwiedergabe zählen nicht als sichtbar. Ein Wechsel wirkt nach etwa einer Sekunde.</string>
     <string name="ctl_alerts_off">Benachrichtigungen sind aus, Hinweise erscheinen daher nicht</string>
     <string name="ctl_alerts_open">Benachrichtigungseinstellungen</string>
     <string name="ctl_channel">App-Limits und Knotenwarnungen</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">Letzte 7 Tage</string>
     <string name="rpt_month">Letzte 30 Tage</string>
     <string name="rpt_alert">Benachrichtigen, wenn ein Knoten dauerhaft ausfällt</string>
-    <string name="rpt_alert_note">Nutzt nur Verbindungen, die deine Apps ohnehin aufbauen. Weave sendet keine zusätzlichen Prüfungen.</string>
     <string name="rpt_off">Der Testverlauf ist aus</string>
     <string name="rpt_keep">31 Tage aufbewahren</string>
     <string name="rpt_short">Aufbewahrte Tage: %1$s. Der Bericht umfasst nur diese Tage.</string>
     <string name="rpt_empty">Keine manuellen Tests in diesem Zeitraum</string>
-    <string name="rpt_source">Grundlage sind deine manuellen Tests. Tage mit Daten: %1$s von %2$s.</string>
     <string name="rpt_few">Zu wenige Tests</string>
     <string name="rpt_median">Mittlere Latenz %1$s ms</string>
     <string name="rpt_spread">Schwankung %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">Die Aktion konnte nicht ausgeführt werden</string>
     <string name="cap_delete">Aufzeichnung löschen</string>
     <string name="cap_delete_ask">Die Aufzeichnung auf diesem Telefon wird gelöscht. Anderswo gespeicherte Dateien bleiben erhalten.</string>
-    <string name="cap_note">Die Datei zeigt die kontaktierten Adressen und unverschlüsselte Inhalte. Sie bleibt auf diesem Telefon, bis du sie löschst. HTTPS wird nicht entschlüsselt. DNS-Abfragen fehlen; mit Fake-IP erscheinen als Gegenstellen Fake-IP-Adressen. Apps mit gemeinsamer System-ID werden zusammen aufgezeichnet.</string>
+    <string name="cap_note">Die Datei zeigt die kontaktierten Adressen und unverschlüsselte Inhalte.</string>
 </resources>

@@ -1,33 +1,23 @@
 package io.weave.client.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,19 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.R
 import io.weave.client.domain.DnsProfile
 import io.weave.client.domain.DnsRoutingMode
@@ -82,235 +66,127 @@ internal fun DnsSettingsDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val endpointTooLong = endpoint.length > MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT
-    val showingChildPanel = editingCustom || choosingTransport || choosingRouting || showingProbe
-    val returnToOverview = {
-        editingCustom = false
-        choosingTransport = false
-        choosingRouting = false
-        showingProbe = false
-        error = null
-    }
-
-    WeaveDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        properties = DialogProperties(
-            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-            dismissOnBackPress = !showingChildPanel,
-            dismissOnClickOutside = !saving && !showingChildPanel,
-        ),
-        title = {
-            Text(
-                when {
-                    editingCustom -> "自定义 DNS"
-                    choosingTransport -> "解析协议"
-                    choosingRouting -> "解析策略"
-                    showingProbe -> "DNS 端点检测"
-                    else -> "DNS"
-                },
-                fontWeight = FontWeight.Bold,
+    WeaveToolScreen(
+        title = "DNS",
+        onDismiss = { if (!saving) onDismiss() },
+        secure = true,
+        translateTitle = false,
+        actions = {
+            HeaderActionButton(
+                Icons.Rounded.Speed, localizedContentDescription("测速与可用性"), { showingProbe = true }, Modifier.testTag("dns-probe-open"),
             )
         },
-        text = {
-            // Register inside the dialog window. Android can handle the IME before this
-            // callback, and outside taps still use the dialog's own onDismissRequest.
-            BackHandler(enabled = showingChildPanel) { if (!saving) returnToOverview() }
-            when {
-                showingProbe -> DnsProbePanel(
-                    state = probeState,
-                    activeProfile = preferences.dnsProfile,
-                    onProbe = onProbeProviders,
-                    onCancelProbe = onCancelProbe,
-                    onSelectProfile = { profile ->
-                        onProfileSelected(profile)
-                        onDismiss()
+    ) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DnsRuntimePath(preferences)
+            Spacer(Modifier.height(4.dp))
+            DnsProfile.entries.forEach { profile ->
+                WeaveChoiceRow(
+                    title = profile.label,
+                    supporting = profile.description.takeIf { profile == preferences.dnsProfile && profile != DnsProfile.CUSTOM },
+                    selected = profile == preferences.dnsProfile,
+                    onClick = {
+                        if (profile == DnsProfile.CUSTOM) {
+                            editingCustom = true
+                        } else {
+                            onProfileSelected(profile)
+                            onDismiss()
+                        }
                     },
                 )
-                choosingTransport -> Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    DnsTransport.presets.forEach { transport ->
-                        WeaveChoiceRow(
-                            title = transport.label,
-                            supporting = transport.description,
-                            selected = transport == preferences.dnsTransport,
-                            onClick = {
-                                onTransportSelected(transport)
-                                choosingTransport = false
-                            },
-                        )
-                    }
-                }
-                choosingRouting -> Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    DnsRoutingMode.entries.forEach { mode ->
-                        WeaveChoiceRow(
-                            title = mode.label,
-                            supporting = mode.description,
-                            selected = mode == preferences.dnsRoutingMode,
-                            onClick = {
-                                onRoutingModeSelected(mode)
-                                choosingRouting = false
-                            },
-                        )
-                    }
-                }
-                editingCustom -> Column {
-                    Text(
-                        "每行一个加密 DNS 地址，最多 6 个。支持 DoH、DoT 和 DoQ。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
+            }
+            Spacer(Modifier.height(4.dp))
+            val customProfile = preferences.dnsProfile == DnsProfile.CUSTOM
+            LiquidGlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(WeaveUiTokens.panelRadius)) {
+                Column {
+                    LinkSetting(
+                        WeaveIcons.Lock, "解析协议", preferences.dnsTransportLabel,
+                        onClick = if (customProfile) null else ({ choosingTransport = true }),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = endpoint,
-                        onValueChange = {
-                            endpoint = capCustomDnsDraft(it)
-                            error = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("DoH / DoT / DoQ", translate = false) },
-                        placeholder = { Text("https://dns.example/dns-query") },
-                        minLines = 2,
-                        maxLines = 6,
-                        enabled = !saving,
-                        isError = endpointTooLong || error != null,
-                        supportingText = (if (endpointTooLong) "自定义 DNS 地址格式无效" else error)
-                            ?.let { message -> { Text(message) } },
-                    )
-                }
-                else -> Column(
-                    modifier = Modifier
-                        .heightIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    DnsRuntimePath(preferences)
-                    PrivateHostsPreview(preferences.usesFakeIp)
-                    WeaveDivider()
-                    val fakeIpEnabled = preferences.ipv6Mode.ipv4Enabled
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = WeaveUiTokens.minTouchTarget)
-                            .toggleable(
-                                value = preferences.usesFakeIp,
-                                enabled = fakeIpEnabled,
-                                role = Role.Switch,
-                                onValueChange = onFakeIpChanged,
-                            )
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Fake-IP", translate = false)
-                            if (!fakeIpEnabled) {
-                                Text(
-                                    stringResource(R.string.dns_fake_ip_requires_ipv4),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    translate = false,
-                                )
-                            }
-                        }
-                        WeaveSwitch(
-                            checked = preferences.usesFakeIp,
-                            enabled = fakeIpEnabled,
-                            onCheckedChange = null,
-                        )
-                    }
-                    DnsProfile.entries.forEach { profile ->
-                        WeaveChoiceRow(
-                            title = profile.label,
-                            supporting = profile.description,
-                            selected = profile == preferences.dnsProfile,
-                            onClick = {
-                                if (profile == DnsProfile.CUSTOM) {
-                                    editingCustom = true
-                                } else {
-                                    onProfileSelected(profile)
-                                    onDismiss()
-                                }
-                            },
-                            modifier = Modifier.padding(vertical = 1.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val customProfile = preferences.dnsProfile == DnsProfile.CUSTOM
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = WeaveUiTokens.minTouchTarget)
-                            .then(
-                                if (customProfile) Modifier.alpha(0.62f)
-                                else Modifier.clickable { choosingTransport = true },
-                            )
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("解析协议", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "当前：${preferences.dnsTransportLabel}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                            if (customProfile) {
-                                Text(
-                                    stringResource(R.string.dns_transport_custom_note),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    translate = false,
-                                )
-                            }
-                        }
-                        if (!customProfile) {
-                            Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = localizedContentDescription("选择协议"))
-                        }
-                    }
-                    WeaveDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { choosingRouting = true }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("解析策略", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "当前：${preferences.dnsRoutingMode.label}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = localizedContentDescription("选择解析策略"))
-                    }
-                    WeaveDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showingProbe = true }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("测速与可用性", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "检测使用当前物理网络，只向受测 DNS 发送 example.com",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Icon(Icons.Rounded.Speed, contentDescription = localizedContentDescription("检测 DNS"))
-                    }
+                    SettingsRowDivider()
+                    LinkSetting(Icons.Rounded.Route, "解析策略", preferences.dnsRoutingMode.label, onClick = { choosingRouting = true })
+                    SettingsRowDivider()
+                    val ipv4 = preferences.ipv6Mode.ipv4Enabled
+                    if (ipv4) ToggleSetting(WeaveIcons.Bolt, "Fake-IP", null, preferences.usesFakeIp, onFakeIpChanged)
+                    else LinkSetting(WeaveIcons.Bolt, "Fake-IP", stringResource(R.string.dns_fake_ip_requires_ipv4), translateSubtitle = false)
                 }
             }
-        },
-        confirmButton = {
-            if (editingCustom) {
+            PrivateHostsPreview(preferences.usesFakeIp)
+        }
+    }
+    if (choosingTransport) WeaveSheet({ choosingTransport = false }, title = "解析协议") {
+        DnsTransport.presets.forEach { transport ->
+            WeaveChoiceRow(
+                title = transport.label,
+                supporting = transport.description,
+                selected = transport == preferences.dnsTransport,
+                onClick = {
+                    onTransportSelected(transport)
+                    choosingTransport = false
+                },
+            )
+        }
+    }
+    if (choosingRouting) WeaveSheet({ choosingRouting = false }, title = "解析策略") {
+        DnsRoutingMode.entries.forEach { mode ->
+            WeaveChoiceRow(
+                title = mode.label,
+                supporting = mode.description,
+                selected = mode == preferences.dnsRoutingMode,
+                onClick = {
+                    onRoutingModeSelected(mode)
+                    choosingRouting = false
+                },
+            )
+        }
+    }
+    if (showingProbe) WeaveToolScreen(title = "DNS 端点检测", onDismiss = { showingProbe = false }, secure = true) {
+        Box(Modifier.weight(1f).padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+            DnsProbePanel(
+                state = probeState,
+                activeProfile = preferences.dnsProfile,
+                onProbe = onProbeProviders,
+                onCancelProbe = onCancelProbe,
+                onSelectProfile = { profile ->
+                    onProfileSelected(profile)
+                    onDismiss()
+                },
+            )
+        }
+    }
+    if (editingCustom) {
+        val leave = {
+            editingCustom = false
+            error = null
+        }
+        WeaveDialog(
+            onDismissRequest = { if (!saving) leave() },
+            properties = DialogProperties(
+                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn, dismissOnClickOutside = !saving,
+            ),
+            title = { Text("自定义 DNS") },
+            text = {
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = {
+                        endpoint = capCustomDnsDraft(it)
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("DoH / DoT / DoQ", translate = false) },
+                    placeholder = { Text("https://dns.example/dns-query") },
+                    minLines = 2,
+                    maxLines = 6,
+                    enabled = !saving,
+                    isError = endpointTooLong || error != null,
+                    supportingText = { Text((if (endpointTooLong) "自定义 DNS 地址格式无效" else error) ?: "每行一个加密 DNS 地址，最多 6 个。支持 DoH、DoT 和 DoQ。") },
+                )
+            },
+            confirmButton = {
                 TextButton(
                     enabled = !saving && !endpointTooLong,
                     onClick = {
@@ -322,16 +198,10 @@ internal fun DnsSettingsDialog(
                         }
                     },
                 ) { Text("保存") }
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !saving, onClick = {
-                if (showingChildPanel) returnToOverview() else onDismiss()
-            }) {
-                Text(if (showingChildPanel) "返回" else "取消")
-            }
-        },
-    )
+            },
+            dismissButton = { TextButton(enabled = !saving, onClick = leave) { Text("取消") } },
+        )
+    }
 }
 
 @Composable
@@ -345,10 +215,11 @@ private fun DnsProbePanel(
     val copy = rememberAppOwnedCopy()
     Column(
         modifier = Modifier
-            .heightIn(max = 520.dp)
-            .verticalScroll(rememberScrollState()),
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 24.dp),
     ) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = onProbe,
             enabled = !state.running,

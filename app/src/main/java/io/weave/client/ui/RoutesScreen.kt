@@ -388,7 +388,12 @@ private fun RouteColumnPiece(
     dot: RouteDot, first: Boolean, last: Boolean, lit: Boolean, modifier: Modifier, content: @Composable () -> Unit,
 ) {
     val tint = routeDotColor(dot)
-    val wash by androidx.compose.animation.animateColorAsState(if (!lit && dot == RouteDot.PROXY) weaveSelectedColor() else tint.copy(alpha = if (lit) 0.26f else 0.11f), WeaveMotion.quick(), label = "column")
+    // Some palettes select with a deep colour; the column stays as light as the two beside it.
+    val selected = weaveSelectedColor().let { if (!isGraphite() && it.luminance() < 0.6f) it.copy(alpha = 0.42f) else it }
+    val wash by androidx.compose.animation.animateColorAsState(
+        if (!lit && dot == RouteDot.PROXY) selected else tint.copy(alpha = if (lit) 0.26f else 0.11f),
+        WeaveMotion.quick(), label = "column",
+    )
     val top = if (first) 22.dp else 0.dp
     val bottom = if (last) 22.dp else 0.dp
     Column(

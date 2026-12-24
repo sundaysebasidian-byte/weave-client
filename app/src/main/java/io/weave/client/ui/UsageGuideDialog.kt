@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,23 +50,18 @@ internal fun UsageGuideDialog(
     onDns: (() -> Unit)? = null,
     onBackup: (() -> Unit)? = null,
 ) {
-    WeaveDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.usage_guide), translate = false) },
-        text = {
-            val scroll = rememberLazyListState()
-            LazyColumn(Modifier.fadeBelow { scroll.canScrollForward }.testTag("usage-guide"), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item(key = "quick-start") { GuideQuickStart() }
-                item(key = "connect") { GuideTopic(Icons.Rounded.PowerSettingsNew, "连接", R.string.guide_connect, onConnect) }
-                item(key = "routes") { GuideTopic(Icons.Rounded.Route, "分流", R.string.guide_routes, onRoutes) }
-                item(key = "privacy") { GuideTopic(WeaveIcons.Eye, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
-                item(key = "share") { GuideTopic(Icons.Rounded.Wifi, "Weave Share", R.string.guide_share, onShare) }
-                if (onDns != null) item(key = "dns") { GuideTopic(WeaveIcons.Servers, "DNS", R.string.guide_dns_setup, onDns) }
-                if (onBackup != null) item(key = "backup") { GuideTopic(WeaveIcons.Lock, "备份与恢复", R.string.guide_backup, onBackup) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+    WeaveToolScreen(title = stringResource(R.string.usage_guide), translateTitle = false, onDismiss = onDismiss) {
+        val scroll = rememberLazyListState()
+        LazyColumn(Modifier.weight(1f).fadeBelow { scroll.canScrollForward }.testTag("usage-guide"), state = scroll, contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "quick-start") { GuideQuickStart() }
+            item(key = "connect") { GuideTopic(Icons.Rounded.PowerSettingsNew, "连接", R.string.guide_connect, onConnect) }
+            item(key = "routes") { GuideTopic(Icons.Rounded.Route, "分流", R.string.guide_routes, onRoutes) }
+            item(key = "privacy") { GuideTopic(WeaveIcons.Eye, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
+            item(key = "share") { GuideTopic(Icons.Rounded.Wifi, "Weave Share", R.string.guide_share, onShare) }
+            if (onDns != null) item(key = "dns") { GuideTopic(WeaveIcons.Servers, "DNS", R.string.guide_dns_setup, onDns) }
+            if (onBackup != null) item(key = "backup") { GuideTopic(WeaveIcons.Lock, "备份与恢复", R.string.guide_backup, onBackup) }
+        }
+    }
 }
 
 /** The three steps every first connection takes, drawn as a numbered rail. */

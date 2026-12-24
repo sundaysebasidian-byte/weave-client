@@ -39,7 +39,6 @@
     <string name="app_picker_search">搜尋應用程式或套件名稱</string>
     <string name="app_picker_empty">沒有符合的啟動器應用程式</string>
     <string name="app_picker_add">新增 %1$s</string>
-    <string name="app_picker_close">關閉</string>
     <string name="about_github_unavailable">沒有應用程式可以開啟 GitHub 連結</string>
     <string name="migration_paste">貼上並匯入</string>
     <string name="migration_paste_description">在來源用戶端複製訂閱連結或設定，然後點「貼上並匯入」。</string>

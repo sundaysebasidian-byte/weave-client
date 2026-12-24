@@ -35,7 +35,9 @@ class PrimaryActionLightDeviceTest {
                 }
             }
         }
+        // 150 dp is not a whole number of pixels, so the outermost row blends with whatever is behind.
         fun frame() = compose.onNodeWithTag("action-frame").captureToImage().asAndroidBitmap()
+            .let { android.graphics.Bitmap.createBitmap(it, 1, 1, it.width - 2, it.height - 2) }
         compose.mainClock.advanceTimeBy(96)
         val idle = frame()
         // Interrupt the success pulse before it finishes. A cancelled animation must not

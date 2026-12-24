@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">ルールモードでのみ有効です</string>
     <string name="dup_title">重複ノード</string>
     <string name="dup_merge">重複ノードは 1 回だけテスト</string>
-    <string name="dup_detail">接続パラメータが完全に同じノードだけが対象です。アプリ、ルール、グループで選んだノードは変わりません。</string>
     <string name="dup_scope">自動選択の範囲が全サブスクリプションのときに有効です。</string>
     <string name="dup_none">重複ノードはありません</string>
     <string name="ovr_title">設定の上書き</string>
     <string name="ovr_enabled">有効</string>
     <string name="ovr_problem">無効な値: %1$s</string>
     <string name="ovr_ignored">適用されない項目</string>
-    <string name="svc_info">AI、メッセージ、ストリーミングなどのサービス別に選んだ出口です。リストが重なる場合は上の分類が優先されます。</string>
-    <string name="ovr_info">自分で書いた YAML のルールです。サブスクリプションを更新しても残り、VPN インターフェース、制御 API、待受ポートは変更できません。</string>
     <string name="svc_update_failed">更新できませんでした。現在のリストを引き続き使用します。</string>
     <string name="hs_tab">テザリング</string>
     <string name="hs_switch">テザリングを Weave 経由にする</string>

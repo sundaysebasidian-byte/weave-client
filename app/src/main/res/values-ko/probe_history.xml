@@ -1,7 +1,5 @@
 <resources>
-  <string name="probe_history_node">%1$s 측정 기록</string>
   <string name="probe_history_empty">보관 기간 중 이 노드의 수동 측정 기록이 없습니다.</string>
-  <string name="probe_history_scope">최대 31일간의 수동 측정입니다. 현지 날짜 기준으로 측정한 날만 표시하며 지연 시간은 각 회차 중앙값의 중앙값입니다.</string>
   <string name="probe_history_counts">%1$d회 · 탐사 성공 %2$d/%3$d · %4$s ms</string>
   <string name="probe_history_off">끔</string>
   <string name="probe_history_day">1일</string>

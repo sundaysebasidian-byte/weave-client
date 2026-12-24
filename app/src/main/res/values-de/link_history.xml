@@ -1,6 +1,6 @@
 <resources>
     <string name="link_history_title">Verbindungsverlauf</string>
-    <string name="link_history_scope">Solange Weave sichtbar ist, werden nur Änderungen des Standardnetztyps und der Android-Verbindungsprüfung gespeichert. Keine Netzwerknamen, IP-Adressen oder aufgerufenen Inhalte. Ausschalten löscht den Verlauf. Bei Nutzung bleiben höchstens 64 Änderungen der letzten 7 Tage erhalten.</string>
+    <string name="link_history_scope">Solange Weave sichtbar ist, werden nur Änderungen des Standardnetztyps und der Android-Verbindungsprüfung gespeichert.</string>
     <string name="link_history_switch">Auf diesem Gerät aufzeichnen</string>
     <string name="link_history_read_error">Verlauf nicht verfügbar. Erneut versuchen oder löschen und ausschalten.</string>
     <string name="link_history_disable_clear">Löschen und ausschalten</string>

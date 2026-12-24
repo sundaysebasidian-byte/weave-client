@@ -118,7 +118,6 @@ internal fun RuleSetsScreen(
     val largestSet = remember(state.sets) { state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1 }
     WeaveToolScreen(
         title = "远程规则集",
-        subtitle = "仅为明确开启的签名集合自动刷新",
         onDismiss = onDismiss,
         actions = {
             HeaderActionButton(Icons.Rounded.Refresh, localizedContentDescription("全部刷新"), onRefreshAll,
@@ -518,7 +517,7 @@ internal fun CustomGroupsScreen(
                 item {
                     EmptyState(
                         title = "还没有自定义策略组",
-                        body = stringResource(R.string.routing_chain_path),
+                        body = null, icon = Icons.Rounded.Route,
                     )
                 }
             }
@@ -1038,7 +1037,7 @@ internal fun BackupScreen(
     val longEnough = passphrase.length >= BackupCodec.MIN_PASSPHRASE_LENGTH
     WeaveToolScreen(
         title = "备份与恢复",
-        subtitle = "PBKDF2 + AES-256-GCM 加密；Weave 无法找回忘记的密码",
+        subtitle = stringResource(R.string.backup_forgotten), translateSubtitle = false,
         onDismiss = { if (!pickerPending) onDismiss() },
         secure = true,
     ) {
@@ -1123,16 +1122,9 @@ internal fun BackupScreen(
                         ) { Text(stringResource(R.string.backup_read_legacy_password), translate = false) }
                     }
             }
-            Text(
-                "包含订阅、应用分流、默认出口、DNS 与路由设置、本地规则、远程规则集、自定义策略组和离线策略包。系统 HTTP 代理和局域网共享需要重新开启。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
             Text("已固定的规则集不随备份迁移。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (onWebDav != null && state.preview == null) {
-                Text(stringResource(R.string.backup_scenes_note), translate = false, style = MaterialTheme.typography.bodySmall)
                 DavPanel(passphrase, longEnough && passphrase == confirmation, state.versions, busy, onWebDav)
             }
             if (pickerError) WeaveNotice(
@@ -1197,9 +1189,7 @@ internal fun BackupScreen(
                         if (scope == WeaveBackup.Scope.MERGE_LOCAL || scope == WeaveBackup.Scope.MERGE_BACKUP) {
                             Text(stringResource(R.string.merge_count, preview.routingConflicts), translate = false,
                                 style = MaterialTheme.typography.bodySmall)
-                        } else if (scope != WeaveBackup.Scope.ALL) Text(stringResource(R.string.restore_only_note),
-                            translate = false, style = MaterialTheme.typography.bodySmall)
-                        else Text(
+                        } else if (scope == WeaveBackup.Scope.ALL) Text(
                             "订阅、规则集和策略包按标识合并；应用分流、策略组、本地规则和设置会被替换。",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,

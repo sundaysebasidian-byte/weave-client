@@ -9,9 +9,8 @@
     <string name="share_trust_api">受信任的 Wi-Fi 需要 Android 12 以上版本。</string>
     <string name="share_show_pairing">顯示配對碼與憑證</string>
     <string name="guide_connect">匯入訂閱，在連線頁選擇出口，再點選連線並允許 Android 建立 VPN。</string>
-    <string name="guide_routes">在規則模式下長按類別即可加入應用程式。長按現有應用程式可沿用其出口，輕點則可編輯規則。</string>
+    <string name="guide_routes">規則模式下，點欄位裡的加號新增應用程式。長按圖示拖到另一欄，就能更換路由。輕點圖示可以指定出口。</string>
     <string name="guide_privacy">連線後執行完整檢測，點選分類查看結果。切換網路或出口後請重新檢測。</string>
     <string name="guide_share">兩台裝置加入同一 Wi-Fi，或讓對方連上本機熱點。先連線 Weave，再點「新增裝置」，依對方的情況選擇連線方式。</string>
-    <string name="guide_dns">核心使用目前的解析器查詢 example.com。回應只驗證本次查詢，其他應用程式可能使用不同的 DNS 路徑。</string>
     <string name="settings_help_category">說明</string>
 </resources>

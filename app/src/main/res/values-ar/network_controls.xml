@@ -44,7 +44,6 @@
     <string name="net_speed_label">اختبار التنزيل</string>
     <string name="net_speed_off">قياس التنزيل معطّل في ملفات الشبكة.</string>
     <string name="net_quotas">استهلاك الاشتراك</string>
-    <string name="net_source_data">الأرقام من مزوّد الخدمة. يطلب التحديث ترويسات الاستجابة فقط. حدّد يوم إعادة الضبط للحصول على تقدير.</string>
     <string name="net_refresh_usage">تحديث الاستهلاك</string>
     <string name="net_reset_day">يوم إعادة الضبط الشهري</string>
     <string name="net_estimate">الأيام المتبقية تقريبًا %1$d · إعادة الضبط في %2$s</string>
@@ -54,7 +53,6 @@
     <string name="net_updated">تم التحديث</string>
     <string name="net_manual">عقدة يدوية</string>
     <string name="net_manual_add">عقدة جديدة</string>
-    <string name="net_copy_node">إنشاء نسخة محلية من %1$s</string>
     <string name="net_copy_short">نسخة محلية</string>
     <string name="net_copy_invalid">يتعذر نسخ هذه الإعدادات بالكامل.</string>
     <string name="net_manual_note">مستبعدة من الاختيار التلقائي حتى تفعيلها.</string>
@@ -75,8 +73,6 @@
     <string name="restore_all_scope">النسخة الاحتياطية كاملة</string>
     <string name="restore_rules_scope">القواعد المحلية فقط</string>
     <string name="restore_apps_scope">توجيه التطبيقات فقط</string>
-    <string name="restore_only_note">سيُستبدل هذا القسم فقط. يجب أن تكون العُقد والمجموعات المشار إليها موجودة على هذا الجهاز.</string>
-    <string name="backup_scenes_note">يشمل ملفات الشبكة وقواعد النطاقات. تبقى الاستثناءات المؤقتة ومعرّفات شبكات Wi-Fi الموثوقة على هذا الجهاز.</string>
     <string name="net_select">يدوي</string>
     <string name="overlay_title">استيراد مسارات Clash</string>
     <string name="overlay_instructions">ألصق YAML بعد استيراد العُقد. تتم المطابقة بالأسماء الفريدة وتبقى الأولوية للقواعد الحالية. يتم تجاهل المراجع الخارجية والبرامج النصية.</string>
@@ -119,7 +115,6 @@
     <string name="dav_consent">تُحفظ كلمتا المرور مشفرتين على الجهاز وتُرفع التغييرات. راجع النسخة قبل الاستعادة.</string>
     <string name="dav_pending">معاينة النسخة المحملة</string>
     <string name="dav_stop">إيقاف المزامنة ومسح بيانات الدخول</string>
-    <string name="dav_info">استخدم كلمتي مرور مختلفتين. لا يحفظ النقل اليدوي بيانات الدخول.</string>
     <string name="dns_watch">متابعة · 12 مرة كل 10 ثوانٍ</string>
     <string name="dns_changes">تغييرات الإجابة · %1$d</string>
     <string name="dn_stop">إيقاف</string>

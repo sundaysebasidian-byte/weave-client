@@ -25,15 +25,12 @@
     <string name="svc_rule_mode">Действует только в режиме правил</string>
     <string name="dup_title">Повторяющиеся узлы</string>
     <string name="dup_merge">Проверять повторы один раз</string>
-    <string name="dup_detail">Только узлы с одинаковыми параметрами подключения. Узлы, выбранные для приложений, правил и групп, не меняются.</string>
     <string name="dup_scope">Действует, когда автовыбор охватывает все подписки.</string>
     <string name="dup_none">Повторяющихся узлов нет</string>
     <string name="ovr_title">Переопределение конфигурации</string>
     <string name="ovr_enabled">Включено</string>
     <string name="ovr_problem">Недопустимое значение: %1$s</string>
     <string name="ovr_ignored">Не применяется</string>
-    <string name="svc_info">Выходы, выбранные для ИИ, мессенджеров, стриминга и других сервисов. Если списки пересекаются, действует категория выше по списку.</string>
-    <string name="ovr_info">Правила из вашего YAML. Он сохраняется при обновлении подписок и не может менять VPN-интерфейс, API управления и порты прослушивания.</string>
     <string name="svc_update_failed">Не удалось обновить. Используются текущие списки.</string>
     <string name="hs_tab">Точка доступа</string>
     <string name="hs_switch">Точка доступа через Weave</string>

@@ -26,7 +26,6 @@
     <string name="ctl_off">Los límites solo se aplican con Weave conectado</string>
     <string name="ctl_shared">También se aplica a estas apps con el mismo ID de sistema: %1$s</string>
     <string name="ctl_system">No se puede limitar esta app porque comparte ID de sistema con Android o ya no está instalada.</string>
-    <string name="ctl_note">Solo se limita y cuenta el tráfico que pasa por Weave, desde que se fija el límite. Las consultas DNS, los ping y los archivos del servicio de descargas de Android no se pueden atribuir a una app. Una app está en segundo plano cuando ninguna de sus pantallas es visible; los widgets, las ventanas flotantes y la reproducción en segundo plano no cuentan como visibles. El cambio tarda alrededor de un segundo en aplicarse.</string>
     <string name="ctl_alerts_off">Las notificaciones están desactivadas; no verás los avisos</string>
     <string name="ctl_alerts_open">Ajustes de notificaciones</string>
     <string name="ctl_channel">Límites de apps y avisos de nodos</string>
@@ -42,12 +41,10 @@
     <string name="rpt_week">Últimos 7 días</string>
     <string name="rpt_month">Últimos 30 días</string>
     <string name="rpt_alert">Avisarme si un nodo falla de forma continua</string>
-    <string name="rpt_alert_note">Usa solo las conexiones que tus apps ya hacen. Weave no envía comprobaciones adicionales.</string>
     <string name="rpt_off">El historial de pruebas está desactivado</string>
     <string name="rpt_keep">Conservar 31 días</string>
     <string name="rpt_short">Días de historial conservados: %1$s. El informe solo cubre esos días.</string>
     <string name="rpt_empty">No hay pruebas manuales en este periodo</string>
-    <string name="rpt_source">Basado en tus pruebas manuales. Días con datos: %1$s de %2$s.</string>
     <string name="rpt_few">Muy pocas pruebas</string>
     <string name="rpt_median">Latencia mediana %1$s ms</string>
     <string name="rpt_spread">variación %1$s ms</string>
@@ -75,5 +72,5 @@
     <string name="cap_failed">No se pudo completar la acción</string>
     <string name="cap_delete">Eliminar captura</string>
     <string name="cap_delete_ask">Se eliminará la captura de este teléfono. Los archivos guardados en otro lugar se conservan.</string>
-    <string name="cap_note">El archivo muestra las direcciones que contacta la app y cualquier contenido sin cifrar. Se queda en este teléfono hasta que lo elimines. HTTPS no se descifra. No incluye consultas DNS y, con Fake-IP, las direcciones remotas son Fake-IP. Las apps que comparten ID de sistema se capturan juntas.</string>
+    <string name="cap_note">El archivo muestra las direcciones que contacta la app y cualquier contenido sin cifrar.</string>
 </resources>

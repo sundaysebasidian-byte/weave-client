@@ -14,8 +14,6 @@
     <string name="library_remaining">Wenigstes Restvolumen</string>
     <string name="library_updated">Zuletzt aktualisiert</string>
     <string name="library_nodes">Meiste Knoten</string>
-    <string name="library_plans">Tarifverbrauch</string>
-    <string name="library_balance">%1$s von %2$s übrig</string>
     <string name="library_refresh">Gefilterte aktive Remote-Abos (%1$d) aktualisieren?</string>
     <string name="library_region">Region</string>
     <string name="library_protocol">Protokoll</string>

@@ -14,8 +14,6 @@
     <string name="library_remaining">Меньше остаток</string>
     <string name="library_updated">Недавно обновлено</string>
     <string name="library_nodes">Больше узлов</string>
-    <string name="library_plans">Расход по тарифам</string>
-    <string name="library_balance">Осталось %1$s из %2$s</string>
     <string name="library_refresh">Обновить отобранные активные удалённые подписки (%1$d)?</string>
     <string name="library_region">Регион</string>
     <string name="library_protocol">Протокол</string>
