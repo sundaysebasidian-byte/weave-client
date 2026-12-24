@@ -25,6 +25,6 @@
     <string name="guard_huawei">在应用启动管理中手动管理 Weave，开启自启动和后台活动。</string>
     <string name="guard_samsung">在电池的后台使用限制中，将 Weave 加入从不休眠的应用。</string>
     <string name="guard_android">在系统 VPN 设置中选择 Weave，优先开启始终连接。若没有此选项，可在应用信息中允许后台用电。</string>
-    <string name="guard_limits">厂商选项需手动核对。Android 14 及以上确认更新中断了连接后会尝试重连。仅系统的「无 VPN 时阻止连接」可阻止断线时直连。</string>
+    <string name="guard_limits">厂商选项需手动核对。确认更新中断了连接后会尝试重连。仅系统的「无 VPN 时阻止连接」可阻止断线时直连。</string>
     <string name="guard_no_settings">请在系统设置中查找 Weave</string>
 </resources>

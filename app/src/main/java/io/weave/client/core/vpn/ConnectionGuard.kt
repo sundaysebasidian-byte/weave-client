@@ -9,8 +9,10 @@ import android.provider.Settings
 import android.util.AtomicFile
 import android.util.Log
 import io.weave.client.data.ProfileStorage
+import io.weave.client.data.RecoveryVault
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.delay
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -27,7 +29,11 @@ internal data class GuardSession(
     val started: Long = 0L,
     val boot: Int = -1,
     val last: GuardEvent? = null,
+    /** When Weave closed its tunnel to be replaced by a new version. */
+    val updating: Long = 0L,
 ) {
+    fun pausedForUpdate(currentBoot: Int, now: Long) = updating > 0L && sameBoot(currentBoot) && now - updating in 0..600_000L
+
     fun sameBoot(current: Int) = boot >= 0 && boot == current
 
     fun recentLoss(expectedPid: Int, currentBoot: Int, exitTime: Long, now: Long): Boolean =
@@ -51,6 +57,21 @@ internal data class GuardSession(
         }
     }
 }
+
+private val LOSSES = setOf(
+    ApplicationExitInfo.REASON_SIGNALED, ApplicationExitInfo.REASON_LOW_MEMORY,
+    ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE,
+    ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
+)
+private val FAULTS = LOSSES - ApplicationExitInfo.REASON_SIGNALED - ApplicationExitInfo.REASON_LOW_MEMORY
+
+/**
+ * The system waits up to half an hour before it restarts a service that crashed several times, so a
+ * few restarts come from here. A process that keeps crashing is left to the system's longer pauses.
+ * [recent] holds the reason and age of the latest exits, this one included.
+ */
+internal fun restartsAfterLoss(reason: Int, recent: List<Pair<Int, Long>>): Boolean =
+    reason in LOSSES && (reason !in FAULTS || recent.count { (r, age) -> r in FAULTS && age in 0L..600_000L } <= 4)
 
 /** One device-local marker. The existing profile remains the only source for routes and secrets. */
 internal class ConnectionGuard(context: Context) {
@@ -93,13 +114,21 @@ internal class ConnectionGuard(context: Context) {
         return GuardEvent(reason, exit.timestamp)
     }
 
-    fun latest(): GuardEvent? {
-        val session = ProfileStorage.access(app) { read() }
-        val manager = app.getSystemService(ActivityManager::class.java)
-        val missing = session.pid > 0 && manager?.runningAppProcesses?.any {
+    private fun lost(session: GuardSession) = session.pid > 0 &&
+        app.getSystemService(ActivityManager::class.java)?.runningAppProcesses?.any {
             it.pid == session.pid && it.processName == app.packageName + ":vpn"
         } == false
-        return session.interrupted(exitFor(session), bootCount(), replacing = missing)
+
+    fun latest(): GuardEvent? {
+        val session = ProfileStorage.access(app) { read() }
+        return session.interrupted(exitFor(session), bootCount(), replacing = lost(session))
+    }
+
+    /** For a session whose process vanished without anyone left to notice. */
+    suspend fun resumeIfLost() {
+        val session = ProfileStorage.access(app) { read() }
+        if (!session.sameBoot(bootCount()) || !lost(session) || RecoveryVault(app).snapshot().safeMode) return
+        BootVpnReconnectReceiver.tryResume(app, ResumeTrigger.RECREATE)
     }
 
     // Some systems unbind the VPN before scheduling a sticky restart. Only act on
@@ -111,9 +140,17 @@ internal class ConnectionGuard(context: Context) {
         val exit = previousExit(session) ?: return
         if (!session.recentLoss(pid, bootCount(), exit.timestamp, System.currentTimeMillis())) return
         if (exit.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) return
-        val killed = exit.reason == ApplicationExitInfo.REASON_SIGNALED && exit.status == android.system.OsConstants.SIGKILL
-        if (!killed && exit.reason != ApplicationExitInfo.REASON_LOW_MEMORY) return
-        BootVpnReconnectReceiver.tryResume(app, ResumeTrigger.RECREATE)
+        val now = System.currentTimeMillis()
+        val history = app.getSystemService(ActivityManager::class.java)
+            ?.getHistoricalProcessExitReasons(null, 0, 32).orEmpty()
+            .filter { it.processName == app.packageName + ":vpn" }
+        if (!restartsAfterLoss(exit.reason, history.map { it.reason to now - it.timestamp })) return
+        // The dead tunnel can outlive its process for a moment, and the system may be faster than us.
+        for (wait in listOf(0L, 1_500L, 4_000L)) {
+            delay(wait)
+            if (ProfileStorage.access(app) { read() }.pid != pid) return
+            if (BootVpnReconnectReceiver.tryResume(app, ResumeTrigger.RECREATE)) return
+        }
     }
 
     fun permitsResume(trigger: ResumeTrigger): Boolean {
@@ -121,6 +158,7 @@ internal class ConnectionGuard(context: Context) {
         // Before Android 14 the OS could report an update and an explicit stop identically.
         // Build 153 has only the resumable bit. Require evidence for the VPN process itself.
         if (trigger == ResumeTrigger.UPDATE) {
+            if (session.pausedForUpdate(bootCount(), System.currentTimeMillis())) return true
             if (Build.VERSION.SDK_INT < 34) return false
             val previous = previousExit(session) ?: return false
             val replaced = previous.reason == ApplicationExitInfo.REASON_PACKAGE_UPDATED &&
@@ -138,11 +176,34 @@ internal class ConnectionGuard(context: Context) {
         update { old ->
             if (current()) GuardSession(Process.myPid(), System.currentTimeMillis(), boot, recent) else old
         }
+        if (current()) ConnectionWatchJob.watch(app, wanted = true)
     }
 
-    fun disconnected(revoked: Boolean) = update {
-        val last = if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis()) else it.last
-        GuardSession(boot = bootCount(), last = last)
+    fun disconnected(revoked: Boolean) {
+        ConnectionWatchJob.watch(app, wanted = false)
+        update {
+            val last = if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis()) else it.last
+            GuardSession(boot = bootCount(), last = last)
+        }
+    }
+
+    /**
+     * Android can keep a packet filter for the old tunnel when an app is replaced while its VPN is up.
+     * Weave then has no network until the phone restarts, so the tunnel closes before the installer runs.
+     */
+    fun pausedForUpdate() {
+        ConnectionWatchJob.watch(app, wanted = false)
+        update { GuardSession(boot = bootCount(), last = it.last, updating = System.currentTimeMillis()) }
+    }
+
+    /** True once, when the update that Weave had paused for did not happen. */
+    fun endUpdatePause(): Boolean {
+        var paused = false
+        update {
+            paused = it.pausedForUpdate(bootCount(), System.currentTimeMillis())
+            it.copy(updating = 0L)
+        }
+        return paused
     }
 
     fun offline(current: () -> Boolean) = update {
@@ -157,7 +218,7 @@ internal class ConnectionGuard(context: Context) {
             val json = JSONObject(file.readFully().decodeToString())
             val reason = Interruption.entries.find { it.name == json.optString("reason") }
             GuardSession(json.getInt("pid"), json.getLong("started"), json.getInt("boot"),
-                reason?.let { GuardEvent(it, json.optLong("time")) })
+                reason?.let { GuardEvent(it, json.optLong("time")) }, json.optLong("updating"))
         } catch (_: JSONException) {
             Log.w(TAG, "Invalid connection history")
             GuardSession()
@@ -174,6 +235,7 @@ internal class ConnectionGuard(context: Context) {
                 val next = change(old)
                 if (old == next) return@access
                 val json = JSONObject().put("pid", next.pid).put("started", next.started).put("boot", next.boot)
+                if (next.updating > 0L) json.put("updating", next.updating)
                 next.last?.let { json.put("reason", it.reason.name).put("time", it.time) }
                 val stream = file.startWrite()
                 try {

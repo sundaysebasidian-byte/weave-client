@@ -213,6 +213,10 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
+            android:name=".core.vpn.ConnectionWatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".transfer.DavSyncJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

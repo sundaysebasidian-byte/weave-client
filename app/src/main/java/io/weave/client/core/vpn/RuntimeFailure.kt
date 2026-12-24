@@ -30,9 +30,14 @@ enum class RuntimeFailure(val code: String, val message: String) {
     OVERRIDE_CONFIGURATION("override_configuration_failed", "配置覆写未通过校验，已停止应用配置；请修改或停用配置覆写"),
     VPN_ROUTE_NOT_READY("system_vpn_route_not_ready", "系统 VPN 路由尚未就绪，请关闭其他 VPN 后重新连接"),
     VPN_INTERFACE("vpn_interface_failed", "系统拒绝建立 VPN，请重新授权后再试"),
+    SYSTEM_FILTER("system_filter_after_update", "安卓在更新 Weave 后仍拦着它的网络，请重启手机"),
     UNDERLYING_NETWORK("underlying_network_unavailable", "没有可用的 Wi‑Fi 或移动数据网络"),
     UNKNOWN("runtime_failure", "代理启动失败，VPN 未连接；请查看恢复中心的最近失败记录"),
     ;
+
+    /** Another attempt may succeed without the user changing anything. */
+    val mayPass: Boolean
+        get() = this == VPN_ROUTE_NOT_READY || this == VPN_INTERFACE || this == UNDERLYING_NETWORK || this == UNKNOWN
 
     companion object {
         fun of(error: Throwable?): RuntimeFailure {

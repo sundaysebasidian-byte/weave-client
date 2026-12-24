@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.7](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.7) | 2026-12-24 | 断线恢复更快：节点失联几秒内重建连接，内核反复崩溃后不再等半小时；修复连接时更新 Weave 后可能一直没网的问题；被其他 VPN 接管时会提醒。 |
 | [v0.8.6](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.6) | 2026-12-23 | 新增热点直连：其他设备连上手机热点就经过 Weave，不用装软件或填代理；可指定出口、限速和阻止设备。需要 Android 13+ 和 Shizuku 或 root 授权。 |
 | [v0.8.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.5) | 2026-12-23 | 新增服务分流、配置覆写、重复节点合并和 OpenVPN 文件导入：可为 AI、流媒体等六类服务分别指定出口，自己写的 YAML 在更新订阅后保留。 |
 | [v0.8.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.4) | 2026-12-24 | 新增应用联网与限额、节点异常提醒、节点稳定性报告和按应用抓包：可按锁屏、后台或计费网络禁止单个应用联网，设置流量限额，并导出 PCAP。 |

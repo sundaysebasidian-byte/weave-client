@@ -25,6 +25,6 @@
     <string name="guard_huawei">Manage Weave manually in App launch. Allow auto-launch and background activity.</string>
     <string name="guard_samsung">Add Weave to Never sleeping apps under Background usage limits.</string>
     <string name="guard_android">Select Weave in VPN settings and enable Always-on. If unavailable, allow background battery use in App info.</string>
-    <string name="guard_limits">Check vendor options manually. On Android 14 and later, Weave tries to reconnect after a confirmed update interruption. Only the system option to block connections without VPN prevents direct traffic during an outage.</string>
+    <string name="guard_limits">Check vendor options manually. Weave tries to reconnect after a confirmed update interruption. Only the system option to block connections without VPN prevents direct traffic during an outage.</string>
     <string name="guard_no_settings">Find Weave in system settings</string>
 </resources>

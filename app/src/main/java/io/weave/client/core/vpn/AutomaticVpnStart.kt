@@ -1,5 +1,6 @@
 package io.weave.client.core.vpn
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -11,6 +12,15 @@ internal class AutomaticVpnStart {
     private val changes = MutableStateFlow(0L)
 
     fun changed() { changes.update { it + 1 } }
+
+    /** Waits for the next attempt. A network change or the screen turning on ends a long wait early. */
+    suspend fun pauseBeforeRetry(attempt: Int) {
+        val wait = NetworkRecoveryPolicy.retryDelay(attempt)
+        if (!NetworkRecoveryPolicy.isPatient(attempt)) return delay(wait)
+        delay(SETTLE_MS)
+        val observed = changes.value
+        withTimeoutOrNull(wait - SETTLE_MS) { changes.first { it != observed } }
+    }
 
     // A recreated sticky service can establish a TUN before Android publishes its route.
     // A radio gap belongs to await() above the retry loop, not to the broken-profile counter.
@@ -26,10 +36,13 @@ internal class AutomaticVpnStart {
         while (current() && hasNetwork()) {
             try {
                 return launch()
-            } catch (failure: RuntimeFailureException) {
-                if (failure.failure == RuntimeFailure.UNDERLYING_NETWORK) return null
-                if (!automatic || failure.failure != RuntimeFailure.VPN_ROUTE_NOT_READY ||
-                    retry == delays.size) throw failure
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val failure = RuntimeFailure.of(error)
+                if (failure == RuntimeFailure.UNDERLYING_NETWORK) return null
+                // Nobody is watching an automatic start, so a passing fault must not end it.
+                if (!automatic || !failure.mayPass || retry == delays.size) throw error
                 stopPartial()
                 delay(delays[retry++])
             }
@@ -71,4 +84,6 @@ internal class AutomaticVpnStart {
         }
         return null
     }
+
+    private companion object { const val SETTLE_MS = 3_000L }
 }

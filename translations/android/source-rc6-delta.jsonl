@@ -121,3 +121,4 @@
 {"id":"OpenVPN 配置引用了外部文件，请导入证书已内嵌的配置","en":"This OpenVPN profile refers to separate files. Import a profile with its certificates inside."}
 {"id":"OpenVPN 配置缺少 CA 证书","en":"The OpenVPN profile has no CA certificate"}
 {"id":"OpenVPN 配置缺少客户端证书","en":"The OpenVPN profile has no client certificate"}
+{"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","en":"Android still blocks Weave's network access after the update; restart the phone"}

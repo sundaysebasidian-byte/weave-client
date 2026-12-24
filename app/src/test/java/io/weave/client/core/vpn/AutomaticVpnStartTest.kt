@@ -134,4 +134,23 @@ class AutomaticVpnStartTest {
         assertSame(cause, failure)
         assertEquals(1, attempts)
     }
+
+    @Test fun automaticStartOutlivesAPassingFaultButNotABrokenProfile() = runBlocking {
+        val gate = AutomaticVpnStart()
+        var tries = 0
+        val started = withTimeout(5000) {
+            gate.startOnStableRoute(true, { true }, { true }, {}) {
+                if (++tries < 2) error("core busy") else "connected"
+            }
+        }
+        assertEquals("connected", started)
+        tries = 0
+        assertTrue(runCatching {
+            gate.startOnStableRoute<String>(true, { true }, { true }, {}) {
+                tries++
+                fail(RuntimeFailure.NODE_CONFIGURATION)
+            }
+        }.isFailure)
+        assertEquals(1, tries)
+    }
 }

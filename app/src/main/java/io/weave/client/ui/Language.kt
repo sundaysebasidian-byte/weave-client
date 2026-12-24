@@ -2754,6 +2754,13 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
         "Configuration DNS invalide ; vérifiez l’adresse DNS personnalisée ou sélectionnez un préréglage",
         "Ungültige DNS-Konfiguration; prüfen Sie die eigene DNS-Adresse oder wählen Sie eine Voreinstellung",
     ),
+    "安卓在更新 Weave 后仍拦着它的网络，请重启手机" to SupplementalTranslation(
+        "Android still blocks Weave's network access after the update; restart the phone",
+        "Android 在更新 Weave 後仍擋住它的網路，請重新啟動手機",
+        "更新後も Android が Weave の通信を遮断しています。端末を再起動してください",
+        "Android bloque encore le réseau de Weave après la mise à jour ; redémarrez le téléphone",
+        "Android blockiert das Netz von Weave nach dem Update weiterhin; starten Sie das Telefon neu",
+    ),
     "系统 VPN 路由尚未就绪，请关闭其他 VPN 后重新连接" to SupplementalTranslation(
         "System VPN routing is not ready; close other VPNs and reconnect",
         "系統 VPN 路由尚未就緒，請關閉其他 VPN 後重新連線",

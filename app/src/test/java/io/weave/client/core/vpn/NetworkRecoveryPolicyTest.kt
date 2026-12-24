@@ -18,6 +18,14 @@ class NetworkRecoveryPolicyTest {
     }
 
     @Test
+    fun `a long outage is retried forever at a slow pace`() {
+        val waits = (0..40).map(NetworkRecoveryPolicy::retryDelay)
+        assertEquals(NetworkRecoveryPolicy.retryDelays().toList(), waits.take(5))
+        assertEquals(listOf(30_000L, 60_000L, 120_000L, 300_000L), waits.drop(5).take(4))
+        assertTrue(waits.drop(8).all { it == 300_000L })
+    }
+
+    @Test
     fun `disconnect after grant expiry rebuilds the working VPN without the expired listener`() {
         val previouslyInstalled = setOf("expired-guest", "active-guest")
         val installed = NetworkRecoveryPolicy.runtimeForRetry(previouslyInstalled, true) { setOf("active-guest") }

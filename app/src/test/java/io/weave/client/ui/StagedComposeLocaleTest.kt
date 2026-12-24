@@ -13,12 +13,23 @@ class StagedComposeLocaleTest {
 
     @Test fun allStaticCatalogsRenderExactReviewedValues() {
         val source = (read("source-static", "en") + read("source-rc6-delta", "en")).keys
-        assertEquals(1430, source.size)
+        assertEquals(1431, source.size)
         assertTrue("无法读取本地路由规则。请检查存储空间，或从备份恢复。" in source)
         for (language in listOf("ar", "es", "ko", "ru", "hi")) {
             val data = read(language, "text")
             val locale = StagedComposeLocale(language, data)
             for (key in source) assertEquals(key, data.getValue(key), localizeStagedWeaveText(key, locale))
+        }
+    }
+
+    /** A catalog that fails its own checks silently drops the language from the app. */
+    @Test fun packagedCatalogsPassTheirChecksAndMatchTheirSources() {
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first(File::isDirectory)
+        for (seal in PackagedReleaseCopyAsset.Seal.entries) {
+            val packaged = File(assets, checkNotNull(ReleaseCopyCatalog.assetPath(seal.tag)))
+            packaged.inputStream().use { assertTrue(ReleaseCopyCatalog.verifySeal(seal.tag, it)) }
+            assertEquals(seal.tag, ReleaseCopyCatalog.ROW_COUNT, packaged.readLines().size)
+            assertEquals(seal.tag, File(directory, seal.tag.substringBefore('-') + ".jsonl").readText(), packaged.readText())
         }
     }
 

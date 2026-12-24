@@ -25,6 +25,6 @@
     <string name="guard_huawei">在應用程式啟動管理手動管理 Weave，開啟自動啟動和背景活動。</string>
     <string name="guard_samsung">在背景使用限制中將 Weave 加入永不休眠的應用程式。</string>
     <string name="guard_android">在 VPN 設定選擇 Weave 並一律開啟。若無此選項，請允許背景耗電。</string>
-    <string name="guard_limits">請手動確認廠商選項。Android 14 以上確認因更新中斷後會嘗試重新連線。僅系統「無 VPN 時封鎖連線」可阻止斷線時直連。</string>
+    <string name="guard_limits">請手動確認廠商選項。確認因更新中斷後會嘗試重新連線。僅系統「無 VPN 時封鎖連線」可阻止斷線時直連。</string>
     <string name="guard_no_settings">請在系統設定尋找 Weave</string>
 </resources>

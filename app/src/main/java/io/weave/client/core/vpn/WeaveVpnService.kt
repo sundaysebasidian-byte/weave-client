@@ -237,8 +237,7 @@ class WeaveVpnService : VpnService() {
     private fun launchRuntimeWork(block: suspend () -> Unit) = synchronized(lifecycleLock) {
         if (!shutdownRequested) runtimeWorker = serviceScope.launch { block() }
     }
-    @Volatile
-    private var startInProgress = false
+    @Volatile private var startInProgress = false
     @Volatile
     private var reloadPending = false
     private val stopState = VpnStopState()
@@ -254,6 +253,8 @@ class WeaveVpnService : VpnService() {
     @Volatile private var networkRecoveryJob: Job? = null
     @Volatile
     private var outboundRecoveryJob: Job? = null
+    @Volatile private var recoveryAttemptAt = 0L
+    private var watchdogJob: Job? = null
     @Volatile
     private var lastSuccessfulRuntime: PreparedRuntime? = null
     @Volatile
@@ -269,12 +270,15 @@ class WeaveVpnService : VpnService() {
                 Intent.ACTION_SCREEN_OFF -> {
                     WeaveStatusWidget.interactive(false)
                     stopTrafficNotification()
+                    watchdogJob?.cancel()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     expireDisconnect()
                     // Coroutine delays stop while the device sleeps. A timed rule or quiet period that
                     // ended overnight must not stay installed until enough awake time has passed.
                     reconsiderProfile()
+                    automaticStart.changed()
+                    startTunnelWatchdog()
                     WeaveStatusWidget.interactive(true)
                     startTrafficNotification()
                 }
@@ -375,7 +379,7 @@ class WeaveVpnService : VpnService() {
         return timerId to deadline
     }
 
-    private fun requestStop(startId: Int): Int {
+    private fun requestStop(startId: Int, forUpdate: Boolean = false): Int {
         cancelDisconnect()
         val stopGeneration = synchronized(lifecycleLock) {
             queuedStartAfterStop = null
@@ -395,8 +399,10 @@ class WeaveVpnService : VpnService() {
         networkRecoveryJob?.cancel()
         outboundRecoveryJob?.cancel()
         serviceScope.launch {
-            runCatching { settingsStore.setResumableConnection(false) }
-            guard.disconnected(revoked = false)
+            if (forUpdate) guard.pausedForUpdate() else {
+                runCatching { settingsStore.setResumableConnection(false) }
+                guard.disconnected(revoked = false)
+            }
             shutdown("已断开", stopGeneration)
         }
         return START_NOT_STICKY
@@ -419,7 +425,7 @@ class WeaveVpnService : VpnService() {
         }
         val action = commandForSession(intent, systemManaged)
         if (explicitSystemStart || systemManaged) cancelDisconnect()
-        if (action == ACTION_STOP) return requestStop(startId)
+        if (action == ACTION_STOP) return requestStop(startId, intent?.getBooleanExtra(EXTRA_FOR_UPDATE, false) == true)
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
         val resume = when {
             systemManaged || explicitSystemStart -> null
@@ -476,6 +482,7 @@ class WeaveVpnService : VpnService() {
             return START_NOT_STICKY
         }
         if (alreadyRunningOrDone == 0) return START_STICKY
+        getSystemService(NotificationManager::class.java)?.cancel(INTERRUPTED_ID)
 
         if (!reloading) {
             cancelDisconnect()
@@ -548,6 +555,7 @@ class WeaveVpnService : VpnService() {
             runCatching { settingsStore.setResumableConnection(false) }
             guard.disconnected(revoked = true)
             shutdown("系统或其他 VPN 已接管连接；请关闭其他 VPN 或代理应用后重试", revokeGeneration)
+            notifyInterrupted(getString(R.string.guard_revoked))
         }
         // VpnService's default implementation calls stopSelf() immediately. Our shutdown
         // must first disarm boot-resume and release resources; it calls stopSelf() itself.
@@ -644,6 +652,73 @@ class WeaveVpnService : VpnService() {
                     }
                 }
                 NetworkRecoveryPolicy.PathCheck.RECONNECT -> scheduleOutboundRecovery(generation, revision)
+            }
+        }
+    }
+
+    /** Runs only while the screen is on: nobody waits for apps on a sleeping phone. */
+    @Synchronized private fun startTunnelWatchdog() {
+        watchdogJob?.cancel()
+        if (shutdownRequested || getSystemService(PowerManager::class.java)?.isInteractive == false) return
+        watchdogJob = serviceScope.launch {
+            delay(TunnelWatchdog.FIRST_MS)
+            while (isActive && !shutdownRequested) {
+                if (tunnelHealthy()) when (watchdog.check()) {
+                    TunnelWatchdog.Verdict.FINE -> Unit
+                    TunnelWatchdog.Verdict.STALLED -> {
+                        Log.w(LOG_TAG, "The tunnel stopped answering; replacing it")
+                        scheduleOutboundRecovery(stalled = true)
+                        leaveIfStuck()
+                    }
+                    TunnelWatchdog.Verdict.BLOCKED -> return@launch endBlockedSession()
+                }
+                delay(TunnelWatchdog.INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun tunnelHealthy() = !shutdownRequested && !startInProgress && outboundRecoveryJob?.isActive != true &&
+        engine.state.value == ConnectionState.CONNECTED &&
+        VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED
+
+    // Kept while the screen is off, so that a tunnel lost meanwhile is still noticed.
+    private val watchdog = TunnelWatchdog(::tunnelHealthy, { attempt ->
+        lastSuccessfulRuntime?.ipMode?.let { mode ->
+            val tunnels = MihomoTunDefaults.addresses(mode)
+            TunnelWatchdog.ask(tunnels[attempt % tunnels.size])
+        } ?: TunnelWatchdog.Answer.NO_ROUTE
+    })
+
+    /**
+     * Android sometimes keeps a filter for the tunnel of the previous version after an update. It drops
+     * everything sent to Weave and only a restart of the phone removes it, so say that instead of
+     * showing a connection on which nothing works.
+     */
+    private fun endBlockedSession() {
+        val generation = synchronized(lifecycleLock) {
+            if (!tunnelHealthy()) return
+            stopState.request()
+            ++commandGeneration
+        }
+        Log.e(LOG_TAG, "Android drops every packet for this app; the phone needs a restart")
+        val message = RuntimeFailure.SYSTEM_FILTER.message
+        automaticStart.changed()
+        serviceScope.launch {
+            shutdown(message, generation, ConnectionState.ERROR)
+            notifyInterrupted(localizeWeaveText(message, cachedLanguage))
+        }
+    }
+
+    /** A core that no longer reads its tunnel may not stop either. Only a new process helps then. */
+    private suspend fun leaveIfStuck() {
+        val repair = outboundRecoveryJob ?: return
+        while (repair.isActive && !shutdownRequested) {
+            delay(5_000)
+            val attempt = recoveryAttemptAt
+            if (repair.isActive && startInProgress && attempt > 0 &&
+                SystemClock.elapsedRealtime() - attempt > STUCK_CORE_MS) {
+                Log.e(LOG_TAG, "The core does not stop; restarting the VPN process")
+                android.os.Process.killProcess(android.os.Process.myPid())
             }
         }
     }
@@ -783,6 +858,7 @@ class WeaveVpnService : VpnService() {
     private fun scheduleOutboundRecovery(
         tunGeneration: Long = commandGeneration,
         missingRouteRevision: Long? = null,
+        stalled: Boolean = false,
     ) {
         if (shutdownRequested || outboundRecoveryJob?.isActive == true) return
         fun current() = !shutdownRequested && commandGeneration == tunGeneration &&
@@ -831,7 +907,7 @@ class WeaveVpnService : VpnService() {
             if (pendingRoute == null) {
                 val snapshot = VpnRuntimeState.snapshot.value
                 when (snapshot.state) {
-                    ConnectionState.CONNECTED -> if (engine.state.value != ConnectionState.ERROR) return@launch
+                    ConnectionState.CONNECTED -> if (!stalled && engine.state.value != ConnectionState.ERROR) return@launch
                     ConnectionState.CONNECTING -> if (snapshot.pathStatus != NetworkPathStatus.WAITING_NETWORK) return@launch
                     ConnectionState.DISCONNECTED -> return@launch
                     ConnectionState.ERROR -> Unit
@@ -842,8 +918,9 @@ class WeaveVpnService : VpnService() {
                 }
             }
             var failure = RuntimeFailure.UNKNOWN.message
-            for ((index, retryDelay) in NetworkRecoveryPolicy.retryDelays().withIndex()) {
-                delay(retryDelay)
+            var index = -1
+            while (true) {
+                automaticStart.pauseBeforeRetry(++index)
                 // A passive waiter cannot lose an "online" event as a prior attempt exits.
                 automaticStart.await(
                     current = ::stillCurrent,
@@ -867,6 +944,7 @@ class WeaveVpnService : VpnService() {
                     }
                     startInProgress = true
                 }
+                recoveryAttemptAt = SystemClock.elapsedRealtime()
                 val runtime = lastSuccessfulRuntime ?: run {
                     finishOperation()
                     return@launch
@@ -916,6 +994,11 @@ class WeaveVpnService : VpnService() {
                     stopUnsafeRollback(cause, staleProfile = true)
                     finishOperation()
                     return@launch
+                }
+                if (!RuntimeFailure.of(cause).mayPass) {
+                    if (installed) runCatching { engine.stop() }
+                    synchronized(lifecycleLock) { startInProgress = false }
+                    break
                 }
                 // Before establishment the previous tunnel is still owned by the core. Never
                 // stop it because validation, a route observation or a Builder call failed.
@@ -1017,6 +1100,7 @@ class WeaveVpnService : VpnService() {
                 ConnectionState.ERROR,
                 "${safeError(error)} [$startupStage]",
             )
+            if (automatic) notifyInterrupted(localizeWeaveText(safeError(error), cachedLanguage))
             stopSelf()
         } finally {
             finishOperation()
@@ -1434,6 +1518,8 @@ class WeaveVpnService : VpnService() {
         }
         scheduleProfileChange(prepared)
         if (!restored) reconsiderProfile()
+        watchdog.reset()
+        startTunnelWatchdog()
         connectedStatus = if (prepared.assembled.usableSubscriptions == 0) {
             "已连接 · 直连规则"
         } else {
@@ -1644,7 +1730,11 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    private suspend fun shutdown(message: String, generation: Long) {
+    private suspend fun shutdown(
+        message: String,
+        generation: Long,
+        state: ConnectionState = ConnectionState.DISCONNECTED,
+    ) {
         Log.i(LOG_TAG, "Shutting down runtime: $message")
         withContext(NonCancellable) {
             val oldWork = synchronized(lifecycleLock) { runtimeWorker }
@@ -1668,7 +1758,7 @@ class WeaveVpnService : VpnService() {
                     lastSuccessfulRuntime = null
                     startInProgress = false
                     uidAttributionCache.clear()
-                    VpnRuntimeState.update(ConnectionState.DISCONNECTED, message)
+                    VpnRuntimeState.update(state, message)
                     stopState.finish(restarting = pending != null)
                     if (pending != null) revocationInProgress = false
                     pending
@@ -1680,6 +1770,31 @@ class WeaveVpnService : VpnService() {
                     onStartCommand(restart, 0, latestStartId)
                 }
             }
+        }
+    }
+
+    /** The connection ended without the user asking for it. The ongoing notification is gone by now. */
+    private fun notifyInterrupted(reason: String) {
+        val connect = PendingIntent.getActivity(
+            this, REQUEST_RECONNECT,
+            Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(this, CONNECTION_NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_weave)
+            .setColor(NOTIFICATION_ACCENT)
+            .setContentTitle("Weave · " + getString(R.string.tile_disconnected))
+            .setContentText(reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(openFromNotification(this))
+            .addAction(0, getString(R.string.action_connect), connect)
+            .build()
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(INTERRUPTED_ID, notification)
+        } catch (_: SecurityException) {
+            // Notifications are optional.
         }
     }
 
@@ -1730,14 +1845,18 @@ class WeaveVpnService : VpnService() {
         private const val ACTION_RESUME_AFTER_UPDATE = "io.weave.client.action.RESUME_AFTER_UPDATE"
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROXY_DELETED = "proxy_deleted"
+        private const val EXTRA_FOR_UPDATE = "for_update"
         private const val EXTRA_PROBE_SUBSCRIPTION_IDS = "probe_subscription_ids"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
+        private const val INTERRUPTED_ID = 1112
+        private const val STUCK_CORE_MS = 60_000L
         private const val LOG_TAG = "WeaveVpnService"
         private const val TEARDOWN_TIMEOUT_MS = 20_000L
         private const val REQUEST_DISCONNECT = 11
         private const val REQUEST_CHOOSE_EXIT = 12
         private const val REQUEST_OPEN_NOTIFICATION = 1108
+        private const val REQUEST_RECONNECT = 1113
         private const val NOTIFICATION_ACCENT = 0xFF2F4858.toInt()
         // Process-wide: outlives a destroyed service instance until its core stop completes.
         private val TEARDOWN_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1833,6 +1952,16 @@ class WeaveVpnService : VpnService() {
         internal fun commandForSession(intent: Intent?, systemManaged: Boolean): String? {
             if (!systemManaged || intent?.action != ACTION_STOP) return intent?.action
             return if (intent.getBooleanExtra(EXTRA_PROXY_DELETED, false)) ACTION_RELOAD_IF_RUNNING else null
+        }
+
+        /** Closes the tunnel for the installer. The new version, or [resumeAfterFailedUpdate], brings it back. */
+        internal fun pauseForUpdate(context: Context) {
+            if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return
+            context.startService(Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_FOR_UPDATE, true))
+        }
+
+        internal fun resumeAfterFailedUpdate(context: Context) {
+            if (ConnectionGuard(context).endUpdatePause() && prepare(context) == null) start(context)
         }
 
         fun stop(context: android.content.Context, afterProxyDeletion: Boolean = false) {

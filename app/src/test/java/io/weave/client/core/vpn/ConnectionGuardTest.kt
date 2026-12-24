@@ -115,4 +115,23 @@ class ConnectionGuardTest {
         assertEquals(1002, cache.resolve(17, "active", -1))
         assertEquals(-1, cache.resolve(17, "old-3", -1))
     }
+
+    @Test fun crashesRestartAFewTimesAndAStopNever() {
+        val crash = android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+        val stop = android.app.ApplicationExitInfo.REASON_USER_REQUESTED
+        fun recent(count: Int, age: Long = 60_000L) = List(count) { crash to age }
+        assertTrue(restartsAfterLoss(crash, recent(4)))
+        assertFalse(restartsAfterLoss(crash, recent(5)))
+        assertTrue(restartsAfterLoss(crash, recent(1) + recent(9, age = 700_000L)))
+        assertTrue(restartsAfterLoss(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, recent(9)))
+        assertFalse(restartsAfterLoss(stop, emptyList()))
+    }
+
+    @Test fun anUpdatePauseEndsWithTheBootOrAfterTenMinutes() {
+        val paused = GuardSession(boot = 4, updating = 1_000L)
+        assertTrue(paused.pausedForUpdate(4, 601_000L))
+        assertFalse(paused.pausedForUpdate(4, 601_001L))
+        assertFalse(paused.pausedForUpdate(5, 2_000L))
+        assertFalse(active.pausedForUpdate(4, 2_000L))
+    }
 }

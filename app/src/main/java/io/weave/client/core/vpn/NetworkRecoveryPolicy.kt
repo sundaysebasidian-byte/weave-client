@@ -82,4 +82,14 @@ internal object NetworkRecoveryPolicy {
     }
 
     fun retryDelays(): LongArray = retrySchedule.copyOf()
+
+    // An outage may outlast the quick attempts. Giving up would leave the user without a connection
+    // until they notice, so keep trying at a pace that costs next to nothing.
+    private val patientSchedule = longArrayOf(30_000L, 60_000L, 120_000L, 300_000L)
+
+    fun isPatient(attempt: Int) = attempt >= retrySchedule.size
+
+    fun retryDelay(attempt: Int): Long =
+        if (!isPatient(attempt)) retrySchedule[attempt]
+        else patientSchedule[(attempt - retrySchedule.size).coerceAtMost(patientSchedule.lastIndex)]
 }

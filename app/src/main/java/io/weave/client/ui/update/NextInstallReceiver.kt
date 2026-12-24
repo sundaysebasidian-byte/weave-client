@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import androidx.core.content.IntentCompat
+import io.weave.client.core.vpn.WeaveVpnService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -44,5 +45,9 @@ class NextInstallReceiver : BroadcastReceiver() {
             return
         }
         NextInstallResults.post(sessionId, status)
+        if (status != PackageInstaller.STATUS_SUCCESS) {
+            // The installer was cancelled or refused the file, so this version stays.
+            runCatching { WeaveVpnService.resumeAfterFailedUpdate(context.applicationContext) }
+        }
     }
 }

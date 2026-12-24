@@ -25,6 +25,6 @@
     <string name="guard_huawei">Weave unter App-Start manuell verwalten. Autostart und Hintergrundaktivität erlauben.</string>
     <string name="guard_samsung">Weave in den Grenzen der Hintergrundnutzung zu den nie schlafenden Apps hinzufügen.</string>
     <string name="guard_android">In den VPN-Einstellungen Weave dauerhaft aktivieren. Falls nicht verfügbar, Akkuverbrauch im Hintergrund erlauben.</string>
-    <string name="guard_limits">Herstelleroptionen manuell prüfen. Ab Android 14 versucht Weave nach einer bestätigten Update-Unterbrechung eine neue Verbindung. Nur die Systemsperre für Verbindungen ohne VPN verhindert direkten Datenverkehr.</string>
+    <string name="guard_limits">Herstelleroptionen manuell prüfen. Weave versucht nach einer bestätigten Update-Unterbrechung eine neue Verbindung. Nur die Systemsperre für Verbindungen ohne VPN verhindert direkten Datenverkehr.</string>
     <string name="guard_no_settings">Weave in den Systemeinstellungen suchen</string>
 </resources>

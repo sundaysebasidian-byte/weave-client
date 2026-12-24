@@ -25,6 +25,6 @@
     <string name="guard_huawei">アプリの起動で Weave を手動管理し、自動起動とバックグラウンド動作を許可します。</string>
     <string name="guard_samsung">バックグラウンド使用制限で Weave をスリープしないアプリに追加します。</string>
     <string name="guard_android">VPN 設定で Weave の常時接続を有効にします。項目がない場合はバックグラウンドの電力使用を許可します。</string>
-    <string name="guard_limits">メーカーの設定は手動で確認してください。Android 14 以降では更新による切断を確認した場合に再接続を試みます。直通通信を防ぐにはシステムの VPN なしの接続をブロックする設定が必要です。</string>
+    <string name="guard_limits">メーカーの設定は手動で確認してください。更新による切断を確認した場合に再接続を試みます。直通通信を防ぐにはシステムの VPN なしの接続をブロックする設定が必要です。</string>
     <string name="guard_no_settings">システム設定で Weave を検索してください</string>
 </resources>

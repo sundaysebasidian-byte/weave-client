@@ -25,6 +25,6 @@
     <string name="guard_huawei">Gestiona Weave manualmente y permite el inicio automático y la actividad en segundo plano.</string>
     <string name="guard_samsung">Añade Weave a las apps sin suspensión en los límites de segundo plano.</string>
     <string name="guard_android">Activa la VPN siempre activa para Weave. Si no aparece, permite usar batería en segundo plano.</string>
-    <string name="guard_limits">Comprueba los ajustes del fabricante. Desde Android 14, Weave intenta reconectar si confirma que una actualización interrumpió la conexión. Solo el bloqueo de conexiones sin VPN del sistema impide el tráfico directo.</string>
+    <string name="guard_limits">Comprueba los ajustes del fabricante. Weave intenta reconectar si confirma que una actualización interrumpió la conexión. Solo el bloqueo de conexiones sin VPN del sistema impide el tráfico directo.</string>
     <string name="guard_no_settings">Busca Weave en los ajustes del sistema</string>
 </resources>
