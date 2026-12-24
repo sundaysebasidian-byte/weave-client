@@ -22,6 +22,16 @@ class StagedComposeLocaleTest {
         }
     }
 
+    /** A catalog that fails its own checks silently drops the language from the app. */
+    @Test fun packagedCatalogsLoadAndMatchTheirSources() {
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first(File::isDirectory)
+        for (seal in PackagedReleaseCopyAsset.Seal.entries) {
+            val packaged = File(assets, checkNotNull(ReleaseCopyCatalog.assetPath(seal.tag)))
+            packaged.inputStream().use { ReleaseCopyCatalog.loadVerified(seal.tag, it) }
+            assertEquals(seal.tag, File(directory, seal.tag.substringBefore('-') + ".jsonl").readText(), packaged.readText())
+        }
+    }
+
     @Test fun dynamicRecognizersPreserveRawLabelsAndSlots() {
         val arabic = StagedComposeLocale("ar", read("ar", "text"))
         val spanish = StagedComposeLocale("es", read("es", "text"))
