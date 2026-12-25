@@ -196,14 +196,16 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
             return@PowerSheet
         }
         item {
-            if (page == RulePage.EXCHANGE) ExportRuleActions(draft)
-            if (page == RulePage.DOMAINS) RuleExitPicker(groups, domainExit) { domainExit = it }
-            DocumentInput(input, when (page) {
-                RulePage.HOSTS -> "0.0.0.0 ads.example.org"
-                RulePage.DOMAINS -> "example.org\nexample.com"
-                RulePage.EXCHANGE -> RULE_HEADER
-                else -> "DOMAIN-SUFFIX,example.org,DIRECT"
-            }, updateInput)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (page == RulePage.EXCHANGE) ExportRuleActions(draft)
+                if (page == RulePage.DOMAINS) RuleExitPicker(groups, domainExit) { domainExit = it }
+                DocumentInput(input, when (page) {
+                    RulePage.HOSTS -> "0.0.0.0 ads.example.org"
+                    RulePage.DOMAINS -> "example.org\nexample.com"
+                    RulePage.EXCHANGE -> RULE_HEADER
+                    else -> "DOMAIN-SUFFIX,example.org,DIRECT"
+                }, updateInput)
+            }
         }
         if (batch == null) item { LinearProgressIndicator() }
         else {

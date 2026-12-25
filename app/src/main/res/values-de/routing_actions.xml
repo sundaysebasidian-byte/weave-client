@@ -8,7 +8,7 @@
     <string name="rule_today">Bis Mitternacht</string>
     <string name="rule_root">Gesamte Stammdomain</string>
     <string name="rule_domains">Domainliste</string>
-    <string name="rule_exchange">Lokale Regeln importieren und exportieren</string>
+    <string name="rule_exchange">Regeln teilen</string>
     <string name="rule_export">Regeln exportieren</string>
     <string name="rule_conflict">Konflikt mit Regel %1$d</string>
     <string name="rule_disable">Ungenutzte Regel deaktivieren</string>

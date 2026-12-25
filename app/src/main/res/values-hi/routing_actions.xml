@@ -8,7 +8,7 @@
     <string name="rule_today">आधी रात तक</string>
     <string name="rule_root">पूरा मूल डोमेन</string>
     <string name="rule_domains">डोमेन सूची</string>
-    <string name="rule_exchange">स्थानीय नियम आयात और निर्यात करें</string>
+    <string name="rule_exchange">नियम साझा करें</string>
     <string name="rule_export">नियम निर्यात करें</string>
     <string name="rule_conflict">नियम %1$d से टकराव</string>
     <string name="rule_disable">अप्रयुक्त नियम बंद करें</string>

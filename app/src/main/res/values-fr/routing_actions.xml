@@ -8,7 +8,7 @@
     <string name="rule_today">Jusqu’à minuit</string>
     <string name="rule_root">Domaine racine entier</string>
     <string name="rule_domains">Liste de domaines</string>
-    <string name="rule_exchange">Importer et exporter des règles locales</string>
+    <string name="rule_exchange">Partager des règles</string>
     <string name="rule_export">Exporter les règles</string>
     <string name="rule_conflict">Conflit avec la règle %1$d</string>
     <string name="rule_disable">Désactiver la règle inutilisée</string>

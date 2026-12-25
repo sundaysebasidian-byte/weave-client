@@ -435,7 +435,8 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.net_rule_detail), translate = false, style = MaterialTheme.typography.bodySmall)
-                ControlSwitch(stringResource(R.string.rule_any_app), anyApp) {
+                ChoiceChips(listOf(false, true), anyApp,
+                    { stringResource(if (it) R.string.rule_any_app else R.string.net_apps) }) {
                     anyApp = it
                     if (it && mins == 0) mins = 15
                 }

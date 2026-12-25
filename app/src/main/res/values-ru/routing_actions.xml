@@ -8,7 +8,7 @@
     <string name="rule_today">До полуночи</string>
     <string name="rule_root">Весь базовый домен</string>
     <string name="rule_domains">Список доменов</string>
-    <string name="rule_exchange">Импорт и экспорт локальных правил</string>
+    <string name="rule_exchange">Обмен правилами</string>
     <string name="rule_export">Экспорт правил</string>
     <string name="rule_conflict">Конфликт с правилом %1$d</string>
     <string name="rule_disable">Отключить неиспользуемое правило</string>
