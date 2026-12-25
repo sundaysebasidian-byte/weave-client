@@ -123,6 +123,37 @@ class PowerToolsUiTest {
         compose.runOnIdle { assertEquals(listOf("list.example.test"), writes.single().map { it.value }) }
     }
 
+    @Test fun connectionUsesAndroidPublicSuffixList() {
+        val options = expandedDestinations("api.cdn.example.org:443", "tcp")
+        assertEquals(listOf("api.cdn.example.org", "example.org", "api.cdn.example.org:443/tcp"), options.map { it.value })
+        assertEquals(LocalRuleType.DOMAIN_SUFFIX, options[1].type)
+    }
+
+    @Test fun ruleExchangeWaitsForExitAndShowsConflicts() {
+        val base = LocalRouteRule(type = LocalRuleType.DOMAIN_SUFFIX, value = "example.org", action = LocalRuleAction.REJECT)
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        var saved = emptyList<LocalRouteRule>()
+        compose.setContent {
+            WeaveTheme { RuleWorkshop(listOf(base), { _, rules, done -> saved = rules; done(true) }, {}) }
+        }
+        compose.onNodeWithText(context.getString(io.weave.client.R.string.rule_exchange)).performScrollTo().performClick()
+        compose.onNodeWithTag("power-input").performTextReplacement("$RULE_HEADER\nDOMAIN\tapi.example.org\tFUTURE\t1")
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        val exit = context.getString(io.weave.client.R.string.library_exit)
+        val conflict = context.getString(io.weave.client.R.string.rule_conflict, 1)
+        compose.onNodeWithTag("power-list").performScrollToNode(hasText(exit))
+        compose.onNodeWithText(exit).performClick()
+        compose.onNodeWithText("直连").performClick()
+        compose.onNodeWithTag("power-list").performScrollToNode(hasText(conflict))
+        compose.onNodeWithText(conflict).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        compose.onNodeWithTag("power-apply").performClick()
+        compose.runOnIdle {
+            assertEquals(2, saved.size)
+            assertEquals(LocalRuleAction.DIRECT, saved.last().action)
+        }
+    }
+
     @Test fun invalidBatchCannotCommitAndValidRulesRequireApply() {
         var saved = emptyList<LocalRouteRule>()
         compose.setContent {

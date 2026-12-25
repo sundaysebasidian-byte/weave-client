@@ -85,6 +85,26 @@ class RoutingExtrasConfigTest {
         assertTrue(rules.last().startsWith("MATCH,"))
     }
 
+    @Test fun customServiceAndScopedHostUseValidatedExits() = isolated { f ->
+        f.subscription("One", "name: Relay, type: socks5, server: 192.0.2.1, port: 1080")
+        val row = io.weave.client.routing.CustomService(java.util.UUID.randomUUID().toString(), "Example", ServiceCategory.GAMES,
+            listOf("example.org", "192.0.2.0/24"), RouteTarget(RouteKind.FIXED, "Gone", "gone", "gone"))
+        ServiceExitStore(f.context).save(io.weave.client.routing.ServiceBook(custom = listOf(row)))
+        val local = LocalRouteRule(type = LocalRuleType.DOMAIN, value = "api.example.org", action = LocalRuleAction.DIRECT)
+        LocalRouteRuleStore(f.context).save(listOf(local))
+        val host = io.weave.client.routing.AppDomainRule("org.example.app", "192.0.2.5/32",
+            io.weave.client.routing.DestinationAction.REJECT, type = LocalRuleType.IP_CIDR)
+        val assembled = f.assembler.assemble(emptyList(), RoutingMode.RULE,
+            RouteTarget(RouteKind.AUTO, "", subscriptionId = f.store.list().first().id), packageUids = mapOf(host.app to 10123),
+            profile = io.weave.client.routing.ActiveNetworkProfile(rules = listOf(host)))
+        val rules = accepted(assembled.yaml).rules()
+        assertEquals(listOf(local.id), assembled.localRuleIds)
+        assertEquals("DOMAIN,api.example.org,DIRECT", rules[assembled.firstLocalRule])
+        assertTrue(rules.indexOf("DOMAIN-SUFFIX,example.org,REJECT") > assembled.firstLocalRule)
+        assertTrue("IP-CIDR,192.0.2.0/24,REJECT,no-resolve" in rules)
+        assertTrue(host.compile(10123, emptySet()) in rules)
+    }
+
     @Test fun theHotspotUsesItsOwnExitAndAMissingOneBlocks() = isolated { f ->
         val saved = f.subscription("One", "name: Alpha, type: socks5, server: 127.0.0.1, port: 1080", "name: Beta, type: socks5, server: 127.0.0.1, port: 1081")
         val hotspot = HotspotStore(f.context)

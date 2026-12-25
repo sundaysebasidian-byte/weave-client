@@ -29,7 +29,10 @@ data class VpnRuntimeSnapshot(
     val installedPrivacy: PrivacyConfiguration? = null,
     /** Wall-clock start of this session, kept through recoveries; 0 while there is none. */
     val connectedSince: Long = 0,
+    val ruleStats: InstalledRuleStats? = null,
 )
+
+data class InstalledRuleStats(val startedElapsed: Long, val first: Int, val ids: List<String>, val revision: String)
 
 internal fun VpnRuntimeSnapshot.isCurrentTun(revision: Long): Boolean =
     this.revision == revision && state == ConnectionState.CONNECTED &&
@@ -91,6 +94,7 @@ object VpnRuntimeState {
                 else -> NetworkPathStatus.INACTIVE
             },
             configuredGrantReceipts = if (!changed && state == ConnectionState.CONNECTED) previous.configuredGrantReceipts else emptySet(),
+            ruleStats = previous.ruleStats.takeIf { !changed && state == ConnectionState.CONNECTED },
             retainedConfiguration = previous.retainedConfiguration.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedPrivacy = previous.installedPrivacy.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
@@ -109,6 +113,7 @@ object VpnRuntimeState {
         receipts: Set<String>,
         retainedConfiguration: RetainedConfiguration? = null,
         installedPrivacy: PrivacyConfiguration? = null,
+        ruleStats: InstalledRuleStats? = null,
     ) {
         val previous = mutableSnapshot.value
         mutableSnapshot.value = VpnRuntimeSnapshot(
@@ -118,6 +123,7 @@ object VpnRuntimeState {
             pathStatus = path,
             installedTunIpMode = ipMode,
             configuredGrantReceipts = receipts,
+            ruleStats = ruleStats,
             retainedConfiguration = retainedConfiguration,
             installedPrivacy = installedPrivacy?.takeIf { it.ipv6Mode == ipMode },
             systemManagedSession = previous.systemManagedSession,

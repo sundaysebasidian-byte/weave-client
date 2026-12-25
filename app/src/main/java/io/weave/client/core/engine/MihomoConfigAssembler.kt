@@ -50,6 +50,9 @@ data class AssembledMihomoConfig(
     val refusedNodes: List<String> = emptyList(),
     /** The user's own configuration is part of [yaml] and may be the reason that the core refuses it. */
     val overridden: Boolean = false,
+    val firstLocalRule: Int = -1,
+    val localRuleIds: List<String> = emptyList(),
+    val localRevision: String = "",
 ) {
     val usableSubscriptions: Int get() = subscriptionIds.size
 }
@@ -211,11 +214,15 @@ class MihomoConfigAssembler(
                 fail(RuntimeFailure.OVERRIDE_CONFIGURATION)
             }
         }
-        val serviceExits = if (mode != RoutingMode.RULE) emptyMap() else serviceExitStore.read().mapValues { (_, target) ->
-            // Like an app route: a deleted exit blocks the service instead of using another one.
+        val services = if (mode == RoutingMode.RULE) serviceExitStore.book() else io.weave.client.routing.ServiceBook()
+        // Like an app route, a deleted exit blocks the service.
+        fun checkedExit(target: RouteTarget): RouteTarget =
             try { validateTarget("", target, byId, customGroups, ::nodesOf); target }
             catch (_: IllegalArgumentException) { RouteTarget(RouteKind.BLOCK, "") }
-        }
+        val serviceExits = services.exits.mapValues { checkedExit(it.value) }
+        val customExits = services.custom.mapNotNull { service -> service.target?.let { service to checkedExit(it) } }
+        val pinnedExits = exceptions.mapNotNull { it.pinned }.associateWith(::checkedExit)
+        val allServiceTargets = serviceExits.values + customExits.map { it.second } + pinnedExits.values
         val shareTargets = shareGrants.associate { grant ->
             val target = grant.groupId?.let { RouteTarget(RouteKind.GROUP, "", groupId = it) }
                 ?: grant.node?.let { RouteTarget(RouteKind.FIXED, "", it.subscriptionId, it.nodeId) }
@@ -240,7 +247,7 @@ class MihomoConfigAssembler(
             explicitOnlySubscriptionIds = usable.filter(StoredSubscription::manualNode).mapTo(mutableSetOf(), StoredSubscription::id),
             groupSubscriptions = expanded?.mapValues { it.value.subscriptions } ?: customGroups.mapValues { it.value.subscriptionIds },
             strategyScope = networkPreferences.strategyScope,
-            sharedTargets = shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + ruleGroups + serviceExits.values + overrideGroups.values,
+            sharedTargets = shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + ruleGroups + allServiceTargets + overrideGroups.values,
         )
         val neededGroups = expanded?.let { index -> plan.activeGroupIds.flatMapTo(linkedSetOf()) { index[it]?.groupIds.orEmpty() } }
             ?: plan.activeGroupIds
@@ -264,7 +271,7 @@ class MihomoConfigAssembler(
         fun fixedMember(node: NodeRef) = RouteTarget(RouteKind.FIXED, "", subscriptionId = node.subscriptionId, nodeId = node.nodeId)
         val selectable = activeGroups.filter { it.strategy == CustomGroupStrategy.SELECT }.flatMap { it.members }.map(::fixedMember)
         val fixedTargets = (effectiveRoutes.map(AppRoute::target) + listOfNotNull(effectiveDefaultTarget) +
-            shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + serviceExits.values + selectable)
+            shareTargets.values.filterNotNull() + listOfNotNull(hotspotTarget) + allServiceTargets + selectable)
             .filter { it.kind == RouteKind.FIXED }
             .distinctBy(::fixedGroup)
         val selectedRefs = buildList {
@@ -364,11 +371,22 @@ class MihomoConfigAssembler(
         val dnsPolicy = MihomoFeatureCompiler.nameserverPolicy(networkPreferences)
         val dnsCompatibilityFallbacks = MihomoFeatureCompiler.dnsCompatibilityFallbacks(networkPreferences)
         val policyServers = MihomoFeatureCompiler.encryptedNameServers(networkPreferences) + dnsCompatibilityFallbacks
+        fun serviceOutlet(target: RouteTarget) = when (target.kind) {
+                RouteKind.AUTO -> if (plan.usesCrossSubscriptionGroup) CROSS_SUBSCRIPTION_GROUP else autoGroup(requireNotNull(target.subscriptionId))
+                RouteKind.FIXED -> fixedGroup(target)
+                RouteKind.GROUP -> CustomProxyGroupValidator.groupName(requireNotNull(target.groupId))
+                RouteKind.DIRECT -> "DIRECT"
+                RouteKind.BLOCK -> "REJECT"
+            }
         val blocked = effectiveRoutes.filter { it.target.kind == RouteKind.BLOCK }.mapTo(hashSetOf()) { it.packageName }
         val exceptionGroups = ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId }
         val exceptionRules = exceptions.mapNotNull { rule ->
+            if (rule.app.isEmpty()) return@mapNotNull null
             val uid = packageUids[rule.app] ?: return@mapNotNull null
-            if (rule.app in blocked) null else rule.compile(uid, exceptionGroups)
+            if (rule.app in blocked) null else rule.compile(uid, exceptionGroups, rule.pinned?.let { serviceOutlet(pinnedExits.getValue(it)) })
+        }
+        val domainExceptions = exceptions.filter { it.app.isEmpty() }.map { rule ->
+            rule.compile(0, exceptionGroups, rule.pinned?.let { serviceOutlet(pinnedExits.getValue(it)) })
         }
         val leadingRules = MihomoFeatureCompiler.leadingRules(networkPreferences)
         val shareRules = shareTargets.mapNotNull { (user, target) ->
@@ -389,15 +407,9 @@ class MihomoConfigAssembler(
         val localRules = io.weave.client.routing.LocalRuleCompiler.compile(localDraft, ruleGroups.mapNotNullTo(hashSetOf()) { it.groupId })
 
         val serviceCatalog = if (serviceExits.isEmpty()) null else serviceCatalogStore.read().catalog
-        val serviceRules = if (serviceCatalog == null) emptyList() else ServiceRuleCompiler.rules(serviceExits.mapValues { (_, target) ->
-            when (target.kind) {
-                RouteKind.AUTO -> if (plan.usesCrossSubscriptionGroup) CROSS_SUBSCRIPTION_GROUP else autoGroup(requireNotNull(target.subscriptionId))
-                RouteKind.FIXED -> fixedGroup(target)
-                RouteKind.GROUP -> CustomProxyGroupValidator.groupName(requireNotNull(target.groupId))
-                RouteKind.DIRECT -> "DIRECT"
-                RouteKind.BLOCK -> "REJECT"
-            }
-        }, serviceCatalog)
+        val serviceRules = serviceCatalog?.let {
+            ServiceRuleCompiler.rules(serviceExits.mapValues { serviceOutlet(it.value) }, it)
+        }.orEmpty() + customExits.flatMap { (service, target) -> service.rules(serviceOutlet(target)) }
         val overrideNames = object : ConfigOverride.Names {
             override fun group(name: String) = overrideGroups[name]?.groupId?.let(CustomProxyGroupValidator::groupName)
             override fun subscription(name: String) = overrideSources.firstOrNull { it.name == name }?.let { mihomoProviderName(it.id) }
@@ -408,6 +420,9 @@ class MihomoConfigAssembler(
 
         val requiredNodeGroups = linkedSetOf<String>()
         val grantReceipts = mutableSetOf<String>()
+        var firstLocalRule = -1
+        val following = RuleSetCompiler.rules(blockLists) + serviceRules +
+            RuleSetCompiler.rules(ruleSets.drop(blockLists.size)) + domesticDirectRules
         val yaml = buildString {
             appendLine("mode: rule")
             // Mihomo warning logs can include host/SNI context from failed dials. Keep only
@@ -776,8 +791,7 @@ class MihomoConfigAssembler(
                     effectiveRoutes,
                     packageUids,
                     leadingRules + exceptionRules,
-                    offlinePolicyRules + shareRules + override?.rules(overrideNames).orEmpty() + localRules +
-                        RuleSetCompiler.rules(blockLists) + serviceRules + RuleSetCompiler.rules(ruleSets.drop(blockLists.size)) + domesticDirectRules,
+                    offlinePolicyRules + shareRules + override?.rules(overrideNames).orEmpty() + domainExceptions + localRules + following,
                     automaticGroupName = { subscriptionId ->
                         if (plan.usesCrossSubscriptionGroup) {
                             CROSS_SUBSCRIPTION_GROUP
@@ -789,6 +803,8 @@ class MihomoConfigAssembler(
                 RoutingMode.GLOBAL -> leadingRules + offlinePolicyRules + shareRules + "MATCH,DEFAULT"
                 RoutingMode.DIRECT -> leadingRules + offlinePolicyRules + shareRules + "MATCH,$EXPLICIT_DIRECT_PROXY"
             }
+            // The compiler appends a single MATCH after the trailing rules.
+            if (localRules.isNotEmpty()) firstLocalRule = rules.size - 1 - following.size - localRules.size
             rules.forEach { appendLine("  - ${yamlString(it)}") }
         }
 
@@ -801,6 +817,8 @@ class MihomoConfigAssembler(
                 payloadParser.runtimeNodes(catalog.payload(subscription.id)).map { it["name"].toString() }.filterNot(names::contains)
             },
             overridden = override != null,
+            firstLocalRule = firstLocalRule, localRuleIds = localDraft.filter { it.enabled }.map { it.id },
+            localRevision = io.weave.client.routing.LocalRuleCompiler.revision(localDraft),
         )
     }
 

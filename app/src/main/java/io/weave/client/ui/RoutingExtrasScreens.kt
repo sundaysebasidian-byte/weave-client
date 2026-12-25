@@ -1,6 +1,18 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import io.weave.client.routing.CustomService
+import io.weave.client.routing.ServiceBook
+import io.weave.client.routing.CustomConflict
+import io.weave.client.routing.conflicts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -111,10 +123,12 @@ private fun OperationStatus(operation: Operation) {
 
 internal class ServiceRoutes(
     val exits: ServiceExits, val catalog: ServiceCatalog, val downloaded: Boolean, val localRules: List<LocalRouteRule>,
+    val custom: List<CustomService> = emptyList(),
 )
 
 internal interface ServiceRouteSource {
     suspend fun load(): ServiceRoutes
+    suspend fun setCustom(expected: List<CustomService>, next: List<CustomService>)
     suspend fun setExit(category: ServiceCategory, target: RouteTarget?)
     suspend fun update()
     suspend fun rollBack()
@@ -129,17 +143,26 @@ internal fun ServiceRoutesScreen(
     val operation = rememberOperation()
     var state by remember { mutableStateOf<ServiceRoutes?>(null) }
     var editing by rememberSaveable { mutableStateOf<ServiceCategory?>(null) }
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    var customPicker by rememberSaveable { mutableStateOf<String?>(null) }
+    var customConflicts by remember { mutableStateOf(emptyList<CustomConflict>()) }
     var host by rememberToolDraft { mutableStateOf("") }
     fun change(message: Int = R.string.net_error, block: suspend () -> Unit) = operation.run(message) { block(); state = source.load() }
     LaunchedEffect(source) { change { } }
     val current = state
     var conflicts by remember { mutableStateOf(emptyList<ServiceConflict>()) }
     LaunchedEffect(current) {
+        customConflicts = if (current == null) emptyList() else withContext(Dispatchers.Default) {
+            ServiceBook(current.exits, current.custom).conflicts(current.catalog, current.localRules)
+        }
         conflicts = if (current == null) emptyList() else withContext(Dispatchers.Default) {
             ServiceConflicts.find(current.exits, current.catalog, current.localRules)
         }
     }
-    WeaveToolScreen(stringResource(R.string.svc_title), onDismiss = onDismiss) {
+    WeaveToolScreen(stringResource(R.string.svc_title), onDismiss = onDismiss, secure = true, actions = {
+        HeaderActionButton(Icons.Rounded.Add, stringResource(R.string.svc_custom), { editor = "" },
+            Modifier.testTag("service-add"), enabled = !operation.busy && current != null && current.custom.size < CustomService.MAX_SERVICES)
+    }) {
         OperationStatus(operation)
         if (current == null) return@WeaveToolScreen
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -156,8 +179,17 @@ internal fun ServiceRoutesScreen(
                                 }
                                 // The one that decides comes first: an active category before those without an exit.
                                 val used = matches.firstOrNull { it.first in current.exits } ?: matches.firstOrNull()
-                                Text(if (used == null) stringResource(R.string.svc_no_match) else "${stringResource(used.first.title)} · ${used.second}",
-                                    Modifier.testTag("service-match"), translate = false)
+                                val custom = remember(host, current) {
+                                    current.custom.mapNotNull { row -> row.match(host.trim().lowercase().trimEnd('.'))?.let { row to it } }
+                                }
+                                val own = custom.firstOrNull { it.first.target != null } ?: custom.firstOrNull()
+                                val match = when {
+                                    own != null && (used == null || used.first !in current.exits && own.first.target != null) ->
+                                        "${own.first.name} · ${own.second}"
+                                    used != null -> "${stringResource(used.first.title)} · ${used.second}"
+                                    else -> stringResource(R.string.svc_no_match)
+                                }
+                                Text(match, Modifier.testTag("service-match"), translate = false)
                             }
                         })
                 }
@@ -176,6 +208,23 @@ internal fun ServiceRoutesScreen(
                     }
                 }
             }
+            items(current.custom, key = { it.id }) { row ->
+                WeaveToolSection {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WeaveActionRow(row.icon.icon, row.name, { customPicker = row.id }, Modifier.weight(1f),
+                            supporting = row.target?.let { serviceExitLabel(it) }, enabled = !operation.busy,
+                            translateTitle = false, translateSupporting = false)
+                        IconButton({ editor = row.id }, enabled = !operation.busy) {
+                            Icon(Icons.Rounded.Edit, stringResource(R.string.overlay_edit))
+                        }
+                    }
+                    customConflicts.filter { it.id == row.id }.forEach { conflict ->
+                        val winner = conflict.earlier ?: conflict.builtin?.let { stringResource(it.title) } ?: stringResource(R.string.svc_local_rules)
+                        Text(stringResource(R.string.svc_conflict, winner, conflict.count, conflict.example), translate = false,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.svc_data, current.catalog.date), Modifier.weight(1f), translate = false,
@@ -189,13 +238,80 @@ internal fun ServiceRoutesScreen(
                 }
             }
         }
-    }
-    editing?.let { category ->
-        picker(stringResource(category.title), "service.${category.id}", current?.exits?.get(category)) { chosen, target ->
-            editing = null
-            if (chosen) change { source.setExit(category, target) }
+        editing?.let { category ->
+            picker(stringResource(category.title), "service.${category.id}", current.exits[category]) { chosen, target ->
+                editing = null
+                if (chosen) change { source.setExit(category, target) }
+            }
+        }
+        val rows = current.custom
+        current.custom.find { it.id == customPicker }?.let { row ->
+            picker(row.name, "service.${row.id}", row.target) { chosen, target ->
+                customPicker = null
+                if (chosen) change { source.setCustom(rows, rows.map { if (it == row) row.copy(target = target) else it }) }
+            }
+        }
+        editor?.let { id ->
+            CustomServiceEditor(rows, id, { editor = null }) { next ->
+                editor = null
+                change { source.setCustom(rows, next) }
+            }
         }
     }
+}
+
+@Composable
+private fun CustomServiceEditor(rows: List<CustomService>, id: String, close: () -> Unit, save: (List<CustomService>) -> Unit) {
+    val old = rows.find { it.id == id }
+    val key = rememberSaveable { old?.id ?: java.util.UUID.randomUUID().toString() }
+    var name by rememberToolDraft { mutableStateOf(old?.name.orEmpty()) }
+    var text by rememberToolDraft { mutableStateOf(old?.entries.orEmpty().joinToString("\n")) }
+    var icon by rememberSaveable { mutableStateOf(old?.icon ?: ServiceCategory.AI) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val entries = remember(text) {
+        runCatching {
+            text.lineSequence().filter { it.isNotBlank() }.map { CustomService.normalize(it) }.distinct()
+                .take(CustomService.MAX_ENTRIES + 1).toList().also { require(it.size in 1..CustomService.MAX_ENTRIES) }
+        }.getOrNull()
+    }
+    val valid = name.isNotBlank() && name.none { it.isISOControl() } && rows.none { it.id != key && it.name.equals(name.trim(), true) }
+    WeaveFormSheet(close, title = { Text(stringResource(R.string.svc_custom), translate = false) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrivateInput {
+                OutlinedTextField(name, { if (it.length <= 48) name = it }, Modifier.fillMaxWidth().testTag("service-name"), singleLine = true,
+                    label = { Text(stringResource(R.string.library_name), translate = false) }, isError = name.isNotEmpty() && !valid)
+            }
+            androidx.compose.foundation.layout.FlowRow {
+                ServiceCategory.entries.forEach { option ->
+                    androidx.compose.material3.FilledIconToggleButton(icon == option, { icon = option },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                        Icon(option.icon, stringResource(option.title))
+                    }
+                }
+            }
+            PrivateInput {
+                OutlinedTextField(text, { if (it.length <= 32768) text = it }, Modifier.fillMaxWidth().testTag("service-entries"),
+                    label = { Text(stringResource(R.string.svc_entries), translate = false) },
+                    placeholder = { Text("example.com\n192.0.2.0/24", translate = false) },
+                    minLines = 3, maxLines = 6, isError = text.isNotEmpty() && entries == null)
+            }
+        }
+    }, confirmButton = {
+        Button(onClick = {
+            val row = CustomService(key, name.trim(), icon, requireNotNull(entries), old?.target)
+            save(if (old == null) rows + row else rows.map { if (it.id == key) row else it })
+        }, enabled = valid && entries != null, modifier = Modifier.heightIn(min = 48.dp)) { Text("保存") }
+    }, dismissButton = {
+        if (old != null) TextButton({ deleting = true }) { Text("删除") }
+    })
+    if (deleting) WeaveDialog(onDismissRequest = { deleting = false }, text = { Text(name, translate = false) },
+        title = { Text(stringResource(R.string.settings_delete_confirm_title), translate = false) },
+        confirmButton = { TextButton({ save(rows.filterNot { it.id == id }) }) { Text("删除") } },
+        dismissButton = { TextButton({ deleting = false }) { Text("取消") } })
 }
 
 @Composable

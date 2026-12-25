@@ -525,6 +525,7 @@ private fun ConnectedSessionScreen(
                 { confirmCloseAll = true }, enabled = canClose())
         },
     ) {
+        LocalRulePanel.current()
         DiagnosticControls(reserveRows = true) {
             PrivateInput {
                 OutlinedTextField(
@@ -732,7 +733,10 @@ internal fun ConnectionRow(
     val create = LocalConnectionRule.current
     val add = androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_new_rule)
     val tap = if (create != null && connection.destination.isNotBlank()) {
-        Modifier.clickable(onClickLabel = add) { create(connection.destination, connection.network) }
+        Modifier.clickable(onClickLabel = add) {
+            create(ConnectionSeed(connection.destination, connection.network, connection.uid,
+                connection.startedAtInstant?.toEpochMilli() ?: 0, connection.chain.ifEmpty { listOfNotNull(connection.observedTerminal) }))
+        }
     } else Modifier
     LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().then(tap)) {
         BoxWithConstraints(

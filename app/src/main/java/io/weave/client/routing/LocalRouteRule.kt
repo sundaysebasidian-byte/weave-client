@@ -294,6 +294,11 @@ object LocalRuleMatcher {
 }
 
 object LocalRuleCompiler {
+    // A rule keeps its id through edits. Counters belong to the exact installed order and contents.
+    internal fun revision(rules: List<LocalRouteRule>) = RuleSetParser.sha256(rules.filter { it.enabled }.map {
+        listOf(it.id, it.type.name, it.value, it.action.name, it.groupId.orEmpty()).joinToString("\u0000")
+    })
+
     fun compile(rules: List<LocalRouteRule>, usableGroupIds: Set<String> = emptySet()): List<String> = buildList {
         val seen = HashSet<String>()
         for (raw in rules) {

@@ -160,7 +160,7 @@ internal fun RouteLensDialog(
                     localRules = localRules,
                     usableGroups = usableGroups,
                     serviceExits = services?.exits.orEmpty(),
-                    serviceCatalog = services?.catalog,
+                    serviceCatalog = services?.catalog, customServices = services?.custom.orEmpty(),
                 )
             }
             reveal++
@@ -330,7 +330,7 @@ private fun LensPath(result: io.weave.client.core.diagnostics.RouteLensResult) {
         result.matchedRule.startsWith("安全拦截") || result.matchedRule == "全局直连模式" -> 0
         result.matchedRule.startsWith("应用规则") -> 1
         result.localRule != null -> 2
-        result.service != null -> 3
+        result.service != null || result.customService != null -> 3
         else -> 4
     }
     Column(
@@ -346,7 +346,8 @@ private fun LensPath(result: io.weave.client.core.diagnostics.RouteLensResult) {
         repeat(passed) { LensStation(scheme.outline, hollow = true, line = scheme.outline.copy(alpha = 0.4f)) {} }
         LensStation(tint, line = tint, above = scheme.outline.copy(alpha = 0.4f)) {
             Text(
-                copy(result.matchedRule) + result.service?.let { " · " + stringResource(it.title) }.orEmpty(),
+                copy(result.matchedRule) + result.service?.let { " · " + stringResource(it.title) }.orEmpty() +
+                    result.customService?.let { " · $it" }.orEmpty(),
                 translate = false, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.testTag("route-lens-rule"),
             )
         }

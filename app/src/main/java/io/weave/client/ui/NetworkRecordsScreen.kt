@@ -68,6 +68,9 @@ import io.weave.client.core.diagnostics.RecordedRequest
 import io.weave.client.core.diagnostics.RuleUsage
 import io.weave.client.core.diagnostics.RuleUse
 import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.core.vpn.InstalledRuleStats
+import io.weave.client.routing.LocalRouteRule
+import io.weave.client.routing.LocalRuleCompiler
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.TrafficFormat
 import java.time.Instant
@@ -136,7 +139,9 @@ private fun RecordsContent(
     var failuresOnly by rememberSaveable { mutableStateOf(false) }
     var showUsed by rememberSaveable { mutableStateOf(false) }
     var record by remember { mutableStateOf<NetworkRecord?>(null) }
+    val rulesViewModel: RoutingRulesViewModel? = if (source is CoreRecordSource) androidx.lifecycle.viewmodel.compose.viewModel() else null
     var usage by remember { mutableStateOf<RuleUsage?>(null) }
+    var measuredAt by remember { androidx.compose.runtime.mutableLongStateOf(0) }
     var unreadable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -151,7 +156,12 @@ private fun RecordsContent(
     val polling = connected && visible && !listState.isScrollInProgress
     LaunchedEffect(polling, tab, reload) {
         while (polling) {
-            val result = runCatching { if (tab == RecordTab.RULES) usage = source.rules() else record = source.record() }
+            val result = runCatching {
+                if (tab == RecordTab.RULES) {
+                    usage = source.rules()
+                    measuredAt = android.os.SystemClock.elapsedRealtime()
+                } else record = source.record()
+            }
             ensureActive()
             unreadable = result.isFailure
             val rows = record?.requests.orEmpty()
@@ -210,12 +220,26 @@ private fun RecordsContent(
             NeedsConnection()
             return@WeaveToolScreen
         }
+        LocalRulePanel.current()
+        if (rulesViewModel != null) {
+            val undo by rulesViewModel.undoDisabledRule.collectAsStateWithLifecycle()
+            undo?.let { rule ->
+                TextButton({ rulesViewModel.changeUnusedRule(rule) }, Modifier.testTag("undo-unused").heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.power_undo) + " · " + rule.value, translate = false, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         WeaveSegmentedTabs(
             options = listOf(stringResource(R.string.rec_requests), "DNS", stringResource(R.string.rec_rules)),
             selectedIndex = tab.ordinal, onSelect = { tab = RecordTab.entries[it] },
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             testTags = RecordTab.entries.map { "record-tab-${it.name.lowercase()}" },
         )
+        val suggest = tab == RecordTab.RULES && !showUsed && !unreadable && rulesViewModel != null
+        val local = if (suggest) rulesViewModel.localRouteRuleState.collectAsStateWithLifecycle().value.rules
+            else emptyList()
+        val revision = remember(local) { LocalRuleCompiler.revision(local) }
+        val stats = if (suggest) VpnRuntimeState.snapshot.collectAsStateWithLifecycle().value.ruleStats else null
         val recording = record?.enabled == true
         val term = query.trim()
         LazyColumn(
@@ -229,7 +253,7 @@ private fun RecordsContent(
                     tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = { reload++ }, translate = false)
             }
             if (tab == RecordTab.RULES) {
-                usage?.let { rules(it, showUsed) { used -> showUsed = used } }
+                usage?.let { rules(it, showUsed, rulesViewModel, stats, local, revision, measuredAt) { used -> showUsed = used } }
                 return@LazyColumn
             }
             val current = record ?: return@LazyColumn
@@ -272,7 +296,8 @@ private fun RecordsContent(
                 }
                 if (rows.isEmpty()) item("empty") { EmptyRecords(current.requests.isNotEmpty()) }
                 items(rows, key = { it.seq }, contentType = { "request" }) { row ->
-                    RequestRow(row, requestApp(row, labels)) {
+                    val create = LocalConnectionRule.current
+                    RequestRow(row, requestApp(row, labels), create) {
                         showDiagnosis = true
                         diagnosing = DiagnosisRequest(row.destination, apps.find { it.packageName == row.process })
                     }
@@ -286,16 +311,16 @@ private fun RecordsContent(
                 items(rows, key = { it.seq }, contentType = { "query" }) { row -> QueryRow(row, queryApps(row, current, labels)) }
             }
         }
-    }
-    if (showDiagnosis) {
-        DiagnosisScreen(diagnosing ?: DiagnosisRequest(), apps, appsStatus, record, { target, app ->
-            source.diagnose(target, app).also { diagnosis = it }
-        }) {
-            showDiagnosis = false
-            diagnosing = null
+        if (showDiagnosis) {
+            DiagnosisScreen(diagnosing ?: DiagnosisRequest(), apps, appsStatus, record, { target, app ->
+                source.diagnose(target, app).also { diagnosis = it }
+            }) {
+                showDiagnosis = false
+                diagnosing = null
+            }
         }
+        report?.let { text -> ReportDialog(text) { report = null } }
     }
-    report?.let { text -> ReportDialog(text) { report = null } }
 }
 
 private fun matches(term: String, vararg fields: String): Boolean =
@@ -351,7 +376,9 @@ private fun clock(at: Long): String {
 
 /** The shared row shape: a literal left-to-right title with its state, then supporting lines. */
 @Composable
-private fun RecordRow(title: String, state: String, tone: WeaveStatusTone, lines: List<String>, onClick: (() -> Unit)? = null, clickLabel: String? = null) {
+private fun RecordRow(title: String, state: String, tone: WeaveStatusTone, lines: List<String>, onClick: (() -> Unit)? = null, clickLabel: String? = null,
+    diagnose: (() -> Unit)? = null,
+) {
     val tap = if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = onClick) else Modifier
     LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().then(tap)) {
         Column(
@@ -364,6 +391,9 @@ private fun RecordRow(title: String, state: String, tone: WeaveStatusTone, lines
                     modifier = Modifier.weight(1f), translate = false)
                 Text(state, color = if (tone == WeaveStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurfaceVariant else weaveToneColor(tone),
                     fontSize = 12.sp, fontWeight = FontWeight.Medium, translate = false)
+                if (diagnose != null) IconButton(diagnose) {
+                    Icon(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title))
+                }
             }
             lines.filter(String::isNotBlank).forEach { line ->
                 Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -376,7 +406,7 @@ private fun RecordRow(title: String, state: String, tone: WeaveStatusTone, lines
 private fun joined(vararg parts: String) = parts.filter(String::isNotBlank).joinToString(" · ")
 
 @Composable
-private fun RequestRow(row: RecordedRequest, app: String, onClick: () -> Unit) {
+private fun RequestRow(row: RecordedRequest, app: String, create: ((ConnectionSeed) -> Unit)?, onClick: () -> Unit) {
     val tone = when {
         row.outcome == RecordedRequest.Outcome.FAILED -> WeaveStatusTone.CRITICAL
         row.unanswered -> WeaveStatusTone.CAUTION
@@ -401,12 +431,17 @@ private fun RequestRow(row: RecordedRequest, app: String, onClick: () -> Unit) {
                 if (closed) "↓ ${TrafficFormat.bytes(row.download)}  ↑ ${TrafficFormat.bytes(row.upload)}" else "",
             ),
         ),
-        onClick = onClick, clickLabel = stringResource(R.string.diag_title),
+        onClick = if (create == null) onClick else ({
+            create(ConnectionSeed(row.destination, row.network, row.uid, row.at, row.chain))
+        }),
+        clickLabel = stringResource(if (create == null) R.string.diag_title else R.string.power_new_rule),
+        diagnose = if (create == null) null else onClick,
     )
 }
 
 @Composable
 private fun QueryRow(row: RecordedQuery, apps: String) {
+    val create = LocalConnectionRule.current
     val source = when (row.source) {
         RecordedQuery.Source.UPSTREAM -> joined(row.server, row.transport.let { if (it == "udp" || it == "tcp") it.uppercase() else it }, elapsedText(row.elapsedMs))
         RecordedQuery.Source.CACHE -> stringResource(R.string.rec_cache)
@@ -415,6 +450,8 @@ private fun QueryRow(row: RecordedQuery, apps: String) {
     }
     RecordRow(
         title = row.name,
+        onClick = create?.let { add -> { add(ConnectionSeed(row.name.trimEnd('.'), "", 0, row.at, emptyList())) } },
+        clickLabel = stringResource(R.string.power_new_rule),
         state = when (row.outcome) {
             RecordedQuery.Outcome.ANSWERED -> row.type
             RecordedQuery.Outcome.EMPTY -> row.reason?.let { reasonText(it) } ?: stringResource(R.string.rec_no_answer)
@@ -433,7 +470,10 @@ private fun QueryRow(row: RecordedQuery, apps: String) {
     )
 }
 
-private fun LazyListScope.rules(usage: RuleUsage, showUsed: Boolean, select: (Boolean) -> Unit) {
+private fun LazyListScope.rules(
+    usage: RuleUsage, showUsed: Boolean, viewModel: RoutingRulesViewModel?, stats: InstalledRuleStats?,
+    local: List<LocalRouteRule>, revision: String, measuredAt: Long, select: (Boolean) -> Unit,
+) {
     val rows = if (showUsed) usage.used else usage.unused
     val total = if (showUsed) usage.usedTotal else usage.total - usage.usedTotal
     item("rule-filter") {
@@ -448,7 +488,14 @@ private fun LazyListScope.rules(usage: RuleUsage, showUsed: Boolean, select: (Bo
                 style = MaterialTheme.typography.bodySmall, translate = false)
         }
     }
-    items(rows, key = { "rule:${it.index}" }, contentType = { "rule" }) { row -> RuleRow(row) }
+    items(rows, key = { "rule:${it.index}" }, contentType = { "rule" }) { row ->
+        RuleRow(row)
+        if (!showUsed && viewModel != null) {
+            unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
+                PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
+            }
+        }
+    }
     if (total > rows.size) item("rule-more") {
         Text(stringResource(R.string.rec_more, (total - rows.size).toString()), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)

@@ -36,23 +36,41 @@ enum class DestinationAction { DEFAULT, REJECT, DIRECT, GROUP }
 data class AppDomainRule(
     val app: String, val domain: String, val action: DestinationAction,
     val link: LinkClass = LinkClass.ANY, val group: String? = null, val until: Long = 0,
+    val created: RuleClock? = null,
+    val type: LocalRuleType = LocalRuleType.DOMAIN_SUFFIX,
+    val pinned: io.weave.client.domain.RouteTarget? = null,
 ) {
     init {
-        require(app.length <= 255 && packagePattern.matches(app))
-        require(domain.isEmpty() || domain == normalizedSuffix(domain))
+        require(app.length <= 255 && (packagePattern.matches(app) || app.isEmpty() && domain.isNotEmpty() && (until > 0 || pinned != null)))
+        when (type) {
+            LocalRuleType.DOMAIN_SUFFIX -> require(domain.isEmpty() || domain == normalizedSuffix(domain))
+            LocalRuleType.DOMAIN, LocalRuleType.IP_CIDR, LocalRuleType.IP_CIDR6 ->
+                require(LocalRouteRuleValidator.normalize(LocalRouteRule(type = type, value = domain, action = LocalRuleAction.DEFAULT)).value == domain)
+            else -> throw IllegalArgumentException()
+        }
+        if (created != null) require(until - created.wall in 1..MAX_RULE_DURATION)
         require((action == DestinationAction.GROUP) == (group != null))
         if (group != null) require(UUID.fromString(group).toString() == group)
         require(until >= 0)
+        if (pinned != null) {
+            require(action == DestinationAction.REJECT && pinned.kind in
+                setOf(io.weave.client.domain.RouteKind.FIXED, io.weave.client.domain.RouteKind.AUTO))
+        }
     }
 
-    fun compile(uid: Int, available: Set<String>): String {
-        require(uid > 0)
-        val target = when (action) {
+    val selector get() = Triple(app, type to domain, link) to (until > 0)
+
+    fun compile(uid: Int, available: Set<String>, pinnedOutlet: String? = null): String {
+        require(uid > 0 || app.isEmpty())
+        val target = pinnedOutlet ?: when (action) {
             DestinationAction.GROUP -> if (group in available) "group.$group" else "REJECT"
             else -> action.name
         }
-        return if (domain.isEmpty()) "UID,$uid,$target"
-        else "AND,((UID,$uid),(DOMAIN-SUFFIX,$domain)),$target"
+        if (domain.isEmpty()) return "UID,$uid,$target"
+        val predicate = type.name.replace('_', '-') + "," + domain
+        val suffix = if (type == LocalRuleType.IP_CIDR || type == LocalRuleType.IP_CIDR6) ",no-resolve" else ""
+        return if (app.isEmpty()) "$predicate,$target$suffix"
+        else "AND,((UID,$uid),($predicate$suffix)),$target"
     }
 
     companion object { private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z0-9_]+)*") }
@@ -105,7 +123,7 @@ data class NetworkProfiles(
     init {
         require(quietStart in 0..23 && quietEnd in 0..23 && quietStart != quietEnd)
         require(scenes.keys.none { it == LinkClass.ANY || it == LinkClass.OTHER })
-        require(appRules.size <= MAX_APP_RULES && appRules.distinctBy { Triple(it.app, it.domain, it.link) }.size == appRules.size)
+        require(appRules.size <= MAX_APP_RULES && appRules.distinctBy { it.selector }.size == appRules.size)
         require(dns.size <= MAX_DNS_RULES && dns.distinctBy { it.domain }.size == dns.size)
         require(tolerance in 0..1000 && sampleMiB in listOf(0, 1, 2, 4))
         require(validHealthUrl(healthUrl))
@@ -138,17 +156,19 @@ data class NetworkProfiles(
         }
     }
 
-    fun resolve(link: LinkClass, now: Long, hour: Int): ActiveNetworkProfile {
+    fun resolve(link: LinkClass, now: Long, hour: Int, clock: RuleClock? = null): ActiveNetworkProfile {
         val inheritsWifi = link == LinkClass.TRUSTED || link == LinkClass.METERED
         val selected = scenes[link] ?: if (inheritsWifi) scenes[LinkClass.WIFI] else null
         val rules = appRules.filter {
-            (it.until == 0L || it.until > now) &&
+            (it.until == 0L || it.until > now && (clock == null || it.remaining(clock) > 0)) &&
                 (it.link == link || it.link == LinkClass.ANY || inheritsWifi && it.link == LinkClass.WIFI)
         }.sortedWith(
             compareByDescending<AppDomainRule> { it.domain.length }
+                .thenByDescending { it.type == LocalRuleType.DOMAIN }
+                .thenByDescending { it.until > 0 }
                 .thenByDescending { it.link == link }
                 .thenBy { it.link == LinkClass.ANY },
-        ).distinctBy { it.app to it.domain }
+        ).distinctBy { Triple(it.app, it.type, it.domain) }
         val inQuietPeriod = if (quietStart < quietEnd) hour in quietStart until quietEnd
             else hour >= quietStart || hour < quietEnd
         val interval = if (quietHours && inQuietPeriod) 900 else selected?.intervalSeconds ?: 0

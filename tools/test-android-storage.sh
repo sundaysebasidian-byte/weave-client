@@ -158,7 +158,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=59
+expected_routing_tests=60
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -188,6 +188,11 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.GuardResumeStatusUiTest#timelineShowsRecoveryAndKeepsUnknownLegacyDuration
+  io.weave.client.ui.NetworkRuleEditorTest#temporaryDomainUsesSelectedExpiryAndShowsRemainingTime
+  io.weave.client.ui.RoutingExtrasUiTest#customServiceCanBeAddedAndFoundWithoutDownloading
+  'io.weave.client.ui.PowerToolsUiTest#connectionUsesAndroidPublicSuffixList'
+  'io.weave.client.ui.PowerToolsUiTest#ruleExchangeWaitsForExitAndShowsConflicts'
   io.weave.client.ui.RoutingExtrasUiTest#aServiceGetsItsExitAndShowsWhatOverridesIt
   io.weave.client.ui.RoutingExtrasUiTest#aDomainIsLookedUpAndListsAreUpdatedAndRolledBack
   io.weave.client.ui.RoutingExtrasUiTest#duplicatesAreListedBeforeTheyAreMerged

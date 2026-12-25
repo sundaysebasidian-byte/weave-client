@@ -30,6 +30,26 @@ class NetworkRuleEditorTest {
     private val app = InstalledApp("org.fixture.reader", "Fixture reader", "F", 0L)
     private val choices = NetworkChoices(listOf(app), emptyList(), emptySet(), false)
 
+    @Test fun temporaryDomainUsesSelectedExpiryAndShowsRemainingTime() {
+        val draft = mutableStateOf(NetworkProfiles())
+        compose.setContent {
+            WeaveTheme { AppExceptions(choices, draft.value) { draft.value = it } }
+        }
+        text(R.string.rule_any_app).performScrollTo().performClick()
+        editor.performTextInput("api.example.org")
+        text(R.string.rule_hour).performScrollTo().performClick()
+        compose.onNodeWithTag("app-rule-apply").performScrollTo().performClick()
+        compose.runOnIdle {
+            val rule = draft.value.appRules.single()
+            assertEquals("", rule.app)
+            assertEquals("api.example.org", rule.domain)
+            assertEquals(3_600_000L, rule.until - requireNotNull(rule.created).wall)
+        }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("api.example.org", substring = true))
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("rule-remaining").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("rule-remaining").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun fullAppListCanReplaceTheExactKeyButCannotAppend() {
         val rules = List(256) { AppDomainRule(app.packageName, "host$it.test", DestinationAction.REJECT) }
         val draft = mutableStateOf(NetworkProfiles(appRules = rules))

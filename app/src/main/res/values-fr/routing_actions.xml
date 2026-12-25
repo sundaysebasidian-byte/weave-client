@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">Catégorie personnalisée</string>
+    <string name="svc_entries">Domaines ou sous-réseaux (128 max.)</string>
+    <string name="rule_any_app">Toutes les applications</string>
+    <string name="rule_quarter">15 minutes</string>
+    <string name="rule_hour">1 heure</string>
+    <string name="rule_today">Jusqu’à minuit</string>
+    <string name="rule_root">Domaine racine entier</string>
+    <string name="rule_domains">Liste de domaines</string>
+    <string name="rule_exchange">Partager des règles</string>
+    <string name="rule_export">Exporter les règles</string>
+    <string name="rule_conflict">Conflit avec la règle %1$d</string>
+    <string name="rule_disable">Désactiver la règle inutilisée</string>
+    <string name="rule_new_apps">Rappel de sortie pour les nouvelles applis</string>
+    <string name="rule_new_apps_scope">Android limite les alertes en arrière-plan. Weave vérifie à l’ouverture.</string>
+    <string name="portal_open">Accéder à la connexion Wi-Fi</string>
+    <string name="portal_pause">Suspendre le VPN et se connecter</string>
+    <string name="portal_warning">Trafic hors VPN pendant la pause. Reconnexion après identification ou dans 3 minutes.</string>
+    <string name="portal_wait">En attente de connexion Wi-Fi</string>
+    <string name="guard_manual">Reconnexion manuelle</string>
+    <string name="guard_auto">Reconnexion automatique</string>
+    <string name="guard_path">Réseau rétabli</string>
+</resources>

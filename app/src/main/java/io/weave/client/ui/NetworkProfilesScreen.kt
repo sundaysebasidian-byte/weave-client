@@ -70,7 +70,7 @@ internal fun NetworkProfilesScreen(base: NetworkPreferences, close: () -> Unit) 
             }
         }, commit = { expected, config, options ->
             withContext(Dispatchers.IO) {
-                val identified = ruleOwnersIdentified(config.appRules.map { it.app }, options.blocked) { name ->
+                val identified = ruleOwnersIdentified(config.appRules.map { it.app }.filter(String::isNotEmpty), options.blocked) { name ->
                     try {
                         app.packageManager.getPackagesForUid(app.packageManager.getPackageUid(name, 0)).orEmpty().toList()
                     } catch (_: PackageManager.NameNotFoundException) {
@@ -231,10 +231,16 @@ private fun linkTitle(link: LinkClass) = stringResource(when (link) {
 
 @Composable
 internal fun NetworkRow(
-    label: String, value: String, actionLabel: Int = R.string.net_delete, onAction: (() -> Unit)? = null,
+    label: String, value: String, actionLabel: Int = R.string.net_delete,
+    remaining: Float? = null, onAction: (() -> Unit)? = null,
 ) {
-    Surface(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (remaining != null) {
+                CircularProgressIndicator(progress = { remaining }, modifier = Modifier.size(28.dp).testTag("rule-remaining"),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant, strokeWidth = 3.dp)
+                Spacer(Modifier.width(10.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(label, translate = false)
                 Text(value, translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -392,7 +398,9 @@ private fun RuleButton(
 
 @Composable
 internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    var query by rememberToolDraft { mutableStateOf("") }
+    var anyApp by rememberSaveable { mutableStateOf(false) }
     var app by rememberToolDraft { mutableStateOf<InstalledApp?>(null) }
     var domain by rememberToolDraft { mutableStateOf("") }
     var all by rememberSaveable { mutableStateOf(false) }
@@ -407,8 +415,18 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
         DestinationAction.REJECT to stringResource(R.string.net_block),
         DestinationAction.GROUP to rememberAppOwnedCopy()("自定义策略组"),
     )
-    val chosen = app
-    val host = if (all) "" else remember(domain) { domainSuffixOrNull(domain) }
+    val chosen = app.takeUnless { anyApp }
+    val owner = chosen?.packageName.orEmpty()
+    val timed = profiles.appRules.any { it.until > 0 }
+    val now by produceState<RuleClock?>(null, profiles.appRules) {
+        while (timed) {
+            val clock = withContext(Dispatchers.IO) { RuleClock.now(context) }
+            value = clock
+            val next = profiles.appRules.map { it.remaining(clock) }.filter { it in 1 until Long.MAX_VALUE }.minOrNull() ?: break
+            kotlinx.coroutines.delay(minOf(next, 15_000))
+        }
+    }
+    val host = if (all && !anyApp) "" else remember(domain) { domainSuffixOrNull(domain) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(18.dp),
@@ -417,38 +435,47 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.net_rule_detail), translate = false, style = MaterialTheme.typography.bodySmall)
-                if (chosen == null) {
-                    OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(stringResource(R.string.net_package), translate = false) })
+                ChoiceChips(listOf(false, true), anyApp,
+                    { stringResource(if (it) R.string.rule_any_app else R.string.net_apps) }) {
+                    anyApp = it
+                    if (it && mins == 0) mins = 15
+                }
+                if (!anyApp && chosen == null) {
+                    PrivateInput {
+                        OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text(stringResource(R.string.net_package), translate = false) })
+                    }
                     val found = remember(options, query) { findExceptionApps(options.apps, query) }
                     for (item in found) {
-                        Column(Modifier.fillMaxWidth().clickable { app = item }.padding(8.dp)) {
+                        Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { app = item }.padding(8.dp)) {
                             Text(item.label, translate = false)
                             Text(item.packageName, style = MaterialTheme.typography.bodySmall, translate = false)
                         }
                     }
                     return@Column
                 }
-                NetworkRow(chosen.label, chosen.packageName, R.string.net_reselect) { app = null }
-                if (chosen.packageName in options.blocked) {
+                if (chosen != null) NetworkRow(chosen.label, owner, R.string.net_reselect) { app = null }
+                if (owner in options.blocked) {
                     Text(stringResource(R.string.net_conflict), translate = false)
                     return@Column
                 }
-                ControlSwitch(stringResource(R.string.net_all_hosts), all) { all = it }
-                if (!all) DomainField(domain, host) { domain = it }
+                if (!anyApp) ControlSwitch(stringResource(R.string.net_all_hosts), all) { all = it }
+                if (!all || anyApp) DomainField(domain, host) { domain = it }
                 ChoiceChips(listOf(LinkClass.ANY) + links(options.trusted), link, { linkTitle(it) }) { link = it }
                 ChoiceChips(actions.keys.filter { it != DestinationAction.GROUP || group != null }, target,
                     { actions.getValue(it) }) { target = it }
                 if (target == DestinationAction.GROUP) {
                     ChoiceChips(options.groups.map { it.id }, group, { key -> options.groups.first { it.id == key }.name }) { group = it }
                 }
-                ChoiceChips(listOf(0, 15, 60), mins, { if (it == 0) stringResource(R.string.net_hold) else "$it min" }) { mins = it }
+                RuleDurationChoices(mins, allowPermanent = !anyApp) { mins = it }
                 val existing = profiles.appRules.indexOfFirst {
-                    it.app == chosen.packageName && it.domain == host && it.link == link
+                    it.app == owner && it.domain == host && it.link == link &&
+                        it.type == LocalRuleType.DOMAIN_SUFFIX && (it.until > 0) == (mins != 0)
                 }
                 RuleButton("app-rule-apply", host != null, existing >= 0, profiles.appRules.size, NetworkProfiles.MAX_APP_RULES) {
-                    val rule = AppDomainRule(chosen.packageName, requireNotNull(host), target, link,
-                        group.takeIf { target == DestinationAction.GROUP }, if (mins == 0) 0 else System.currentTimeMillis() + mins * 60_000L)
+                    val clock = RuleClock.now(context)
+                    val rule = AppDomainRule(owner, requireNotNull(host), target, link,
+                        group.takeIf { target == DestinationAction.GROUP }, clock.deadline(mins), clock.takeIf { mins != 0 })
                     update(profiles.copy(appRules = profiles.appRules.withRule(existing, rule)))
                     app = null
                     query = ""
@@ -457,13 +484,16 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
                 }
             }
         }
-        items(profiles.appRules, key = { "${it.app}/${it.domain}/${it.link}" }) { row ->
-            val name = options.groups.find { it.id == row.group }?.name ?: actions.getValue(row.action)
-            val end = if (row.until == 0L) "" else {
-                val format = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
-                " · " + format.format(java.util.Date(row.until))
-            }
-            NetworkRow(names[row.app] ?: row.app, "${row.domain.ifBlank { "*" }} → $name · ${linkTitle(row.link)}$end") {
+        items(profiles.appRules, key = { "${it.app}/${it.type}/${it.domain}/${it.link}/${it.until > 0}" }) { row ->
+            val clock = now
+            val left = if (clock == null || row.until == 0L) null else row.remaining(clock)
+            if (left == 0L) return@items
+            val fraction = row.created?.let { start -> left?.toFloat()?.div(row.until - start.wall) }
+            val name = row.pinned?.label ?: options.groups.find { it.id == row.group }?.name
+                ?: actions.getValue(if (row.group != null) DestinationAction.REJECT else row.action)
+            val ownerName = if (row.app.isEmpty()) stringResource(R.string.rule_any_app) else names[row.app] ?: row.app
+            val prefix = if (row.type == LocalRuleType.DOMAIN_SUFFIX && row.domain.isNotEmpty()) "+." else ""
+            NetworkRow(ownerName, "$prefix${row.domain.ifBlank { "*" }} → $name · ${linkTitle(row.link)}", remaining = fraction) {
                 update(profiles.copy(appRules = profiles.appRules - row))
             }
         }
@@ -568,4 +598,17 @@ private fun ProbeSettings(
     ChoiceChips(listOf(0, 1, 2, 4), profiles.sampleMiB, { if (it == 0) stringResource(R.string.net_off) else "$it MiB" }) {
         update(profiles.copy(sampleMiB = it))
     }
+}
+
+@Composable
+internal fun RuleDurationChoices(minutes: Int, allowPermanent: Boolean, choose: (Int) -> Unit) {
+    val times = listOf(15, 60, RuleClock.END_OF_DAY)
+    ChoiceChips(if (allowPermanent) listOf(0) + times else times, minutes, {
+        stringResource(when (it) {
+            0 -> R.string.net_hold
+            15 -> R.string.rule_quarter
+            60 -> R.string.rule_hour
+            else -> R.string.rule_today
+        })
+    }, select = choose)
 }

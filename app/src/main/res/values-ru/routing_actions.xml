@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">Своя категория сервисов</string>
+    <string name="svc_entries">Домены или подсети (до 128)</string>
+    <string name="rule_any_app">Любое приложение</string>
+    <string name="rule_quarter">15 минут</string>
+    <string name="rule_hour">1 час</string>
+    <string name="rule_today">До полуночи</string>
+    <string name="rule_root">Весь базовый домен</string>
+    <string name="rule_domains">Список доменов</string>
+    <string name="rule_exchange">Обмен правилами</string>
+    <string name="rule_export">Экспорт правил</string>
+    <string name="rule_conflict">Конфликт с правилом %1$d</string>
+    <string name="rule_disable">Отключить неиспользуемое правило</string>
+    <string name="rule_new_apps">Напоминать о выборе выхода для новых приложений</string>
+    <string name="rule_new_apps_scope">Android ограничивает фоновые уведомления. Weave проверяет при открытии.</string>
+    <string name="portal_open">Перейти ко входу в Wi-Fi</string>
+    <string name="portal_pause">Приостановить VPN и войти</string>
+    <string name="portal_warning">Трафик вне VPN. Повторное подключение после входа или через 3 минуты.</string>
+    <string name="portal_wait">Ожидание входа в Wi-Fi</string>
+    <string name="guard_manual">Вручную</string>
+    <string name="guard_auto">Автоматически</string>
+    <string name="guard_path">Сеть восстановлена</string>
+</resources>

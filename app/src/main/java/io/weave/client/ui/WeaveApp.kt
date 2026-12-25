@@ -503,6 +503,8 @@ fun WeaveApp(
     notificationsEnabled: Boolean = true,
     onRequestNotifications: () -> Unit = {},
     animateOnLaunch: Boolean = false,
+    reminderApp: InstalledApp? = null,
+    onReminderHandled: () -> Unit = {},
 ) {
     val networkPreferences by viewModel.networkPreferences.collectAsStateWithLifecycle()
     val rulesViewModel: RoutingRulesViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -573,6 +575,21 @@ fun WeaveApp(
                 }
             }
             pendingRoute = emptyList()
+        }
+    }
+    if (reminderApp != null) {
+        val epoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
+        val resources = androidx.compose.ui.platform.LocalResources.current
+        LaunchedEffect(reminderApp, epoch, routePickerSaving) {
+            val current = epoch ?: return@LaunchedEffect
+            if (routePickerSaving) return@LaunchedEffect
+            category = null
+            appPickerEpoch = null
+            destination = Destination.ROUTES
+            editingRoute = viewModel.routes.value.firstOrNull { it.packageName == reminderApp.packageName }?.let {
+                AppRouteSelection(current, it.packageName, it.appName, it.target)
+            } ?: appSelection(current, listOf(reminderApp), resources)
+            onReminderHandled()
         }
     }
     var defaultRoutePickerEpoch by rememberSaveable(saver = pickerEpochSaver) { mutableStateOf<String?>(null) }
@@ -1337,7 +1354,7 @@ fun WeaveApp(
         )
     }
 
-    val localGroupNames = if (showRouteLens || showLocalRouteRules) {
+    val localGroupNames = if (showRouteLens || showLocalRouteRules || showConnections || showRecords) {
         val groups by viewModel.customGroups.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val sources by viewModel.subscriptions.collectAsStateWithLifecycle()
@@ -1846,7 +1863,7 @@ fun WeaveApp(
 
     androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides { requestConnect(allowDisconnect = false) }) {
         if (showConnections) {
-            ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
+            ConnectionRuleHost(viewModel, rulesViewModel, localGroupNames) {
                 ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
             }
         }
@@ -1854,8 +1871,10 @@ fun WeaveApp(
         if (showRecords) {
             val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
             val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
-            ExitNamesHost(viewModel) {
-                NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+            ConnectionRuleHost(viewModel, rulesViewModel, localGroupNames) {
+                ExitNamesHost(viewModel) {
+                    NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+                }
             }
         }
 

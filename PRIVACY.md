@@ -27,7 +27,9 @@ Windows x64 uses a separate static, signed GitHub release feed. By default it ch
 
 ## What stays on the device
 
-Connection guard keeps the VPN process ID, session start, boot count and the categories and times of up to ten recent interruptions in a local file excluded from backups. It checks Android exit records for Weave’s own VPN process. It does not save OS traces, hostnames or packet contents in this file. Manufacturer guidance is selected locally. Clearing app data removes these records.
+New app reminders are off by default. When enabled, Weave checks visible launcher apps and installation times locally on open. A local checkpoint and notification token support these reminders. Rule exports contain the rule predicates, which can reveal domains and networks. They omit node and subscription data. Wi-Fi sign-in uses Android’s network status and settings. If you confirm a VPN pause, traffic can leave the VPN until it reconnects.
+
+Connection guard keeps the VPN process ID, session start, boot count and the causes, times, durations and recovery methods of up to ten recent interruptions in a local file excluded from backups. It checks Android exit records for Weave’s own VPN process. It does not save OS traces, hostnames or packet contents in this file. Manufacturer guidance is selected locally. Clearing app data removes these records.
 
 Weave does not operate an account, analytics, advertising, crash-reporting, or
 traffic-logging service. Subscription URLs and payloads are encrypted with an

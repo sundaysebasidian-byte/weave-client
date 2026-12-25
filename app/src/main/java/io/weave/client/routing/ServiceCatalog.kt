@@ -46,12 +46,7 @@ class ServiceCatalog private constructor(
     fun matchAddress(category: ServiceCategory, ip: String): String? {
         val v4 = LocalRouteRuleValidator.parseIpv4Address(ip, ip.length)
         val v6 = if (v4 == null) LocalRouteRuleValidator.parseIpv6Address(ip) else null
-        return networks(category).firstOrNull { entry ->
-            if (v4 != null) LocalRouteRuleValidator.parseIpv4Cidr(entry)?.let { v4 and it.mask == it.network } == true
-            else v6 != null && LocalRouteRuleValidator.parseIpv6Cidr(entry)?.let { cidr ->
-                v6.indices.all { (v6[it].toInt() and cidr.mask[it].toInt()) == cidr.network[it].toInt() }
-            } == true
-        }
+        return networks(category).firstOrNull { networkContains(it, v4, v6) }
     }
 
     fun write(): String = buildString {
@@ -103,3 +98,9 @@ class ServiceCatalog private constructor(
         }
     }
 }
+
+internal fun networkContains(entry: String, v4: Int?, v6: ByteArray?): Boolean =
+    if (v4 != null) LocalRouteRuleValidator.parseIpv4Cidr(entry)?.let { v4 and it.mask == it.network } == true
+    else v6 != null && LocalRouteRuleValidator.parseIpv6Cidr(entry)?.let { cidr ->
+        v6.indices.all { (v6[it].toInt() and cidr.mask[it].toInt()) == cidr.network[it].toInt() }
+    } == true

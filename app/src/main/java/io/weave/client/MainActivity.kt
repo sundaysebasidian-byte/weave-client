@@ -83,6 +83,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @SuppressLint("InvalidFragmentVersionForActivityResult")
 class MainActivity : ComponentActivity() {
+    private var reminderApp by mutableStateOf<io.weave.client.apps.InstalledApp?>(null)
     private var notificationsEnabled by mutableStateOf(true)
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshNotificationStatus()
@@ -237,6 +238,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = model,
                         animateOnLaunch = animateFirstHome,
                         notificationsEnabled = notificationsEnabled,
+                        reminderApp = reminderApp, onReminderHandled = { reminderApp = null },
                         onRequestNotifications = ::requestNotifications,
                         onRequestConnection = ::requestVpnPermission,
                         onRequestDisconnection = ::disconnectVpn,
@@ -395,6 +397,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshNotificationStatus()
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                io.weave.client.apps.NewAppReminders.checkOnOpen(this@MainActivity)
+            } catch (_: Exception) {
+                android.util.Log.w("Weave", "New app check unavailable")
+            }
+        }
         startGrantedConnectionWhenReady()
     }
 
@@ -493,6 +502,15 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null || isReplayedExitChoice(intent.action, intent.flags)) return
         selectionJob?.cancel()
+        if (intent.action == io.weave.client.apps.NewAppReminders.ACTION) {
+            setIntent(Intent(Intent.ACTION_MAIN))
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) selectionJob = lifecycleScope.launch {
+                reminderApp = withContext(Dispatchers.IO) {
+                    runCatching { io.weave.client.apps.NewAppReminders.resolve(this@MainActivity, intent) }.getOrNull()
+                }
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_PROCESS_TEXT) {
             forgetImportIntent(intent)
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return

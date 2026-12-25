@@ -20,19 +20,25 @@ import org.json.JSONObject
 typealias ServiceExits = Map<ServiceCategory, RouteTarget>
 
 internal object ServiceExitCodec {
+    fun encodeTarget(target: RouteTarget): JSONObject = JSONObject().put("kind", target.kind.name)
+        .put("label", target.label).put("subscription", target.subscriptionId).put("node", target.nodeId).put("group", target.groupId)
+
+    fun decodeTarget(item: JSONObject): RouteTarget {
+        fun text(key: String) = if (item.has(key)) item.getString(key) else null
+        return RouteTarget(RouteKind.valueOf(item.getString("kind")), text("label").orEmpty(),
+            subscriptionId = text("subscription"), nodeId = text("node"), groupId = text("group"))
+    }
+
     fun encode(exits: ServiceExits) = JSONObject().apply {
         exits.forEach { (category, target) ->
-            put(category.id, JSONObject().put("kind", target.kind.name).put("label", target.label)
-                .put("subscription", target.subscriptionId).put("node", target.nodeId).put("group", target.groupId))
+            put(category.id, encodeTarget(target))
         }
     }
 
     fun decode(json: JSONObject): ServiceExits = buildMap {
         for (category in ServiceCategory.entries) {
             val item = json.optJSONObject(category.id) ?: continue
-            fun text(key: String) = if (item.has(key)) item.getString(key) else null
-            put(category, RouteTarget(RouteKind.valueOf(item.getString("kind")), text("label").orEmpty(),
-                subscriptionId = text("subscription"), nodeId = text("node"), groupId = text("group")))
+            put(category, decodeTarget(item))
         }
     }
 }
@@ -40,10 +46,13 @@ internal object ServiceExitCodec {
 internal class ServiceExitStore(context: Context) {
     private val record = ProfileRecord(context, "service_exits_v1")
 
-    fun read(): ServiceExits = record.read()?.getJSONObject("exits")?.let(ServiceExitCodec::decode).orEmpty()
+    fun book(): ServiceBook = record.read()?.getJSONObject("exits")?.let(ServiceBook::decode) ?: ServiceBook()
 
-    fun save(exits: ServiceExits) =
-        record.write(exits.takeIf { it.isNotEmpty() }?.let { JSONObject().put("exits", ServiceExitCodec.encode(it)) })
+    fun save(book: ServiceBook) =
+        record.write(book.takeIf { it != ServiceBook() }?.let { JSONObject().put("exits", it.encode()) })
+
+    fun read(): ServiceExits = book().exits
+    fun save(exits: ServiceExits) = save(book().copy(exits = exits))
 }
 
 /** The bundled lists, or a downloaded version with the one before it kept for going back. */
@@ -157,9 +166,9 @@ internal object ServiceConflicts {
         }
     }
 
-    private fun sameExit(a: RouteTarget, b: RouteTarget) = a.copy(label = "") == b.copy(label = "")
+    fun sameExit(a: RouteTarget, b: RouteTarget) = a.copy(label = "") == b.copy(label = "")
 
-    private fun sameExit(rule: LocalRouteRule, target: RouteTarget) = when {
+    fun sameExit(rule: LocalRouteRule, target: RouteTarget) = when {
         rule.groupId != null -> target.kind == RouteKind.GROUP && target.groupId == rule.groupId
         rule.action == LocalRuleAction.DIRECT -> target.kind == RouteKind.DIRECT
         rule.action == LocalRuleAction.REJECT -> target.kind == RouteKind.BLOCK

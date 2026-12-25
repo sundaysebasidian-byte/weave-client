@@ -952,6 +952,7 @@ internal fun SettingsScreen(
             onBoot = onReconnectAfterBootChanged,
             onVpn = onOpenVpnSettings,
             onClose = { showAlwaysOn = false },
+            requestNotifications = onRequestNotifications,
         )
     }
     if (showDnsSettings) {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">カスタムサービス分類</string>
+    <string name="svc_entries">ドメインまたはサブネット（最大 128 件）</string>
+    <string name="rule_any_app">すべてのアプリ</string>
+    <string name="rule_quarter">15 分</string>
+    <string name="rule_hour">1 時間</string>
+    <string name="rule_today">今日の終わりまで</string>
+    <string name="rule_root">ルートドメイン全体</string>
+    <string name="rule_domains">ドメイン一覧</string>
+    <string name="rule_exchange">ルールの共有</string>
+    <string name="rule_export">ルールを書き出す</string>
+    <string name="rule_conflict">ルール %1$d と競合</string>
+    <string name="rule_disable">未使用のルールを無効化</string>
+    <string name="rule_new_apps">新規アプリの出口通知</string>
+    <string name="rule_new_apps_scope">バックグラウンド通知が制限されるため、Weave を開くと確認します。</string>
+    <string name="portal_open">Wi-Fi ログインへ</string>
+    <string name="portal_pause">VPN を一時停止してログイン</string>
+    <string name="portal_warning">停止中は VPN で保護されません。ログイン完了時または 3 分後に再接続します。</string>
+    <string name="portal_wait">Wi-Fi ログイン待ち</string>
+    <string name="guard_manual">手動再接続</string>
+    <string name="guard_auto">自動再接続</string>
+    <string name="guard_path">ネットワーク復旧</string>
+</resources>

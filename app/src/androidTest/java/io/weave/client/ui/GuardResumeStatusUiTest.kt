@@ -68,6 +68,20 @@ class GuardResumeStatusUiTest {
         battery(R.string.guard_check).assertDoesNotExist()
     }
 
+    @Test fun timelineShowsRecoveryAndKeepsUnknownLegacyDuration() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val events = listOf(
+            GuardEvent(Interruption.NETWORK, 1_800_000_000_000L, 8_000, io.weave.client.core.vpn.RecoveryMethod.NETWORK),
+            GuardEvent(Interruption.MEMORY, 1_799_000_000_000L),
+        )
+        compose.setContent {
+            WeaveTheme { ConnectionGuardDialog(false, true, {}, {}, {}, readDevice = { GuardDevice(false, true, events) }) }
+        }
+        val recovery = context.getString(R.string.guard_path)
+        compose.onNodeWithText("8.0 s · $recovery", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.library_unknown), substring = true).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun recentInterruptionsOpenToTheFullList() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val events = Interruption.entries.mapIndexed { index, reason -> GuardEvent(reason, 1_800_000_000_000L - index * 3_600_000L) }

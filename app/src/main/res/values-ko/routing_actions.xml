@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">사용자 지정 서비스 분류</string>
+    <string name="svc_entries">도메인 또는 서브넷(최대 128개)</string>
+    <string name="rule_any_app">모든 앱</string>
+    <string name="rule_quarter">15분</string>
+    <string name="rule_hour">1시간</string>
+    <string name="rule_today">자정까지</string>
+    <string name="rule_root">전체 루트 도메인</string>
+    <string name="rule_domains">도메인 목록</string>
+    <string name="rule_exchange">규칙 공유</string>
+    <string name="rule_export">규칙 내보내기</string>
+    <string name="rule_conflict">규칙 %1$d과 충돌</string>
+    <string name="rule_disable">사용하지 않은 규칙 끄기</string>
+    <string name="rule_new_apps">새 앱 출구 알림</string>
+    <string name="rule_new_apps_scope">백그라운드 설치 알림이 제한되어 Weave를 열 때 확인합니다.</string>
+    <string name="portal_open">Wi-Fi 로그인 열기</string>
+    <string name="portal_pause">VPN 일시 중지 후 로그인</string>
+    <string name="portal_warning">일시 중지 중에는 VPN 보호가 없습니다. 로그인하거나 3분이 지나면 다시 연결합니다.</string>
+    <string name="portal_wait">Wi-Fi 로그인 대기 중</string>
+    <string name="guard_manual">수동 재연결</string>
+    <string name="guard_auto">자동 재연결</string>
+    <string name="guard_path">네트워크 복구</string>
+</resources>
