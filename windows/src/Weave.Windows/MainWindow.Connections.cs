@@ -133,19 +133,16 @@ public sealed partial class MainWindow
             }
             filter.KeyDown += FilterKeyDown; appFilter.KeyDown += FilterKeyDown;
 
-            async Task ReloadAsync(Guid? endId = null)
+            async Task ReadPageAsync(bool requestedApps, Guid? endId)
             {
-                if (busy || token.IsCancellationRequested) return;
-                busy = true;
-                tabs.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
                 current = null; lastTerm = lastAppTerm = null; cached.Clear(); appRows.Clear();
                 appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
                 try
                 {
                     if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
-                    var snapshot = await _model.ListConnectionsAsync(session, token, showApps);
-                    if (token.IsCancellationRequested) return;
-                    if (showApps)
+                    var snapshot = await _model.ListConnectionsAsync(session, token, requestedApps);
+                    if (token.IsCancellationRequested || requestedApps != showApps) return;
+                    if (requestedApps)
                     {
                         var (down, up) = snapshot.Apps?.ObservedBytes() ?? (0m, 0m);
                         sampleVolume = snapshot.Apps is null ? "" : L.F($"可见代理流量：下载 {FormatObservedCounter(down)}，上传 {FormatObservedCounter(up)}。");
@@ -166,13 +163,30 @@ public sealed partial class MainWindow
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
                     OperationCanceledException or System.Text.Json.JsonException)
-                { if (!token.IsCancellationRequested) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
-                finally { busy = false; if (!token.IsCancellationRequested) tabs.IsEnabled = refresh.IsEnabled = true; }
+                { if (!token.IsCancellationRequested && requestedApps == showApps) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
+            }
+            async Task ReloadAsync(Guid? endId = null)
+            {
+                if (busy || token.IsCancellationRequested) return;
+                busy = true;
+                closeOne.IsEnabled = refresh.IsEnabled = false;
+                try
+                {
+                    // Leave native navigation focusable. Only one read runs at once;
+                    // if the view changed meanwhile, fetch only the final selection.
+                    bool requestedApps;
+                    do
+                    {
+                        requestedApps = showApps;
+                        await ReadPageAsync(requestedApps, endId);
+                        endId = null; // a close action is never replayed for the next view
+                    } while (!token.IsCancellationRequested && requestedApps != showApps);
+                }
+                finally { busy = false; if (!token.IsCancellationRequested) refresh.IsEnabled = true; }
             }
             async Task SwitchAsync(bool toApps)
             {
-
-                if (toApps == showApps || busy) return;
+                if (toApps == showApps || token.IsCancellationRequested) return;
                 showApps = toApps;
                 filter.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
                 appFilter.Visibility = appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
