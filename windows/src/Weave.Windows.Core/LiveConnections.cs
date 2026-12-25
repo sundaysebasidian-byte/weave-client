@@ -4,7 +4,13 @@ using System.Text.Json;
 namespace Weave.Windows.Core;
 
 public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload);
-public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows);
+public sealed record EngineTrafficTotals(long Download, long Upload);
+public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    EngineTrafficTotals? Totals = null)
+{
+    internal ConnectionSnapshot ForRequest(BrokerConnections request) => request.IncludeTotals == true ? this : this with { Totals = null };
+}
 
 public sealed partial class MihomoController
 {
@@ -53,7 +59,14 @@ public sealed partial class MihomoController
             }
         }
         lock (_connectionsGate) if (revision == _listRevision) _listedConnections = presented;
-        return new(total, rows.ToArray());
+        var root = json.RootElement;
+        var totals = Counter(root, "downloadTotal") is long down && Counter(root, "uploadTotal") is long up
+            ? new EngineTrafficTotals(down, up) : null;
+        return new(total, rows.ToArray(), totals);
+
+        // Missing/invalid is unknown, not zero. Never infer the lifetime totals from just the visible active rows.
+        static long? Counter(JsonElement item, string key) => item.TryGetProperty(key, out var v) &&
+            v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var count) && count >= 0 ? count : null;
 
         static string? Text(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         static long Volume(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? Math.Max(0, n) : 0;

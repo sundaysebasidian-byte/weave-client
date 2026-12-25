@@ -343,7 +343,7 @@ public sealed partial class MainWindow
         UpdateNavigation();
         UpdateListHeights();
         if (page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+            DispatcherQueue.TryEnqueue(() => (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard));
         DispatcherQueue.TryEnqueue(() => ContentScroll.ChangeView(null, _scrollOffsets.GetValueOrDefault(_page), null, true));
     }
 
@@ -368,8 +368,7 @@ public sealed partial class MainWindow
         ManageSubscriptionsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         RouteListView.Visibility = _model.AppRoutes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteCountText.Text = _model.AppRoutes.Count.ToString();
-        // With a library the import form folds away behind the + button; with none it is the whole point of the page.
-        ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateImportSurface();
         UpdateListHeights();
         if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
         UpdateDashboard();
@@ -391,13 +390,31 @@ public sealed partial class MainWindow
         MarkSettingsDirty();
     }
 
-    private void AddSubscription_Click(object sender, RoutedEventArgs e)
+    private void UpdateImportSurface()
     {
-        _importOpen = !_importOpen;
-        UpdateEmptyStates();
-        if (ImportPanel.Visibility == Visibility.Visible)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+        var any = _model.Subscriptions.Count > 0;
+        LibraryToolsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRemoteButton.Visibility = _model.Subscriptions.Any(ProfileRefresh.CanRefresh) ? Visibility.Visible : Visibility.Collapsed;
+        AddSubscriptionButton.Visibility = any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        LibraryFirstImport.Visibility = !any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        ImportPanel.Visibility = _importOpen ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void SetImportOpen(bool open)
+    {
+        _importOpen = open;
+        UpdateImportSurface();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_page != "1" || _importOpen != open) return;
+            Control focus = open ? SubscriptionUrlBox : _model.Subscriptions.Count == 0 ? EmptyAddButton : AddSubscriptionButton;
+            focus.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private void AddSubscription_Click(object sender, RoutedEventArgs e) => SetImportOpen(true);
+    private void CloseImport_Click(object sender, RoutedEventArgs e) => SetImportOpen(false);
+    private void LibraryTools_Click(object sender, RoutedEventArgs e) => LibraryMenu.ShowAt(LibraryToolsButton);
 
     // ---------------------------------------------------------------- quick exit grid
 
@@ -749,7 +766,16 @@ public sealed partial class MainWindow
     private async Task CapturePreviewAsync(string path)
     {
         await _dataReady.Task;
+#if WEAVE_CHART_MEASUREMENTS
+        if (_page == "0" && Environment.GetEnvironmentVariable("WEAVE_CHART_SAMPLE") == "1"
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")) && !_model.IsConnected)
+        {
+            RootGrid.UpdateLayout();
+            Chart.MeasureFixture(path);
+        }
+#endif
         await CheckInteractionsAsync(path);
+        await CheckLibrarySurfaceAsync(path);
         if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "1")
         {
             // Synthetic evidence exclusively for layout review; no requests or user data.
@@ -760,6 +786,36 @@ public sealed partial class MainWindow
                 new ProbeResult("X", "域名解析失败", Failure: ProbeFailure.Dns),
             };
             DiagnosticProgress.Text = "CI · synthetic layout fixture";
+        }
+        if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "shared-exit")
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
+                throw new InvalidOperationException("Shared-exit acceptance requires isolated data.");
+            if (_model.IsConnected) throw new InvalidOperationException("Preview must remain disconnected.");
+            // Exercise the real button's consent and disconnected guards. No networking is requested.
+            DiagnosticConsent.IsChecked = false;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            if (MessageText.Text != L.T("请先允许本次检测访问测试网站")) throw new InvalidOperationException("Consent guard not displayed.");
+            DiagnosticConsent.IsChecked = true;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            DiagnosticConsent.IsChecked = false;
+            if (MessageText.Text != L.T("请先连接代理")) throw new InvalidOperationException("Disconnected guard not displayed.");
+            MessageClose_Click(this, new RoutedEventArgs());
+            var rows = new DiagnosticResultList();
+            rows.Record(new("代理出口 IPv4", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("代理出口 IPv6", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("Google", "", 24, 200));
+            rows.Record(new("YouTube", "", 18, 200));
+            DiagnosticResults.ItemsSource = rows;
+            DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(rows);
+            RootGrid.UpdateLayout();
+            var summaryAt = DiagnosticProgress.TransformToVisual(ContentScroll).TransformPoint(new WinPoint());
+            if (rows[2].EndpointVerified || !rows[3].EndpointVerified ||
+                DiagnosticProgress.Visibility != Visibility.Visible || DiagnosticProgress.ActualHeight < 18 ||
+                summaryAt.X < -1 || summaryAt.X + DiagnosticProgress.ActualWidth > ContentScroll.ActualWidth + 1)
+                throw new InvalidOperationException("Diagnostic evidence was incorrect, hidden or clipped.");
+            File.WriteAllText(path + ".diagnostics.txt",
+                $"Consent and disconnected guards passed; Google 200 unconfirmed, YouTube 200 confirmed. Summary rendered {DiagnosticProgress.ActualWidth:F0}x{DiagnosticProgress.ActualHeight:F0}.\n{DiagnosticProgress.Text}");
         }
         await Task.Delay(1500);
         // Preview only: play the connect sequence and stop mid-way, so the weave, bloom and ripple can be reviewed.

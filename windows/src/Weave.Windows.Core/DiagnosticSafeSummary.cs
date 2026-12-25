@@ -9,7 +9,8 @@ public static class DiagnosticSafeSummary
     {
         var rows = evidence.Take(64).Where(row => !row.Pending).ToArray();
         var text = new StringBuilder("Weave Windows · diagnostic summary v1\n")
-            .Append("historical=").Append(historical).AppendLine();
+            .Append("historical=").Append(historical).AppendLine()
+            .AppendLine("probe_path=shared_local_proxy; independent_system_ipv4_ipv6_test=False");
         foreach (var (name, ipv6) in new[] { ("代理出口 IPv4", false), ("代理出口 IPv6", true) })
         {
             var row = rows.FirstOrDefault(item => item.Name == name);

@@ -4,12 +4,16 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
+public sealed record DiagnosticTarget(string Name, string Url, int? ExpectedStatus = null);
+
 public enum ProbeFailure { Timeout, Dns, Tls, Connection, InvalidResponse, Unknown }
 
 public sealed record ProbeResult(string Name, string Result, long? Milliseconds = null, int? HttpStatus = null, ProbeFailure? Failure = null, bool Pending = false) : System.ComponentModel.INotifyPropertyChanged
 {
     public DateTimeOffset MeasuredAt { get; } = DateTimeOffset.Now;
-    public bool EndpointVerified => !Pending && HttpStatus is >= 200 and < 300;
+    private int? ExpectedStatus => NetworkDiagnostics.ExpectedStatuses.GetValueOrDefault(Name);
+    public bool EndpointVerified => !Pending && HttpStatus is >= 200 and < 300 &&
+        (ExpectedStatus is null || HttpStatus == ExpectedStatus);
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public bool ExitVerified => !Pending && (Name == "代理出口 IPv4" ? NetworkDiagnostics.IsExpectedExitAddress(Result, false) :
         Name == "代理出口 IPv6" && NetworkDiagnostics.IsExpectedExitAddress(Result, true));
@@ -27,6 +31,7 @@ public sealed record ProbeResult(string Name, string Result, long? Milliseconds 
         {
             if (Pending) return "—";
             var result = HttpStatus is { } status ? EndpointVerified ? L.F($"可达 · HTTP {status}") :
+                status is >= 200 and < 300 && ExpectedStatus is { } expected ? L.F($"HTTP {status} · 预期 HTTP {expected}") :
                 status is >= 300 and < 400 ? $"HTTP {status} · {L.T("发生重定向，最终服务尚未验证")}" :
                 L.F($"服务器已响应 HTTP {status}，不代表解锁") : L.T(Result);
             return Milliseconds is { } ms ? $"{result} · {ms} ms" : result;
@@ -37,14 +42,29 @@ public sealed record ProbeResult(string Name, string Result, long? Milliseconds 
 /// <summary>User initiated only. Every request uses this session's proxy. No direct fallback.</summary>
 public static class NetworkDiagnostics
 {
-    public static IReadOnlyList<(string Name, string Url)> Targets { get; } = new[]
+    public static IReadOnlyList<DiagnosticTarget> Targets { get; } = new DiagnosticTarget[]
     {
-        ("Google", "https://www.google.com/generate_204"), ("YouTube", "https://www.youtube.com"),
-        ("ChatGPT", "https://chatgpt.com"), ("Claude", "https://claude.ai"),
-        ("X", "https://x.com"), ("TikTok", "https://www.tiktok.com"),
-        ("Netflix", "https://www.netflix.com"), ("Facebook", "https://www.facebook.com"),
-        ("Disney+", "https://www.disneyplus.com"),
+        new("Google", "https://www.google.com/generate_204", 204), new("YouTube", "https://www.youtube.com"),
+        new("ChatGPT", "https://chatgpt.com"), new("Claude", "https://claude.ai"),
+        new("X", "https://x.com"), new("TikTok", "https://www.tiktok.com"),
+        new("Netflix", "https://www.netflix.com"), new("Facebook", "https://www.facebook.com"),
+        new("Disney+", "https://www.disneyplus.com"),
     };
+
+    internal static IReadOnlyDictionary<string, int?> ExpectedStatuses { get; } =
+        Targets.ToDictionary(target => target.Name, target => target.ExpectedStatus, StringComparer.Ordinal);
+
+    // Both IP lookups go through the same local proxy. Their failures cannot diagnose
+    // the Windows network stacks, even if all website requests also fail.
+    public static string CompletionText(IReadOnlyList<ProbeResult> results)
+    {
+        bool MissingExit(string name) => results.Any(row => row.Name == name && !row.Pending && !row.ExitVerified);
+        if (MissingExit("代理出口 IPv4") && MissingExit("代理出口 IPv6"))
+            return results.Any(row => row.EndpointVerified && ExpectedStatuses.ContainsKey(row.Name))
+                ? L.T("网站检测已有成功结果，但没有查到出口 IP。两个 IP 查询共用本地代理，不等于系统 IPv4 和 IPv6 都断了。")
+                : L.T("两个出口 IP 都未确认，且没有网站通过检测。请先检查当前代理连接；这不是对系统 IPv4 和 IPv6 的独立测试。");
+        return L.T("本次检测已完成；可达不代表解锁或无泄漏");
+    }
 
     public static async Task<IReadOnlyList<ProbeResult>> RunAsync(ConnectionEndpoint bundle, CancellationToken token,
         IProgress<ProbeResult>? progress = null)
@@ -62,7 +82,7 @@ public static class NetworkDiagnostics
         IProgress<ProbeResult>? progress = null)
     {
         using var gate = new SemaphoreSlim(3);
-        async Task<ProbeResult> WebsiteAsync((string Name, string Url) target)
+        async Task<ProbeResult> WebsiteAsync(DiagnosticTarget target)
         {
             await gate.WaitAsync(token).ConfigureAwait(false);
             var clock = Stopwatch.StartNew();

@@ -173,6 +173,7 @@ public sealed class BrokerClientTests
         var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
         await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1"]));
         var list = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Null(list.IncludeTotals);
         var id = Guid.NewGuid();
         await pair.ReplyAsync(new(list.Id, Connections: new(1, [new(id,"example.com","TCP","Match",10,20)])));
         Assert.Equal(id, Assert.Single((await listing).Rows).Id);
@@ -181,6 +182,19 @@ public sealed class BrokerClientTests
         Assert.Equal(id, stop.ConnectionId);
         await pair.ReplyAsync(new(stop.Id, Ready: true));
         await close;
+    }
+
+    [Fact]
+    public async Task NewServiceNegotiatesBothZeroAndNonzeroEngineCounters()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1", "engine-byte-totals-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.True(req.IncludeTotals);
+        await pair.ReplyAsync(new(req.Id, Connections: new(0, [], new(0, 451))));
+        Assert.Equal(new EngineTrafficTotals(0, 451), (await listing).Totals);
     }
 
     [Theory]

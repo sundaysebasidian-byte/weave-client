@@ -339,8 +339,8 @@ public sealed partial class MainWindow : Window
         }
         if (RoutingSelector.SelectedIndex != 2 && subscription is null)
         {
-            // Nothing to connect to yet: take the user to where a subscription is added instead of just saying so.
-            NavigateTo("1");
+            // Nothing to connect to yet: open the same Add surface used by the library.
+            NavigateTo("1"); SetImportOpen(true);
             MessageText.Text = L.T("请先导入并选择订阅");
             return;
         }
@@ -497,6 +497,7 @@ public sealed partial class MainWindow : Window
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (_page == "1" && _importOpen) SetImportOpen(false);
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
         args.Handled = true;
@@ -594,6 +595,17 @@ public sealed partial class MainWindow : Window
     {
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先勾选需要更新的订阅"); return; }
+        await RefreshSubscriptionsAsync(selected);
+    }
+
+    private async void RefreshRemoteSubscriptions_Click(object sender, RoutedEventArgs e)
+    {
+        var remote = _model.Subscriptions.Where(ProfileRefresh.CanRefresh).ToArray();
+        if (remote.Length != 0) await RefreshSubscriptionsAsync(remote);
+    }
+
+    private async Task RefreshSubscriptionsAsync(SubscriptionRecord[] selected)
+    {
         await RunCancellableAsync(async token =>
         {
             int updated = 0, unchanged = 0, failed = 0, skipped = 0;
@@ -699,7 +711,7 @@ public sealed partial class MainWindow : Window
                 foreach (var result in results) rows.Record(result);
                 _diagnosticsStale = false;
                 _diagnosticsMeasuredAt = DateTimeOffset.Now;
-                DiagnosticProgress.Text = L.T("本次检测已完成；可达不代表解锁或无泄漏");
+                DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(results);
             }
             catch (OperationCanceledException)
             {
