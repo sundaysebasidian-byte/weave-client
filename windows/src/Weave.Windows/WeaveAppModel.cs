@@ -21,6 +21,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
     private readonly DurableRouteEdits _routeEdits;
+    private readonly InitialConfigRead _initialConfig = new();
     private long _networkRevision;
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
@@ -52,7 +53,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             {
                 throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), ex);
             }
-        });
+        }, _initialConfig.RequireReady);
     }
 
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
@@ -84,7 +85,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
-    public async Task LoadAsync(CancellationToken token = default)
+    public Task LoadAsync(CancellationToken token = default) => _initialConfig.EnsureLoadedAsync(() => LoadOnceAsync(token), token);
+
+    private async Task LoadOnceAsync(CancellationToken token)
     {
         var loaded = await Task.Run(() =>
         {
@@ -92,6 +95,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
             return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load());
         }, token);
+        token.ThrowIfCancellationRequested();
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -230,6 +234,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
+        _initialConfig.RequireReady();
         await _connectionGate.WaitAsync(cancellationToken);
         try
         {

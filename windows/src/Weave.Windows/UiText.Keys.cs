@@ -60,6 +60,8 @@ public sealed partial class UiText
     public string RouteByWindowsProcessNameReconnectAfter => L.T("按 Windows 进程名分流。添加或修改规则后，需要断开再连接才能应用。");
     public string ProcessName => L.T("进程名");
     public string ExitType => L.T("出口类型");
+    public string RouteReadFailure => L.T("未能读取已有分流规则。保存和连接已暂停，原文件未改动。");
+    public string RetryRead => L.T("重试读取");
     public string SaveRule => L.T("保存规则");
     public string NodeSpecificNodeRoutingOnly => L.T("固定节点（仅固定节点时使用）");
     public string Delete => L.T("删除");

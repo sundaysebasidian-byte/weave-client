@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private TrayIcon? _tray;
     private bool _hiddenToTray;
     private bool _dataLoaded;
+    private bool _initialReadRunning;
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
     private bool _connectAccent = true;
@@ -148,13 +149,26 @@ public sealed partial class MainWindow : Window
     }
 
     // Registry recovery and the encrypted vault are read on a worker; selections and preferences are restored here.
+    private async void RetryInitialRead_Click(object sender, RoutedEventArgs e) => await InitializeDataAsync();
+
     private async Task InitializeDataAsync()
     {
+        if (_closed || _dataLoaded || _initialReadRunning) return;
+        _initialReadRunning = true;
+        RetryInitialReadButton.IsEnabled = false;
         try
         {
             try { await _model.LoadAsync(_lifetime.Token); }
             catch (OperationCanceledException) { return; }
-            catch (Exception) { if (!_closed) MessageText.Text = L.T("本地配置读取失败。原文件已保留，请检查当前 Windows 用户与文件权限。"); }
+            catch (Exception)
+            {
+                if (!_closed)
+                {
+                    RouteReadWarning.Visibility = Visibility.Visible;
+                    MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
+                }
+                return;
+            }
             if (_closed) return;
             if (PreviewFixtures.Demo && _model.Subscriptions.Count == 0)
             {
@@ -169,13 +183,20 @@ public sealed partial class MainWindow : Window
             }
             LoadPreferences();
             _dataLoaded = true;
+            RouteReadWarning.Visibility = Visibility.Collapsed;
+            RouteSaveButton.IsEnabled = true;
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
         }
-        finally { _dataReady.TrySetResult(); }
+        finally
+        {
+            _initialReadRunning = false;
+            if (!_closed) RetryInitialReadButton.IsEnabled = !_dataLoaded;
+            _dataReady.TrySetResult(); // capture/diagnostics may also report a failed attempt
+        }
     }
 
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -228,6 +249,11 @@ public sealed partial class MainWindow : Window
 
     private async void AddRouteButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             var mode = RouteTargetModeComboBox.SelectedIndex;

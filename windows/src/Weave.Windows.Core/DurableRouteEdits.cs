@@ -5,7 +5,7 @@ namespace Weave.Windows.Core;
 // Called on the UI context. A route is visible to the page and to a subsequent
 // Connect only after its private store accepted the corresponding snapshot.
 internal sealed class DurableRouteEdits(ObservableCollection<WindowsAppRoute> routes,
-    Func<IReadOnlyList<WindowsAppRoute>, Task> persist)
+    Func<IReadOnlyList<WindowsAppRoute>, Task> persist, Action? requireReady = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -14,6 +14,7 @@ internal sealed class DurableRouteEdits(ObservableCollection<WindowsAppRoute> ro
 
     private async Task<bool> ChangeAsync(string name, WindowsAppRoute? replacement)
     {
+        requireReady?.Invoke(); // reject now; never queue an action based on a failed or partial initial read
         await _gate.WaitAsync();
         try
         {
