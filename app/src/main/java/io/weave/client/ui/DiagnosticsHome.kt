@@ -116,9 +116,10 @@ internal fun DiagnosisPathCard(
             PathStop(
                 Icons.Rounded.PhoneAndroid, stringResource(R.string.diag_local), tint =
                     if (answer == null) quiet else weaveToneColor(if (answer.localValidated) WeaveStatusTone.POSITIVE else WeaveStatusTone.CAUTION),
+                onClick = ::run,
             )
             Stretch(tint(answer?.node), !connected || answer?.node?.failed == true, running, "path-node", ::run)
-            PathStop(WeaveIcons.Servers, stringResource(R.string.diag_node), tint = tint(answer?.node))
+            PathStop(WeaveIcons.Servers, stringResource(R.string.diag_node), Modifier.testTag("path-exit"), tint = tint(answer?.node), onClick = ::run)
             Stretch(tint(answer?.target), !connected || answer?.target?.failed == true, running, "path-target", ::run)
             PathStop(Icons.Rounded.Public, stringResource(R.string.diag_target), Modifier.testTag("path-site"), tint = tint(answer?.target)) { onOpenDetails() }
         }
@@ -136,7 +137,7 @@ internal fun DiagnosisPathCard(
 private fun RowScope.Stretch(color: Color, dashed: Boolean, running: Boolean, tag: String, onClick: () -> Unit) {
     val label = stringResource(R.string.diag_run)
     Box(
-        Modifier.weight(1f).clip(CircleShape).clickable(enabled = !running, role = Role.Button, onClick = onClick)
+        Modifier.weight(1f).height(WeaveUiTokens.minTouchTarget).clip(CircleShape).clickable(enabled = !running, role = Role.Button, onClick = onClick)
             .testTag(tag).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
