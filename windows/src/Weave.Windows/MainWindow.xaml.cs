@@ -699,7 +699,7 @@ public sealed partial class MainWindow : Window
                 foreach (var result in results) rows.Record(result);
                 _diagnosticsStale = false;
                 _diagnosticsMeasuredAt = DateTimeOffset.Now;
-                DiagnosticProgress.Text = L.T("本次检测已完成；可达不代表解锁或无泄漏");
+                DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(results);
             }
             catch (OperationCanceledException)
             {

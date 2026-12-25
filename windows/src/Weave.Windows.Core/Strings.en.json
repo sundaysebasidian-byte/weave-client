@@ -1,4 +1,7 @@
 {
+  "HTTP {0} · 预期 HTTP {1}": "HTTP {0} · expected HTTP {1}",
+  "网站检测已有成功结果，但没有查到出口 IP。两个 IP 查询共用本地代理，不等于系统 IPv4 和 IPv6 都断了。": "A website check succeeded, but neither exit IP was confirmed. Both lookups use the same local proxy; this does not mean Windows lost both IPv4 and IPv6.",
+  "两个出口 IP 都未确认，且没有网站通过检测。请先检查当前代理连接；这不是对系统 IPv4 和 IPv6 的独立测试。": "Neither exit IP was confirmed and no website check passed. Check the current proxy connection first; these are not independent tests of Windows IPv4 and IPv6.",
   "自动检查更新": "Automatic update checks",
   "无法保存更新偏好": "Couldn't save update preferences",
   "取消下载": "Cancel download",

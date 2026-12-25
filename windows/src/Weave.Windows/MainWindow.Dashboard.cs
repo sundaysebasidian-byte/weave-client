@@ -761,6 +761,36 @@ public sealed partial class MainWindow
             };
             DiagnosticProgress.Text = "CI · synthetic layout fixture";
         }
+        if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "shared-exit")
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
+                throw new InvalidOperationException("Shared-exit acceptance requires isolated data.");
+            if (_model.IsConnected) throw new InvalidOperationException("Preview must remain disconnected.");
+            // Exercise the real button's consent and disconnected guards. No networking is requested.
+            DiagnosticConsent.IsChecked = false;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            if (MessageText.Text != L.T("请先允许本次检测访问测试网站")) throw new InvalidOperationException("Consent guard not displayed.");
+            DiagnosticConsent.IsChecked = true;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            DiagnosticConsent.IsChecked = false;
+            if (MessageText.Text != L.T("请先连接代理")) throw new InvalidOperationException("Disconnected guard not displayed.");
+            MessageClose_Click(this, new RoutedEventArgs());
+            var rows = new DiagnosticResultList();
+            rows.Record(new("代理出口 IPv4", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("代理出口 IPv6", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("Google", "", 24, 200));
+            rows.Record(new("YouTube", "", 18, 200));
+            DiagnosticResults.ItemsSource = rows;
+            DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(rows);
+            RootGrid.UpdateLayout();
+            var summaryAt = DiagnosticProgress.TransformToVisual(ContentScroll).TransformPoint(new WinPoint());
+            if (rows[2].EndpointVerified || !rows[3].EndpointVerified ||
+                DiagnosticProgress.Visibility != Visibility.Visible || DiagnosticProgress.ActualHeight < 18 ||
+                summaryAt.X < -1 || summaryAt.X + DiagnosticProgress.ActualWidth > ContentScroll.ActualWidth + 1)
+                throw new InvalidOperationException("Diagnostic evidence was incorrect, hidden or clipped.");
+            File.WriteAllText(path + ".diagnostics.txt",
+                $"Consent and disconnected guards passed; Google 200 unconfirmed, YouTube 200 confirmed. Summary rendered {DiagnosticProgress.ActualWidth:F0}x{DiagnosticProgress.ActualHeight:F0}.\n{DiagnosticProgress.Text}");
+        }
         await Task.Delay(1500);
         // Preview only: play the connect sequence and stop mid-way, so the weave, bloom and ripple can be reviewed.
         if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_KNOT") is { Length: > 0 } knot)

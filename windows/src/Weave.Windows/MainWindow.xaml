@@ -565,7 +565,13 @@
                                 <Button Content="{Binding PreviewSafeSummary, Source={StaticResource UiText}}" Click="PreviewDiagnostics_Click"/>
                             </local:FlowPanel>
                             <TextBlock x:Name="DiagnosticEvidenceText" Visibility="Collapsed" Style="{StaticResource CaptionText}"/>
-                            <TextBlock x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource CaptionText}"/>
+                            <!-- Match the Android evidence strip: one quiet surface, legible text, no card border. -->
+                            <Border Visibility="{Binding Visibility, ElementName=DiagnosticProgress}" Background="{ThemeResource WeaveTileBrush}" CornerRadius="10" Padding="10,8">
+                                <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{ThemeResource WeaveMutedBrush}" IsHitTestVisible="False"/>
+                                    <TextBlock Grid.Column="1" x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource SecondaryText}"/>
+                                </Grid>
+                            </Border>
                             <ListView x:Name="DiagnosticResults" MaxHeight="480" SelectionMode="None">
                                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
