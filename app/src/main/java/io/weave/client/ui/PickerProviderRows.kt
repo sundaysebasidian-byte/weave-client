@@ -25,7 +25,7 @@ internal class PickerProviderRows(
         scoped?.let { return it }
         val rows = nodes.filterIndexed { index, node ->
             if (index % 128 == 0) checkActive()
-            node.subscriptionId == subscriptionId
+            !node.hidden && node.subscriptionId == subscriptionId
         }
         checkActive()
         scoped = rows

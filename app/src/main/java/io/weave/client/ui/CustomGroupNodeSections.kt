@@ -14,6 +14,7 @@ internal fun groupMatchingCustomGroupNodes(
     var index = 0
     for (node in nodes) {
         if (index++ % 128 == 0) checkActive()
+        if (node.hidden) continue
         if (needle.isEmpty() || folded.foundIn(node.name)) {
             grouped.getOrPut(node.subscriptionId) { mutableListOf() }.add(node)
         }

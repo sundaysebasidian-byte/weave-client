@@ -108,6 +108,11 @@
                 <data android:mimeType="text/x-yaml" />
                 <data android:mimeType="application/json" />
             </intent-filter>
+            <intent-filter android:label="@string/import_weave">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

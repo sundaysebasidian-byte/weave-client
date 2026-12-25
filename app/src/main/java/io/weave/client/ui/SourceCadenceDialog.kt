@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,7 +54,7 @@ internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
     }
     val changed = initial?.second != selected || alerts != alertsAtOpen
     WeaveFormSheet(locked = busy, onDismissRequest = { if (!busy) close() }, title = { Text("此订阅的更新周期") },
-        text = { Column {
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             SourceCadence.entries.forEach { item ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == item, enabled = initial != null && !busy,
                     role = Role.RadioButton, onClick = { selected = item }), verticalAlignment = Alignment.CenterVertically) {

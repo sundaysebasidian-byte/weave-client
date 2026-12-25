@@ -51,4 +51,7 @@
     <string name="group_editor_unlisted_members">Nœuds sélectionnés absents de la liste actuelle</string>
     <string name="backup_picker_interrupted">Opération interrompue. Saisissez à nouveau le mot de passe et choisissez de nouveau le fichier.</string>
     <string name="chain_repair_failed">La réparation du point d’entrée a échoué. Les mesures ci-dessous ne confirment pas sa réparation.</string>
+    <string name="import_weave">Importer dans Weave</string>
+    <string name="invalid_selection">Sélection non valide ou trop longue</string>
+    <string name="hidden_node_count">Nœuds masqués · %1$d</string>
 </resources>

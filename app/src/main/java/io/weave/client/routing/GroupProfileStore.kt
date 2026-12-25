@@ -39,7 +39,31 @@ internal class GroupProfileStore(
         val profile: Snapshot,
         val favorites: Set<String>,
         val missingRequiredProxy: Boolean,
+        val undo: Undo,
     )
+
+    class References(val groups: List<CustomProxyGroup>, val routes: List<AppRoute>, val target: RouteTarget?,
+        val favorites: Set<String>)
+
+    class Undo(val epoch: String, val deleted: io.weave.client.subscription.SubscriptionSecretStore.Deleted,
+        val before: References, val after: References)
+
+    fun undoDelete(undo: Undo) = ProfileStorage.editProfile(context, undo.epoch) {
+        val after = undo.after
+        check(groups.snapshot() == after.groups && routes.snapshot() == after.routes &&
+            settings.defaultRouteTarget() == after.target) { "本机配置已变化，请关闭后重新编辑" }
+        val before = undo.before
+        subscriptions.restoreDeleted(undo.deleted)
+        if (before.groups != after.groups) groups.save(before.groups)
+        if (before.routes != after.routes) routes.save(before.routes)
+        if (before.target != after.target) {
+            before.target?.let(settings::setDefaultRouteTarget) ?: settings.clearDefaultRouteTarget()
+        }
+        val favorites = settings.favoriteNodeIds() + (before.favorites - after.favorites)
+        settings.setFavoriteNodeIds(favorites)
+        check(settings.favoriteNodeIds() == favorites) { "未能保存" }
+        readLocked() to favorites
+    }
 
     /** Startup and UI reads may present an unavailable exit, but never rewrite saved assignments
      * from best-effort subscription/node metadata. Confirmed profile edits reconcile separately. */
@@ -121,7 +145,9 @@ internal class GroupProfileStore(
         }
 
     fun deleteSubscription(epoch: String, id: String) = ProfileStorage.editProfile(context, epoch) {
+        val captured = subscriptions.captureDeleted(id)
         val deleted = subscriptions.deleteLocal(id)
+        check(captured.files.keys.none { it.exists() }) { "订阅删除失败" }
         TailscaleState.forget(context, id)
         val current = groups.snapshot()
         val pruned = current.mapNotNull { group ->
@@ -153,7 +179,9 @@ internal class GroupProfileStore(
             settings.routingMode() != RoutingMode.DIRECT && profile.defaultTarget?.kind != RouteKind.DIRECT
         // Invalidate the previous session atomically even if Android rejects delivery to :vpn.
         if (missingRequiredProxy) settings.setResumableConnection(false)
-        SubscriptionDeletion(deleted.name, profile, retainedFavorites, missingRequiredProxy)
+        SubscriptionDeletion(deleted.name, profile, retainedFavorites, missingRequiredProxy,
+            Undo(epoch, captured, References(current, saved, defaultTarget, favorites),
+                References(surviving, routes.snapshot(), settings.defaultRouteTarget(), retainedFavorites)))
     }
 
     private fun readLocked(

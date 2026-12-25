@@ -49,4 +49,7 @@
     <string name="group_editor_unlisted_members">已選但不在目前清單中的節點</string>
     <string name="backup_picker_interrupted">備份操作已中斷。請重新輸入密碼並選擇檔案。</string>
     <string name="chain_repair_failed">入口修復未完成。下方檢測結果不代表修復成功。</string>
+    <string name="import_weave">匯入 Weave</string>
+    <string name="invalid_selection">所選內容無效或過長</string>
+    <string name="hidden_node_count">已隱藏 %1$d 個節點</string>
 </resources>

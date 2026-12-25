@@ -178,7 +178,7 @@ class MihomoConfigAssembler(
         val expanded = if (savedGroups.none(CustomProxyGroup::advanced)) null else {
             val indexed = mutableMapOf<String, Map<String, io.weave.client.routing.GroupNode>>()
             val graph = io.weave.client.routing.GroupMemberGraph(savedGroups) { id -> indexed.getOrPut(id) {
-                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id,n.name,n.protocol) } }.orEmpty()
+                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id, n.name, n.protocol, sub.options.hides(n.name)) } }.orEmpty()
             } }
             savedGroups.mapNotNull { g -> graph.resolve(g.id)?.let { g.id to it } }.toMap()
         }
@@ -278,6 +278,26 @@ class MihomoConfigAssembler(
             val nodes = projectRuntimeProvider(runtimeNodesOf(subscription.id), names)
             if (nodes.isEmpty()) fail(RuntimeFailure.NODES_NOT_LOADED)
             subscription.id to nodes
+        }
+        // Keep the provider intact for fixed routes, chains and explicit group members.
+        // Only automatic groups use the exclusion list, with the same literal match as the UI.
+        val automaticSources = activeSubscriptions.filterNot(StoredSubscription::manualNode)
+        val excluded = automaticSources.associate { source ->
+            val names = if (source.options.hiddenWords.isEmpty()) emptyList() else
+                nodesBySubscription.getValue(source.id).mapNotNull { it["name"]?.toString()?.takeIf(source.options::hides) }
+            source.id to names
+        }
+        fun StringBuilder.excludeNames(names: Map<String, List<String>>) {
+            val expressions = names.filterValues { it.isNotEmpty() }.map { (id, entries) ->
+                exactBody(mihomoNodePrefix(id)) + entries.joinToString("|", "(?:", ")") { exactBody(it) }
+            }
+            if (expressions.isNotEmpty()) appendLine("    exclude-filter: " +
+                yamlString(expressions.joinToString("|", "^(?:", ")$")))
+        }
+        fun StringBuilder.blockEmptyGroup(name: String) {
+            appendLine("  - name: ${yamlString(name)}")
+            appendLine("    type: select")
+            appendLine("    proxies: [REJECT]")
         }
         val chainSources = HashMap<String, Map<String, Map<String, Any?>>>()
         val providerDefinitions = linkedMapOf<String, Any?>()
@@ -554,7 +574,12 @@ class MihomoConfigAssembler(
             }
 
             appendLine("proxy-groups:")
-            activeSubscriptions.filterNot(StoredSubscription::manualNode).forEach { subscription ->
+            automaticSources.forEach { subscription ->
+                val hidden = excluded.getValue(subscription.id)
+                if (hidden.size == nodesBySubscription.getValue(subscription.id).size) {
+                    blockEmptyGroup(autoGroup(subscription.id))
+                    return@forEach
+                }
                 // A subscription referenced only by a fixed route still gets an automatic group
                 // in the profile (it keeps switching back to automatic cheap), but that group is
                 // not on the active data path.  Do not let a slow/unsupported URL-test group
@@ -566,6 +591,7 @@ class MihomoConfigAssembler(
                 appendLine("    type: ${automaticGroupConfig.type}")
                 appendLine("    use:")
                 appendLine("      - ${yamlString(mihomoProviderName(subscription.id))}")
+                if (hidden.isNotEmpty()) excludeNames(mapOf(subscription.id to hidden))
                 // Use the same lightweight HTTP connectivity probe as CMFA. The probe itself is
                 // sent through the selected proxy; HTTPS here adds a second TLS/DNS failure mode
                 // on mainland/mobile networks and can evict an otherwise healthy node.
@@ -585,7 +611,10 @@ class MihomoConfigAssembler(
                 }
                 appendLine("    lazy: true")
             }
-            if (plan.usesCrossSubscriptionGroup) {
+            val allHidden = automaticSources.all { excluded.getValue(it.id).size == nodesBySubscription.getValue(it.id).size }
+            if (plan.usesCrossSubscriptionGroup && allHidden) {
+                blockEmptyGroup(CROSS_SUBSCRIPTION_GROUP)
+            } else if (plan.usesCrossSubscriptionGroup) {
                 requiredNodeGroups += CROSS_SUBSCRIPTION_GROUP
                 appendLine("  - name: ${yamlString(CROSS_SUBSCRIPTION_GROUP)}")
                 appendLine("    type: ${automaticGroupConfig.type}")
@@ -593,13 +622,18 @@ class MihomoConfigAssembler(
                 activeSubscriptions.filterNot(StoredSubscription::manualNode).forEach { subscription ->
                     appendLine("      - ${yamlString(mihomoProviderName(subscription.id))}")
                 }
+                val omissions = excluded.toMutableMap()
                 if (networkPreferences.mergeDuplicates) {
-                    val shared = NodeDuplicates.find(activeSubscriptions.filterNot(StoredSubscription::manualNode)
-                        .map { it.id to nodesBySubscription.getValue(it.id) })
-                    if (shared.isNotEmpty()) appendLine("    exclude-filter: " + yamlString("^(?:" + shared.groupBy(DuplicateNode::subscription)
-                        .map { (id, nodes) -> exactBody(mihomoNodePrefix(id)) + nodes.joinToString("|", "(?:", ")") { exactBody(it.name) } }
-                        .joinToString("|") + ")$"))
+                    val duplicates = NodeDuplicates.find(automaticSources.map { source ->
+                        val rows = nodesBySubscription.getValue(source.id)
+                        source.id to if (excluded.getValue(source.id).isEmpty()) rows else
+                            rows.filterNot { source.options.hides(it["name"].toString()) }
+                    })
+                    for ((id, rows) in duplicates.groupBy(DuplicateNode::subscription)) {
+                        omissions[id] = omissions.getValue(id) + rows.map(DuplicateNode::name)
+                    }
                 }
+                excludeNames(omissions)
                 appendLine("    url: $checkUrl")
                 appendLine("    interval: ${automaticGroupConfig.intervalSeconds}")
                 appendLine("    timeout: ${automaticGroupConfig.timeoutMs}")

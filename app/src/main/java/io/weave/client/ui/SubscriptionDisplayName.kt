@@ -18,7 +18,10 @@ internal fun subscriptionDisplayName(name: String): String =
 internal fun AppViewModel.displaySubscriptions(): List<Subscription> {
     val rows by subscriptions.collectAsStateWithLifecycle()
     val unnamed = localizedContentDescription(UNNAMED_SUBSCRIPTION)
-    return remember(rows, unnamed) { rows.withDisplayNames(unnamed) }
+    return remember(rows, unnamed) {
+        val named = rows.withDisplayNames(unnamed)
+        if (named.any { it.position != null }) named.sortedBy { it.position ?: Int.MAX_VALUE } else named
+    }
 }
 
 internal fun List<Subscription>.withDisplayNames(unnamed: String): List<Subscription> {

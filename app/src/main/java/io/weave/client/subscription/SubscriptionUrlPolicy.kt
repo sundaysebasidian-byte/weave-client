@@ -65,8 +65,13 @@ class SubscriptionUrlPolicy(
         resolver: (String) -> Array<InetAddress> = InetAddress::getAllByName,
     ): Array<InetAddress> {
         val host = uri.host ?: throw SubscriptionImportException("订阅地址缺少有效主机名")
-        val addresses = runCatching { resolver(host) }
-            .getOrElse { throw SubscriptionImportException("无法解析订阅服务器地址") }
+        val addresses = try {
+            resolver(host)
+        } catch (e: java.net.UnknownHostException) {
+            throw SubscriptionConnectionFailure("无法解析订阅服务器地址", e)
+        } catch (_: Exception) {
+            throw SubscriptionImportException("无法解析订阅服务器地址")
+        }
         if (addresses.isEmpty()) {
             throw SubscriptionImportException("无法解析订阅服务器地址")
         }

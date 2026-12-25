@@ -84,7 +84,7 @@ internal fun ClientExportImportDialog(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPreviewFile(name, uri)
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPreviewQrImage(name, uri)
     }
     val karingPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -236,7 +236,16 @@ internal fun ClientExportImportDialog(
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showScanner = true
                                 else cameraPermission.launch(Manifest.permission.CAMERA)
                             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("扫描二维码") }
-                            TextButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = !busy,
+                            TextButton(onClick = {
+                                try {
+                                    scannerError = null
+                                    imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    scannerError = context.getString(io.weave.client.R.string.subscription_file_picker_unavailable)
+                                } catch (_: SecurityException) {
+                                    scannerError = context.getString(io.weave.client.R.string.subscription_file_picker_unavailable)
+                                }
+                            }, enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()) { Text("识别图片") }
                             scannerError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }

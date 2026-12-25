@@ -9,7 +9,7 @@ data class MemberFilter(val subscriptionId: String, val include: String = "", va
         (protocol.isEmpty() || kind.equals(protocol, ignoreCase = true))
 }
 
-internal data class GroupNode(val id: String, val name: String, val protocol: String)
+internal data class GroupNode(val id: String, val name: String, val protocol: String, val hidden: Boolean = false)
 internal data class CompiledGroup(val group: CustomProxyGroup, val groupIds: Set<String>, val subscriptions: Set<String>,
     val leaves: Set<NodeRef>, val depth: Int)
 
@@ -43,7 +43,7 @@ internal class GroupMemberGraph(groups: List<CustomProxyGroup>, private val cata
         }
         val members = if (f == null) g.members else {
             if (!f.valid() || g.members.isNotEmpty() || g.forwardingHops.isNotEmpty()) return null
-            val selected = catalog(f.subscriptionId).values.asSequence().filter { f.matches(it.name,it.protocol) }
+            val selected = catalog(f.subscriptionId).values.asSequence().filter { !it.hidden && f.matches(it.name, it.protocol) }
                 .take(CustomProxyGroupValidator.MAX_MEMBERS + 1).map { NodeRef(f.subscriptionId,it.id) }.toList()
             if (selected.size > CustomProxyGroupValidator.MAX_MEMBERS) return null
             selected
@@ -74,7 +74,7 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
             if (index % 128 == 0) checkActive()
             if (node.subscriptionId !in required) continue
             table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
-                GroupNode(node.id, node.name, node.protocol)
+                GroupNode(node.id, node.name, node.protocol, node.hidden)
         }
     } else {
         val remaining = HashMap<String, MutableSet<String>>(required.size)
@@ -87,7 +87,7 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
             val pending = remaining[provider] ?: continue
             if (!pending.remove(node.id)) continue
             // Fixed members and forwarding hops query only whether the scoped ID exists.
-            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol)
+            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol, node.hidden)
             if (pending.isEmpty()) {
                 remaining.remove(provider)
                 if (remaining.isEmpty()) break

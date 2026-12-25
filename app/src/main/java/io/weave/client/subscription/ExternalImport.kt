@@ -45,7 +45,10 @@ object ExternalImportParser {
     private val FOREIGN_SCHEMES = setOf("sub", "v2rayng", "v2raytun", "shadowrocket", "stash", "surge", "happ", "sn")
     internal val PASTED_SCHEMES = LINK_SCHEMES + FOREIGN_SCHEMES
 
-    fun fromLink(raw: String): ExternalImport? {
+    fun fromLink(raw: String): ExternalImport? = parseLink(raw, 0)
+
+    private fun parseLink(raw: String, depth: Int): ExternalImport? {
+        if (depth > 4) return null
         val value = escapedSubscriptionUrl(raw.trimImportText())
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         return when (val scheme = uri.scheme?.lowercase(Locale.ROOT)) {
@@ -66,15 +69,15 @@ object ExternalImportParser {
                     remote(source, query["name"] ?: fragmentName(uri))
                 }
             }
-            in FOREIGN_SCHEMES -> foreignLink(value.substringAfter("://"), uri)
+            in FOREIGN_SCHEMES -> foreignLink(value.substringAfter("://"), uri, depth)
             else -> null
         }
     }
 
     /** `add/https://…`, `sub://<Base64 address>` or the usual `?url=`. */
-    private fun foreignLink(body: String, uri: URI): ExternalImport? {
+    private fun foreignLink(body: String, uri: URI, depth: Int): ExternalImport? {
         val inner = WRAPPED_LINK.find(body)?.value
-        if (inner != null) return fromLink(inner)
+        if (inner != null) return parseLink(inner, depth + 1)
         unescapedUrl(uri)?.let { (source, name) -> return remote(source, name) }
         val query = queryParameters(uri.rawQuery)
         val encoded = if (uri.scheme.equals("sub", true)) body.substringBefore('#').substringBefore('?') else null
@@ -94,6 +97,26 @@ object ExternalImportParser {
 
     private val WRAPPED_LINK = Regex("(?<=^|/)(?:https|sub)://.+$", RegexOption.IGNORE_CASE)
     private val UNESCAPED_URL = Regex("(?:^|&)url=(https://[^?]+\\?.+)$", RegexOption.IGNORE_CASE)
+
+    const val MAX_SELECTION = 64 * 1024
+
+    /** A selection has no share-sheet caption. Accept only a whole link or a parseable node document. */
+    internal fun fromSelection(text: String): ExternalImport? {
+        if (text.length !in 1..MAX_SELECTION || '\u0000' in text) return null
+        val value = text.trimImportText()
+        if (value.isEmpty()) return null
+        return try {
+            val remote = fromLink(value) as? ExternalImport.Remote
+            if (remote != null) {
+                SubscriptionUrlPolicy().validate(remote.url)
+                remote
+            } else {
+                ExternalImport.Inline(value).takeIf { SubscriptionPayloadParser().parse(value).nodeCount > 0 }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     /** Shared plain text: a link if it is one, otherwise inline subscription content. */
     fun fromSharedText(text: String): ExternalImport? {

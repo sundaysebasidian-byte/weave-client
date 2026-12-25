@@ -153,7 +153,7 @@ internal fun ImportSubscriptionDialog(
         uri?.let { onImportFile(name, it) }
     }
     val qrImagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
+        ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         uri?.let { onImportQrImage(name, it) }
     }
@@ -171,7 +171,9 @@ internal fun ImportSubscriptionDialog(
         when (entry) {
             ImportEntry.LINK -> Unit
             ImportEntry.SCAN -> launchCamera()
-            ImportEntry.IMAGE -> launchDocumentPicker { qrImagePicker.launch(arrayOf("image/*")) }
+            ImportEntry.IMAGE -> launchDocumentPicker { qrImagePicker.launch(
+                androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            ) }
             ImportEntry.FILE -> launchDocumentPicker { filePicker.launch(SUBSCRIPTION_FILE_TYPES) }
         }
     }

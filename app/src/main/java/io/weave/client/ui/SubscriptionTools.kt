@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.JoinInner
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
@@ -50,6 +51,7 @@ internal fun SubscriptionTools(vm: AppViewModel, onManageManual: () -> Unit, clo
             }
         }
         SAME_NODES -> ExactNodeReviewDialog(close)
+        ORDER -> SubscriptionOrderSheet(vm.displaySubscriptions(), liveEpoch, close, vm::saveOrder)
         else -> {
             val subs = vm.displaySubscriptions()
             WeaveSheet(close, Modifier.testTag("subscription-tools")) {
@@ -65,6 +67,8 @@ internal fun SubscriptionTools(vm: AppViewModel, onManageManual: () -> Unit, clo
                         }
                     }
                 }
+                if (subs.size > 1) WeaveActionRow(Icons.Rounded.DragHandle, "订阅排序",
+                    { page = ORDER }, Modifier.testTag("subscription-order-open"), enabled = liveEpoch != null)
                 if (subs.size > 1) WeaveActionRow(Icons.Rounded.JoinInner, "相同节点", { page = SAME_NODES })
                 if (subs.any { it.manualNode }) WeaveActionRow(Icons.Rounded.Checklist, "整理手动节点", { close(); onManageManual() })
             }
@@ -73,6 +77,7 @@ internal fun SubscriptionTools(vm: AppViewModel, onManageManual: () -> Unit, clo
 }
 
 private const val SAME_NODES = -1
+private const val ORDER = -2
 
 private val TOOLS = listOf<Triple<Int, () -> androidx.compose.ui.graphics.vector.ImageVector, String>>(
     Triple(R.string.power_groups, { WeaveIcons.Branches }, "groups"),

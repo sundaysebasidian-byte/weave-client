@@ -94,7 +94,8 @@ may store the file.
 
 When used, Weave connects to parties outside this project:
 
-- subscription URLs imported by the user;
+- subscription URLs imported by the user. Text from the selection menu is parsed locally and downloads require confirmation. The system photo picker grants access to selected images for on-device QR decoding.
+- A custom User-Agent is scoped to the subscription host and port. A retry via the current Weave tunnel can expose the subscription domain to the proxy provider. Automatic proxy retry is off by default. Enabling it allows a direct attempt while Weave is connected, which can reveal the physical network’s public IP to the provider, followed by a tunnel retry on connection failure. A manual retry applies only once.
 - public lists for Service routing, downloaded from the `MetaCubeX/meta-rules-dat` repository on
   GitHub only when you tap Update. GitHub can see your exit IP and ordinary HTTP metadata, but not
   the categories or exits you chose. The lists that ship with the app need no download;
@@ -191,6 +192,8 @@ and selects that client's exported file in Android's system file picker; Weave c
 application's private storage and does not modify the source application.
 
 ## Deletion and reports
+
+When the content changes, one previous encrypted version stays on the device for rollback. After deletion, undo data including encrypted content and references stays in memory for up to 10 seconds or until the process exits.
 
 Deleting a subscription removes its encrypted payload, URL, node metadata, and
 affected references from the app's local storage. Uninstalling Weave removes its

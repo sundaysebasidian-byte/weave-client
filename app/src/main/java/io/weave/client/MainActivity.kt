@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var startupRecoveryLocale by mutableStateOf<PackagedAppLocale?>(null)
     private var startupJob: Job? = null
     private var animateFirstHome by mutableStateOf(false)
+    private var selectionJob: Job? = null
     private var pendingRequest: ExternalRequest? = null
     private var coreAttached = false
     private var started = false
@@ -491,13 +492,33 @@ class MainActivity : ComponentActivity() {
     /** Shortcuts, the Quick Settings tile, deep links and share-sheet content. */
     private fun handleIntent(intent: Intent?) {
         if (intent == null || isReplayedExitChoice(intent.action, intent.flags)) return
+        selectionJob?.cancel()
+        if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+            forgetImportIntent(intent)
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+            val selected = try {
+                intent.takeIf { it.type == "text/plain" }?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                    ?.takeIf { it.length in 1..ExternalImportParser.MAX_SELECTION }?.toString()
+            } catch (_: RuntimeException) {
+                null
+            }
+            selectionJob = lifecycleScope.launch {
+                val value = withContext(Dispatchers.Default) { selected?.let(ExternalImportParser::fromSelection) }
+                if (value != null) offerRequest(ExternalRequest.Import(value))
+                else android.widget.Toast.makeText(this@MainActivity, R.string.invalid_selection, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val request = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let(::importFromUri)?.let(ExternalRequest::Import)
             Intent.ACTION_SEND -> sharedImport(intent)?.let(ExternalRequest::Import)
             else -> startupShortcutRequest(intent.action)
         }
         forgetImportIntent(intent)
-        if (request == null) return
+        if (request != null) offerRequest(request)
+    }
+
+    private fun offerRequest(request: ExternalRequest) {
         val model = readyModel
         if (model == null) {
             pendingRequest = request
@@ -507,7 +528,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun forgetImportIntent(request: Intent?) {
-        if (request?.action == Intent.ACTION_VIEW || request?.action == Intent.ACTION_SEND) {
+        if (request?.action == Intent.ACTION_VIEW || request?.action == Intent.ACTION_SEND ||
+            request?.action == Intent.ACTION_PROCESS_TEXT) {
             // Remove the Activity's additional reference to the original URI, extras and ClipData.
             setIntent(Intent(Intent.ACTION_MAIN))
         }

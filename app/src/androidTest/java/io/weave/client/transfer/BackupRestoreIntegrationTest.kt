@@ -69,6 +69,49 @@ class BackupRestoreIntegrationTest {
         try { block(Fixture(context)) } finally { root.deleteRecursively() }
     }
 
+    @Test fun manualOrderSurvivesBackupWithoutChangingVersionOrLegacyFields() = isolated { f -> runBlocking {
+        val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.7, port: 1080}]"
+        val second = f.store.save("Z", "https://example.com/z", body, SubscriptionPayloadParser().parse(body))
+        val ids = listOf(second.id, f.old.id)
+        f.store.saveOrder(ids)
+        val entries = f.backup.exportEntries()
+        assertEquals(2, JSONObject(entries.getValue("manifest.json")).getInt("version"))
+        val exported = JSONArray(entries.getValue("subscriptions.json"))
+        assertEquals(second.id, exported.getJSONObject(0).getString("id"))
+        assertEquals(body, exported.getJSONObject(0).getString("payload"))
+        assertEquals("https://example.com/z", exported.getJSONObject(0).getString("source"))
+        f.store.saveOrder(ids.reversed())
+        f.backup.restore(entries)
+        assertEquals(ids, f.store.exportAllForBackup().map { it.id })
+        assertFalse(f.store.exportForTransfer(ids.toSet()).any { it.payload.contains("manualOrder") })
+    } }
+
+    @Test fun undoRestoresRoutesGroupsFavoritesAndRefusesStaleProfile() = isolated { f ->
+        val owner = GroupProfileStore(f.context, f.repository)
+        val settings = RuntimeSettingsStore(f.context)
+        val key = f.old.id + "/" + f.old.nodes.single().id
+        settings.setFavoriteNodeIds(setOf(key))
+        val target = RouteTarget(RouteKind.FIXED, "", f.old.id, f.old.nodes.single().id)
+        settings.setDefaultRouteTarget(target)
+        val route = io.weave.client.domain.AppRoute("com.example.app", "Example", "E", target, 0L)
+        AppRouteStore(f.context).save(listOf(route))
+        val beforeDelete = f.store.readForUpdate(f.old.id)
+        val removal = owner.deleteSubscription(owner.read().epoch, f.old.id)
+        assertTrue(File(f.context.noBackupFilesDir, "subscriptions").listFiles()!!.none { it.extension == "enc" })
+        assertTrue(settings.favoriteNodeIds().isEmpty())
+        val (restored, favorites) = owner.undoDelete(removal.undo)
+        assertEquals(setOf(key), favorites)
+        assertNotEquals(beforeDelete.revision, f.store.readForUpdate(f.old.id).revision)
+        assertEquals(f.group.id, restored.groups.single().id)
+        assertEquals(target, settings.defaultRouteTarget())
+        assertEquals(route, AppRouteStore(f.context).load().single())
+        assertEquals(f.old.id, restored.subscriptions.single().id)
+        val stale = owner.deleteSubscription(restored.epoch, f.old.id)
+        ProfileStorage.restore(f.context, ProfileStorage.fingerprint(f.context)) { Unit }
+        assertTrue(runCatching { owner.undoDelete(stale.undo) }.isFailure)
+        assertNull(f.store.get(f.old.id))
+    }
+
     @Test fun unnamedSourcesKeepTheirIdentityAndWebDavDigestAcrossRestore() = isolated { f -> runBlocking {
         val body = payload(1082)
         val saved = f.store.save("", "https://example.com/sub", body, SubscriptionPayloadParser().parse(body))

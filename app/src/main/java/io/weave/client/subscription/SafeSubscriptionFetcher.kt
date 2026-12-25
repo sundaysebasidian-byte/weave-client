@@ -106,7 +106,9 @@ class SafeSubscriptionFetcher(
         rawUrl: String, adaptMainSubscription: Boolean = true, allowRedirects: Boolean = true,
         headersOnly: Boolean = false, previousExpiry: Long? = null,
         headers: Map<String, List<String>> = emptyMap(),
+        userAgent: String = "",
     ): SubscriptionFetchResult {
+        require(SubscriptionOptions.validAgent(userAgent)) { "User-Agent 格式无效" }
         var current = urlPolicy.validate(rawUrl)
         val owner = current.rawAuthority
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
@@ -121,13 +123,12 @@ class SafeSubscriptionFetcher(
             if (compatible != current) {
                 current = urlPolicy.validate(compatible.toString())
             }
-            // Honor the process route, including an already-working VPN. Binding exclusively
-            // to physical networks made protected/blocked provider downloads fail and bypassed
-            // the user's selected tunnel. Never silently bypass another VPN during import.
+            // Preserve the chosen transport for every redirect, including provider requests.
             val remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
             if (remainingMillis <= 0) throw SubscriptionImportException("订阅下载超时")
             // They often hold a token, which a redirect target has no business seeing.
-            val ownHeaders = if (current.rawAuthority.equals(owner, ignoreCase = true)) headers else emptyMap()
+            val ownHeaders = if (!current.rawAuthority.equals(owner, ignoreCase = true)) emptyMap()
+                else if (userAgent.isEmpty()) headers else headers + ("User-Agent" to listOf(userAgent))
             val response = fetchHop(current, remainingMillis, headersOnly, ownHeaders)
             when (response.status) {
                 HttpURLConnection.HTTP_OK -> {
@@ -180,10 +181,12 @@ class SafeSubscriptionFetcher(
     ): HopResponse = try {
         executeHop(uri, remainingMillis, headersOnly, headers)
     } catch (error: SocketTimeoutException) {
-        throw SubscriptionImportException("订阅服务器连接超时，请检查当前网络或暂时关闭其他 VPN 后重试", error)
+        throw SubscriptionConnectionFailure("订阅服务器连接超时，请检查当前网络或暂时关闭其他 VPN 后重试", error)
     } catch (error: IOException) {
         (error.cause as? SubscriptionImportException)?.let { throw it }
-        throw SubscriptionImportException("无法连接订阅服务器，请检查当前网络或暂时关闭其他 VPN 后重试", error)
+        val message = "无法连接订阅服务器，请检查当前网络或暂时关闭其他 VPN 后重试"
+        if (error is javax.net.ssl.SSLException) throw SubscriptionImportException(message, error)
+        throw SubscriptionConnectionFailure(message, error)
     }
 
     private suspend fun executeHop(
@@ -261,6 +264,7 @@ class SafeSubscriptionFetcher(
                 location = response.header("Location"),
             )
 
+            in 500..599 -> throw SubscriptionConnectionFailure("订阅服务器返回 HTTP $status")
             else -> throw SubscriptionImportException("订阅服务器返回 HTTP $status")
         }
 

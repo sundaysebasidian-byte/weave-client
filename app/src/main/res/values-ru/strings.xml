@@ -52,4 +52,7 @@
     <string name="group_editor_unlisted_members">Выбранные узлы, которых нет в текущем списке</string>
     <string name="backup_picker_interrupted">Операция прервана. Повторно введите пароль и выберите файл.</string>
     <string name="chain_repair_failed">Не удалось восстановить входной узел. Измерения ниже не подтверждают восстановление.</string>
+    <string name="import_weave">Импорт в Weave</string>
+    <string name="invalid_selection">Выделенный текст неверен или слишком длинный</string>
+    <string name="hidden_node_count">Скрытые узлы · %1$d</string>
 </resources>

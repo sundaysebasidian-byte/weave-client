@@ -322,6 +322,23 @@ class SavedReloadIntegrationTest {
         assertEquals("无法确认现有 VPN 状态；可在系统设置中查看或断开。", model.dashboard.value.statusMessage)
     }
 
+    @Test fun offlineUndoIsSingleUseAndNeverStartsTheVpn() = isolated { app, model ->
+        model.importSubscription("Removed", "socks5://192.0.2.10:1080#Fixture")
+        val id = requireNotNull(model.importState.first { !it.running }.completedId)
+        assertTrue(model.openSubscriptionEditor(id))
+        requireNotNull(model.editorState.first { !it.loading }.editor)
+        val deleted = CompletableDeferred<Boolean>()
+        model.deleteSubscription(id) { deleted.complete(it) }
+        assertTrue(deleted.await())
+        val offer = requireNotNull(model.undoOffer.value)
+        model.undoSubscriptionDeletion(offer)
+        model.undoSubscriptionDeletion(offer)
+        assertNull(model.undoOffer.value)
+        val restored = model.subscriptions.first { list -> list.any { it.id == id } }
+        assertEquals("Removed", restored.single().name)
+        assertTrue(app.requests.isEmpty())
+    }
+
     @Test fun offlineDeletionDoesNotStartTheService() = isolated { app, model ->
         deleteProxy(model, ConnectionState.DISCONNECTED)
         assertTrue(app.requests.isEmpty())

@@ -88,7 +88,7 @@ class WeaveBackup(
     internal class Content(val preview: BackupPreview, val subscriptions: List<TransferSubscription>,
         val groups: List<CustomProxyGroup>, val localRules: List<LocalRouteRule>,
         val ruleSets: List<Pair<RemoteRuleSet, List<String>>>, val routes: List<AppRoute>,
-        val settings: JSONObject, val policies: List<PolicyPack>)
+        val settings: JSONObject, val policies: List<PolicyPack>, val manualOrder: Boolean = false)
     internal class RestorePlan(
         val content: Content, val fingerprint: String, val transfer: PreparedTransfer?, conflicts: Int,
     ) {
@@ -114,6 +114,7 @@ class WeaveBackup(
 
     internal fun exportEntries(): Map<String, String> = ProfileStorage.access(context) {
         val subscriptions = repository.exportAllForBackup()
+        val manualOrder = repository.hasOrder()
         mapOf(
             MANIFEST to JSONObject()
                 .put("format", FORMAT)
@@ -122,7 +123,10 @@ class WeaveBackup(
                 .put("app", BuildConfig.VERSION_NAME)
                 .toString(),
             SUBSCRIPTIONS to JSONArray().apply {
-                subscriptions.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("source", it.source).put("payload", it.payload)) }
+                subscriptions.forEach {
+                    put(JSONObject().put("id", it.id).put("name", it.name).put("source", it.source)
+                        .put("payload", it.payload).apply { if (manualOrder) put("manualOrder", true) })
+                }
             }.toString(),
             ROUTES to JSONArray().apply { routes.snapshot().forEach { put(encodeRoute(it)) } }.toString(),
             SETTINGS to encodeSettings().toString(),
@@ -172,7 +176,8 @@ class WeaveBackup(
             return (0 until array.length()).map(array::getJSONObject)
         }
         fun unique(ids: List<String>) { require(ids.map(String::lowercase).distinct().size == ids.size) { "备份中存在重复记录" } }
-        val subscriptions = array(SUBSCRIPTIONS).map { item ->
+        val items = array(SUBSCRIPTIONS)
+        val subscriptions = items.map { item ->
             val id = item.getString("id")
             require(UUID_ID.matches(id)) { "备份中的订阅 ID 无效" }
             TransferSubscription(item.getString("name").fromTransferName(), item.getString("source"),
@@ -207,7 +212,8 @@ class WeaveBackup(
         } else emptyList()
         unique(policies.map { it.id })
         return Content(BackupPreview(createdAt, subscriptions.size, routes.size, localRules.size, ruleSets.size, groups.size, policies.size),
-            subscriptions, groups, localRules, ruleSets, routes, settings, policies)
+            subscriptions, groups, localRules, ruleSets, routes, settings, policies,
+            items.isNotEmpty() && items.all { it.opt("manualOrder") == true })
     }
 
     internal suspend fun prepareRestore(entries: Map<String, String>): RestorePlan = withContext(Dispatchers.IO) {
@@ -271,7 +277,10 @@ class WeaveBackup(
             profiles = content.settings.optJSONObject("networkProfiles")?.let(NetworkProfileCodec::decode) ?: NetworkProfiles()
             exits = content.settings.optJSONObject("serviceExits")?.let(ServiceExitCodec::decode).orEmpty()
             ownConfig = content.settings.optJSONObject("configOverride")?.let(ConfigOverrideStore::decode)
-            plan.transfer?.let { repository.commitTransfer(it, coroutine) }
+            plan.transfer?.let {
+                val saved = repository.commitTransfer(it, coroutine)
+                if (content.manualOrder) repository.saveOrder(saved.map { row -> row.id })
+            }
             validateReferences(content)
             groups.save(content.groups)
             localRules.save(content.localRules)

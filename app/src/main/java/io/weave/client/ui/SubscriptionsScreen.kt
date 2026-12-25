@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.JoinInner
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -109,6 +110,7 @@ internal fun SubscriptionsScreen(
     reselectRevision: Int = 0,
     onTools: (() -> Unit)? = null,
     onRefreshMatching: ((Set<String>) -> Unit)? = null,
+    onProxyRetry: ((String) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val copy = rememberAppOwnedCopy()
@@ -147,6 +149,7 @@ internal fun SubscriptionsScreen(
     } else {
         null
     }
+    val totals = remember(subscriptions, now.longValue) { subscriptionTotals(subscriptions, now.longValue) }
     val listState = rememberSmoothLazyListState()
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) AddSheet(migrationSubtitle, { adding = false }, onAddFrom, onCreateManual, onMigrate, onTransfer)
@@ -195,6 +198,10 @@ internal fun SubscriptionsScreen(
             entranceItem("subscriptions", "refresh-status", 1) {
                 RefreshStatus(status, onRefresh, onRetryFailed, onCancelRefresh)
             }
+        }
+
+        if (totals != null) item(key = "subscription:totals") {
+            SubscriptionTotalsPanel(totals, now.longValue)
         }
 
         if (empty) {
@@ -249,6 +256,7 @@ internal fun SubscriptionsScreen(
                     refreshEnabled = !refreshState.running,
                     onClick = { focusManager.clearFocus(); onSubscriptionClick(subscription.id) },
                     // Only a declared remote source can be fetched again; local files have no URL.
+                    onProxyRetry = onProxyRetry?.takeIf { subscription.remote }?.let { retry -> { retry(subscription.id) } },
                     onRefresh = onRefreshSubscription?.takeIf { subscription.remote }
                         ?.let { refresh -> { refresh(subscription.id) } },
                 )
@@ -624,6 +632,7 @@ private fun SubscriptionCard(
     refreshEnabled: Boolean,
     onClick: () -> Unit,
     onRefresh: (() -> Unit)?,
+    onProxyRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -671,9 +680,16 @@ private fun SubscriptionCard(
                 if (failed && onRefresh != null) Button(
                     onClick = onRefresh,
                     enabled = refreshEnabled,
-                    modifier = Modifier.padding(top = 6.dp).height(36.dp).testTag("subscription-retry-${subscription.id}"),
+                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp).testTag("subscription-retry-${subscription.id}"),
                 ) {
                     Text("重试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (failed && onProxyRetry != null) {
+                    TextButton(onClick = onProxyRetry, enabled = refreshEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-proxy-retry-${subscription.id}")) {
+                        Text("走代理重试")
+                    }
+                    Text("节点服务商可见订阅域名", style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -708,6 +724,35 @@ private fun SubscriptionCard(
                     }
                     plain -> NodeOrbit(subscription.nodeCount, Modifier.size(36.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionTotalsPanel(totals: SubscriptionTotals, now: Long) {
+    val copy = rememberAppOwnedCopy()
+    Column(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
+        .testTag("subscription-totals"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        totals.remaining?.let { remaining ->
+            val amount = io.weave.client.domain.TrafficFormat.bytes(remaining)
+            Text(copy("总余量") + "  " + amount, style = MaterialTheme.typography.titleMedium, translate = false)
+            LinearProgressIndicator(progress = { totals.fraction }, modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = amount })
+        }
+        totals.expiry?.let { expiry ->
+            val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
+                ?: LocalWeaveLanguage.current.localeTag
+            val zone = java.util.TimeZone.getDefault()
+            val date = remember(tag, expiry, zone) {
+                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.forLanguageTag(tag))
+                    .apply { timeZone = zone }.format(java.util.Date(expiry))
+            }
+            val label = if (expiry > now) copy("最近到期") else copy("已到期")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label + "  " + date, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
             }
         }
     }

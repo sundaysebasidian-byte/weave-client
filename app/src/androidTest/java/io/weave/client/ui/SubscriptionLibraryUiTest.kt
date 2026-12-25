@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.*
 import io.weave.client.ui.theme.WeaveTheme
+import io.weave.client.subscription.SubscriptionOptions
+import io.weave.client.subscription.SubscriptionSecretStore
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +90,91 @@ class SubscriptionLibraryUiTest {
     }
 
     private fun start() = compose.setContent { Harness() }
+
+    @Test fun subscriptionOptionsValidatePrivateFieldsAndRequireConnectionForRetry() {
+        val connected = mutableStateOf(false)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val arabic = checkNotNull(PackagedAppLocale.readChoice(context, PackagedLocaleChoice("ar-EG", "العربية"))).copy
+        var submitted: SubscriptionOptions? = null
+        val initial = SubscriptionSecretStore.OptionsEditor("epoch", "generation", null, SubscriptionOptions.DEFAULT)
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, 1.5f),
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
+                LocalReleasedAppCopy provides arabic) {
+                WeaveTheme {
+                    SubscriptionOptionsSheet("id", true, connected.value, { initial },
+                        { _, _, options -> submitted = options }, {})
+                }
+            }
+        }
+        val retry = compose.onNodeWithTag("subscription-auto-retry")
+        val save = compose.onNodeWithTag("subscription-options-save")
+        val agent = compose.onNodeWithTag("subscription-user-agent")
+        val words = compose.onNodeWithTag("subscription-hidden-words")
+        retry.assertIsOff().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        compose.runOnIdle { connected.value = true }
+        retry.performScrollTo().performClick().assertIsOn()
+        agent.performScrollTo().performTextReplacement("X".repeat(257))
+        save.assertIsNotEnabled()
+        agent.performTextReplacement("Fixture/1")
+        words.performScrollTo().performTextReplacement("Test, Hidden")
+        save.assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(SubscriptionOptions("Fixture/1", true, listOf("Test", "Hidden")), submitted) }
+    }
+
+    @Test fun reorderWithAccessibleButtonsAndRestoreDraft() {
+        val restoration = StateRestorationTester(compose)
+        var saved: List<String>? = null
+        val original = LIBRARY.take(2)
+        restoration.setContent { WeaveTheme {
+            SubscriptionOrderSheet(original, "epoch", {}) { _, _, order -> saved = order }
+        } }
+        compose.onNodeWithTag("subscription-up-a").assertIsNotEnabled()
+        compose.onNodeWithTag("subscription-down-a").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("subscription-down-a").assertIsNotEnabled()
+        compose.onNodeWithTag("subscription-order-save").performClick()
+        compose.runOnIdle { assertEquals(original.reversed().map { it.id }, saved) }
+    }
+
+    @Test fun dragHandleMovesTheSelectedSubscription() {
+        var saved: List<String>? = null
+        val original = LIBRARY.take(2)
+        compose.setContent { WeaveTheme {
+            SubscriptionOrderSheet(original, "epoch", {}) { _, _, order -> saved = order }
+        } }
+        compose.onNodeWithTag("subscription-drag-a").performTouchInput {
+            swipe(center, center + Offset(0f, height * 1.25f))
+        }
+        compose.onNodeWithTag("subscription-order-save").performClick()
+        compose.runOnIdle { assertEquals(listOf("b", "a"), saved) }
+    }
+
+    @Test fun totalsRequireTwoSourcesAndProxyRetryIsSeparate() {
+        var retried: String? = null
+        val items = mutableStateOf(listOf(libSub("a", "Alpha", true, SubscriptionQuota(1, 3, null))))
+        val connected = mutableStateOf(false)
+        compose.setContent { WeaveTheme {
+            SubscriptionsScreen(items.value, emptyList(), {}, {}, {}, SubscriptionRefreshState(
+                results = listOf(SubscriptionRefreshResult("a", "Alpha", false))), {}, {}, PaddingValues(0.dp),
+                onRefreshSubscription = { error("wrong action") },
+                onProxyRetry = if (connected.value) ({ id -> retried = id }) else null)
+        } }
+        tag("subscription-totals").assertDoesNotExist()
+        card("a")
+        tag("subscription-proxy-retry-a").assertDoesNotExist()
+        compose.runOnIdle {
+            items.value += libSub("b", "Beta", false)
+            connected.value = true
+        }
+        scrollTo("subscription-totals")
+        tag("subscription-totals").assertIsDisplayed()
+        scrollTo("subscription-proxy-retry-a")
+        tag("subscription-proxy-retry-a").performClick()
+        compose.runOnIdle { assertEquals("a", retried) }
+    }
 
     @Test fun quotaDateAndStatusUseVerifiedRegionalCopy() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext

@@ -265,7 +265,7 @@ enum class RouteKind {
 }
 
 @Immutable
-data class ProxyNode(
+data class ProxyNode @JvmOverloads constructor(
     val id: String,
     val name: String,
     val region: String,
@@ -273,6 +273,7 @@ data class ProxyNode(
     val protocol: String,
     val latencyMs: Int?,
     val selected: Boolean = false,
+    val hidden: Boolean = false,
 )
 
 @Immutable
@@ -289,6 +290,8 @@ data class Subscription(
     val manualNode: Boolean = false,
     /** Set only on the result of an import, to tell the user about it once. */
     val skippedAtImport: SkippedNodeNotice? = null,
+    val position: Int? = null,
+    val hiddenCount: Int = 0,
 )
 
 @Immutable
@@ -296,6 +299,7 @@ data class SubscriptionQuota(
     val usedBytes: Long,
     val totalBytes: Long,
     val expireAtMillis: Long?,
+    val incompleteCounters: Boolean = false,
 ) {
     val usedFraction: Float
         get() = if (totalBytes > 0) (usedBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f) else 0f
