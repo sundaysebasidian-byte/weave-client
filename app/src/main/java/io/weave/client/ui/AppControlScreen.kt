@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -260,7 +259,7 @@ private fun openUsageAccess(context: Context) {
 
 @Composable
 private fun ControlRow(label: String, control: AppControl, live: LiveControl?, onClick: () -> Unit) {
-    LiquidGlassPanel(shape = RoundedCornerShape(18.dp),
+    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("control-${control.packageName}")) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,11 +317,11 @@ private fun ControlDialog(
     }
     val bytes = parseLimit(limit)
     val next = AppControl(old.packageName, offScreen, metered, background, bytes ?: 0, period, stop)
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text(label, translate = false) },
         confirmButton = {
-            TextButton(onClick = { onSave(next) }, enabled = bytes != null && next.active, modifier = Modifier.testTag("control-save")) { Text("保存") }
+            Button(onClick = { onSave(next) }, enabled = bytes != null && next.active, modifier = Modifier.testTag("control-save")) { Text("保存") }
         },
         dismissButton = {
             if (edit.existing) TextButton(onClick = onRemove, modifier = Modifier.testTag("control-remove")) {

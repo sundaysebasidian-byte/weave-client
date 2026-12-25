@@ -5,7 +5,7 @@
     <string name="link_history_read_error">履歴を読み書きできません。再試行するか、消去して記録をオフにしてください。</string>
     <string name="link_history_disable_clear">消去してオフにする</string>
     <string name="link_history_unavailable">Android から現在のネットワーク情報を取得できません。過去の記録は現在の測定値ではありません。</string>
-    <string name="link_history_empty">記録はまだありません。</string>
+    <string name="link_history_empty">記録はまだありません</string>
     <string name="link_history_counts">ネットワーク種別ごとの記録数</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">最近の記録</string>

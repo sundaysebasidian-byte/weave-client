@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">Share only on a trusted network. Proxy sign-in does not encrypt the local connection. Turn sharing off when done.</string>
     <string name="qr_scan_hint">Point at a QR code. Tap to focus. No image is saved.</string>
     <string name="settings_vpn_lock">In Android VPN settings, enable Always-on VPN and Block connections without VPN.</string>
-    <string name="rules_empty_help">Add a domain or IP range, then choose Direct, Proxy or Block.</string>
+    <string name="rules_empty_help">No rules yet</string>
     <string name="settings_release_update_help">The Android ARM64 edition checks GitHub for updates. Turn off automatic checks in App updates. Download manually and confirm installation in Android.</string>
     <string name="karing_manual_hint">Direct import from Karing is unavailable. Choose another import method below.</string>
 </resources>

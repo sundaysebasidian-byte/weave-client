@@ -126,7 +126,7 @@ private fun GuideTopic(icon: ImageVector, title: String, body: Int, open: () -> 
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(WeaveUiTokens.radiusSmall))
                     .background(scheme.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {

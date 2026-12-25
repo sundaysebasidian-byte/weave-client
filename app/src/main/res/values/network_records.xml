@@ -12,8 +12,8 @@
     <string name="rec_unanswered">No data received</string>
     <string name="rec_duration">Duration %1$s</string>
     <string name="rec_dial">Connect %1$s</string>
-    <string name="rec_need_vpn">Available after you connect.</string>
-    <string name="rec_unreadable">Could not read from the core.</string>
+    <string name="rec_need_vpn">Available after you connect</string>
+    <string name="rec_unreadable">Could not read from the core</string>
     <string name="rec_timeout">Timed out</string>
     <string name="rec_refused">Refused</string>
     <string name="rec_dns">Name lookup failed</string>

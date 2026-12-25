@@ -539,7 +539,7 @@ private fun ModeDial(
     val tickOn = scheme.primary
     val highlight = scheme.primary
     val knob = scheme.onPrimary
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(WeaveUiTokens.radiusSheet)
     Surface(
         shape = shape,
         color = scheme.surface,
@@ -664,7 +664,7 @@ private fun ModeDial(
                     DialModes[index].label,
                     color = scheme.onSurface,
                     fontFamily = FontFamily.Serif,
-                    fontSize = 26.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )

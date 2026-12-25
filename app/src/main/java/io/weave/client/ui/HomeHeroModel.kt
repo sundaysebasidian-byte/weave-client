@@ -51,11 +51,13 @@ internal fun pathTone(status: NetworkPathStatus): WeaveStatusTone = when (status
     NetworkPathStatus.INACTIVE -> WeaveStatusTone.NEUTRAL
 }
 
-/** The four headlines the hero can show. One per connection state. */
+/** The headlines the hero can show: one per connection state, and one for a node that is down. */
 internal enum class HeroHeadline(val source: String) {
     DISCONNECTED("未连接"),
     CONNECTING("正在连接"),
     CONNECTED("已连接"),
+    /** The tunnel is up but its node does not answer; the VPN stays connected. */
+    UNREACHABLE("节点不通"),
     FAILED("连接未建立"),
 }
 

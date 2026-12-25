@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -78,7 +76,7 @@ import androidx.compose.ui.unit.sp
  */
 
 /** Row radius shared by choice rows, node rows and picker targets. */
-internal val WeaveRowShape = RoundedCornerShape(16.dp)
+internal val WeaveRowShape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
 
 /** The one colour of anything chosen: the pale primary under the current tab of the dock. */
 @Composable
@@ -291,8 +289,8 @@ internal fun WeaveSegmentedTabs(
     enabled: Boolean = true,
     testTags: List<String> = emptyList(),
 ) {
-    val track = RoundedCornerShape(17.dp)
-    val segment = RoundedCornerShape(14.dp)
+    val track = RoundedCornerShape(WeaveUiTokens.radiusMedium)
+    val segment = RoundedCornerShape(WeaveUiTokens.radiusSmall)
     // Graphite: the chosen segment is a raised key sitting in a recessed track.
     val graphite = isGraphite()
     val raisedTone = Graphite.raised
@@ -449,9 +447,8 @@ internal fun WeaveStateBlock(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(
+            WeaveBusy(
                 modifier = Modifier.size(24.dp),
-                strokeWidth = 2.dp,
                 color = weaveToneColor(WeaveStatusTone.PROGRESS),
             )
         } else {
@@ -474,8 +471,7 @@ internal fun WeaveStateBlock(
             )
         }
         if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction, modifier = Modifier.padding(top = 6.dp).heightIn(min = WeaveUiTokens.actionHeight),
-                shape = RoundedCornerShape(WeaveUiTokens.actionRadius)) { Text(actionLabel) }
+            Button(onClick = onAction, modifier = Modifier.padding(top = 6.dp).heightIn(min = WeaveUiTokens.actionHeight)) { Text(actionLabel) }
         }
     }
 }
@@ -620,7 +616,7 @@ private fun WeaveMetricTile(metric: WeaveMetric, modifier: Modifier) {
         } else {
             weaveToneContainer(metric.tone)
         },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusSmall),
     ) {
         Column(
             modifier = Modifier
@@ -648,7 +644,7 @@ private fun WeaveMetricTile(metric: WeaveMetric, modifier: Modifier) {
                 Text(
                     metric.value,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     lineHeight = 20.sp,
                     style = MaterialTheme.typography.bodyLarge.merge(TabularNumbers),
                     maxLines = 1,

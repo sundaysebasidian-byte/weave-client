@@ -258,7 +258,7 @@ internal class AppControlRuntime(
         onScreen = look()
         reportAccess(apps.keys.filter { it.background }.map { it.packageName })
         val state = DeviceState(isOffScreen(), metered, onScreen.orEmpty())
-        fun push() = control(AppControlLedger.encode(ledger.policy(apps, state), current.nodeAlerts, epoch))?.let(CoreControlStatus::parse)
+        fun push() = control(AppControlLedger.encode(ledger.policy(apps, state), true, epoch))?.let(CoreControlStatus::parse)
         return try {
             var status = control(null)?.let(CoreControlStatus::parse)
             val due = ArrayList<LimitAlert>()

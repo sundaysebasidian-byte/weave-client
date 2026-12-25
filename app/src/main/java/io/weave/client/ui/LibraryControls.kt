@@ -100,9 +100,10 @@ internal fun LibrarySearchField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = {
             if (tv) editing = false
+            keyboard?.hide()
             onSearch()
         }),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 16.sp),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 15.sp),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
         modifier = Modifier
             .padding(start = horizontalPadding, end = endPadding)
@@ -149,7 +150,7 @@ internal fun LibrarySearchField(
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
-                        Text(placeholder, color = scheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, translate = false)
+                        Text(placeholder, color = scheme.onSurfaceVariant, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, translate = false)
                     }
                     inner()
                 }

@@ -203,7 +203,7 @@ internal fun ConnectionTraceRows(
         }
         val supported = entry.protocol == 6 || entry.protocol == 17
         val action = if (app != null && supported) {
-            Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) {
+            Modifier.clip(RoundedCornerShape(WeaveUiTokens.radiusSmall)).clickable(role = Role.Button) {
                 onSelect(TraceSelection(app, entry))
             }
         } else Modifier

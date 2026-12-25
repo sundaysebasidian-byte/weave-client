@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">信頼できるローカルネットワークで使用してください。プロキシ認証はローカル通信を暗号化しません。使い終わったら共有をオフにします。</string>
     <string name="qr_scan_hint">QR コードに向けてください。タップでピント調整。写真は撮影・保存しません。</string>
     <string name="settings_vpn_lock">Android の VPN 設定で「常時接続 VPN」と「VPN 未接続時の通信をブロック」をオンにします。</string>
-    <string name="rules_empty_help">ドメインまたは IP 範囲を追加し、直接接続・プロキシ・ブロックから選びます。</string>
+    <string name="rules_empty_help">ルールはまだありません</string>
     <string name="settings_release_update_help">Android ARM64 版は GitHub で更新を確認します。自動確認は「アプリ更新」でオフにできます。手動でダウンロードし、Android でインストールを承認してください。</string>
     <string name="karing_manual_hint">Karing からの直接インポートは利用できません。以下の別のインポート方法を選んでください。</string>
 </resources>

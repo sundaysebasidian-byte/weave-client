@@ -37,9 +37,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -273,7 +271,7 @@ internal fun SubscriptionManagerDialog(
                     }
                     LiquidGlassPanel(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(WeaveUiTokens.radiusSmall),
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("订阅安全审计", color = auditColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -320,7 +318,7 @@ internal fun SubscriptionManagerDialog(
                 )
             }
             if (!ready) item(key = "loading") {
-                CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).testTag("subscription-nodes-loading"), strokeWidth = 2.dp)
+                WeaveBusy(Modifier.padding(12.dp).size(24.dp).testTag("subscription-nodes-loading"))
             } else {
                 if (nodes.size > 1 || nodeFilter != NodeFilter() || shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
                     item(key = "find", contentType = "find") {
@@ -338,13 +336,10 @@ internal fun SubscriptionManagerDialog(
                     }
                 }
                 if (orderedNodes == null || nameHints == null) {
-                    item(key = "sorting") { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
+                    item(key = "sorting") { WeaveBusy(Modifier.padding(12.dp).size(24.dp)) }
                 } else if (orderedNodes.isEmpty()) {
                     item(key = "empty", contentType = "subscription-empty") {
-                        Text(
-                            "没有匹配的节点", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 16.dp),
-                        )
+                        WeaveStateBlock(title = "没有匹配的节点", icon = WeaveIcons.Servers)
                     }
                 } else items(orderedNodes, key = { "node.${it.id}" }, contentType = { "subscription-node" }) { node ->
                     val chosen = comparing && node in selected
@@ -428,7 +423,7 @@ internal fun SubscriptionManagerDialog(
         }
         when (panel) {
             null -> Unit
-            DetailPanel.NAME -> WeaveDialog(
+            DetailPanel.NAME -> WeaveFormSheet(
                 onDismissRequest = { panel = null },
                 title = { Text("订阅名称") },
                 text = {
@@ -438,14 +433,14 @@ internal fun SubscriptionManagerDialog(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    Button(
                         onClick = { panel = null; onRename(name.trim()) },
                         enabled = !state.running && name.isNotBlank() && name.trim() != committedName.trim(),
                     ) { Text("保存名称") }
                 },
                 dismissButton = { TextButton(onClick = { panel = null }) { Text("取消") } },
             )
-            DetailPanel.ADDRESS -> WeaveDialog(
+            DetailPanel.ADDRESS -> WeaveFormSheet(
                 onDismissRequest = { panel = null },
                 properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                 title = { Text(stringResource(R.string.subscription_address), translate = false) },
@@ -518,7 +513,7 @@ internal fun SubscriptionManagerDialog(
                     }
                 },
                 confirmButton = {
-                    TextButton(
+                    Button(
                         onClick = { panel = null; pickerUnavailable = false; onReplaceRemote(name, sourceUrl) },
                         enabled = !state.running && sourceUrl.isNotBlank(),
                     ) { Text("更新远程订阅") }
@@ -609,7 +604,7 @@ private fun QualityMatrixEntry(row: QualityMatrixRow, displayName: String) {
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusSmall),
         elevation = 0.dp,
     ) {
         Column(

@@ -96,7 +96,7 @@ internal fun WeaveInsetDivider(modifier: Modifier = Modifier) {
 @Composable
 internal fun LiquidGlassPanel(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(26.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
     elevation: androidx.compose.ui.unit.Dp? = null,
     showEdge: Boolean = true,
     onClick: (() -> Unit)? = null,

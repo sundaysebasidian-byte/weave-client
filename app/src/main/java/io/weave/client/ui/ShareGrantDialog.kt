@@ -28,7 +28,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import io.weave.client.data.GrantDisplayName
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -196,7 +195,7 @@ internal fun ShareGrantDialog(
             }
         }
     }
-    WeaveDialog(
+    WeaveFormSheet(locked = busy, 
         onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = {
@@ -266,7 +265,9 @@ internal fun ShareGrantDialog(
                                 }
                                 if ((minutes.toIntOrNull() ?: 0) > 60) Text(stringResource(R.string.share_until_restart), translate = false,
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, modifier = Modifier.fillMaxWidth())
+                                LibrarySearchField(
+                                    "搜索节点", "share-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                                )
                                 WeaveChoiceRow("自动选择", node == null && groupId == null, { node = null; groupId = null }, enabled = !busy)
                             }
                         }
@@ -274,7 +275,7 @@ internal fun ShareGrantDialog(
                             WeaveChoiceRow(pool.name, groupId == pool.id, { groupId = pool.id; node = null },
                                 supporting = "故障切换", enabled = !busy, translateTitle = false)
                         }
-                        if (advanced && matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        if (advanced && matching == null) item { WeaveBusy(Modifier.size(20.dp)) }
                         if (advanced) items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
                             val reference = NodeRef(candidate.subscriptionId, candidate.id)
                             val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }
@@ -321,7 +322,7 @@ internal fun ShareGrantDialog(
             }
         },
         confirmButton = {
-            if (edits) TextButton(enabled = epoch != null && canPair && !busy && limits != null && hasRoom, onClick = {
+            if (edits) Button(enabled = epoch != null && canPair && !busy && limits != null && hasRoom, onClick = {
                 val chosenNode = node
                 val chosenGroup = groupId
                 val chosenLabel = label
@@ -340,7 +341,7 @@ internal fun ShareGrantDialog(
                     WeaveVpnService.reload(app)
                 }
             }) { Text(stringResource(R.string.share_make_code), translate = false) }
-            else TextButton(enabled = !busy, onClick = onDismiss) { Text("完成") }
+            else Button(enabled = !busy, onClick = onDismiss) { Text("完成") }
         },
         dismissButton = if (!edits) null else {
             { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } }

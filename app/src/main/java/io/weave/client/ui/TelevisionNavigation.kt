@@ -39,7 +39,7 @@ internal fun TelevisionNavigation(
 ) {
     val focus = remember(destinations) { destinations.associateWith { FocusRequester() } }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(WeaveUiTokens.radiusSheet)
     val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
     LaunchedEffect(focus, inputMode) {
         if (inputMode == androidx.compose.ui.input.InputMode.Keyboard) {

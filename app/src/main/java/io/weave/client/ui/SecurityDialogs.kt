@@ -20,8 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -61,7 +59,7 @@ internal fun RecoveryCenterDialog(
     WeavePage(title = "恢复中心", onDismiss = onDismiss) {
         if (state == null) {
             if (reading) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                WeaveBusy(Modifier.size(22.dp))
                 Text("正在刷新")
             } else {
                 WeaveNotice(icon = Icons.Rounded.Warning, message = "请求失败", tone = WeaveStatusTone.CRITICAL)
@@ -101,7 +99,7 @@ internal fun RecoveryCenterDialog(
                 }
             }
             WeaveToolSection {
-                androidx.compose.material3.OutlinedButton(
+                OutlinedButton(
                     onClick = {
                         val summary = io.weave.client.data.SupportDiagnostics.build(
                             BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
@@ -185,7 +183,7 @@ internal fun PolicyPackDialog(
             if (state.packs.isEmpty()) {
                 item(key = "empty", contentType = "policy-empty") {
                     WeaveStateBlock(
-                        title = "尚未导入策略包。策略包必须包含格式、版本、规则和 SHA-256；无签名包会标记为需复核。",
+                        title = "还没有策略包",
                         icon = WeaveIcons.Policy,
                     )
                 }
@@ -221,7 +219,7 @@ private fun PolicyPackRow(
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
         elevation = 0.dp,
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -15,7 +15,7 @@ class LiveExitReaderTest {
     private val fixed = "node.3f2a.77" to group("Selector", node, member("weave:3f2a0000:日本", delay = 9), member(node))
 
     @Test fun everySelectionEndsAtTheNodeCarryingTraffic() {
-        val expected = LiveExit("香港 01", "Shadowsocks", 42)
+        val expected = LiveExit("香港 01", "Shadowsocks", 42, node)
         assertEquals("automatic", expected, read(
             "DEFAULT" to group("Selector", "sub.3f2a.auto"), "sub.3f2a.auto" to group("URLTest", node, member(node)),
         ))
@@ -28,7 +28,7 @@ class LiveExitReaderTest {
             "DEFAULT" to group("Selector", "group.9c1e"), "group.9c1e" to group("Fallback", "group.55aa"),
             "group.55aa" to group("URLTest", node, member(node)),
         ))
-        assertEquals("chain", expected, read(
+        assertEquals("chain", expected.copy(coreName = "chain:9c1e:$node"), read(
             "DEFAULT" to group("Selector", "group.9c1e"),
             "group.9c1e" to group("URLTest", "chain:9c1e:$node", member("chain:9c1e:$node")),
         ))

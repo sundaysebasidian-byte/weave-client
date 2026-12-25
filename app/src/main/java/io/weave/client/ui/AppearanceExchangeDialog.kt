@@ -79,7 +79,7 @@ internal fun AppearanceExchangeDialog(
     }
 
     val canGoBack = step == LookStep.SEND || step == LookStep.RECEIVE
-    WeaveDialog(
+    WeaveFormSheet(locked = busy, 
         onDismissRequest = { if (!busy) dismiss() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, dismissOnBackPress = !canGoBack),
         title = { Text(stringResource(R.string.look_exchange), translate = false) },
@@ -189,7 +189,7 @@ internal fun AppearanceExchangeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = dismiss, enabled = !busy) {
+            Button(onClick = dismiss, enabled = !busy) {
                 Text(if (step == LookStep.DONE) "完成" else "取消")
             }
         },

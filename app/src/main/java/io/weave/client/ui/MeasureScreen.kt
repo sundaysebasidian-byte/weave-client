@@ -25,10 +25,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -333,13 +331,14 @@ internal fun NodePickerDialog(
     val scope = remember(nodes, term) { Any() }
     val filter = remember(scope) { { check: () -> Unit -> filterNamedPickerRows(nodes, term, checkActive = check) } }
     val rows = rememberNodeProjection(nodes.size, scope, filter, debounceMillis = if (term.isEmpty()) 0 else 90)
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.mt_pick_node), translate = false) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
+                LibrarySearchField(
+                    "搜索节点", "measure-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                )
                 if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LazyColumn(Modifier.heightIn(max = 380.dp).testTag("measure-nodes")) {
                     items(rows, key = { "${it.subscriptionId}/${it.id}" }) { node ->
@@ -358,7 +357,7 @@ internal fun NodePickerDialog(
             }
         },
         confirmButton = {
-            if (limit > 1) TextButton(onClick = { onDone(picks) }, modifier = Modifier.testTag("measure-nodes-done")) { Text("完成") }
+            if (limit > 1) Button(onClick = { onDone(picks) }, modifier = Modifier.testTag("measure-nodes-done")) { Text("完成") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )

@@ -4,7 +4,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
-import androidx.compose.material3.Button
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
@@ -60,8 +59,7 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
             }
         if (access == Access.ON || access == Access.OFF) {
             val revoking = access == Access.ON
-            Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight),
-                shape = RoundedCornerShape(WeaveUiTokens.actionRadius), onClick = {
+            Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight), onClick = {
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {

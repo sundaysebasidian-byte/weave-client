@@ -163,7 +163,7 @@ internal fun LiveQrScannerWindow(
         usePlatformDefaultWidth = false,
         securePolicy = SecureFlagPolicy.SecureOn,
     )) {
-        Surface(modifier = Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(28.dp)) {
+        Surface(modifier = Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(WeaveUiTokens.radiusSheet)) {
             BoxWithConstraints {
                 val availableWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
                 val previewHeight = minOf(availableWidth / 0.85f, maxHeight * 0.55f)
@@ -178,10 +178,10 @@ internal fun LiveQrScannerWindow(
                         IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, localizedContentDescription("关闭")) }
                     }
                     Box(modifier = Modifier.fillMaxWidth().height(previewHeight)
-                        .clip(RoundedCornerShape(22.dp)).background(Color.Black)) {
+                        .clip(RoundedCornerShape(WeaveUiTokens.radiusLarge)).background(Color.Black)) {
                         preview()
                         Box(modifier = Modifier.align(Alignment.Center).size(aperture)
-                            .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(22.dp)))
+                            .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(WeaveUiTokens.radiusLarge)))
                     }
                     Text(help ?: stringResource(R.string.qr_scan_hint),
                         color = if (help == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)

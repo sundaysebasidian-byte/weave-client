@@ -5,6 +5,23 @@ internal data class NodeFailure(
     val name: String, val failed: Long, val hosts: Int, val firstAt: Long, val lastAt: Long, val answeredAt: Long,
 )
 
+/** What apps' own connections say about the node in use. Nothing is ever probed for it. */
+enum class ExitSignal {
+    FINE,
+    /** Something failed and nothing has come back since. */
+    UNANSWERED,
+    /** Several destinations failed in a row, just now. */
+    SILENT,
+}
+
+internal fun exitSignal(rows: List<NodeFailure>, name: String, now: Long): ExitSignal {
+    val row = rows.firstOrNull { it.name == name && it.failed > 0 } ?: return ExitSignal.FINE
+    // When direct connections fail as well, the phone's network is to blame.
+    val networkDown = rows.any { it.name == "DIRECT" && it.failed >= 3 && it.hosts >= 2 }
+    val silent = !networkDown && row.failed >= 3 && row.hosts >= 2 && now - row.lastAt in 0..NodeAlertPolicy.RECENT_MS
+    return if (silent) ExitSignal.SILENT else ExitSignal.UNANSWERED
+}
+
 /**
  * Decides when a failing node is worth a notification. One site being down must not look like a
  * broken node, and a phone without a working network must not blame any node.

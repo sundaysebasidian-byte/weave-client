@@ -53,12 +53,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -199,7 +196,7 @@ internal fun ImportSubscriptionDialog(
         })
     }
 
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text("添加订阅", fontWeight = FontWeight.Bold) },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -266,14 +263,13 @@ internal fun ImportSubscriptionDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { selectInput(text = true); onImport(name, url) },
                 enabled = url.isNotBlank() && !state.running,
             ) {
                 if (state.running) {
-                    CircularProgressIndicator(
+                    WeaveBusy(
                         modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
                     )
                     Spacer(Modifier.width(8.dp))
                 }
@@ -291,7 +287,7 @@ internal fun ImportSubscriptionDialog(
 internal fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String, password: String) -> Unit) {
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ovpn_account_title), fontWeight = FontWeight.Bold, translate = false) },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -316,7 +312,7 @@ internal fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onSubmit(user, password) },
                 enabled = io.weave.client.subscription.convert.OpenVpnAccount(user, password).valid,
                 modifier = Modifier.testTag("ovpn-import"),
@@ -546,7 +542,7 @@ internal fun LanTransferDialog(
                                     ),
                                     modifier = Modifier.fillMaxWidth().testTag("lan-transfer-link"),
                                 )
-                                androidx.compose.material3.OutlinedButton(
+                                OutlinedButton(
                                     onClick = {
                                         scannerError = null
                                         launchCamera()
@@ -637,9 +633,8 @@ internal fun LanTransferDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                CircularProgressIndicator(
+                                WeaveBusy(
                                     modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.dp,
                                 )
                             }
                         }
@@ -702,7 +697,7 @@ private fun LanExportActiveSection(
                         .widthIn(max = 240.dp)
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(WeaveUiTokens.radiusSmall))
                         .background(Color.White)
                         .padding(8.dp),
                 )
@@ -711,7 +706,7 @@ private fun LanExportActiveSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(WeaveUiTokens.radiusSmall))
                 .background(weaveToneContainer(WeaveStatusTone.POSITIVE))
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -719,7 +714,7 @@ private fun LanExportActiveSection(
             Text("确认短码", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Text(
                 state.confirmationCode.let { code -> if (code.length == 6) code.chunked(3).joinToString(" ") else code },
-                fontSize = 26.sp,
+                fontSize = 25.sp,
                 lineHeight = 32.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 2.sp,

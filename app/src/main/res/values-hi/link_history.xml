@@ -5,7 +5,7 @@
     <string name="link_history_read_error">इतिहास उपलब्ध नहीं है। फिर कोशिश करें या इतिहास मिटाकर रिकॉर्डिंग बंद करें।</string>
     <string name="link_history_disable_clear">मिटाएँ और बंद करें</string>
     <string name="link_history_unavailable">Android वर्तमान नेटवर्क की जानकारी नहीं दे पाया। पुरानी प्रविष्टियाँ वर्तमान स्थिति नहीं दिखातीं।</string>
-    <string name="link_history_empty">अभी कोई रिकॉर्ड नहीं है।</string>
+    <string name="link_history_empty">अभी कोई रिकॉर्ड नहीं है</string>
     <string name="link_history_counts">नेटवर्क प्रकार के अनुसार रिकॉर्ड</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">हाल के रिकॉर्ड</string>

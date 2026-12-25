@@ -45,7 +45,7 @@ internal fun DayComparison(selected: Long, totals: Map<Long, TrafficCount>) {
     if (totals.size < 2) return
     var baseline by remember(totals) { mutableStateOf<Long?>(null) }
     val anchor = baseline
-    androidx.compose.material3.OutlinedButton(
+    OutlinedButton(
         onClick = { baseline = if (anchor == null) selected else null },
         modifier = Modifier.testTag("traffic-pin"),
     ) {

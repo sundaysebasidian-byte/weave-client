@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -163,7 +162,7 @@ internal fun NextUpdateUi(
         }
     }
 
-    WeaveDialog(
+    WeaveFormSheet(
         modifier = Modifier.testTag("app-update-dialog"),
         onDismissRequest = ::dismiss,
         title = { Text("应用更新") },
@@ -230,7 +229,7 @@ internal fun NextUpdateUi(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 modifier = Modifier.testTag("app-update-check"),
                 enabled = controller.ready && controller.eligible && !blocked,
                 onClick = { pickerError = false; controller.manual() },

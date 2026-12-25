@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -72,7 +71,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
             catch (_: Exception) { failed = true }
         }
     }
-    WeaveDialog(onDismissRequest = { if (!saving) close() },
+    WeaveFormSheet(locked = saving, onDismissRequest = { if (!saving) close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = {
             if (id == null || copying) Text(stringResource(if (copying) R.string.net_copy_short else R.string.net_manual_add), translate = false)
@@ -82,7 +81,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
             Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed) Text(stringResource(R.string.net_copy_invalid), translate = false, color = MaterialTheme.colorScheme.error)
-                else if (!ready) CircularProgressIndicator()
+                else if (!ready) WeaveBusy()
                 else {
                     if (id == null && !saving) {
                         ChoiceChips(ManualProtocol.entries, protocol, { it.label }) { next ->
@@ -152,7 +151,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 modifier = Modifier.testTag("manual-node-save"),
                 enabled = ready && !saving && name.isNotBlank() && host.isNotBlank() && port.isNotBlank(),
                 onClick = {
@@ -163,7 +162,7 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                             keep.transport != transport || keep.transportPath != path || keep.wsHost != wsHost)) {
                         message = changedServer
                         credentialsChanged = true
-                        return@TextButton
+                        return@Button
                     }
                     val account = keep?.user ?: user
                     val password = keep?.password ?: secret

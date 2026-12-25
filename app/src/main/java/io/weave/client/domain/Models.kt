@@ -380,6 +380,7 @@ data class DashboardState(
     val connectionFailure: String? = null,
     val retainedConfiguration: RetainedConfiguration? = null,
     val sessionTraffic: SessionTraffic? = null,
+    val exitSignal: io.weave.client.core.control.ExitSignal = io.weave.client.core.control.ExitSignal.FINE,
     /** Wall-clock start of the running session, or 0. */
     val connectedSince: Long = 0,
     val startupCheck: StartupCheck = StartupCheck.COMPLETE,

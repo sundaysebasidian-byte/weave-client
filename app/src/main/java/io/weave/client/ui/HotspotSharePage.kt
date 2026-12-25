@@ -21,8 +21,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -319,14 +317,15 @@ internal fun HotspotExitDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val matching = rememberNodeChoices(nodes, query.trim())
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text("出口", fontWeight = FontWeight.Bold) },
         text = {
             LazyColumn(Modifier.heightIn(max = 490.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    OutlinedTextField(query, { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LibrarySearchField(
+                        "搜索节点", "hotspot-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                    )
                 }
                 item {
                     WeaveChoiceRow(stringResource(R.string.hs_follow), current.node == null && current.groupId == null,
@@ -336,7 +335,7 @@ internal fun HotspotExitDialog(
                     WeaveChoiceRow(group.name, current.groupId == group.id, { onSelect(null, group.id) },
                         supporting = "策略组", translateTitle = false)
                 }
-                if (matching == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                if (matching == null) item { WeaveBusy(Modifier.size(20.dp)) }
                 items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                     val reference = NodeRef(node.subscriptionId, node.id)
                     WeaveChoiceRow(remember(node.name) { NodeDisplayName.core(node.name) }, current.node == reference,
@@ -344,6 +343,6 @@ internal fun HotspotExitDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("取消") } },
+        confirmButton = { Button(onDismiss) { Text("取消") } },
     )
 }

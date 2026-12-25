@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -301,7 +300,7 @@ private fun DraggedApp(drag: RouteDrag) {
     Box(
         Modifier
             .absoluteOffset { IntOffset((drag.at.x - half).roundToInt(), (drag.at.y - half).roundToInt()) }
-            .shadow(14.dp, RoundedCornerShape(18.dp), clip = false),
+            .shadow(14.dp, RoundedCornerShape(WeaveUiTokens.radiusMedium), clip = false),
     ) {
         RouteAppBadge(rememberRouteIconArtwork(app.packageName, 44.dp), app.monogram, app.tint, 56.dp, 50.dp, 18.dp)
     }
@@ -624,7 +623,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
         Row(
             modifier = Modifier
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
-                .clip(RoundedCornerShape(17.dp))
+                .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
                 .clickable(role = Role.Button) { open = true }
                 .testTag("routes-preset"),
             verticalAlignment = Alignment.CenterVertically,
@@ -632,9 +631,9 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
             Row(
                 modifier = Modifier
                     .heightIn(min = 34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
                     .background(scheme.primaryContainer)
-                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), RoundedCornerShape(17.dp))
+                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), RoundedCornerShape(WeaveUiTokens.radiusMedium))
                     .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -655,7 +654,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
         androidx.compose.material3.DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
             containerColor = if (isGraphite()) Graphite.floating else scheme.surface,
         ) {
             listOf(true to "大陆直连 · 海外代理", false to "全部代理").forEach { (value, text) ->

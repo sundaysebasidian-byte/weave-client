@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,7 +44,7 @@ internal fun ProfileRecoveryScreen(failed: Boolean, onRetry: () -> Unit, onVpnSe
                     Text(stringResource(R.string.profile_recovery_hint))
                     Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("profile-retry")) { Text("重试") }
                 } else {
-                    CircularProgressIndicator()
+                    WeaveBusy()
                 }
                 Text("无法确认现有 VPN 状态；可在系统设置中查看或断开。", style = MaterialTheme.typography.bodyMedium)
                 OutlinedButton(onClick = onVpnSettings, modifier = Modifier.fillMaxWidth()) { Text("打开系统 VPN 设置") }

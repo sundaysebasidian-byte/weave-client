@@ -2894,6 +2894,8 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
     "刚刚" to SupplementalTranslation("Just now"),
     "已连接 · 直连规则" to SupplementalTranslation("Connected · direct rules", "已連線 · 直連規則", "接続済み · ダイレクトルール", "Connecté · règles directes", "Verbunden · Direktregeln"),
     "订阅来源主机发生变化" to SupplementalTranslation("The subscription source host changed"),
+    "节点不通" to SupplementalTranslation("Node unreachable", "節點不通", "ノードに接続できません", "Nœud injoignable", "Knoten nicht erreichbar"),
+    "还没有策略包" to SupplementalTranslation("No policy packs yet", "還沒有策略包", "ポリシーパックはまだありません", "Aucun pack de règles", "Noch keine Regelpakete"),
     "订阅格式发生变化" to SupplementalTranslation("The subscription format changed"),
 )
 

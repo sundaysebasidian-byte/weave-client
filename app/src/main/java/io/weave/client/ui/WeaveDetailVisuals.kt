@@ -361,7 +361,7 @@ internal fun WeaveIconFactGrid(facts: List<WeaveIconFact>, modifier: Modifier = 
             Surface(
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(WeaveUiTokens.radiusSmall),
             ) {
                 Row(
                     modifier = Modifier.semantics(mergeDescendants = true) {}.padding(horizontal = 10.dp, vertical = 9.dp),

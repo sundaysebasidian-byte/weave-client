@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.graphics.ImageBitmap
@@ -331,7 +330,6 @@ internal fun WeaveShareScreen(
         }
         Button(
             onClick = { adding = true },
-            shape = RoundedCornerShape(WeaveUiTokens.actionRadius),
             modifier = Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal, vertical = 12.dp)
                 .heightIn(min = WeaveUiTokens.actionHeight).testTag("share-add"),
         ) {
@@ -601,7 +599,7 @@ private fun ShareDeviceDialog(
         else -> emptyList()
     }
     val grant = (device as? ShareDevice.Guest)?.grant
-    WeaveSheet({ if (!busy) onDismiss() }, title = device.name(), translateTitle = false, secure = true) {
+    WeaveSheet({ if (!busy) onDismiss() }, title = device.name(), translateTitle = false, secure = true, locked = busy) {
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val name = renaming
             if (grant != null && name != null) {

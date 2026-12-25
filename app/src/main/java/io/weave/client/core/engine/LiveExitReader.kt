@@ -1,7 +1,11 @@
 package io.weave.client.core.engine
 
 /** [name] is blank while no single node carries the default route (load balancing, direct mode). */
-internal data class LiveExit(val name: String, val protocol: String, val delay: Int?)
+internal data class LiveExit(
+    val name: String, val protocol: String, val delay: Int?,
+    /** The core's own name for the node, only for matching its other reports. Never shown. */
+    val coreName: String = "",
+)
 
 /** Follows the running selection from the default group down to the node that carries traffic. */
 internal object LiveExitReader {
@@ -23,6 +27,7 @@ internal object LiveExitReader {
             name = name,
             protocol = group.type.takeIf(String::isNotBlank) ?: "Mihomo",
             delay = LatencySamplePolicy.sanitize(group.delay),
+            coreName = group.now.takeIf { name.isNotEmpty() }.orEmpty(),
         )
     }
 }

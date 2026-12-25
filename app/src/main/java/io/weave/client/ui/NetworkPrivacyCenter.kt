@@ -26,11 +26,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -297,9 +294,8 @@ internal fun NetworkPrivacyCenterDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     if (running) {
-                                        CircularProgressIndicator(
+                                        WeaveBusy(
                                             modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
                                         )
                                         Spacer(Modifier.width(8.dp))
                                     } else {
@@ -352,9 +348,8 @@ internal fun NetworkPrivacyCenterDialog(
                     if (section == DiagnosticSection.BROWSER && browserRunning) {
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
+                                WeaveBusy(
                                     modifier = Modifier.size(17.dp),
-                                    strokeWidth = 2.dp,
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(l("正在收集本机浏览器表面与 ICE 候选…"), fontSize = 12.sp)
@@ -992,7 +987,7 @@ private fun NetworkIpIdentityCard(report: IpQualityReport) {
     val metadata = report.metadata
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusMedium),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1118,7 +1113,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         else -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
     }
     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), elevation = 0.dp) {
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusMedium), elevation = 0.dp) {
     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
     Row(
         modifier = Modifier.fillMaxWidth(),

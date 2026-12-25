@@ -12,8 +12,8 @@
     <string name="rec_unanswered">データ受信なし</string>
     <string name="rec_duration">所要時間 %1$s</string>
     <string name="rec_dial">接続確立 %1$s</string>
-    <string name="rec_need_vpn">接続後に利用できます。</string>
-    <string name="rec_unreadable">コアから読み取れませんでした。</string>
+    <string name="rec_need_vpn">接続後に利用できます</string>
+    <string name="rec_unreadable">コアから読み取れませんでした</string>
     <string name="rec_timeout">タイムアウト</string>
     <string name="rec_refused">拒否されました</string>
     <string name="rec_dns">名前解決に失敗</string>

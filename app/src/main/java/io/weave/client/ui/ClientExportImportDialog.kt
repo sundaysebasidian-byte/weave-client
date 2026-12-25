@@ -101,9 +101,8 @@ internal fun ClientExportImportDialog(
         })
     }
     val batchCompleted = state.completedSubscriptions.isNotEmpty()
-    WeaveDialog(
+    WeaveFormSheet(locked = busy, 
         onDismissRequest = { if (!busy) onDismiss() },
-        icon = { Icon(Icons.Rounded.SyncAlt, null) },
         title = { Text("从客户端导入订阅", fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -243,7 +242,7 @@ internal fun ClientExportImportDialog(
                 }
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        WeaveBusy(Modifier.size(24.dp))
                         Spacer(Modifier.width(10.dp))
                         Text("正在校验")
                     }
@@ -261,15 +260,15 @@ internal fun ClientExportImportDialog(
         confirmButton = {
             val batchPreview = state.batchPreview
             when {
-                batchCompleted -> TextButton(onClick = onReset, enabled = !busy) { Text("重新选择来源") }
+                batchCompleted -> Button(onClick = onReset, enabled = !busy) { Text("重新选择来源") }
                 state.preview != null && batchPreview == null && catalogue == null -> {
                     val preview = state.preview
-                    TextButton(onClick = { onConfirm(preview.token) }, enabled = !busy,
+                    Button(onClick = { onConfirm(preview.token) }, enabled = !busy,
                         modifier = Modifier.testTag("client-import-confirm")) { Text("确认导入节点") }
                 }
                 state.completed != null -> {
                     val subscription = state.completed
-                    TextButton(onClick = { onOpenSubscription(subscription.id) }) { Text("查看订阅") }
+                    Button(onClick = { onOpenSubscription(subscription.id) }) { Text("查看订阅") }
                 }
                 batchPreview != null -> Button(
                     onClick = { onConfirmSourceSelection(batchPreview.token) },

@@ -12,8 +12,8 @@
     <string name="rec_unanswered">未收到資料</string>
     <string name="rec_duration">用時 %1$s</string>
     <string name="rec_dial">建立連線 %1$s</string>
-    <string name="rec_need_vpn">連線後可用。</string>
-    <string name="rec_unreadable">無法讀取核心資料。</string>
+    <string name="rec_need_vpn">連線後可用</string>
+    <string name="rec_unreadable">無法讀取核心資料</string>
     <string name="rec_timeout">逾時</string>
     <string name="rec_refused">遭拒絕</string>
     <string name="rec_dns">網域解析失敗</string>

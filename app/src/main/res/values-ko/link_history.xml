@@ -5,7 +5,7 @@
     <string name="link_history_read_error">기록을 읽거나 저장할 수 없습니다. 다시 시도하거나 삭제 후 기록을 끄세요.</string>
     <string name="link_history_disable_clear">삭제하고 끄기</string>
     <string name="link_history_unavailable">Android에서 현재 네트워크를 확인할 수 없습니다. 과거 기록은 실시간 측정값이 아닙니다.</string>
-    <string name="link_history_empty">아직 기록이 없습니다.</string>
+    <string name="link_history_empty">아직 기록이 없습니다</string>
     <string name="link_history_counts">네트워크 유형별 기록 수</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">최근 기록</string>

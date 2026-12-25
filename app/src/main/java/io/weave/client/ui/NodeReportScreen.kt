@@ -162,7 +162,7 @@ private fun ReportRow(row: NodeReport.Row) {
         row.rate >= 0.8 -> WeaveStatusTone.CAUTION
         else -> WeaveStatusTone.CRITICAL
     }
-    LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().testTag("report-node-${row.node.id}")) {
+    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().testTag("report-node-${row.node.id}")) {
         Column(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(NodeDisplayName.core(row.node.name), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)

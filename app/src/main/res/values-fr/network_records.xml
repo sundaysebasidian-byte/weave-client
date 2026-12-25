@@ -12,8 +12,8 @@
     <string name="rec_unanswered">Aucune donnée reçue</string>
     <string name="rec_duration">Durée %1$s</string>
     <string name="rec_dial">Connexion %1$s</string>
-    <string name="rec_need_vpn">Disponible une fois connecté.</string>
-    <string name="rec_unreadable">Impossible de lire le noyau.</string>
+    <string name="rec_need_vpn">Disponible une fois connecté</string>
+    <string name="rec_unreadable">Impossible de lire le noyau</string>
     <string name="rec_timeout">Délai dépassé</string>
     <string name="rec_refused">Refusée</string>
     <string name="rec_dns">Échec de la résolution du domaine</string>

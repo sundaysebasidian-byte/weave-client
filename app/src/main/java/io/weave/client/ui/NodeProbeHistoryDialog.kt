@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,7 +95,7 @@ internal fun NodeProbeHistoryDialog(
                 Text(stringResource(R.string.probe_history_error), translate = false)
                 TextButton(onClick = { writeFailed = false; refresh++ }) { Text("重试") }
             }
-            current == null || busy -> CircularProgressIndicator()
+            current == null || busy -> WeaveBusy()
             else -> {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (days in listOf(0, 1, 7, ProbeHistory.MONTH)) {
@@ -140,7 +139,7 @@ internal fun NodeProbeHistoryDialog(
                     // The receipt belongs to its read filter; retain the controls while
                     // loading, but never show the previous chart under the new selection.
                     if (receipt?.request != request) {
-                        CircularProgressIndicator(Modifier.testTag("probe-history-reading-filter"))
+                        WeaveBusy(Modifier.testTag("probe-history-reading-filter"))
                     } else {
                         ProbeSparkline(current.rows, AndroidProbeHistory.today())
                         for (entry in current.rows) {

@@ -10,7 +10,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +79,10 @@ internal fun LocalRouteRulesDialog(
                 WeaveNotice(icon = Icons.Rounded.Warning, message = state.error, tone = WeaveStatusTone.CRITICAL)
             }
             if (state.rules.isEmpty()) item(key = "empty") {
-                WeaveStateBlock(title = stringResource(R.string.rules_empty_help), icon = WeaveIcons.Policy)
+                WeaveStateBlock(
+                    title = stringResource(R.string.rules_empty_help), icon = WeaveIcons.Policy, translate = false,
+                    actionLabel = "添加规则", onAction = { adding = true },
+                )
             }
             itemsIndexed(state.rules, key = { _, rule -> rule.id }, contentType = { _, _ -> "local-route-rule" }) { position, rule ->
                 val owner = rule.groupId

@@ -224,7 +224,7 @@ private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (L
         runCatching { LocalRouteRuleValidator.normalize(rule.copy(value = value, action = action)) }.getOrNull()
     }
     val target = position.toIntOrNull()?.takeIf { it in 1..size }
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = { editing = false },
         title = { Text(rule.type.label) },
         text = {

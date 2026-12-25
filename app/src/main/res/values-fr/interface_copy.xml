@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">Utilisez un réseau local de confiance. L’authentification du proxy ne chiffre pas la liaison locale. Désactivez le partage après utilisation.</string>
     <string name="qr_scan_hint">Visez le QR code ; touchez pour faire la mise au point. Aucune photo n’est prise ni enregistrée.</string>
     <string name="settings_vpn_lock">Dans les paramètres VPN Android, activez le VPN permanent et le blocage des connexions sans VPN.</string>
-    <string name="rules_empty_help">Ajoutez un domaine ou une plage IP, puis choisissez l’accès direct, le proxy ou le blocage.</string>
+    <string name="rules_empty_help">Aucune règle</string>
     <string name="settings_release_update_help">La version Android ARM64 vérifie les mises à jour sur GitHub. Vous pouvez désactiver la vérification automatique dans les mises à jour de l’application. Téléchargez le paquet puis confirmez son installation dans Android.</string>
     <string name="karing_manual_hint">L’import direct depuis Karing est indisponible. Choisissez une autre méthode ci-dessous.</string>
 </resources>

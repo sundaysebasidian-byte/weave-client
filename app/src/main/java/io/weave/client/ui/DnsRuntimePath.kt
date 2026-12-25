@@ -132,7 +132,7 @@ internal fun DnsRuntimePath(preferences: NetworkPreferences) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(WeaveIcons.Servers, null, Modifier.size(20.dp), tint = ink)
                             Spacer(Modifier.width(8.dp))
-                            Text(end, translate = false, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, maxLines = 2,
+                            Text(end, translate = false, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, maxLines = 2,
                                 overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -148,7 +148,7 @@ internal fun DnsRuntimePath(preferences: NetworkPreferences) {
 private fun PathStation(icon: androidx.compose.ui.graphics.vector.ImageVector, note: String?, tint: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(icon, null, Modifier.size(24.dp), tint = tint)
-        if (note != null) Text(note, translate = false, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (note != null) Text(note, translate = false, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

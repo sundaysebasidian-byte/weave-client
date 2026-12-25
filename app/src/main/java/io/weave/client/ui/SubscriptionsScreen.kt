@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -388,7 +387,7 @@ internal fun AddMethodTiles(
 private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onAddFrom: (ImportEntry) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(19.dp)
+    val shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
     val (label, icon) = when (kind) {
         ImportEntry.LINK -> rememberAppOwnedCopy()("链接") to AddMethodIcons.link
         ImportEntry.SCAN -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_scan) to AddMethodIcons.qr
@@ -665,8 +664,6 @@ private fun SubscriptionCard(
                 if (failed && onRefresh != null) Button(
                     onClick = onRefresh,
                     enabled = refreshEnabled,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp),
                     modifier = Modifier.padding(top = 6.dp).height(36.dp).testTag("subscription-retry-${subscription.id}"),
                 ) {
                     Text("重试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -752,7 +749,7 @@ private fun AttentionChip(text: String, modifier: Modifier = Modifier, textTag: 
     Row(
         modifier = modifier
             .heightIn(min = 22.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(WeaveUiTokens.radiusSmall))
             .background(ochre.copy(alpha = 0.12f))
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

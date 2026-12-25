@@ -5,7 +5,7 @@
     <string name="link_history_read_error">無法讀取或儲存記錄。可重試，或清除資料並關閉記錄。</string>
     <string name="link_history_disable_clear">清除並關閉</string>
     <string name="link_history_unavailable">Android 暫未回報目前網路。下方舊記錄不代表目前狀態。</string>
-    <string name="link_history_empty">尚無記錄。</string>
+    <string name="link_history_empty">尚無記錄</string>
     <string name="link_history_counts">各網路類型的記錄次數</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">最近記錄</string>

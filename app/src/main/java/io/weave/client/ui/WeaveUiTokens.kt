@@ -15,9 +15,14 @@ internal object WeaveUiTokens {
     val largeTitleRise: Dp = 35.dp
     val screenBottom: Dp = 22.dp
     val sectionGap: Dp = 16.dp
-    val panelRadius: Dp = 24.dp
-    val compactPanelRadius: Dp = 16.dp
-    val navigationRadius: Dp = 27.dp
+    /** Four corner steps, and nothing in between: small parts, controls, cards, sheets and dialogs. */
+    val radiusSmall: Dp = 12.dp
+    val radiusMedium: Dp = 16.dp
+    val radiusLarge: Dp = 24.dp
+    val radiusSheet: Dp = 28.dp
+    val panelRadius: Dp = radiusLarge
+    val compactPanelRadius: Dp = radiusMedium
+    val navigationRadius: Dp = radiusSheet
     val navigationHeight: Dp = 64.dp
     val navigationItemHeight: Dp = 52.dp
     // On tablets and in landscape the pages and the dock keep a phone-like reading width instead
@@ -45,16 +50,16 @@ internal object WeaveUiTokens {
     val rowVertical: Dp = 12.dp
     /** Leading icon container used by rows, cards and empty states. */
     val iconTile: Dp = 36.dp
-    val iconTileRadius: Dp = 12.dp
+    val iconTileRadius: Dp = radiusSmall
     val iconSize: Dp = 20.dp
     /** Primary actions inside a card: compact, but still well above the touch minimum. */
     val actionHeight: Dp = 52.dp
-    val actionRadius: Dp = 16.dp
+    val actionRadius: Dp = radiusMedium
     val cardPadding: Dp = 18.dp
     /** Text that stands free on the page sits a little inside the rounded cards around it. */
     val sectionLabelHorizontal: Dp = 24.dp
     val itemGap: Dp = 10.dp
-    val evidenceTileRadius: Dp = 12.dp
+    val evidenceTileRadius: Dp = radiusSmall
     val evidenceMeterHeight: Dp = 5.dp
 
     /** The connection capsule pinned above the navigation dock on Home. */
