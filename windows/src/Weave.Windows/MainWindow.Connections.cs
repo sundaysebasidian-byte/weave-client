@@ -35,7 +35,7 @@ public sealed partial class MainWindow
             clear.Click += (_, _) => { _model.SessionEvents.Clear(); Render(); };
             Render();
             var dialog = new ContentDialog { Title = L.T("连接事件"), XamlRoot = RootGrid.XamlRoot,
-                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭") };
+                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板") };
             await dialog.ShowAsync();
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
             var body = new StackPanel { Spacing = 12 };
             body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
-                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭"),
+                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
             var busy = false;
 

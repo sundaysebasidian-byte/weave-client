@@ -562,6 +562,7 @@
                             <local:FlowPanel>
                                 <Button Style="{StaticResource SmallPillButton}" Click="RunDiagnostics_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></Button>
                                 <Button Content="{Binding Stop, Source={StaticResource UiText}}" Click="StopDiagnostics_Click"/>
+                                <Button AutomationProperties.AutomationId="CheckWindowsProxy" Content="{Binding CheckWindowsProxy, Source={StaticResource UiText}}" Click="CheckWindowsProxy_Click"/>
                                 <Button Content="{Binding PreviewSafeSummary, Source={StaticResource UiText}}" Click="PreviewDiagnostics_Click"/>
                             </local:FlowPanel>
                             <TextBlock x:Name="DiagnosticEvidenceText" Visibility="Collapsed" Style="{StaticResource CaptionText}"/>
