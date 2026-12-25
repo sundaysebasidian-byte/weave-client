@@ -10,7 +10,13 @@ public class SystemProxyEvidenceTests
     [InlineData("127.0.0.12:49152", "Other")]
     [InlineData("work.example:8080", "Other")]
     [InlineData("https=127.0.0.1:49152; HTTP=127.0.0.1:49152", "Weave")]
-    [InlineData("https=127.0.0.1:49152;http=work.example:8080", "Other")]
+    [InlineData("https=127.0.0.1:49152;http=work.example:8080", "HttpsOnlyWeave")]
+    [InlineData(" HTTPS =work.example:8080; http =127.0.0.1:49152 ", "HttpOnlyWeave")]
+    [InlineData("http=127.0.0.1:49153;https=elsewhere.example:443", "Other")]
+    [InlineData("http=127.0.0.1:49152;https=name:secret@work.example:80", "Unknown")]
+    // Only exact address spelling is compared, never DNS alias or socket equivalence.
+    [InlineData("http=127.0.0.1:49152;https=127.0.0.1:049152", "HttpOnlyWeave")]
+    [InlineData("https=127.0.0.1:49152;http=localhost:49152", "HttpsOnlyWeave")]
     [InlineData("https=127.0.0.1:49152", "Unknown")]
     [InlineData("http=127.0.0.1:49152;https=127.0.0.1:49152;unknown=bad", "Unknown")]
     [InlineData("https=work.example:80;https=127.0.0.1:49152;http=127.0.0.1:49152", "Unknown")]
@@ -26,6 +32,43 @@ public class SystemProxyEvidenceTests
             Assert.Equal(expected,result.Manual.ToString()); Assert.Equal(automatic,result.Automatic);
             Assert.DoesNotContain("work.example",result.ToString()); Assert.DoesNotContain("secret",result.ToString());
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothConnectedModesInspectManualProxyOnce(bool tun)
+    {
+        var endpoint = new ConnectionEndpoint(49152, tun, new Dictionary<string,int>());
+        var calls = new List<int>();
+        var result = await SystemProxySnapshot.ReadAsync(endpoint, () => true, port =>
+        {
+            calls.Add(port); return Task.FromResult<SystemProxyEvidence?>(new(ManualWebProxy.Other, true));
+        });
+        Assert.Equal([49152], calls);
+        Assert.Equal(new SystemProxySnapshot(true, tun, new(ManualWebProxy.Other, true)), result);
+    }
+
+    [Fact]
+    public async Task InactiveSessionsAreNotReadAndChangedSessionsDiscardReturnedEvidence()
+    {
+        var endpoint = new ConnectionEndpoint(49152, true, new Dictionary<string,int>());
+        foreach (var e in new ConnectionEndpoint?[]{null,endpoint})
+            Assert.Equal(new(false, false, null),await SystemProxySnapshot.ReadAsync(e, () => false, _ => throw new Exception("Unexpected access")));
+        bool current = true;
+        var result = await SystemProxySnapshot.ReadAsync(endpoint, () => current, _ =>
+        {
+            current = false; return Task.FromResult<SystemProxyEvidence?>(new(ManualWebProxy.Weave, true));
+        });
+        Assert.Equal(new(false, false, null), result);
+    }
+
+    [Fact]
+    public async Task UnavailableWindowsObservationDoesNotBecomeAConfirmedProxyRoute()
+    {
+        var result = await SystemProxySnapshot.ReadAsync(new(49152, true, new Dictionary<string,int>()), () => true,
+            _ => Task.FromResult<SystemProxyEvidence?>(null));
+        Assert.Equal(new(true, true, null), result);
     }
 
     [Fact]
