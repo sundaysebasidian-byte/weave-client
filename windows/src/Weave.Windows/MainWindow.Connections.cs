@@ -93,10 +93,9 @@ public sealed partial class MainWindow
                 if (current is null || !showApps || token.IsCancellationRequested) return;
                 string term = appFilter.Text.Trim();
                 if (string.Equals(term, lastAppTerm, StringComparison.OrdinalIgnoreCase)) return;
-                lastAppTerm = term; appList.Items.Clear();
+                lastAppTerm = term;
                 string unknown = L.T("未识别应用");
-                foreach (var (model, view) in appRows)
-                    if (model.MatchesInspectorFilter(term, unknown)) appList.Items.Add(view);
+                OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown));
                 status.Text = FormatObservedAppSummary(current, sampleVolume, term.Length == 0 ? null : appList.Items.Count);
             }
             appFilter.TextChanged += (_, _) => FilterApps();
@@ -106,11 +105,11 @@ public sealed partial class MainWindow
                 string term = filter.Text.Trim();
                 if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase)) return;
                 lastTerm = term;
-                var selected = list.SelectedItem as ListViewItem;
-                list.Items.Clear();
-                foreach (var (model, view) in cached)
-                    if (model.MatchesInspectorFilter(term)) list.Items.Add(view);
-                if (selected is not null && list.Items.Contains(selected)) list.SelectedItem = selected;
+                OrderedFilter.Apply(cached, list.Items, model => model.MatchesInspectorFilter(term), view =>
+                {
+                    // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
+                    if (view.IsSelected) view.IsSelected = false;
+                });
                 status.Text = FormatInspectorSummary(current, term.Length == 0 ? null : list.Items.Count);
             }
             filter.TextChanged += (_, _) => FilterRows();
