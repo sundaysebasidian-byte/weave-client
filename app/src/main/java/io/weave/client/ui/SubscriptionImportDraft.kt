@@ -53,13 +53,13 @@ internal class SubscriptionImportDraft {
 // Restore ordinary form state once. Neither the link nor an entry that launches an
 // external picker is ever written to the Activity bundle.
 @Composable
-internal fun RememberImportForm(draft: SubscriptionImportDraft, canRestore: Boolean) {
+internal fun RememberImportForm(draft: SubscriptionImportDraft, canRestore: () -> Boolean) {
     val restored = rememberSaveable(saver = Saver<ImportFormState, String>(
         save = { draft.name.takeIf { draft.visible } },
         restore = { ImportFormState(it) },
     )) { ImportFormState(null) }
     LaunchedEffect(Unit) {
-        if (restored.name != null && canRestore && !draft.visible) {
+        if (restored.name != null && canRestore() && !draft.visible) {
             draft.open()
             draft.name = restored.name
         }

@@ -512,7 +512,7 @@ fun WeaveApp(
     val appUpdates = viewModel.appUpdates
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     val importDraft = viewModel.importDraft
-    RememberImportForm(importDraft, viewModel.externalRequest.value == null)
+    RememberImportForm(importDraft) { viewModel.externalRequest.value == null }
     var shortcutVpnRequest by rememberToolDraft { mutableStateOf<ExternalRequest?>(null) }
     var showProxyMigration by rememberSaveable { mutableStateOf(false) }
     var showConnectionActions by rememberSaveable { mutableStateOf(false) }

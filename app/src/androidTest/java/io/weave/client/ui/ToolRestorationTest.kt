@@ -175,7 +175,7 @@ class ToolRestorationTest {
             password = rememberToolDraft { mutableStateOf("") }
             val draft = rememberToolDraft { SubscriptionImportDraft() }
             form = draft
-            RememberImportForm(draft, canRestore = true)
+            RememberImportForm(draft, canRestore = { true })
             androidx.compose.runtime.LaunchedEffect(draft.startWith) {
                 if (draft.consume(ImportEntry.FILE)) launches++
             }
