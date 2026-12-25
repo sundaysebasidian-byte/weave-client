@@ -2,7 +2,7 @@ namespace Weave.Windows.Core;
 
 // Local config evidence, not a request, browser policy inspection or proof of routing.
 // Never retain raw proxy/PAC/bypass strings in this result.
-internal enum ManualWebProxy { Unknown, None, Weave, Other }
+internal enum ManualWebProxy { Unknown, None, Weave, Other, HttpOnlyWeave, HttpsOnlyWeave }
 
 // The manual web-proxy setting is installed in both connection modes. Its ownership
 // and the kernel TUN route are separate observations, not substitutes for one another.
@@ -49,7 +49,13 @@ internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic
         if (map.Count != 2 || !map.TryGetValue("http",out var http) || !map.TryGetValue("https",out var https))
             return new(ManualWebProxy.Unknown, automatic);
         var a=Endpoint(http); var b=Endpoint(https);
-        return new(a == ManualWebProxy.Unknown || b == ManualWebProxy.Unknown ? ManualWebProxy.Unknown :
-            a == ManualWebProxy.Weave && b == ManualWebProxy.Weave ? ManualWebProxy.Weave : ManualWebProxy.Other, automatic);
+        return new((a, b) switch
+        {
+            (ManualWebProxy.Weave, ManualWebProxy.Weave) => ManualWebProxy.Weave,
+            (ManualWebProxy.Weave, ManualWebProxy.Other) => ManualWebProxy.HttpOnlyWeave,
+            (ManualWebProxy.Other, ManualWebProxy.Weave) => ManualWebProxy.HttpsOnlyWeave,
+            (ManualWebProxy.Other, ManualWebProxy.Other) => ManualWebProxy.Other,
+            _ => ManualWebProxy.Unknown
+        }, automatic);
     }
 }

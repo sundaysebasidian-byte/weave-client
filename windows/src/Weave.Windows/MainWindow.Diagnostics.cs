@@ -25,6 +25,8 @@ public sealed partial class MainWindow
             {
                 null => "Windows 未返回当前用户的代理设置。",
                 ManualWebProxy.Weave => "读取时，Windows 的 HTTP 和 HTTPS 手动代理均指向本次 Weave 入口。",
+                ManualWebProxy.HttpOnlyWeave => "Windows 的手动代理设置中，HTTP 指向本次 Weave 入口，HTTPS 指向别处。",
+                ManualWebProxy.HttpsOnlyWeave => "Windows 的手动代理设置中，HTTPS 指向本次 Weave 入口，HTTP 指向别处。",
                 ManualWebProxy.None => "读取时，Windows 没有设置手动代理。",
                 ManualWebProxy.Other => "读取时，Windows 手动代理使用的地址与本次 Weave 入口不完全一致。",
                 _ => "无法确认这组手动代理设置是否指向本次 Weave 入口。",
