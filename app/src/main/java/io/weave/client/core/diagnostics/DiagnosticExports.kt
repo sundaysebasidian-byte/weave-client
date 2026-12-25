@@ -38,23 +38,3 @@ internal fun trafficCsv(rows: List<TrafficDay>, nodeName: (String) -> String): S
         append(',').append(count.up).append(',').append(count.down).append(',').append(count.appearances).append("\r\n")
     }
 }
-
-/** Same allowlist boundary as SupportDiagnostics. No substring of an arbitrary core message is exported. */
-internal fun diagnosticLog(lines: List<CoreLogLine>): String = buildString {
-    for (line in lines) {
-        val level = line.level.takeIf { it in CoreApi.LEVELS } ?: "unknown"
-        val event = when {
-            line.message.contains("timeout", true) -> "timeout"
-            line.message.contains("connection refused", true) -> "refused"
-            line.message.contains("no route to host", true) -> "unreachable"
-            line.message.contains("connection reset", true) -> "reset"
-            line.message.contains("certificate", true) -> "certificate"
-            line.message.contains("handshake", true) -> "handshake"
-            line.message.contains("DNS", true) -> "dns"
-            line.message.contains("UDP", true) -> "udp"
-            line.message.contains("TCP", true) -> "tcp"
-            else -> "other"
-        }
-        appendLine("[$level] $event")
-    }
-}

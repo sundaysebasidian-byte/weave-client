@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">इस वाई-फ़ाई का कोई पासवर्ड नहीं है</string>
     <string name="auto_socket_count">कनेक्शन: %1$d</string>
     <string name="auto_traffic_share">ट्रैफ़िक का हिस्सा: %1$d%%</string>
+    <string name="widget_global">वैश्विक</string>
+    <string name="widget_settings">VPN सेटिंग खोलें</string>
+    <string name="widget_on">चालू</string>
+    <string name="widget_off">बंद</string>
+    <string name="widget_wait">प्रतीक्षा</string>
+    <string name="widget_paused">रुका है</string>
 </resources>

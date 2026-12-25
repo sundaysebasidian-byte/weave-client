@@ -1,6 +1,9 @@
 package io.weave.client.ui
 
 import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.view.ViewGroup
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import io.weave.client.data.TrustedLanStore
@@ -19,7 +22,9 @@ import io.weave.client.core.vpn.*
 import io.weave.client.domain.ConnectionState
 import io.weave.client.ui.theme.WeaveTheme
 import java.io.File
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -228,6 +233,151 @@ class AutomationDiagnosticsIntegrationTest {
                 VpnRuntimeState.exitChanged(previous.revision, exit, rates)
             }
         }
+    }
+
+    @Test fun widgetFitsAtLargeFontInAllLanguages() {
+        val languages = listOf("zh-CN", "zh-TW", "en", "de", "es", "fr", "ja", "ko", "hi", "ar", "ru")
+        compose.runOnUiThread {
+            val previous = VpnRuntimeState.snapshot.value
+            val exit = VpnRuntimeState.exitName.value
+            val rates = VpnRuntimeState.rates.value
+            try {
+                for (tag in languages) {
+                    val config = Configuration(context.resources.configuration).apply {
+                        setLocale(Locale.forLanguageTag(tag))
+                        fontScale = 1.5f
+                    }
+                    val app = context.createConfigurationContext(config)
+                    fun dp(size: Int) = (size * app.resources.displayMetrics.density).roundToInt()
+                    fun exact(size: Int) = View.MeasureSpec.makeMeasureSpec(dp(size), View.MeasureSpec.EXACTLY)
+                    fun render(width: Int): ViewGroup {
+                        val widget = WeaveStatusWidget.views(app, wide = width >= 220, narrow = width < 152)
+                            .apply(app, FrameLayout(app)) as ViewGroup
+                        widget.layoutDirection = config.layoutDirection
+                        widget.measure(exact(width), exact(110))
+                        widget.layout(0, 0, dp(width), dp(110))
+                        for (id in listOf(R.id.widget_status, R.id.widget_choose, R.id.widget_speed,
+                            R.id.widget_exit, R.id.widget_mode)) {
+                            val label = widget.findViewById<TextView>(id)
+                            if (label.visibility != View.VISIBLE) continue
+                            val layout = requireNotNull(label.layout)
+                            val hint = "$tag $width $id"
+                            if (id == R.id.widget_status || id == R.id.widget_exit || id == R.id.widget_speed) {
+                                assertEquals(hint, 1, layout.lineCount)
+                            }
+                            assertTrue(hint, layout.height <= label.height)
+                            assertEquals(hint, label.text.length, layout.getLineEnd(layout.lineCount - 1))
+                            for (index in 0 until layout.lineCount) {
+                                assertEquals(hint, 0, layout.getEllipsisCount(index))
+                                assertTrue(hint, layout.getLineWidth(index) <= label.width + 1)
+                            }
+                        }
+                        return widget
+                    }
+                    VpnRuntimeState.update(ConnectionState.CONNECTED)
+                    VpnRuntimeState.exitChanged(VpnRuntimeState.snapshot.value.revision, "Fixture", 512L to 1024000L)
+                    for (width in listOf(110, 152, 220)) {
+                        val root = render(width)
+                        fun bounds(id: Int): Rect {
+                            val view = root.findViewById<View>(id)
+                            return Rect(0, 0, view.width, view.height).also { root.offsetDescendantRectToMyCoords(view, it) }
+                        }
+                        if (width == 110) assertEquals(app.getString(R.string.widget_on),
+                            root.findViewById<TextView>(R.id.widget_status).text.toString())
+                        val status = bounds(R.id.widget_status)
+                        val dot = bounds(R.id.widget_dot)
+                        val name = bounds(R.id.widget_exit)
+                        val speed = bounds(R.id.widget_speed)
+                        val rtl = config.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        fun start(rect: Rect) = if (rtl) root.width - rect.right else rect.left
+                        assertTrue(kotlin.math.abs(status.centerY() - dot.centerY()) <= 1)
+                        assertTrue(start(dot) < start(status))
+                        assertTrue(kotlin.math.abs(start(name) - start(status)) <= 1)
+                        assertEquals(start(name), start(speed))
+                        assertTrue(status.bottom <= name.top && name.bottom <= speed.top)
+                        assertTrue(bounds(R.id.widget_power).height() >= dp(48))
+                    }
+                    VpnRuntimeState.pauseForWifi("Fixture")
+                    assertEquals(app.getString(R.string.widget_paused),
+                        render(110).findViewById<TextView>(R.id.widget_status).text.toString())
+                    VpnRuntimeState.update(ConnectionState.CONNECTING)
+                    assertEquals(app.getString(R.string.widget_wait),
+                        render(110).findViewById<TextView>(R.id.widget_status).text.toString())
+                    render(152)
+                    VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+                    assertEquals(app.getString(R.string.widget_off),
+                        render(110).findViewById<TextView>(R.id.widget_status).text.toString())
+                    render(220)
+                }
+            } finally {
+                VpnRuntimeState.update(ConnectionState.DISCONNECTED)
+                VpnRuntimeState.mirror(previous)
+                VpnRuntimeState.exitChanged(previous.revision, exit, rates)
+            }
+        }
+    }
+
+    @Test fun structuredLogTimeAndLegacyPayloadShareTheSameExportFilter() {
+        val text = "[UDP] 192.0.2.1:1024 --> example.com:53 match Domain(example.com) using DIRECT"
+        val event = JSONObject().put("level", "warn").put("message", text).put("time", "09:30:00")
+            .put("fields", JSONObject().put("fixture", "192.0.2.1"))
+        val legacy = JSONObject().put("type", "info").put("payload", text).put("time", "10:00:00")
+        val lines = listOfNotNull(parseCoreLogLine(event), parseCoreLogLine(legacy))
+        assertEquals(
+            "09:30:00 [warning] udp port=53 rule=Domain route=direct\n[info] udp port=53 rule=Domain route=direct\n",
+            diagnosticLog(lines),
+        )
+        assertNull(parseCoreLogLine(event.put("message", JSONObject())))
+    }
+
+    @Test fun trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled() {
+        val enabled = androidx.compose.runtime.mutableStateOf(true)
+        val title = context.getString(R.string.auto_trust)
+        compose.setContent {
+            WeaveTheme {
+                GuardSwitchRow(title, enabled.value, { enabled.value = it },
+                    supporting = if (enabled.value) "FixtureWiFi" else null)
+            }
+        }
+        compose.onNodeWithText(title).assertIsOn().assertTextContains("FixtureWiFi").performClick()
+        compose.onNodeWithText(title).assertIsOff()
+        compose.onNodeWithText("FixtureWiFi").assertDoesNotExist()
+    }
+
+    @Test fun wifiNotificationOffersConnectOnlyForAppOwnedPauses() {
+        fun actions(managed: Boolean) = WeaveVpnService.connectionNotification(
+            context, io.weave.client.domain.WeaveLanguage.ENGLISH,
+            context.getString(R.string.auto_paused), null, null, 0,
+            canDisconnect = !managed, pausedOnWifi = true,
+        ).actions.orEmpty().map { it.title.toString() }
+        val connect = context.getString(R.string.action_connect)
+        assertEquals(listOf(connect, context.getString(R.string.action_disconnect)), actions(false))
+        assertFalse(connect in actions(true))
+    }
+
+    @Test fun trafficFiltersKeepTheNodeAxisLast() {
+        val file = File.createTempFile("axis", ".tmp", context.cacheDir)
+        val archive = TrafficArchive(file)
+        val day = TrafficArchive.today()
+        try {
+            val current = requireNotNull(archive.configure(7, day, true).consent)
+            val id = UUID.nameUUIDFromBytes("fixture".encodeToByteArray()).toString()
+            archive.append(current.token, day, day, mapOf(
+                TrafficKey(EvidenceAxis.NODE, id) to TrafficCount(17, 9, 1),
+                TrafficKey(EvidenceAxis.ROUTE, "PROXY") to TrafficCount(17, 9, 1),
+                TrafficKey(EvidenceAxis.RULE, "MATCH") to TrafficCount(17, 9, 1),
+            ))
+            compose.setContent { WeaveTheme { TrafficEvidenceScreen(archive, {}, {}) } }
+            compose.waitUntil(8000) {
+                runCatching { compose.onNodeWithTag("traffic-retention-7").assertIsSelected() }.isSuccess
+            }
+            compose.onNodeWithTag("traffic-history-list").performScrollToKey("filters")
+            val filters = listOf("total", "ROUTE", "RULE", "NODE").map { hasTestTag("traffic-axis-$it") }
+            val nodes = compose.onAllNodes(filters.reduce { left, right -> left or right })
+            nodes.assertCountEquals(4)
+            filters.forEachIndexed { index, matcher -> nodes[index].assert(matcher) }
+            nodes[3].performClick().assertIsSelected()
+        } finally { archive.configure(0, day) }
     }
 
     @Test fun logPreviewNeverIncludesRawContent() {

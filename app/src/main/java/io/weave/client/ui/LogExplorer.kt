@@ -27,7 +27,9 @@ internal data class LogView(
         var lastId = -1L
         for (row in rows) {
             // Neither redaction collisions nor filtered-out events may create a run.
-            if (first != null && row.id == lastId + 1 && row.line == first.line) {
+            if (first != null && row.id == lastId + 1 &&
+                row.line.level == first.line.level && row.line.message == first.line.message
+            ) {
                 counts[first.id] = (counts[first.id] ?: 1) + 1
                 counts[row.id] = 0
             } else first = row

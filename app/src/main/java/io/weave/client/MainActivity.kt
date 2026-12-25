@@ -29,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -176,21 +177,8 @@ class MainActivity : ComponentActivity() {
 
     private fun installContent(launchStore: QuickStartStore) {
         val launchPalette = launchStore.launchPalette()
-        setContent {
+        val unlocked: @Composable () -> Unit = content@{
             val ready = readyProfile
-            if (deviceLock.locked) {
-                androidx.compose.runtime.SideEffect { findViewById<View>(android.R.id.content).alpha = 1f }
-                val language = ready?.model?.language?.collectAsStateWithLifecycle()?.value ?: WeaveLanguage.fromSystem()
-                val resources = remember(language, ready?.locale) {
-                    (ready?.locale?.wrap(this) ?: WeaveLocales.wrap(this, language)).resources
-                }
-                CompositionLocalProvider(LocalResources provides resources,
-                    LocalLayoutDirection provides if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-                        LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                    WeaveTheme(palette = launchPalette) { io.weave.client.ui.UnlockScreen(deviceLock) }
-                }
-                return@setContent
-            }
             if (ready == null) {
                 val observed = LocalConfiguration.current.locales
                 val recoveryLanguage = remember(observed) {
@@ -215,7 +203,7 @@ class MainActivity : ComponentActivity() {
                         ProfileRecoveryScreen(startupFailed, ::loadProfile, ::openSystemVpnSettings, ::finish)
                     }
                 }
-                return@setContent
+                return@content
             }
             val model = ready.model
             // Observe only the palette at the activity root so non-appearance settings edits
@@ -271,6 +259,21 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+        setContent {
+            io.weave.client.ui.LockableContent(deviceLock.locked, lockScreen = {
+                val ready = readyProfile
+                androidx.compose.runtime.SideEffect { findViewById<View>(android.R.id.content).alpha = 1f }
+                val language = ready?.model?.language?.collectAsStateWithLifecycle()?.value ?: WeaveLanguage.fromSystem()
+                val resources = remember(language, ready?.locale) {
+                    (ready?.locale?.wrap(this) ?: WeaveLocales.wrap(this, language)).resources
+                }
+                CompositionLocalProvider(LocalResources provides resources,
+                    LocalLayoutDirection provides if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                        LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    WeaveTheme(palette = launchPalette) { io.weave.client.ui.UnlockScreen(deviceLock) }
+                }
+            }, content = unlocked)
         }
     }
 
@@ -634,7 +637,9 @@ class MainActivity : ComponentActivity() {
             model.awaitReady()
             if (!started || vpnPermissionAttempt != VpnPermissionAttempt.GRANTED) return@launch
             vpnPermissionAttempt = VpnPermissionAttempt.IDLE
-            if (model.dashboard.value.connectionState !in setOf(ConnectionState.DISCONNECTED, ConnectionState.ERROR)) return@launch
+            if (model.dashboard.value.connectionState !in setOf(ConnectionState.DISCONNECTED, ConnectionState.ERROR) &&
+                !VpnRuntimeState.snapshot.value.trustedPause
+            ) return@launch
             if (!model.dashboard.value.coreAvailable) {
                 model.connect()
             } else if (VpnService.prepare(this@MainActivity) == null) {

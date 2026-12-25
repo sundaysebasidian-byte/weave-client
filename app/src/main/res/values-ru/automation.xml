@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">Эта сеть Wi-Fi без пароля</string>
     <string name="auto_socket_count">Подключения: %1$d</string>
     <string name="auto_traffic_share">Доля трафика: %1$d %%</string>
+    <string name="widget_global">Глобальный</string>
+    <string name="widget_settings">Открыть настройки VPN</string>
+    <string name="widget_on">Вкл.</string>
+    <string name="widget_off">Выкл.</string>
+    <string name="widget_wait">Пуск…</string>
+    <string name="widget_paused">Пауза</string>
 </resources>

@@ -9,6 +9,10 @@ internal enum class VpnShortcutAction {
     CONNECT, DISCONNECT, SYSTEM_SETTINGS;
 
     companion object {
+        fun forSession(snapshot: VpnRuntimeSnapshot, systemManaged: Boolean): VpnShortcutAction =
+            if (snapshot.trustedPause && snapshot.state == ConnectionState.CONNECTING && !systemManaged) CONNECT
+            else forSession(snapshot.state, systemManaged)
+
         fun forSession(state: ConnectionState, systemManaged: Boolean): VpnShortcutAction = when {
             systemManaged -> SYSTEM_SETTINGS
             state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING -> DISCONNECT

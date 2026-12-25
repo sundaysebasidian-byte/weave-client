@@ -101,7 +101,18 @@ internal suspend fun closeSharedConnections(ids: List<String>, close: suspend (S
     }
 
 @Immutable
-data class CoreLogLine(val level: String, val message: String)
+data class CoreLogLine(val level: String, val message: String, val time: java.time.LocalTime? = null)
+
+internal fun parseCoreLogLine(event: JSONObject): CoreLogLine? {
+    val structured = event.has("message")
+    val payload = event.text(if (structured) "message" else "payload")
+    val level = event.text(if (structured) "level" else "type")
+    if (payload.isEmpty() || level.isBlank()) return null
+    return CoreLogLine(
+        if (level == "warn") "warning" else level, payload,
+        if (structured) coreLogTime(event.text("time")) else null,
+    )
+}
 
 /**
  * Local controller client over the core's private Unix socket (see PrivateCoreConnections).
@@ -435,10 +446,8 @@ class CoreApi(private val context: Context) {
      */
     suspend fun streamLogs(level: String, onLine: (CoreLogLine) -> Unit) {
         require(level in LEVELS) { "invalid level" }
-        streamRows("/logs?level=$level") { event ->
-            val levelName = event.text("type")
-            val payload = event.text("payload")
-            if (levelName.isNotBlank() && payload.isNotEmpty()) onLine(CoreLogLine(levelName, payload))
+        streamRows("/logs?level=$level&format=structured") { event ->
+            parseCoreLogLine(event)?.let(onLine)
         }
     }
 

@@ -5,7 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.core.vpn.TrustedWifiId
 import io.weave.client.core.vpn.TrustedWifiWatcher
@@ -79,16 +78,19 @@ internal fun TrustedPauseSetting(managed: Boolean) {
         }
     }
     val title = stringResource(R.string.auto_trust)
-    WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
-        WeaveChoiceRow(title, pin != null && !managed, {
+    GuardSwitchRow(
+        title, checked = pin != null && !managed,
+        modifier = Modifier.testTag("guard-wifi"),
+        enabled = !busy && (!managed || pin != null),
+        supporting = if (managed) stringResource(R.string.guard_always) else pin?.ssid,
+        onChange = {
             if (pin != null) update(null) else {
                 permitted = hasWifiIdentityPermission(app)
                 confirming = true
             }
-        }, enabled = !busy && (!managed || pin != null), translateTitle = false, role = androidx.compose.ui.semantics.Role.Switch,
-            supporting = if (managed) stringResource(R.string.guard_always) else pin?.ssid, translateSupporting = false)
-        if (failed) Text(stringResource(R.string.power_failed), translate = false)
-    }
+        },
+    )
+    if (failed) Text(stringResource(R.string.power_failed), translate = false)
     if (confirming && !managed) WeaveFormSheet(
         properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         onDismissRequest = { confirming = false }, locked = busy,

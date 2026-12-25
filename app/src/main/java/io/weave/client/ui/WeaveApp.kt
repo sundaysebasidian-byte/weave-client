@@ -691,7 +691,11 @@ fun WeaveApp(
         val dashboard = viewModel.dashboard.value
         when (dashboard.connectionState) {
             ConnectionState.CONNECTED, ConnectionState.CONNECTING -> {
-                if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) onRequestDisconnection()
+                if (io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.trustedPause) {
+                    if (vpnDisclosureAccepted) onRequestConnection() else disclosureMode = VpnDisclosureMode.CONNECT
+                } else if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) {
+                    onRequestDisconnection()
+                }
             }
             ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
                 val action = heroModel(dashboard).action
@@ -1354,7 +1358,9 @@ fun WeaveApp(
                     onAcceptVpnDisclosure()
                     disclosureMode = null
                     val state = viewModel.dashboard.value.connectionState
-                    if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) {
+                    if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR ||
+                        io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.trustedPause
+                    ) {
                         onRequestConnection()
                     }
                 }

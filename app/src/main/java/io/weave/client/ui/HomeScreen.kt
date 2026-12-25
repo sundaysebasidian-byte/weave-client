@@ -857,8 +857,13 @@ internal fun ConnectionCapsule(
     val fontScale = LocalDensity.current.fontScale
     val modeAction: @Composable () -> Unit = { ModeChip(selected = state.routingMode, onModeSelected = onModeSelected) }
     val primaryAction: @Composable () -> Unit = {
+        val model = heroModel(state)
+        val paused = state.connectionState == ConnectionState.CONNECTING &&
+            VpnRuntimeState.snapshot.collectAsStateWithLifecycle().value.trustedPause
         PrimaryAction(
-            heroModel(state), onConnect, onChooseExit, onImport,
+            if (paused) model.copy(action = HeroAction.CONNECT, actionLabel = "连接", actionEnabled = true,
+                actionEmphasized = true) else model,
+            onConnect, onChooseExit, onImport,
             connected = state.connectionState == ConnectionState.CONNECTED,
         )
     }

@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">此 Wi-Fi 没有密码</string>
     <string name="auto_socket_count">%1$d 条连接</string>
     <string name="auto_traffic_share">流量占比 %1$d%%</string>
+    <string name="widget_global">全局</string>
+    <string name="widget_settings">打开 VPN 设置</string>
+    <string name="widget_on">已连接</string>
+    <string name="widget_off">未连接</string>
+    <string name="widget_wait">连接中</string>
+    <string name="widget_paused">已暂停</string>
 </resources>

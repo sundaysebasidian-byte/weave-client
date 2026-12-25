@@ -121,10 +121,6 @@ import kotlinx.coroutines.withContext
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (prepared.nodes.isNotEmpty()) FilterChip(
-                            selected = axis == EvidenceAxis.NODE, onClick = { axis = EvidenceAxis.NODE },
-                            label = { Text(stringResource(R.string.diag_node), translate = false) },
-                        )
                         for ((mode, label) in listOf(null to R.string.local_traffic_totals, EvidenceAxis.ROUTE to R.string.local_traffic_routes,
                             EvidenceAxis.RULE to R.string.local_traffic_rules)
                         ) {
@@ -132,6 +128,11 @@ import kotlinx.coroutines.withContext
                                 selected = axis == mode, onClick = { axis = mode },
                                 label = { Text(stringResource(label), translate = false) })
                         }
+                        if (prepared.nodes.isNotEmpty()) FilterChip(
+                            modifier = Modifier.testTag("traffic-axis-NODE"),
+                            selected = axis == EvidenceAxis.NODE, onClick = { axis = EvidenceAxis.NODE },
+                            label = { Text(stringResource(R.string.diag_node), translate = false) },
+                        )
                     }
                 }
             }

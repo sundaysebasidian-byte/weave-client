@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">Ce Wi-Fi est sans mot de passe</string>
     <string name="auto_socket_count">Connexions : %1$d</string>
     <string name="auto_traffic_share">Part du trafic : %1$d %%</string>
+    <string name="widget_global">Global</string>
+    <string name="widget_settings">Ouvrir les paramètres VPN</string>
+    <string name="widget_on">Actif</string>
+    <string name="widget_off">Inactif</string>
+    <string name="widget_wait">Début…</string>
+    <string name="widget_paused">Pause</string>
 </resources>

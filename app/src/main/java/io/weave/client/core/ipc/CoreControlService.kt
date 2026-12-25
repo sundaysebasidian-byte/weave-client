@@ -256,7 +256,7 @@ class CoreControlService : Service() {
         return CoreIpc.encodeState(snapshot.copy(
             systemManagedSession = managed,
             disconnectAt = if (managed) 0 else io.weave.client.core.vpn.WeaveVpnService.timerDeadline(),
-            trustedPause = io.weave.client.core.vpn.WeaveVpnService.pausedOnWifi(),
+            trustedPause = snapshot.trustedPause && !managed,
         ),
             SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn()).apply {
             if (snapshot.state == ConnectionState.CONNECTED && !managed) {

@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +28,13 @@ private fun SecureDeviceAction() {
         failed = runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }.isFailure
     }) { Text(stringResource(R.string.auto_secure), translate = false) }
     if (failed) Text(stringResource(R.string.network_settings_unavailable), translate = false)
+}
+
+/** Only saveable UI state survives removal. Authentication always belongs to the current Activity. */
+@Composable
+internal fun LockableContent(locked: Boolean, lockScreen: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSaveableStateHolder()
+    if (locked) lockScreen() else state.SaveableStateProvider("unlocked", content)
 }
 
 @Composable

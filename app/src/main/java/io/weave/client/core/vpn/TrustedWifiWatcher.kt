@@ -50,6 +50,7 @@ internal fun trustedShareLink(
 internal class TrustedWifiWatcher(
     private val manager: ConnectivityManager,
     private val onPasswordless: (Boolean) -> Unit = {},
+    private val onIdentity: (Long, TrustedWifiId?) -> Unit = { _, _ -> },
     private val onChanged: (List<TrustedWifiLink>) -> Unit,
 ) : AutoCloseable {
     private data class Observation(
@@ -73,8 +74,12 @@ internal class TrustedWifiWatcher(
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
                     update(network) {
                         val wifi = capabilities.transportInfo as? WifiInfo
-                        val id = wifi?.takeIf { it.networkId >= 0 && !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
+                        val identity = wifi?.takeIf { it.networkId >= 0 }
                             ?.let { TrustedWifiId.from(it.ssid, it.bssid, it.currentSecurityType) }
+                        if (identity != null || TrustedWifiId.passwordless(wifi?.currentSecurityType)) {
+                            onIdentity(network.networkHandle, identity)
+                        }
+                        val id = identity?.takeUnless { capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
                         it.copy(id = id, passwordless = TrustedWifiId.passwordless(wifi?.currentSecurityType))
                     }
 
@@ -90,7 +95,10 @@ internal class TrustedWifiWatcher(
                 override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
                     update(network) { it.copy(unrestricted = !blocked) }
 
-                override fun onLost(network: Network) = update(network) { null }
+                override fun onLost(network: Network) = update(network) {
+                    onIdentity(network.networkHandle, null)
+                    null
+                }
 
                 private fun update(network: Network, transform: (Observation) -> Observation?) {
                     synchronized(lock) {

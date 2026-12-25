@@ -29,7 +29,7 @@ Windows x64 uses a separate static, signed GitHub release feed. By default it ch
 
 Trusted Wi-Fi pausing, Tasker control, app lock, dynamic shortcuts and per-node traffic recording are off by default. Control grants are per app and separate from read-only status. Authorized apps can connect, disconnect, switch to an existing exit and request updates of enabled remote subscriptions. App lock uses system authentication. Weave receives no biometric data or device credentials. Widget exit names and speeds, shortcut names and notifications remain visible outside the lock. Disconnect deadlines stay local.
 
-Per-node statistics keep local identifiers and newly observed attributable traffic increments for 1, 7 or 30 days. CSV exports may show route types, rule categories or node names. Core log exports contain only fixed severity levels and event categories. You can preview files before choosing a destination and control any external copies.
+Per-node statistics keep local identifiers and newly observed attributable traffic increments for 1, 7 or 30 days. CSV exports may show route types, rule categories or node names. Core log exports can include the time of day, severity, protocol, destination port, rule type, route category (proxy, direct or blocked) and error category. Weave omits unrecognized fields and never includes raw log messages. You can preview files before choosing a destination and control any external copies.
 
 New app reminders are off by default. When enabled, Weave checks visible launcher apps and installation times locally on open. A local checkpoint and notification token support these reminders. Rule exports contain the rule predicates, which can reveal domains and networks. They omit node and subscription data. Wi-Fi sign-in uses Android’s network status and settings. If you confirm a VPN pause, traffic can leave the VPN until it reconnects.
 
@@ -58,8 +58,9 @@ for precise location permission to reveal that access point's Wi-Fi identity.
 Weave stores the selected SSID, BSSID and security type locally in encrypted
 storage separately for each setting. It does not obtain GPS coordinates or upload the access
 point identity. Missing identity suspends sharing and prevents automatic VPN
-pauses. Traffic goes direct during a VPN pause. Access point identifiers stay
-out of logs, diagnostic reports and backups.
+pauses. Traffic goes direct during a VPN pause. If you connect manually,
+Weave skips automatic pauses for that session until you leave the access point.
+Access point identifiers stay out of logs, diagnostic reports and backups.
 
 In personal-hotspot mode, a pairing QR contains a temporary proxy address and credentials. Anyone who can reach that hotspot and holds a copy can use it until expiry or revocation. A device label is a reminder, not proof of hardware identity. This QR is not the encrypted file-transfer link described below.
 

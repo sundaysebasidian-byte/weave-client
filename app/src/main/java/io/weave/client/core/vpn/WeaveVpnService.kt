@@ -180,6 +180,7 @@ class WeaveVpnService : VpnService() {
     }
 
     private val wifiEvents = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val manualWifi = ManualWifiSession()
     @Volatile private var pausedForWifi = false
     @Volatile private var rejectedPauseNetwork: Network? = null
     @Volatile private var pausePin: TrustedWifiId? = null
@@ -198,6 +199,7 @@ class WeaveVpnService : VpnService() {
             !getSystemService(android.location.LocationManager::class.java).isLocationEnabled
         ) return false
         val link = trustedShareLink(pausePin, observedTrustedLinks) ?: return false
+        if (manualWifi.keepsVpn(link)) return false
         val caps = connectivityManager.getNetworkCapabilities(network) ?: return false
         return link.networkHandle == network.networkHandle && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && !caps.needsSignIn()
@@ -259,7 +261,7 @@ class WeaveVpnService : VpnService() {
                 lastSuccessfulRuntime = null
                 pausedForWifi = true
                 val message = getString(R.string.auto_paused)
-                VpnRuntimeState.update(ConnectionState.CONNECTING, message)
+                VpnRuntimeState.pauseForWifi(message)
                 runCatching { notifyStatus(message) }
                 try {
                     stopSession()
@@ -273,7 +275,8 @@ class WeaveVpnService : VpnService() {
                     pausedForWifi = false
                     SystemVpnProtection.changed()
                     restarting = true
-                    startRuntime(automatic = true)
+                    val manual = trustedShareLink(pausePin, observedTrustedLinks)?.let(manualWifi::keepsVpn) == true
+                    startRuntime(automatic = !manual)
                 }
             } finally {
                 pausedForWifi = false
@@ -296,7 +299,7 @@ class WeaveVpnService : VpnService() {
         if (hotspotOnly) observedHotspot else trustedShareLink(trustedWifiId, observedTrustedLinks)
 
     private val trustedWifiWatcher by lazy {
-        TrustedWifiWatcher(connectivityManager) { links ->
+        TrustedWifiWatcher(connectivityManager, onIdentity = manualWifi::observed) { links ->
             val pinned = trustedWifiId
             val before = trustedShareLink(pinned, observedTrustedLinks)
             observedTrustedLinks = links
@@ -388,6 +391,7 @@ class WeaveVpnService : VpnService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_WIFI_POLICY -> {
+                    manualWifi.reset()
                     rejectedPauseNetwork = null
                     pausePin = null
                     wifiEvent()
@@ -596,6 +600,7 @@ class WeaveVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             stopState.request()
+            manualWifi.reset()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
             probeSubscriptionIds = emptySet()
@@ -684,6 +689,7 @@ class WeaveVpnService : VpnService() {
         }
         if (explicitSystemStart) automaticStart.changed()
         if (explicitSystemStart || systemManaged) {
+            manualWifi.reset()
             pausePin = null
             wifiEvent()
         }
@@ -702,7 +708,15 @@ class WeaveVpnService : VpnService() {
             action == null || action == ACTION_RECOVER_PROCESS -> ResumeTrigger.RECREATE
             else -> null
         }
-        val automatic = resume != null || explicitSystemStart || systemManaged
+        val repeated = flags and (START_FLAG_REDELIVERY or START_FLAG_RETRY) != 0
+        val recoverStart = action == ACTION_START && (repeated || intent?.getBooleanExtra(EXTRA_RECOVER_UPDATE, false) == true)
+        val automatic = resume != null || explicitSystemStart || systemManaged || recoverStart
+        if (!shutdownRequested && isManualConnect(action, systemManaged, recoverStart)) {
+            val handle = (preferredUnderlyingNetwork ?: underlyingNetworkMonitor.currentNetworks().firstOrNull())?.networkHandle
+            manualWifi.connect(handle, observedTrustedLinks.firstOrNull { it.networkHandle == handle }?.id)
+            // A paused session still owns the worker. Wake it instead of starting a second TUN.
+            if (pausedForWifi) wifiEvent()
+        }
         val requestedProbe = if (reloading) intent?.getStringArrayExtra(EXTRA_PROBE_SUBSCRIPTION_IDS) else null
         val alreadyRunningOrDone = synchronized(lifecycleLock) {
             val state = VpnRuntimeState.snapshot.value.state
@@ -711,7 +725,7 @@ class WeaveVpnService : VpnService() {
             if (shutdownRequested && !reloading) {
                 // Only a fresh explicit start can undo a stop. Neither an old boot broadcast
                 // nor a null sticky restart is a user request to reconnect.
-                if (action == ACTION_START || explicitSystemStart) {
+                if ((action == ACTION_START && !recoverStart) || explicitSystemStart) {
                     queuedStartAfterStop = Intent(requireNotNull(intent))
                     return@synchronized 0
                 }
@@ -809,6 +823,7 @@ class WeaveVpnService : VpnService() {
             startOwnership.clear()
             queuedStartAfterStop = null
             stopState.request()
+            manualWifi.reset()
             VpnRuntimeState.reportInstalledTunIpMode(null)
             reloadPending = false
             probeSubscriptionIds = emptySet()
@@ -1602,6 +1617,7 @@ class WeaveVpnService : VpnService() {
         }
         trustedWifiId = trust.wifi.takeIf { networkPreferences.lanSharing }
         pausePin = if (hasSystemManagedSession()) null else runCatching { pauseStore.policy().wifi }.getOrNull()
+        manualWifi.policy(pausePin)
         if (trustedWifiId != null || sceneWifi != null || pausePin != null) {
             runCatching { trustedWifiWatcher.start() }
         } else {
@@ -2076,11 +2092,7 @@ class WeaveVpnService : VpnService() {
 
     /** The connection ended without the user asking for it. The ongoing notification is gone by now. */
     private fun notifyInterrupted(reason: String) {
-        val connect = PendingIntent.getActivity(
-            this, REQUEST_RECONNECT,
-            Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val connect = connectFromNotification(this)
         val notification = NotificationCompat.Builder(this, CONNECTION_NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_weave)
             .setColor(NOTIFICATION_ACCENT)
@@ -2122,6 +2134,7 @@ class WeaveVpnService : VpnService() {
             this, cachedLanguage, status, detail, exit,
             connectedSince = if (status == connectedStatus) VpnRuntimeState.snapshot.value.connectedSince else 0L,
             canDisconnect = !startOwnership.isSystemManaged(platformAlwaysOn()),
+            pausedOnWifi = pausedForWifi,
             offer = fallback.offer.takeIf { status == connectedStatus },
             deadline = deadline,
             cancelTimer = if (deadline > 0) timerIntent(ACTION_CANCEL_TIMER, timerId) else null,
@@ -2139,7 +2152,6 @@ class WeaveVpnService : VpnService() {
         }
 
         internal fun timerDeadline() = timerOwner?.get()?.deadline ?: 0L
-        internal fun pausedOnWifi() = timerOwner?.get()?.pausedForWifi == true
         private const val ACTION_PORTAL = "io.weave.client.action.WIFI_SIGN_IN"
 
         internal fun pauseForPortal(context: Context, network: Network) {
@@ -2187,6 +2199,7 @@ class WeaveVpnService : VpnService() {
         private const val ACTION_RESUME_AFTER_BOOT = "io.weave.client.action.RESUME_AFTER_BOOT"
         private const val EXTRA_PROXY_DELETED = "proxy_deleted"
         private const val EXTRA_FOR_UPDATE = "for_update"
+        private const val EXTRA_RECOVER_UPDATE = "recover_update"
         private const val EXTRA_PROBE_SUBSCRIPTION_IDS = "probe_subscription_ids"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
@@ -2214,6 +2227,7 @@ class WeaveVpnService : VpnService() {
             offer: String? = null,
             deadline: Long = 0L,
             cancelTimer: PendingIntent? = null,
+            pausedOnWifi: Boolean = false,
         ): Notification {
             val title = localizeWeaveText(status, language)
             val connected = connectedSince > 0L
@@ -2263,6 +2277,9 @@ class WeaveVpnService : VpnService() {
                     ),
                 )
             }
+            if (canDisconnect && pausedOnWifi) {
+                builder.addAction(0, context.getString(R.string.action_connect), connectFromNotification(context))
+            }
             if (canDisconnect) {
                 builder.addAction(
                     0,
@@ -2278,6 +2295,14 @@ class WeaveVpnService : VpnService() {
             return builder.setContentIntent(openFromNotification(context)).build()
         }
 
+        private fun connectFromNotification(context: Context): PendingIntent =
+            PendingIntent.getActivity(
+                context, REQUEST_RECONNECT,
+                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+
         internal fun openFromNotification(context: android.content.Context): PendingIntent =
             PendingIntent.getActivity(
                 context,
@@ -2286,10 +2311,13 @@ class WeaveVpnService : VpnService() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
-        fun start(context: android.content.Context) {
+        fun start(context: Context) = start(context, recoverUpdate = false)
+
+        private fun start(context: Context, recoverUpdate: Boolean) {
             ContextCompat.startForegroundService(
                 context,
-                Intent(context, WeaveVpnService::class.java).setAction(ACTION_START),
+                Intent(context, WeaveVpnService::class.java).setAction(ACTION_START)
+                    .putExtra(EXTRA_RECOVER_UPDATE, recoverUpdate),
             )
         }
 
@@ -2319,7 +2347,7 @@ class WeaveVpnService : VpnService() {
         }
 
         internal fun resumeAfterFailedUpdate(context: Context) {
-            if (ConnectionGuard(context).endUpdatePause() && prepare(context) == null) start(context)
+            if (ConnectionGuard(context).endUpdatePause() && prepare(context) == null) start(context, recoverUpdate = true)
         }
 
         fun stop(context: android.content.Context, afterProxyDeletion: Boolean = false) {

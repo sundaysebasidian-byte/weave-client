@@ -80,11 +80,16 @@ object VpnRuntimeState {
 
     fun update(state: ConnectionState, message: String? = null) = publish(state, message, waiting = false)
 
-    internal fun waitingForNetwork(message: String) = publish(ConnectionState.CONNECTING, message, waiting = true)
-
     // Publish the wait and its cancellable path together; neither process should see a
     // transient failure, or mistake an offline wait for a new tunnel attempt.
-    @Synchronized private fun publish(state: ConnectionState, message: String?, waiting: Boolean) {
+    internal fun waitingForNetwork(message: String) = publish(ConnectionState.CONNECTING, message, waiting = true)
+
+    internal fun pauseForWifi(message: String) =
+        publish(ConnectionState.CONNECTING, message, waiting = false, trustedPause = true)
+
+    @Synchronized private fun publish(
+        state: ConnectionState, message: String?, waiting: Boolean, trustedPause: Boolean = false,
+    ) {
         val previous = mutableSnapshot.value
         val changed = state != previous.state || state == ConnectionState.CONNECTING
         mutableSnapshot.value = VpnRuntimeSnapshot(state, message,
@@ -104,6 +109,7 @@ object VpnRuntimeState {
             installedPrivacy = previous.installedPrivacy.takeIf { !changed && state == ConnectionState.CONNECTED },
             installedTunIpMode = previous.installedTunIpMode.takeIf { !changed && state == ConnectionState.CONNECTED },
             systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
+            trustedPause = trustedPause,
             connectedSince = if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) previous.connectedSince else 0,
         )
         if (state != ConnectionState.CONNECTED) {

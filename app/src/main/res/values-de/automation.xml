@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">Dieses WLAN hat kein Passwort</string>
     <string name="auto_socket_count">Verbindungen: %1$d</string>
     <string name="auto_traffic_share">Anteil am Datenverkehr: %1$d %%</string>
+    <string name="widget_global">Global</string>
+    <string name="widget_settings">VPN-Einstellungen öffnen</string>
+    <string name="widget_on">An</string>
+    <string name="widget_off">Aus</string>
+    <string name="widget_wait">Start…</string>
+    <string name="widget_paused">Pause</string>
 </resources>

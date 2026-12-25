@@ -16,6 +16,9 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import io.weave.client.MainActivity
 import io.weave.client.R
+import io.weave.client.WeaveLocales
+import io.weave.client.domain.RoutingMode
+import io.weave.client.domain.WeaveLanguage
 import io.weave.client.data.RuntimeSettingsStore
 import io.weave.client.domain.ConnectionState
 import io.weave.client.ui.localizeWeaveText
@@ -80,7 +83,7 @@ class WeaveStatusWidget : AppWidgetProvider() {
                     snapshot, exit, _, interactive, rates ->
                     // Never defer a terminal state: this process may be gone before the screen wakes.
                     if (!interactive && snapshot.state == ConnectionState.CONNECTED) null
-                    else Triple(snapshot.state, exit to rates, SystemVpnProtection.hasSystemManagedSession())
+                    else Triple(snapshot.state to snapshot.trustedPause, exit to rates, SystemVpnProtection.hasSystemManagedSession())
                 }.distinctUntilChanged().collect { if (it != null) refresh(app) }
             }
         }
@@ -125,35 +128,50 @@ class WeaveStatusWidget : AppWidgetProvider() {
 
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             if (deferWhileAsleep(context.applicationContext)) return
-            ids.groupBy { manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= 220 }
-                .forEach { (wide, group) -> manager.updateAppWidget(group.toIntArray(), views(context, wide)) }
+            val localized = WeaveLocales.wrap(context)
+            ids.groupBy {
+                val width = manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                (width >= 220) to (width < 152)
+            }.forEach { (sizes, group) ->
+                manager.updateAppWidget(group.toIntArray(), views(localized, wide = sizes.first, narrow = sizes.second))
+            }
         }
 
         /** The widget's views for the current runtime state; also rendered by the UI tests. */
-        internal fun views(context: Context, wide: Boolean = false): RemoteViews {
-            val state = VpnRuntimeState.snapshot.value.state
+        internal fun views(context: Context, wide: Boolean = false, narrow: Boolean = false): RemoteViews {
+            val snapshot = VpnRuntimeState.snapshot.value
+            val state = snapshot.state
             val exit = VpnRuntimeState.exitName.value
-            val settings = RuntimeSettingsStore(context)
-            val language = settings.language()
+            val language = WeaveLanguage.matchSystem(context.resources.configuration.locales[0])
             val connected = state == ConnectionState.CONNECTED
-            val action = VpnShortcutAction.forSession(state, SystemVpnProtection.hasSystemManagedSession())
+            val action = VpnShortcutAction.forSession(snapshot, SystemVpnProtection.hasSystemManagedSession())
             val views = RemoteViews(context.packageName, R.layout.widget_status)
-            views.setTextViewText(
-                R.id.widget_status,
-                localizeWeaveText(
-                    when (state) {
-                        ConnectionState.CONNECTED -> "已连接"
-                        ConnectionState.CONNECTING -> if (WeaveVpnService.pausedOnWifi()) context.getString(R.string.auto_paused) else "正在连接"
-                        else -> "未连接"
-                    },
-                    language,
-                ),
-            )
+            val status = when {
+                snapshot.trustedPause -> context.getString(R.string.auto_paused)
+                connected -> language?.let { localizeWeaveText("已连接", it) } ?: context.getString(R.string.sp_online)
+                state == ConnectionState.CONNECTING -> language?.let { localizeWeaveText("正在连接", it) }
+                    ?: context.getString(R.string.tile_connecting)
+                else -> language?.let { localizeWeaveText("未连接", it) } ?: context.getString(R.string.sp_offline)
+            }
+            val headline = when {
+                snapshot.trustedPause -> context.getString(R.string.widget_paused)
+                !narrow -> status
+                connected -> context.getString(R.string.widget_on)
+                state == ConnectionState.CONNECTING -> context.getString(R.string.widget_wait)
+                else -> context.getString(R.string.widget_off)
+            }
+            views.setTextViewText(R.id.widget_status, headline)
+            views.setContentDescription(R.id.widget_status, status)
             // The mode is read when drawn; showing it only while connected keeps a stale value
             // from sitting on the home screen after it changes in the app.
             views.setTextViewText(
                 R.id.widget_mode,
-                if (connected) localizeWeaveText(settings.routingMode().label, language) else context.getString(R.string.tile_label),
+                context.getString(when (if (connected && wide) RuntimeSettingsStore(context).routingMode() else null) {
+                    RoutingMode.RULE -> R.string.diag_rule
+                    RoutingMode.GLOBAL -> R.string.widget_global
+                    RoutingMode.DIRECT -> R.string.net_direct
+                    null -> R.string.tile_label
+                }),
             )
             views.setInt(
                 R.id.widget_dot,
@@ -183,7 +201,7 @@ class WeaveStatusWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_speed, speed)
             views.setViewVisibility(R.id.widget_speed, if (speed.isEmpty()) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.widget_mode, if (wide) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.widget_choose, context.getString(R.string.action_choose_exit))
+            views.setTextViewText(R.id.widget_choose, context.getString(if (narrow) R.string.library_exit else R.string.action_choose_exit))
             views.setViewVisibility(R.id.widget_choose, if (connected && exit != null) View.GONE else View.VISIBLE)
             val choose = context.getString(R.string.action_choose_exit)
             views.setContentDescription(R.id.widget_route, listOfNotNull(choose, exit, speed).joinToString(" · "))
@@ -194,7 +212,7 @@ class WeaveStatusWidget : AppWidgetProvider() {
             views.setContentDescription(
                 R.id.widget_power,
                 when (action) {
-                    VpnShortcutAction.SYSTEM_SETTINGS -> localizeWeaveText("打开 VPN 设置", language)
+                    VpnShortcutAction.SYSTEM_SETTINGS -> context.getString(R.string.widget_settings)
                     VpnShortcutAction.DISCONNECT -> context.getString(R.string.action_disconnect)
                     VpnShortcutAction.CONNECT -> context.getString(R.string.action_connect)
                 },

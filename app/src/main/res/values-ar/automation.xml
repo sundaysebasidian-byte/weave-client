@@ -21,4 +21,10 @@
     <string name="auto_wifi_open">شبكة Wi-Fi هذه بلا كلمة مرور</string>
     <string name="auto_socket_count">عدد الاتصالات: %1$d</string>
     <string name="auto_traffic_share">نسبة حركة البيانات: %1$d%%</string>
+    <string name="widget_global">شامل</string>
+    <string name="widget_settings">فتح إعدادات VPN</string>
+    <string name="widget_on">متصل</string>
+    <string name="widget_off">متوقف</string>
+    <string name="widget_wait">انتظار</string>
+    <string name="widget_paused">معلّق</string>
 </resources>
