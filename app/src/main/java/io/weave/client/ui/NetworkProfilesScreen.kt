@@ -485,11 +485,13 @@ private fun domainSuffixOrNull(domain: String): String? {
 @Composable
 private fun DomainField(domain: String, host: String?, change: (String) -> Unit) {
     val invalid = domain.isNotBlank() && host == null
-    OutlinedTextField(domain, change, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
-        supportingText = if (invalid) {
-            { Text(stringResource(R.string.net_invalid_domain), translate = false) }
-        } else null,
-        label = { Text(stringResource(R.string.net_domain), translate = false) }, placeholder = { Text("example.org", translate = false) })
+    PrivateInput {
+        OutlinedTextField(domain, change, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
+            supportingText = if (invalid) {
+                { Text(stringResource(R.string.net_invalid_domain), translate = false) }
+            } else null,
+            label = { Text(stringResource(R.string.net_domain), translate = false) }, placeholder = { Text("example.org", translate = false) })
+    }
 }
 
 @Composable

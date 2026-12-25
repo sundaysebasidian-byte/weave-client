@@ -115,15 +115,17 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text("只给下列节点写标签，不改节点名称或连接。留空可移除标签。")
-                    OutlinedTextField(draft, {
-                        val next = it.take(65)
-                        if (next != draft) draftEdited = true
-                        draft = next
-                    }, modifier = Modifier.fillMaxWidth(),
-                        singleLine = true, label = { Text("本地标签") }, enabled = !busy,
-                        isError = valid.isFailure, supportingText = if (valid.isFailure) {
-                            { Text("标签限 32 字，可用字母、数字和常用分隔符。") }
-                        } else null)
+                    PrivateInput {
+                        OutlinedTextField(draft, {
+                            val next = it.take(65)
+                            if (next != draft) draftEdited = true
+                            draft = next
+                        }, modifier = Modifier.fillMaxWidth(),
+                            singleLine = true, label = { Text("本地标签") }, enabled = !busy,
+                            isError = valid.isFailure, supportingText = if (valid.isFailure) {
+                                { Text("标签限 32 字，可用字母、数字和常用分隔符。") }
+                            } else null)
+                    }
                 }
                 if (canClearMixed) item {
                     TextButton(enabled = !busy, onClick = { draftEdited = true }) { Text("清空全部标签") }

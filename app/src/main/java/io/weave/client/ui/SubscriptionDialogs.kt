@@ -58,8 +58,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -214,7 +212,7 @@ internal fun ImportSubscriptionDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Keep even internal field and selection state out of the Activity's Bundle.
-                CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                PrivateInput {
                     OutlinedTextField(
                         value = name,
                         onValueChange = {
@@ -292,7 +290,7 @@ internal fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String
         title = { Text(stringResource(R.string.ovpn_account_title), fontWeight = FontWeight.Bold, translate = false) },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         text = {
-            CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+            PrivateInput {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = user, onValueChange = { user = it.take(256) },

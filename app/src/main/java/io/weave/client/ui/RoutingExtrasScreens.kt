@@ -145,20 +145,22 @@ internal fun ServiceRoutesScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!rulesActive) item { Text(stringResource(R.string.svc_rule_mode), translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
-                OutlinedTextField(host, { host = it.take(253) }, Modifier.fillMaxWidth().testTag("service-host"),
-                    label = { Text(stringResource(R.string.svc_check), translate = false) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    supportingText = if (host.isBlank()) null else {
-                        {
-                            val matches = remember(host, current) {
-                                ServiceCategory.entries.mapNotNull { category -> current.catalog.match(category, host)?.let { category to it } }
+                PrivateInput {
+                    OutlinedTextField(host, { host = it.take(253) }, Modifier.fillMaxWidth().testTag("service-host"),
+                        label = { Text(stringResource(R.string.svc_check), translate = false) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        supportingText = if (host.isBlank()) null else {
+                            {
+                                val matches = remember(host, current) {
+                                    ServiceCategory.entries.mapNotNull { category -> current.catalog.match(category, host)?.let { category to it } }
+                                }
+                                // The one that decides comes first: an active category before those without an exit.
+                                val used = matches.firstOrNull { it.first in current.exits } ?: matches.firstOrNull()
+                                Text(if (used == null) stringResource(R.string.svc_no_match) else "${stringResource(used.first.title)} · ${used.second}",
+                                    Modifier.testTag("service-match"), translate = false)
                             }
-                            // The one that decides comes first: an active category before those without an exit.
-                            val used = matches.firstOrNull { it.first in current.exits } ?: matches.firstOrNull()
-                            Text(if (used == null) stringResource(R.string.svc_no_match) else "${stringResource(used.first.title)} · ${used.second}",
-                                Modifier.testTag("service-match"), translate = false)
-                        }
-                    })
+                        })
+                }
             }
             items(ServiceCategory.entries, key = { it.id }) { category ->
                 val target = current.exits[category]

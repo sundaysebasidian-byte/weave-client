@@ -712,7 +712,11 @@ internal fun SettingsScreen(
                             }
                             val tiles = if (section == diagnosticsSection) section.entries.filterIsInstance<LinkEntry>().filter { it.illustration != null && it.illustration != SettingsIllustration.DIAGNOSE } else emptyList()
                             if (tiles.isNotEmpty() && onCheckPath != null) androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides onConnect) {
-                                DiagnosisPathCard(glance.connected, onCheckPath, { onOpenRecords(true) }, Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
+                                DiagnosisPathCard(
+                                    glance.connected, onCheckPath, { onOpenRecords(true) },
+                                    Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
+                                    connectionRevision = glance.connectionRevision,
+                                )
                             }
                             if (tiles.isNotEmpty()) SettingsShortcuts(tiles, preferences, tileHeight)
                             if (section == appearanceSection) {

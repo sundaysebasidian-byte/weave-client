@@ -2,18 +2,29 @@ package io.weave.client.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import io.weave.client.core.diagnostics.ConnectionDiagnosis
+import io.weave.client.core.diagnostics.DiagnosisStep
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.RoutingMode
+import io.weave.client.routing.NetworkProfiles
 import io.weave.client.ui.theme.WeaveTheme
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +57,100 @@ class ToolRestorationTest {
         }
         compose.runOnIdle { open.value = true }
         compose.runOnIdle { assertEquals("", password.value) }
+    }
+
+    @Test fun resolverDomainDoesNotEnterSavedStateThroughTheTextField() {
+        lateinit var registry: SaveableStateRegistry
+        compose.setContent {
+            registry = requireNotNull(LocalSaveableStateRegistry.current)
+            rememberSaveable { "public-marker" }
+            WeaveTheme { Column { ResolverRules(NetworkProfiles()) {} } }
+        }
+        val domain = "private.example.com"
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement(domain)
+        assertEquals(domain, field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.runOnIdle {
+            val saved = registry.performSave().toString()
+            assertTrue(saved.contains("public-marker"))
+            assertFalse(saved.contains(domain))
+        }
+    }
+
+    @Test fun diagnosticsRetainOnlyTheCurrentConnectionResultWithoutRepeatingChecks() {
+        val scenario = compose.activityRule.scenario
+        val connected = mutableStateOf(true)
+        val revision = mutableStateOf(1L)
+        val dark = mutableStateOf(false)
+        val ok = DiagnosisStep(DiagnosisStep.State.OK, 20)
+        var checks = 0
+        fun render() {
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    WeaveTheme(darkTheme = dark.value) {
+                        DiagnosisPathCard(connected.value, check = {
+                            checks++
+                            ConnectionDiagnosis(true, ok, "Match", listOf("NODE"), ConnectionDiagnosis.Exit.PROXY, ok, ok, true)
+                        }, onOpenDetails = {}, connectionRevision = revision.value)
+                    }
+                }
+            }
+            compose.waitForIdle()
+        }
+        render()
+        val run = compose.onNodeWithTag("path-node")
+        val verdict = compose.onNodeWithTag("path-verdict")
+        run.performClick()
+        verdict.assertIsDisplayed()
+        compose.runOnIdle { dark.value = true }
+        verdict.assertIsDisplayed()
+        scenario.recreate()
+        render()
+        verdict.assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, checks)
+            revision.value++
+        }
+        verdict.assertDoesNotExist()
+        run.performClick()
+        verdict.assertIsDisplayed()
+        compose.runOnIdle { connected.value = false }
+        verdict.assertDoesNotExist()
+        compose.runOnIdle { connected.value = true }
+        verdict.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2, checks) }
+    }
+
+    @Test fun changingTunnelsCancelsTheCheckAndSavedStateCannotRestoreItsReplacement() {
+        val restore = StateRestorationTester(compose)
+        val revision = mutableStateOf(1L)
+        var cancelled = false
+        var checks = 0
+        restore.setContent {
+            WeaveTheme {
+                DiagnosisPathCard(true, check = {
+                    checks++
+                    if (checks == 1) {
+                        try { awaitCancellation() } finally { cancelled = true }
+                    }
+                    error("Fixture failure")
+                }, onOpenDetails = {}, connectionRevision = revision.value)
+            }
+        }
+        val run = compose.onNodeWithTag("path-node")
+        val verdict = compose.onNodeWithTag("path-verdict")
+        run.performClick()
+        compose.runOnIdle {
+            assertEquals(1, checks)
+            revision.value++
+        }
+        compose.runOnIdle { assertTrue(cancelled) }
+        verdict.assertDoesNotExist()
+        run.performClick()
+        verdict.assertIsDisplayed()
+        restore.emulateSavedInstanceStateRestore()
+        verdict.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2, checks) }
     }
 
     @Test fun routeLensRetainsTheQueryAcrossSavedStateRecreation() {

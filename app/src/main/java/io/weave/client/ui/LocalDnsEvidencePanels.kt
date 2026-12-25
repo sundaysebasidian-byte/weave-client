@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +25,7 @@ import kotlinx.coroutines.launch
     }
     if (!open) return
     var draft by rememberToolDraft { mutableStateOf("") }
-    CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+    PrivateInput {
         var checked by remember(draft, fakeIp) { mutableStateOf(false) }
         val result = remember(draft, fakeIp, checked) {
             if (!checked) null else try { Result.success(PrivateHostsDraft.parse(draft)) }

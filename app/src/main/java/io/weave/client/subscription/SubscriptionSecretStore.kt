@@ -225,19 +225,23 @@ class SubscriptionSecretStore(
         }, coroutine)
     }
 
+    private fun StoredSubscription.forTransfer(snapshot: SharedPreferences) =
+        TransferSubscription(name.toTransferName(), readUrl(id, snapshot), readPayload(id, snapshot), id)
+
     internal fun exportForTransfer(selectedIds: Set<String>): List<TransferSubscription> = locked {
         val snapshot = preferences
         selectedTransferRecords(snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty(), selectedIds) {
             readRecord(it, snapshot, includeNodes = false)
-        }.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
+        }.map { it.forTransfer(snapshot) }
     }
 
     internal fun exportAllForBackup(): List<TransferSubscription> = locked {
         val snapshot = preferences
-        val records = readRecords(snapshot)
+        // WebDAV compares serialized snapshots, including the order of subscriptions.
+        val records = readRecords(snapshot) { it.name.toTransferName() }
         check(records.mapTo(linkedSetOf()) { it.id } == snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() &&
             records.all { it.nodes.size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
-        records.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
+        records.map { it.forTransfer(snapshot) }
     }
 
     /** Staged generations remain unreachable until a single complete index commit succeeds. */
@@ -620,10 +624,10 @@ class SubscriptionSecretStore(
     }
 
     private fun readRecords(snapshot: SharedPreferences, includeNodes: Boolean = true,
-        startup: StartupIndexRead? = null): List<StoredSubscription> =
+        startup: StartupIndexRead? = null, sortName: (StoredSubscription) -> String = { it.name }): List<StoredSubscription> =
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
             .mapNotNull { id -> readRecord(id, snapshot, includeNodes, startup) }
-            .sortedByFoldedName { it.name }
+            .sortedByFoldedName(sortName)
 
     private fun readRecord(id: String, snapshot: SharedPreferences, includeNodes: Boolean,
         startup: StartupIndexRead? = null): StoredSubscription? {
@@ -1193,7 +1197,7 @@ internal fun selectedTransferRecords(index: Set<String>, selected: Set<String>, 
     for (id in index) {
         if (id in allowed) records += requireNotNull(read(id)) { "所选订阅已变化，请重新选择" }
     }
-    return records.sortedByFoldedName { it.name }
+    return records.sortedByFoldedName { it.name.toTransferName() }
 }
 
 /** One import may match several subscriptions with the same label but different source URLs. */

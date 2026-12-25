@@ -103,13 +103,17 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                     Text(stringResource(R.string.net_manual_note), translate = false, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(name, { name = it.take(65) }, Modifier.fillMaxWidth(), enabled = (id == null || copying) && !saving,
                         label = { Text("节点名称") }, singleLine = true)
-                    OutlinedTextField(host, { host = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
-                        label = { Text("服务器域名或 IPv4") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    PrivateInput {
+                        OutlinedTextField(host, { host = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
+                            label = { Text("服务器域名或 IPv4") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    }
                     OutlinedTextField(port, { port = it.take(6) }, Modifier.fillMaxWidth(), enabled = !saving,
                         label = { Text("端口") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     if (protocol.supportsTls) ControlSwitch("TLS", tls, enabled = !saving) { if (!saving) tls = it }
-                    if (tls) OutlinedTextField(sni, { sni = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
-                        label = { Text("SNI", translate = false) }, singleLine = true)
+                    if (tls) PrivateInput {
+                        OutlinedTextField(sni, { sni = it.take(254) }, Modifier.fillMaxWidth(), enabled = !saving,
+                            label = { Text("SNI", translate = false) }, singleLine = true)
+                    }
                     if (protocol.usesId || protocol == ManualProtocol.TROJAN) {
                         ChoiceChips(listOf("tcp", "ws", "grpc"), transport, { it.uppercase() }, enabled = !saving) {
                             if (!saving && transport != it) {
@@ -123,8 +127,10 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                                 enabled = !saving, singleLine = true,
                                 label = { Text(if (transport == "ws") "WebSocket · Path" else "gRPC · Service", translate = false) })
                         }
-                        if (transport == "ws") OutlinedTextField(wsHost, { wsHost = it.take(254) }, Modifier.fillMaxWidth(),
-                            enabled = !saving, singleLine = true, label = { Text("WebSocket · Host", translate = false) })
+                        if (transport == "ws") PrivateInput {
+                            OutlinedTextField(wsHost, { wsHost = it.take(254) }, Modifier.fillMaxWidth(),
+                                enabled = !saving, singleLine = true, label = { Text("WebSocket · Host", translate = false) })
+                        }
                     }
                     if (protocol.usesId || protocol == ManualProtocol.TROJAN || protocol == ManualProtocol.SHADOWSOCKS) {
                         ChoiceChips(listOf(null, true, false), udp, {

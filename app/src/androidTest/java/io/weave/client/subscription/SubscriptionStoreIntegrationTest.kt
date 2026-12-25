@@ -430,15 +430,26 @@ class SubscriptionStoreIntegrationTest {
         val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
         val field = "subscription.${first.id}.name"
         assertEquals("", prefs.getString(field, null))
+        val revision = store.readForUpdate(first.id).revision
+        val before = store.exportAllForBackup()
+        assertEquals(listOf("Named", "未命名订阅"), before.map { it.name })
         assertTrue(prefs.edit().putString(field, "未命名订阅").commit())
+        assertEquals(revision, store.readForUpdate(first.id).revision)
+        assertEquals(before, store.exportAllForBackup())
         assertEquals("", store.get(first.id)!!.name)
         assertEquals("未命名订阅", store.withRuntimeSnapshot { catalog ->
             catalog.records().single { it.id == first.id }.name
         })
         val item = store.exportForTransfer(setOf(first.id)).single()
-        assertEquals("", item.name)
-        assertEquals(listOf(first.id), store.captureTransfer(listOf(item.copy(id = ""))).ids)
-        assertEquals("", store.exportAllForBackup().single { it.id == first.id }.name)
+        assertEquals("未命名订阅", item.name)
+        assertEquals("未命名订阅", store.exportAllForBackup().single { it.id == first.id }.name)
+        val legacy = item.copy(id = "")
+        val unnamed = legacy.copy(name = "")
+        for (incoming in listOf(legacy, unnamed)) {
+            assertEquals(listOf(first.id), store.captureTransfer(listOf(incoming)).ids)
+            assertEquals(listOf(first.id), store.captureTransfer(listOf(incoming), selectedFile = true).ids)
+        }
+        assertThrows(IllegalStateException::class.java) { store.captureTransfer(listOf(legacy, unnamed)) }
         val now = first.updatedAtMillis!! + TimeUnit.HOURS.toMillis(2)
         assertEquals(2, store.schedulerHours(24))
         assertTrue(repository.loadScheduledMetadata(now - 1, 24).isEmpty())

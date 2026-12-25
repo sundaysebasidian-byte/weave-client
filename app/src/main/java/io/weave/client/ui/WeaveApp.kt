@@ -2305,6 +2305,7 @@ private fun rememberDiagnosticsGlance(viewModel: AppViewModel, inView: Boolean):
     return DiagnosticsGlance(
         connected, core.first, core.second, link?.latencyMs,
         report?.let { "${it.confirmed}/${it.results.size}" },
+        connectionRevision = runtime.revision,
     )
 }
 

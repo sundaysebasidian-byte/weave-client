@@ -231,7 +231,9 @@ private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (L
         title = { Text(rule.type.label) },
         text = {
             Column {
-                OutlinedTextField(value, { value = it }, isError = valid == null, maxLines = 3)
+                PrivateInput {
+                    OutlinedTextField(value, { value = it }, isError = valid == null, maxLines = 3)
+                }
                 OutlinedTextField(position, { position = it }, isError = target == null,
                     label = { Text("# 1–$size", translate = false) }, singleLine = true)
                 if (rule.groupId == null) {

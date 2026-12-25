@@ -2,6 +2,8 @@ package io.weave.client.transfer
 
 import io.weave.client.data.utf8SizeUpTo
 import io.weave.client.subscription.SubscriptionImportException
+import io.weave.client.subscription.fromTransferName
+import io.weave.client.subscription.toTransferName
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
@@ -127,7 +129,7 @@ object LanTransferCodec {
             sizes[next++] = bytes
         }
         for (item in items) {
-            measure(item.name, MAX_NAME_BYTES)
+            measure(item.name.toTransferName(), MAX_NAME_BYTES)
             measure(item.source, MAX_SOURCE_BYTES)
             measure(item.payload, MAX_PAYLOAD_BYTES)
         }
@@ -152,7 +154,7 @@ object LanTransferCodec {
             check(encoder.flush(output).isUnderflow)
         }
         for (item in items) {
-            write(item.name)
+            write(item.name.toTransferName())
             write(item.source)
             write(item.payload)
         }
@@ -174,7 +176,7 @@ object LanTransferCodec {
         val scratch = CharBuffer.allocate(minOf(4096, data.size))
         val result = List(count) {
             TransferSubscription(
-                name = input.readString(MAX_NAME_BYTES, utf8, scratch),
+                name = input.readString(MAX_NAME_BYTES, utf8, scratch).fromTransferName(),
                 source = input.readString(MAX_SOURCE_BYTES, utf8, scratch),
                 payload = input.readString(MAX_PAYLOAD_BYTES, utf8, scratch),
             )

@@ -69,6 +69,34 @@ class BackupRestoreIntegrationTest {
         try { block(Fixture(context)) } finally { root.deleteRecursively() }
     }
 
+    @Test fun unnamedSourcesKeepTheirIdentityAndWebDavDigestAcrossRestore() = isolated { f -> runBlocking {
+        val body = payload(1082)
+        val saved = f.store.save("", "https://example.com/sub", body, SubscriptionPayloadParser().parse(body))
+        // The fixture writes hand-formatted YAML. Use the same canonical payloads as a real import.
+        f.backup.restore(f.backup.exportEntries())
+        val before = f.store.exportAllForBackup()
+        val passphrase = "fixture backup password".toCharArray()
+        val (digest, bytes) = f.backup.changedSnapshot(passphrase, null)
+        val entries = BackupCodec.decrypt(requireNotNull(bytes), passphrase)
+        val rows = JSONArray(entries.getValue("subscriptions.json"))
+        assertEquals(2, rows.length())
+        assertEquals("Original", rows.getJSONObject(0).getString("name"))
+        val row = rows.getJSONObject(1)
+        assertEquals(saved.id, row.getString("id"))
+        assertEquals("未命名订阅", row.getString("name"))
+        for (name in listOf("未命名订阅", "")) {
+            row.put("name", name)
+            val plan = f.backup.prepareRestore(entries + ("subscriptions.json" to rows.toString()))
+            assertEquals("", plan.content.subscriptions.single { it.id == saved.id }.name)
+            f.backup.restore(plan)
+            assertEquals("", f.store.get(saved.id)!!.name)
+            assertEquals(before, f.store.exportAllForBackup())
+            val (after, upload) = f.backup.changedSnapshot(passphrase, digest)
+            assertEquals(digest, after)
+            assertNull(upload)
+        }
+    } }
+
     @Test fun laterRuleSetFailurePreservesEveryOriginalByte() = isolated { f -> runBlocking {
         repeat(RuleSetParser.MAX_SETS) { index ->
             f.rules.restore(RemoteRuleSet(name = "Old $index", url = "https://rules.example/list", behavior = RuleSetBehavior.DOMAIN,
