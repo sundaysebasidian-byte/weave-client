@@ -429,7 +429,7 @@ private fun LinkLine(
     Box(modifier.testTag("home-link").then(interactive)) {
         WeaveStrands(stage, Modifier.fillMaxSize(), traffic = traffic, severed = unreachable, offline = offline)
         if (repair) {
-            Text(action, modifier = Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {},
+            Text(action, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clearAndSetSemantics {},
                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, translate = false)
         }
     }
