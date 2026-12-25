@@ -39,6 +39,34 @@ public sealed partial class MainWindow
             AddLine("这只是本地设置快照，没有访问网站。浏览器策略、扩展和绕过规则仍可能改变实际路径。");
             var dialog = new ContentDialog { Title = L.T("系统代理快照"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
                 Content = body, CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close };
+            using var panelLife = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            var panelToken = panelLife.Token;
+            if (snapshot.Current)
+            {
+                var result = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(result, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+                body.Children.Add(result);
+                dialog.PrimaryButtonText = L.T("测试本地代理端口");
+                dialog.PrimaryButtonClick += async (_, args) =>
+                {
+                    args.Cancel = true; // keep the snapshot open; Close remains the default
+                    if (!dialog.IsPrimaryButtonEnabled || panelToken.IsCancellationRequested) return;
+                    dialog.IsPrimaryButtonEnabled = false;
+                    result.Visibility = Visibility.Visible; result.Text = L.T("正在测试本地端口…");
+                    try
+                    {
+                        var check = await SystemProxySnapshot.CheckLocalPortAsync(endpoint, StillCurrent, CoreReadinessProbe.IsMixedProxyListeningAsync, panelToken);
+                        if (!panelToken.IsCancellationRequested) result.Text = L.T(check switch {
+                            LocalProxyHandshake.Answered => "本地端口回应了 SOCKS5 握手。未访问网站；这不证明响应者是 Weave，也不验证外网或 TUN。",
+                            LocalProxyHandshake.NoConfirmation => "未收到预期的 SOCKS5 握手回应。请检查 Weave 是否仍在连接；本次未访问网站或测试外网。",
+                            _ => "连接已改变。请关闭面板，再检查当前连接。",
+                        });
+                    }
+                    catch (OperationCanceledException) when (panelToken.IsCancellationRequested) { }
+                    finally { if (!panelToken.IsCancellationRequested) dialog.IsPrimaryButtonEnabled = StillCurrent(); }
+                };
+            }
+            dialog.Closing += (_, _) => panelLife.Cancel();
             await dialog.ShowAsync();
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)

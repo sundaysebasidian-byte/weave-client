@@ -4,12 +4,23 @@ namespace Weave.Windows.Core;
 // "Weave" denotes a literal match to the address written by WindowsSystemProxy.Enable,
 // not a DNS or routing assertion: e.g. localhost and a zero-padded port may be equivalent.
 // Never retain raw proxy/PAC/bypass strings in this result.
+internal enum LocalProxyHandshake { Stale, NoConfirmation, Answered }
 internal enum ManualWebProxy { Unknown, None, Weave, Other, HttpOnlyWeave, HttpsOnlyWeave }
 
 // The manual web-proxy setting is installed in both connection modes. Its ownership
 // and the kernel TUN route are separate observations, not substitutes for one another.
 internal sealed record SystemProxySnapshot(bool Current, bool UsesTun, SystemProxyEvidence? Evidence)
 {
+    internal static async Task<LocalProxyHandshake> CheckLocalPortAsync(ConnectionEndpoint? endpoint, Func<bool> stillCurrent,
+        Func<int, CancellationToken, Task<bool>> probe, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (endpoint is not { MixedPort: >= 1 and <= 65535 } || !stillCurrent()) return LocalProxyHandshake.Stale;
+        var answered = await probe(endpoint.MixedPort, token);
+        token.ThrowIfCancellationRequested();
+        return !stillCurrent() ? LocalProxyHandshake.Stale : answered ? LocalProxyHandshake.Answered : LocalProxyHandshake.NoConfirmation;
+    }
+
     internal static async Task<SystemProxySnapshot> ReadAsync(ConnectionEndpoint? endpoint, Func<bool> stillCurrent,
         Func<int, Task<SystemProxyEvidence?>> read)
     {
