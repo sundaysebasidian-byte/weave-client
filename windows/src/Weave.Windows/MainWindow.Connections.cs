@@ -59,10 +59,14 @@ public sealed partial class MainWindow
             var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 370, MinWidth = 280,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var refresh = new Button { Content = L.T("刷新") };
-            var connectionsTab = new RadioButton { Content = L.T("连接列表"), GroupName = "InspectorView", IsChecked = true };
-            var appsTab = new RadioButton { Content = L.T("应用流量"), GroupName = "InspectorView" };
-            var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            tabs.Children.Add(connectionsTab); tabs.Children.Add(appsTab);
+            var connectionsTab = new SelectorBarItem { Text = L.T("连接列表") };
+            var appsTab = new SelectorBarItem { Text = L.T("应用流量") };
+            var tabs = new SelectorBar();
+            tabs.Items.Add(connectionsTab); tabs.Items.Add(appsTab); tabs.SelectedItem = connectionsTab;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tabs, L.T("连接视图"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tabs, "ConnectionInspectorViews");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(connectionsTab, "LiveConnectionsView");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appsTab, "ObservedAppTrafficView");
             var appList = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270, MinWidth = 250,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
             var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
@@ -133,7 +137,7 @@ public sealed partial class MainWindow
             {
                 if (busy || token.IsCancellationRequested) return;
                 busy = true;
-                connectionsTab.IsEnabled = appsTab.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
+                tabs.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
                 current = null; lastTerm = lastAppTerm = null; cached.Clear(); appRows.Clear();
                 appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
                 try
@@ -163,7 +167,7 @@ public sealed partial class MainWindow
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
                     OperationCanceledException or System.Text.Json.JsonException)
                 { if (!token.IsCancellationRequested) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
-                finally { busy = false; if (!token.IsCancellationRequested) connectionsTab.IsEnabled = appsTab.IsEnabled = refresh.IsEnabled = true; }
+                finally { busy = false; if (!token.IsCancellationRequested) tabs.IsEnabled = refresh.IsEnabled = true; }
             }
             async Task SwitchAsync(bool toApps)
             {
@@ -174,8 +178,10 @@ public sealed partial class MainWindow
                 appFilter.Visibility = appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 await ReloadAsync();
             }
-            connectionsTab.Checked += async (_, _) => await SwitchAsync(false);
-            appsTab.Checked += async (_, _) => await SwitchAsync(true);
+            tabs.SelectionChanged += async (_, _) =>
+            {
+                if (tabs.SelectedItem is { } selected) await SwitchAsync(ReferenceEquals(selected, appsTab));
+            };
             list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
             refresh.Click += async (_, _) => await ReloadAsync();
             closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
