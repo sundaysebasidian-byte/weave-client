@@ -440,12 +440,15 @@
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="core:WindowsAppRoute">
                                         <Grid ColumnSpacing="12" Height="52" Padding="12,0,6,0">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource WeaveActiveFillBrush}" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                                <TextBlock Text="{x:Bind AppMark}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource WeaveInkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ProcessName}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
-                                            <Button Grid.Column="1" Style="{StaticResource IconButton}" Tag="{x:Bind ProcessName}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{Binding Delete, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Delete, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                            <Button Grid.Column="2" Style="{StaticResource IconButton}" Tag="{x:Bind ProcessName}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>

@@ -513,6 +513,7 @@
   "撤销刷新": "Undo refresh",
   "连接列表": "Connections",
   "应用流量": "App traffic",
+  "删除 {0} 的分流规则": "Delete routing rule for {0}",
   "起草分流规则": "Draft routing rule",
   "已有分流规则": "Rule already exists",
   "替换草稿进程名": "Replace draft name",
