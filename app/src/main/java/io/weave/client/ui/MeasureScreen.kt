@@ -167,7 +167,7 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
     var tool by rememberSaveable { mutableStateOf<MeasureTool?>(null) }
     WeaveToolScreen(title = stringResource(R.string.mt_title), onDismiss = onDismiss) {
         if (!connected) {
-            WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            NeedsConnection()
             return@WeaveToolScreen
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {

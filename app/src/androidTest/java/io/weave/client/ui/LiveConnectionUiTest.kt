@@ -106,7 +106,9 @@ class LiveConnectionUiTest {
         }
         compose.onNodeWithText("old.fixture:443").assertIsDisplayed()
         compose.runOnIdle { revision.value = null }
-        compose.onNodeWithText("未连接").assertIsDisplayed()
+        val needsConnection = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(io.weave.client.R.string.rec_need_vpn)
+        compose.onNodeWithText(needsConnection).assertIsDisplayed()
         compose.onNodeWithText("old.fixture:443").assertDoesNotExist()
         val stopped = reads.get()
         compose.mainClock.advanceTimeBy(6_000)

@@ -31,7 +31,7 @@ internal fun PolicyModulePreviewDialog(review: PolicyModuleReview, cancel: () ->
         review.previous?.signaturePublicKey == null
     var keyReviewed by remember(review) { mutableStateOf(false) }
     fun ruleText(rule: PolicyRule) = "${rule.type}  ${rule.value}  →  ${rule.action}"
-    WeaveDialog(onDismissRequest = cancel, title = { Text(copy("模块变更预览"), translate = false) }, text = {
+    WeaveFormSheet(onDismissRequest = cancel, title = { Text(copy("模块变更预览"), translate = false) }, text = {
         LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Column {
                 Text(pack.name, translate = false, style = MaterialTheme.typography.titleMedium)

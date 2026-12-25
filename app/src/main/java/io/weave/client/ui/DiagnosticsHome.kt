@@ -1,0 +1,159 @@
+package io.weave.client.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.weave.client.R
+import io.weave.client.core.diagnostics.ConnectionDiagnosis
+import io.weave.client.core.diagnostics.DiagnosisStep
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Starts the connection from a tool that needs it. Null where there is nothing to start. */
+internal val LocalConnectAction = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** What a tool shows while Weave is not connected: the way to get it working. */
+@Composable
+internal fun NeedsConnection(modifier: Modifier = Modifier) {
+    val connect = LocalConnectAction.current
+    WeaveStateBlock(
+        title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false, modifier = modifier,
+        actionLabel = if (connect == null) null else rememberAppOwnedCopy()("连接"), onAction = connect,
+    )
+}
+
+/** The current values behind the diagnostics tiles. Null means there is no reading. */
+@Immutable
+internal data class DiagnosticsGlance(
+    val connected: Boolean = false,
+    val connections: Int? = null,
+    val recording: Boolean? = null,
+    val latencyMs: Int? = null,
+    val privacy: String? = null,
+)
+
+/** This phone, the node and a website on one line; a tap on a stretch walks the whole line and colours it. */
+@Composable
+internal fun DiagnosisPathCard(
+    connected: Boolean, check: suspend () -> ConnectionDiagnosis, onOpenDetails: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val connect = LocalConnectAction.current
+    var running by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<ConnectionDiagnosis?>(null) }
+    // An answer from one connection says nothing about the next.
+    LaunchedEffect(connected) {
+        result = null
+        failed = false
+    }
+    fun run() {
+        if (running) return
+        if (!connected) {
+            connect?.invoke()
+            return
+        }
+        running = true
+        failed = false
+        result = null
+        scope.launch {
+            try {
+                result = check()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                running = false
+            }
+        }
+    }
+    val quiet = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    @Composable fun tint(step: DiagnosisStep?) = when (step?.state) {
+        null, DiagnosisStep.State.SKIPPED -> quiet
+        else -> weaveToneColor(stepTone(step))
+    }
+    val answer = result
+    WeaveToolSection(modifier.testTag("diagnosis-path")) {
+        PathRow(Modifier.padding(top = 8.dp)) {
+            PathStop(
+                Icons.Rounded.PhoneAndroid, stringResource(R.string.diag_local), tint =
+                    if (answer == null) quiet else weaveToneColor(if (answer.localValidated) WeaveStatusTone.POSITIVE else WeaveStatusTone.CAUTION),
+                onClick = ::run,
+            )
+            Stretch(tint(answer?.node), !connected || answer?.node?.failed == true, running, "path-node", ::run)
+            PathStop(WeaveIcons.Servers, stringResource(R.string.diag_node), Modifier.testTag("path-exit"), tint = tint(answer?.node), onClick = ::run)
+            Stretch(tint(answer?.target), !connected || answer?.target?.failed == true, running, "path-target", ::run)
+            PathStop(Icons.Rounded.Public, stringResource(R.string.diag_target), Modifier.testTag("path-site"), tint = tint(answer?.target)) { onOpenDetails() }
+        }
+        val verdict = answer?.verdict
+        if (failed || verdict != null) Text(
+            stringResource(if (verdict == null) R.string.diag_error else diagnosisVerdict(verdict)),
+            Modifier.fillMaxWidth().testTag("path-verdict").semantics { liveRegion = LiveRegionMode.Polite },
+            translate = false, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+            color = if (verdict == ConnectionDiagnosis.Verdict.OK) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+@Composable
+private fun RowScope.Stretch(color: Color, dashed: Boolean, running: Boolean, tag: String, onClick: () -> Unit) {
+    val label = stringResource(R.string.diag_run)
+    Box(
+        Modifier.weight(1f).height(WeaveUiTokens.minTouchTarget).clip(CircleShape).clickable(enabled = !running, role = Role.Button, onClick = onClick)
+            .testTag(tag).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        PathLine(color, Modifier.fillMaxWidth(), dashed)
+        Box(Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape), contentAlignment = Alignment.Center) {
+            if (running) WeaveBusy(Modifier.size(16.dp)) else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = color)
+        }
+    }
+}
+
+internal fun diagnosisVerdict(verdict: ConnectionDiagnosis.Verdict): Int = when (verdict) {
+    ConnectionDiagnosis.Verdict.OK -> R.string.diag_ok_verdict
+    ConnectionDiagnosis.Verdict.UNVERIFIED -> R.string.diag_unverified
+    ConnectionDiagnosis.Verdict.LOCAL -> R.string.diag_v_local
+    ConnectionDiagnosis.Verdict.DNS -> R.string.diag_v_dns
+    ConnectionDiagnosis.Verdict.RULE -> R.string.diag_v_rule
+    ConnectionDiagnosis.Verdict.NODE -> R.string.diag_v_node
+    ConnectionDiagnosis.Verdict.TARGET -> R.string.diag_v_target
+}

@@ -120,7 +120,7 @@ internal fun CompareNodes(
     dismiss: () -> Unit,
     remove: (ProxyNode) -> Unit,
 ) {
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.library_compare), translate = false) },
         text = {

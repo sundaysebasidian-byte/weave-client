@@ -145,7 +145,7 @@ internal fun CaptureScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!connected) WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            if (!connected) NeedsConnection()
             else {
                 WeaveToolSection {
                     FilterChip(app != null, { picking = true }, enabled = !running && !busy, modifier = Modifier.testTag("capture-app"),

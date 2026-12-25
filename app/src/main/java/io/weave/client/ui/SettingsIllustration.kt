@@ -40,7 +40,7 @@ internal object SettingsCategoryIcons {
         "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0", "M9 9a3 3 0 1 1 5 2.2c-1 .9-2 1.1-2 2.8M12 17v.2")
 }
 
-internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE, LIVE, DIAGNOSE, MEASURE, PRIVACY }
+internal enum class SettingsIllustration { DNS, STRATEGY, SHARE, UPDATE, LIVE, DIAGNOSE, MEASURE, PRIVACY, RECORDS }
 
 @Composable
 internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkPreferences, diameter: androidx.compose.ui.unit.Dp) {
@@ -54,6 +54,7 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
         SettingsIllustration.DIAGNOSE -> scheme.secondary
         SettingsIllustration.MEASURE -> scheme.tertiary
         SettingsIllustration.PRIVACY -> scheme.primary
+        SettingsIllustration.RECORDS -> scheme.secondary
     }
     Box(Modifier.size(diameter).drawWithCache {
         val glow = Brush.radialGradient(
@@ -151,6 +152,17 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
                     }
                     rotate(38f, pivot) { drawLine(ink, pivot, pivot - Offset(0f, radius * 0.74f), 1.4.dp.toPx(), StrokeCap.Round) }
                     drawCircle(ink, 2.2.dp.toPx(), pivot)
+                }
+                SettingsIllustration.RECORDS -> {
+                    // Lines written one under another, the newest still open.
+                    for (i in -3..3) {
+                        val y = i * radius / 3.4f
+                        val w = kotlin.math.sqrt(radius * radius - y * y)
+                        val length = 2 * w * (0.55f + 0.45f * ((i + 3) * 3 % 5) / 4f)
+                        val tint = if (i == 3) scheme.tertiary else ink.copy(alpha = 0.5f + 0.06f * (i + 3))
+                        drawLine(tint, center + Offset(-w, y), center + Offset(-w + length, y), hairline.width * 1.3f, StrokeCap.Round)
+                        drawCircle(tint, 1.5.dp.toPx(), center + Offset(-w, y))
+                    }
                 }
                 SettingsIllustration.PRIVACY -> {
                     // An eye drawn from nested lids.

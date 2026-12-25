@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.19](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.19) | 2026-12-25 | 诊断首页画成手机、节点、网站的一条路径，点一下即可检查；工具入口直接显示当前数值；未连接时可直接连接；使用指南改为图示 |
 | [v0.8.18](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.18) | 2026-12-25 | 选节点改为连续列表；路由方案整页并排对比；安全与隐私画成数据流向图；订阅工具改为底部抽屉；备份、恢复中心、分流方案和 Tasker 页重做 |
 | [v0.8.17](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.17) | 2026-12-25 | 节点连不上时首页曲线断开并显示“节点不通”；表单改为底部抽屉；按钮、圆角、字号、搜索框和加载动画统一 |
 | [v0.8.16](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.16) | 2026-12-25 | 深色模式改为平面样式；订阅卡片缩小约三分之一；修复连接偶尔卡在“连接中” |
