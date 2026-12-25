@@ -134,6 +134,7 @@ internal class ShareGuideServer(context: Context) {
             GuideText.APPLE_MOBILE to R.string.sg_apple_mobile, GuideText.WIFI_NAME to R.string.sg_wifi_name,
             GuideText.DOWNLOAD to R.string.sg_download, GuideText.APPLE_MANUAL to R.string.sg_apple_manual,
             GuideText.MAC to R.string.sg_mac, GuideText.WINDOWS to R.string.sg_windows,
+            GuideText.HARMONY to R.string.sg_harmony,
             GuideText.ANDROID to R.string.sg_android, GuideText.LINUX to R.string.sg_linux,
             GuideText.SETUP_ADDRESS to R.string.sg_setup_address, GuideText.SERVER to R.string.sg_server,
             GuideText.PORT to R.string.sg_port, GuideText.USER to R.string.sg_user,

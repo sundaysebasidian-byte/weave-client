@@ -19,7 +19,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -55,9 +54,9 @@ class RouteLensResultOwnershipTest {
         // A keyboard still opening for another field pulls that field back into view.
         compose.waitUntil(5_000) {
             list.performScrollToKey("lens-domain")
-            compose.onAllNodesWithTag("route-lens-run").fetchSemanticsNodes().isNotEmpty()
+            // It can also take the button away between finding it and touching it.
+            runCatching { compose.onNodeWithTag("route-lens-run").performClick() }.isSuccess
         }
-        compose.onNodeWithTag("route-lens-run").performClick()
     }
 
     @Test fun changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun() {

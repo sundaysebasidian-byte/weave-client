@@ -28,7 +28,10 @@ class LibraryToolsUiTest {
                 ConnectionsScreen(onDismiss = {}, read = { snapshot }, close = { false }, closeAll = { false })
             }
         }
-        compose.onNodeWithTag("socket-apps").performClick()
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithTag("socket-apps")
+            .assertContentDescriptionEquals(context.getString(io.weave.client.R.string.auto_group_apps))
+            .assertTextEquals(context.getString(io.weave.client.R.string.net_apps)).performClick()
         compose.waitUntil(8000) { compose.onAllNodesWithTag("socket-uid-31").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("socket-uid-31").performClick()
         compose.onNodeWithText("first.example").assertIsDisplayed()

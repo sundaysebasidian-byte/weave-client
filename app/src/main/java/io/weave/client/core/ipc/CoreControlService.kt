@@ -20,6 +20,7 @@ import io.weave.client.core.ipc.CoreIpc.putLockdown
 import io.weave.client.core.vpn.SystemVpnProtection
 import io.weave.client.core.vpn.TrafficNotificationPolicy
 import io.weave.client.core.vpn.VpnRuntimeState
+import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.domain.ConnectionState
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -52,6 +53,15 @@ class CoreControlService : Service() {
     private val engine by lazy { MihomoEngineAdapter(this) }
     private val clients = CopyOnWriteArrayList<Messenger>()
     private lateinit var messenger: Messenger
+    private var liveClient: Messenger? = null
+    private var liveRevision = -1L
+
+    private fun stopLiveOwners() {
+        if (liveClient == null) return
+        liveClient = null
+        liveRevision = -1L
+        WeaveVpnService.observeConnectionOwners(false)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -59,7 +69,9 @@ class CoreControlService : Service() {
         scope.launch(Dispatchers.Main.immediate) {
             combine(VpnRuntimeState.snapshot, SystemVpnProtection.policyChanges) { _, _ -> Unit }
                 .collect {
-                    if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) stopTrace()
+                    val snapshot = VpnRuntimeState.snapshot.value
+                    if (snapshot.state != ConnectionState.CONNECTED) stopTrace()
+                    if (snapshot.state != ConnectionState.CONNECTED || snapshot.revision != liveRevision) stopLiveOwners()
                     broadcastState()
                 }
         }
@@ -108,6 +120,7 @@ class CoreControlService : Service() {
     override fun onUnbind(intent: Intent?): Boolean {
         clients.clear()
         stopTrace()
+        stopLiveOwners()
         return super.onUnbind(intent)
     }
 
@@ -115,6 +128,7 @@ class CoreControlService : Service() {
         scope.cancel()
         clients.clear()
         stopTrace()
+        stopLiveOwners()
         super.onDestroy()
     }
 
@@ -131,6 +145,18 @@ class CoreControlService : Service() {
             CoreIpc.MSG_UNREGISTER -> replyTo?.let { client ->
                 val removed = clients.removeAll { it.binder == client.binder }
                 if (removed && clients.isEmpty()) stopTrace()
+                if (liveClient?.binder == client.binder) stopLiveOwners()
+            }
+            CoreIpc.MSG_LIVE_OWNERS -> if (Build.VERSION.SDK_INT >= 29 && isRegistered(replyTo)) {
+                val revision = data.getLong(CoreIpc.KEY_REVISION, -1L)
+                val snapshot = VpnRuntimeState.snapshot.value
+                if (revision == snapshot.revision && snapshot.state == ConnectionState.CONNECTED) {
+                    liveClient = replyTo
+                    liveRevision = revision
+                    WeaveVpnService.observeConnectionOwners(true)
+                } else if (revision == -1L && liveClient?.binder == replyTo.binder) {
+                    stopLiveOwners()
+                }
             }
             CoreIpc.MSG_TIMER -> reply(replyTo, requestId) {
                 withContext(Dispatchers.Main.immediate) {
@@ -227,7 +253,11 @@ class CoreControlService : Service() {
     private fun stateBundle(): Bundle {
         val snapshot = VpnRuntimeState.snapshot.value
         val managed = snapshot.state != ConnectionState.DISCONNECTED && SystemVpnProtection.hasSystemManagedSession()
-        return CoreIpc.encodeState(snapshot.copy(systemManagedSession = managed),
+        return CoreIpc.encodeState(snapshot.copy(
+            systemManagedSession = managed,
+            disconnectAt = if (managed) 0 else io.weave.client.core.vpn.WeaveVpnService.timerDeadline(),
+            trustedPause = snapshot.trustedPause && !managed,
+        ),
             SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn()).apply {
             if (snapshot.state == ConnectionState.CONNECTED && !managed) {
                 putBinder(CoreIpc.KEY_PROCESS, processLifetime)
@@ -240,7 +270,10 @@ class CoreControlService : Service() {
         if (clients.isEmpty()) return
         val bundle = stateBundle()
         clients.forEach { client ->
-            if (!send(client, CoreIpc.MSG_STATE, bundle)) clients.remove(client)
+            if (!send(client, CoreIpc.MSG_STATE, bundle)) {
+                clients.remove(client)
+                if (liveClient?.binder == client.binder) stopLiveOwners()
+            }
         }
     }
 

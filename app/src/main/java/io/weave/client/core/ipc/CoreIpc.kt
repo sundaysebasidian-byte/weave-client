@@ -47,6 +47,7 @@ internal object CoreIpc {
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22
     const val MSG_TRACE_SNAPSHOT = 23
+    const val MSG_LIVE_OWNERS = 24
     const val MSG_REPLY = 100
 
     const val KEY_TRACE_DEADLINE = "trace_deadline"
@@ -107,6 +108,8 @@ internal object CoreIpc {
             putStringArray("localRuleIds", it.ids.toTypedArray())
             putString("localRevision", it.revision)
         }
+        putLong("disconnectAt", snapshot.disconnectAt)
+        putBoolean("trustedPause", snapshot.trustedPause)
         if (snapshot.connectedSince > 0) putLong(KEY_CONNECTED_SINCE, snapshot.connectedSince)
         if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
             putBoolean(KEY_SYSTEM_MANAGED_SESSION, true)
@@ -132,6 +135,8 @@ internal object CoreIpc {
             configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
             installedTunIpMode = ipMode,
             connectedSince = bundle.getLong(KEY_CONNECTED_SINCE),
+            disconnectAt = bundle.getLong("disconnectAt"),
+            trustedPause = bundle.getBoolean("trustedPause"),
             ruleStats = bundle.getStringArray("localRuleIds")?.let {
                 io.weave.client.core.vpn.InstalledRuleStats(bundle.getLong("ruleStart"), bundle.getInt("firstLocal"),
                     it.toList(), bundle.getString("localRevision").orEmpty())

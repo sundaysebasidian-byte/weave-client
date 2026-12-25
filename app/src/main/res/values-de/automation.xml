@@ -1,0 +1,31 @@
+<resources>
+    <string name="auto_speed">Geschwindigkeit</string>
+    <string name="auto_close_app">Alle Verbindungen dieser App trennen</string>
+    <string name="auto_node_stats">Datenverkehr pro Knoten erfassen</string>
+    <string name="auto_csv">CSV exportieren</string>
+    <string name="auto_logs">Bereinigtes Protokoll exportieren</string>
+    <string name="auto_minutes">%1$d Min.</string>
+    <string name="auto_minutes_range">1–1440 Min.</string>
+    <string name="auto_two_hours">2 Stunden</string>
+    <string name="auto_lock">App-Sperre</string>
+    <string name="auto_unlock">Weave entsperren</string>
+    <string name="auto_secure">Displaysperre einrichten</string>
+    <string name="auto_now">Sofort</string>
+    <string name="auto_trust">VPN im vertrauenswürdigen WLAN pausieren</string>
+    <string name="auto_trust_info">Zur WLAN-Erkennung ist der Standortzugriff nötig. Während der Pause läuft der Verkehr direkt. Beim Verlassen verbindet sich Weave erneut.</string>
+    <string name="auto_paused">Vertrauenswürdiges WLAN · Direktverkehr</string>
+    <string name="auto_control">VPN-Steuerung und Abo-Aktualisierung erlauben</string>
+    <string name="auto_shortcuts">Startbildschirm-Verknüpfungen</string>
+    <string name="auto_shortcuts_scope">Favoritennamen und Netzwerkprofile im Launcher anzeigen</string>
+    <string name="sg_harmony">Einstellungen → WLAN → aktuelles Netzwerk → Ändern → Erweiterte Optionen → Proxy. Unter „Manuell“ Server und Port unten eingeben und bei Aufforderung anmelden. Falls verfügbar, unter „Automatisch“ die PAC-Adresse einfügen und speichern. PAC enthält keine Anmeldedaten.</string>
+    <string name="auto_wifi_open">Dieses WLAN hat kein Passwort</string>
+    <string name="auto_group_apps">Nach App gruppieren</string>
+    <string name="auto_socket_count">Verbindungen: %1$d</string>
+    <string name="auto_traffic_share">Anteil am Datenverkehr: %1$d %%</string>
+    <string name="widget_global">Global</string>
+    <string name="widget_settings">VPN-Einstellungen öffnen</string>
+    <string name="widget_on">An</string>
+    <string name="widget_off">Aus</string>
+    <string name="widget_wait">Start…</string>
+    <string name="widget_paused">Pause</string>
+</resources>

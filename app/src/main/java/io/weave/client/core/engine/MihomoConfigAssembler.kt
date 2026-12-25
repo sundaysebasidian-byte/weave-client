@@ -53,6 +53,7 @@ data class AssembledMihomoConfig(
     val firstLocalRule: Int = -1,
     val localRuleIds: List<String> = emptyList(),
     val localRevision: String = "",
+    internal val processLookupOff: Boolean = false,
 ) {
     val usableSubscriptions: Int get() = subscriptionIds.size
 }
@@ -423,6 +424,7 @@ class MihomoConfigAssembler(
         var firstLocalRule = -1
         val following = RuleSetCompiler.rules(blockLists) + serviceRules +
             RuleSetCompiler.rules(ruleSets.drop(blockLists.size)) + domesticDirectRules
+        val processLookupOff = effectiveRoutes.isEmpty() && exceptionRules.isEmpty()
         val yaml = buildString {
             appendLine("mode: rule")
             // Mihomo warning logs can include host/SNI context from failed dials. Keep only
@@ -490,7 +492,7 @@ class MihomoConfigAssembler(
             // process scanner in that common/newcomer path to reduce wakeups and retained process
             // metadata; strict discovery is enabled only when app-routing fallbacks need it.
             appendLine(
-                "find-process-mode: ${if (effectiveRoutes.isEmpty() && exceptionRules.isEmpty()) "off" else "strict"}",
+                "find-process-mode: ${if (processLookupOff) "off" else "strict"}",
             )
             appendLine("profile:")
             appendLine("  store-selected: false")
@@ -817,6 +819,7 @@ class MihomoConfigAssembler(
                 payloadParser.runtimeNodes(catalog.payload(subscription.id)).map { it["name"].toString() }.filterNot(names::contains)
             },
             overridden = override != null,
+            processLookupOff = processLookupOff,
             firstLocalRule = firstLocalRule, localRuleIds = localDraft.filter { it.enabled }.map { it.id },
             localRevision = io.weave.client.routing.LocalRuleCompiler.revision(localDraft),
         )

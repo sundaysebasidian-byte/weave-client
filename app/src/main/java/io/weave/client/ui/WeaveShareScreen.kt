@@ -677,7 +677,7 @@ private suspend fun revokeGrant(
     return false
 }
 
-private fun hasWifiIdentityPermission(context: android.content.Context): Boolean =
+internal fun hasWifiIdentityPermission(context: android.content.Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 

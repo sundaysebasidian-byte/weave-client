@@ -93,6 +93,21 @@ internal class AppControlRuntime(
     private var onScreen: Set<Int>? = emptySet()
     private var accessLost = false
     @Volatile private var running = false
+    @Volatile var observingOwners = false
+        private set
+    @Volatile var lookupOnly = false
+        private set
+
+    fun observeOwners(enabled: Boolean) {
+        if (observingOwners == enabled) return
+        observingOwners = enabled
+        if (running) scope.launch {
+            lock.withLock {
+                // User limits already request owners. Opening a page must not reapply them.
+                if (running && (lookupOnly || book?.apps?.isEmpty() == true)) apply()
+            }
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -116,6 +131,8 @@ internal class AppControlRuntime(
     /** Puts the limits in place before the first packet. A broken setting never stops the VPN. */
     suspend fun prepare() {
         lock.withLock {
+            // A replacement TUN must wait for its own connected revision to be observed.
+            observingOwners = false
             load()
             apply()
         }
@@ -150,6 +167,7 @@ internal class AppControlRuntime(
         lock.withLock {
             if (!running) return@withLock
             running = false
+            observingOwners = false
             ticker?.cancel()
             unlockWatch?.cancel()
             screenWatch?.cancel()
@@ -258,7 +276,25 @@ internal class AppControlRuntime(
         onScreen = look()
         reportAccess(apps.keys.filter { it.background }.map { it.packageName })
         val state = DeviceState(isOffScreen(), metered, onScreen.orEmpty())
-        fun push() = control(AppControlLedger.encode(ledger.policy(apps, state), true, epoch))?.let(CoreControlStatus::parse)
+        fun push(): CoreControlStatus? {
+            val limits = ledger.policy(apps, state)
+            val policy = limits.withLiveOwners(
+                observingOwners && running && !state.offScreen && !unreadable && book?.apps?.isEmpty() == true,
+                android.os.Process.myUid(),
+            )
+            // A diagnostic lookup must never seed or borrow the retry cache used by routing.
+            val transient = limits.isEmpty() && policy.isNotEmpty()
+            // The hook can run before control() returns. On failure the old policy stays active.
+            val previous = lookupOnly
+            if (transient) lookupOnly = true
+            var applied = false
+            val status = try {
+                control(AppControlLedger.encode(policy, true, epoch))?.also { applied = true }
+            } finally {
+                lookupOnly = if (applied) transient else previous
+            }
+            return status?.let(CoreControlStatus::parse)
+        }
         return try {
             var status = control(null)?.let(CoreControlStatus::parse)
             val due = ArrayList<LimitAlert>()

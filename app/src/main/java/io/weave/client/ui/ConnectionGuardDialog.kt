@@ -101,7 +101,7 @@ internal fun ConnectionGuardDialog(
     WeavePage(
         title = stringResource(R.string.guard_title), translateTitle = false, onDismiss = onClose,
         subtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} · Android ${Build.VERSION.RELEASE}",
-        modifier = Modifier.testTag("guard-dialog"),
+        modifier = Modifier.testTag("guard-dialog"), secure = true,
     ) {
         Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
             GuardShield(ink, live && !reducedMotion && homeMotionAllowed(), always == true && lockdown == true)
@@ -121,14 +121,11 @@ internal fun ConnectionGuardDialog(
             false -> R.string.guard_managed
             null -> R.string.guard_check
         }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
-                .testTag("guard-boot").toggleable(boot, role = Role.Switch, onValueChange = onBoot),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
-            WeaveSwitch(checked = boot, onCheckedChange = null)
-        }
+        GuardSwitchRow(
+            localizedContentDescription("重启解锁后尝试重连"), boot, onBoot,
+            modifier = Modifier.testTag("guard-boot"),
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) TrustedPauseSetting(always == true || runtime.systemManagedSession)
         if (requestNotifications != null) NewAppReminderSwitch(requestNotifications)
         if (device.interruptions.isNotEmpty()) {
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
@@ -158,6 +155,28 @@ internal fun ConnectionGuardDialog(
             }
         }
         if (unavailable) Text(stringResource(R.string.guard_no_settings), color = colors.error)
+    }
+}
+
+@Composable
+internal fun GuardSwitchRow(
+    title: String, checked: Boolean, onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true, supporting: String? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, translate = false)
+            if (!supporting.isNullOrBlank()) Text(
+                supporting, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, translate = false,
+            )
+        }
+        WeaveSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -11,6 +11,7 @@ internal class TrafficEvidencePresentation(
     val totals: Map<Long, TrafficCount>,
     val routes: List<TrafficDay>,
     val rules: List<TrafficDay>,
+    val nodes: List<TrafficDay> = emptyList(),
 ) {
     val period = totals.values.fold(TrafficCount(), TrafficCount::plus)
     val totalRows = totals.entries.toList()
@@ -21,6 +22,7 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
     val totals = mutableMapOf<Long, TrafficCount>()
     val routes = mutableListOf<TrafficDay>()
     val rules = mutableListOf<TrafficDay>()
+    val nodes = mutableListOf<TrafficDay>()
     for (row in history.days) {
         if (row.epochDay !in range) continue
         when (row.key.axis) {
@@ -29,9 +31,10 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
                 totals[row.epochDay] = totals[row.epochDay]?.plus(row.count) ?: row.count
             }
             EvidenceAxis.RULE -> rules.add(row)
+            EvidenceAxis.NODE -> nodes.add(row)
         }
     }
-    return TrafficEvidencePresentation(totals, routes, rules)
+    return TrafficEvidencePresentation(totals, routes, rules, nodes)
 }
 
 internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> =

@@ -68,7 +68,7 @@ class DetailVisualModelsTest {
         assertEquals(listOf("uid:4", "uid:2", "uid:1"), leaders.map { it.key })
         assertEquals(Long.MAX_VALUE, leaders[0].bytes)
         assertEquals(35L, leaders[2].bytes)
-        assertEquals("process:dnsd", connectionTrafficLeaders(rows.subList(3, 5), { it.process }).single().key)
+        assertEquals("uid:0", connectionTrafficLeaders(rows.subList(3, 5), { it.process }).single().key)
         assertTrue(connectionTrafficLeaders(rows, { "" }, limit = 0).isEmpty())
     }
 
@@ -91,7 +91,13 @@ class DetailVisualModelsTest {
             connection("uid", uid = 42, up = 3),
             connection("process", uid = -1, process = "42", down = 3),
         ), { it.id })
-        assertEquals(listOf(TrafficLeader("process:42", "process", 3), TrafficLeader("uid:42", "uid", 3)), leaders)
+        assertEquals(listOf(TrafficLeader("uid:0", "process", 3), TrafficLeader("uid:42", "uid", 3)), leaders)
+    }
+
+    @Test fun missingAndZeroOwnersHaveOneTrafficBarRegardlessOfProcessText() {
+        val rows = listOf(connection("a", uid = -1, process = "Fixture", up = 3), connection("b", uid = 0, down = 4))
+        assertEquals(listOf(TrafficLeader("uid:0", "Unknown", 7)),
+            connectionTrafficLeaders(rows, { connectionLeaderLabel(it, rows, emptyMap(), "Unknown") }))
     }
 
     @Test fun topOwnersMatchFullSortAndResolveOnlyDisplayedFirstLabels() {

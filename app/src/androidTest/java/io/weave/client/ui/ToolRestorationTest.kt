@@ -3,7 +3,9 @@ package io.weave.client.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import io.weave.client.core.diagnostics.ConnectionDiagnosis
@@ -31,6 +34,54 @@ import org.junit.Test
 
 class ToolRestorationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun lockDisposesThePageButRestoresSaveableStateOnlyAfterAuthentication() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var locked: MutableState<Boolean>
+        lateinit var page: MutableState<String>
+        lateinit var selection: MutableState<Int>
+        lateinit var secret: MutableState<String>
+        var mounted = false
+        restoration.setContent {
+            locked = remember { mutableStateOf(true) }
+            LockableContent(locked.value, lockScreen = { androidx.compose.material3.Text("Locked") }) {
+                DisposableEffect(Unit) {
+                    mounted = true
+                    onDispose { mounted = false }
+                }
+                page = rememberSaveable { mutableStateOf("Home") }
+                selection = rememberSaveable { mutableStateOf(0) }
+                secret = rememberToolDraft { mutableStateOf("") }
+                androidx.compose.material3.Text("${page.value} ${selection.value}")
+            }
+        }
+        fun unlock() {
+            compose.onNodeWithText("Locked").assertIsDisplayed()
+            compose.onNodeWithText("History 7").assertDoesNotExist()
+            compose.runOnIdle {
+                assertFalse(mounted)
+                locked.value = false
+            }
+        }
+        unlock()
+        compose.runOnIdle {
+            page.value = "History"
+            selection.value = 7
+            secret.value = "fixture-only"
+        }
+        compose.onNodeWithText("History 7").assertIsDisplayed()
+        compose.runOnIdle { locked.value = true }
+        unlock()
+        compose.onNodeWithText("History 7").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("", secret.value) }
+        restoration.emulateSavedInstanceStateRestore()
+        unlock()
+        compose.onNodeWithText("History 7").assertIsDisplayed()
+        compose.runOnIdle { locked.value = true }
+        restoration.emulateSavedInstanceStateRestore()
+        unlock()
+        compose.onNodeWithText("History 7").assertIsDisplayed()
+    }
 
     @Test fun activityRecreationRetainsAnOpenToolAndItsPrivateDraftUntilDismissal() {
         val scenario = compose.activityRule.scenario

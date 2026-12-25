@@ -19,6 +19,10 @@ internal data class TrustedWifiId(val ssid: String, val bssid: String, val secur
             WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE, WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT,
         )
 
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+        fun passwordless(security: Int?): Boolean =
+            security == WifiInfo.SECURITY_TYPE_OPEN || security == WifiInfo.SECURITY_TYPE_OWE
+
         fun from(ssid: String?, bssid: String?, security: Int): TrustedWifiId? {
             val name = ssid?.removeSurrounding("\"") ?: return null
             val address = bssid?.lowercase(Locale.ROOT) ?: return null
@@ -45,18 +49,22 @@ internal fun trustedShareLink(
 
 internal class TrustedWifiWatcher(
     private val manager: ConnectivityManager,
+    private val onPasswordless: (Boolean) -> Unit = {},
+    private val onIdentity: (Long, TrustedWifiId?) -> Unit = { _, _ -> },
     private val onChanged: (List<TrustedWifiLink>) -> Unit,
 ) : AutoCloseable {
     private data class Observation(
         val id: TrustedWifiId? = null,
         val addresses: List<String> = emptyList(),
         val unrestricted: Boolean? = null,
+        val passwordless: Boolean = false,
     )
 
     private val lock = Any()
     private val observed = mutableMapOf<Network, Observation>()
     private var listener: ConnectivityManager.NetworkCallback? = null
     private var published: List<TrustedWifiLink> = emptyList()
+    private var passwordless = false
 
     fun start() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
@@ -66,9 +74,13 @@ internal class TrustedWifiWatcher(
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
                     update(network) {
                         val wifi = capabilities.transportInfo as? WifiInfo
-                        val id = wifi?.takeIf { it.networkId >= 0 && !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
+                        val identity = wifi?.takeIf { it.networkId >= 0 }
                             ?.let { TrustedWifiId.from(it.ssid, it.bssid, it.currentSecurityType) }
-                        it.copy(id = id)
+                        if (identity != null || TrustedWifiId.passwordless(wifi?.currentSecurityType)) {
+                            onIdentity(network.networkHandle, identity)
+                        }
+                        val id = identity?.takeUnless { capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
+                        it.copy(id = id, passwordless = TrustedWifiId.passwordless(wifi?.currentSecurityType))
                     }
 
                 override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
@@ -83,7 +95,10 @@ internal class TrustedWifiWatcher(
                 override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
                     update(network) { it.copy(unrestricted = !blocked) }
 
-                override fun onLost(network: Network) = update(network) { null }
+                override fun onLost(network: Network) = update(network) {
+                    onIdentity(network.networkHandle, null)
+                    null
+                }
 
                 private fun update(network: Network, transform: (Observation) -> Observation?) {
                     synchronized(lock) {
@@ -95,6 +110,12 @@ internal class TrustedWifiWatcher(
                             if (value.unrestricted != true || value.addresses.isEmpty()) return@mapNotNull null
                             TrustedWifiLink(id, key.networkHandle, value.addresses)
                         }.sortedBy(TrustedWifiLink::networkHandle)
+                        // An open network and a missing identity both produce an empty list.
+                        val open = observed.values.singleOrNull()?.passwordless == true
+                        if (open != passwordless) {
+                            passwordless = open
+                            onPasswordless(open)
+                        }
                         if (next != published) {
                             published = next
                             onChanged(next)
@@ -125,6 +146,7 @@ internal class TrustedWifiWatcher(
                 listener = null
                 observed.clear()
                 published = emptyList()
+                passwordless = false
             }
         }
         retired?.let { runCatching { manager.unregisterNetworkCallback(it) } }

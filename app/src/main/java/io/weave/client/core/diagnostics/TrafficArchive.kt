@@ -13,11 +13,11 @@ internal class TrafficArchive(file: File) {
 
     @Synchronized fun read(today: Long): TrafficHistory = update { TrafficHistoryCodec.retain(it, today) }
 
-    @Synchronized fun configure(days: Int, today: Long): TrafficHistory = update { current ->
+    @Synchronized fun configure(days: Int, today: Long, nodes: Boolean? = null): TrafficHistory = update { current ->
         require(days == 0 || days in TrafficHistoryCodec.periods)
         if (days == 0) TrafficHistory(null) else {
             val stillAllowed = TrafficHistoryCodec.retain(current, today)
-            TrafficHistoryCodec.retain(stillAllowed.copy(consent = TrafficConsent(UUID.randomUUID(), days)), today)
+            TrafficHistoryCodec.retain(stillAllowed.copy(consent = TrafficConsent(UUID.randomUUID(), days, nodes ?: (stillAllowed.consent?.nodes == true))), today)
         }
     }
 
@@ -53,8 +53,16 @@ internal class TrafficArchive(file: File) {
     }
 }
 
+/** Exit identity comes from the terminal in chains, independently of socket ownership. */
+internal fun CoreConnection.trafficCounter(nodes: TrafficNodes?): ObservedCounter? {
+    if (!hasMeasuredCounters || startedAtInstant == null) return null
+    return ObservedCounter(
+        id, startedAt, evidenceRoute(observedTerminal), evidenceRule(observedRule), uploadBytes, downloadBytes, nodes?.key(this),
+    )
+}
+
 /** Accepts data from the existing foreground reader; never polls a second time. */
-internal class ForegroundTraffic(private val archive: TrafficArchive) {
+internal class ForegroundTraffic(private val archive: TrafficArchive, private val nodes: TrafficNodes? = null) {
     private val counter = TrafficCounter()
     private var initialized = false
     private var allowed: TrafficConsent? = null
@@ -72,11 +80,8 @@ internal class ForegroundTraffic(private val archive: TrafficArchive) {
         }
         if (allowed == null) return
         val now = SystemClock.elapsedRealtime()
-        val rows = snapshot.connections.asSequence().mapNotNull { row ->
-            if (!row.hasMeasuredCounters || row.startedAtInstant == null) null else ObservedCounter(
-                row.id, row.startedAt, evidenceRoute(row.observedTerminal), evidenceRule(row.observedRule), row.uploadBytes, row.downloadBytes,
-            )
-        }
+        val catalog = nodes.takeIf { allowed?.nodes == true }
+        val rows = snapshot.connections.asSequence().mapNotNull { it.trafficCounter(catalog) }
         for ((key, bytes) in counter.sample(rows.asIterable(), now)) buffered[key] = (buffered[key] ?: TrafficCount()) + bytes
         if (now - lastWrite >= 15_000) { flush(); lastWrite = now }
     }

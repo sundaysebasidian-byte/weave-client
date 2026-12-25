@@ -125,6 +125,7 @@ sealed interface ExternalRequest {
     data object Disconnect : ExternalRequest
     data object OpenImport : ExternalRequest
     data object ChooseExit : ExternalRequest
+    data class Launcher(val id: String) : ExternalRequest
     data class Import(val value: io.weave.client.subscription.ExternalImport) : ExternalRequest
 }
 
@@ -135,7 +136,7 @@ internal suspend fun claimExternalRequest(
     mayClaim: () -> Boolean = { true },
     awaitReady: suspend () -> Unit,
 ): Boolean {
-    if (request == ExternalRequest.Connect || request == ExternalRequest.Disconnect || request == ExternalRequest.ChooseExit) {
+    if (request == ExternalRequest.Connect || request == ExternalRequest.Disconnect || request == ExternalRequest.ChooseExit || request is ExternalRequest.Launcher) {
         awaitReady()
     }
     currentCoroutineContext().ensureActive()
@@ -543,7 +544,24 @@ class AppViewModel internal constructor(
 
     private var subscriptionScheduleSync = 0L
 
+    internal val launcherExits = LauncherExits(application)
+
     init {
+        viewModelScope.launch {
+            awaitReady()
+            if (hasLoadedLocalSubscriptions()) launcherExits.observe(nodes, favoriteNodes, subscriptions)
+            else launcherExits.published.value = emptyList()
+        }
+        viewModelScope.launch {
+            io.weave.client.core.ipc.AutomationAccess.revisions.collect { revision ->
+                if (revision > 0) {
+                    awaitReady()
+                    profileOwner.withLock {
+                        withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+                    }
+                }
+            }
+        }
         // The store constructor can repair encrypted indexes. Never do that on the UI thread,
         // and never sanitize references against an empty, still-loading node list.
         startupJob = viewModelScope.launch {

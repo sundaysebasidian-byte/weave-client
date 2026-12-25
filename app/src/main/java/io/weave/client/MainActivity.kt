@@ -29,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -83,6 +84,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @SuppressLint("InvalidFragmentVersionForActivityResult")
 class MainActivity : ComponentActivity() {
+    internal lateinit var deviceLock: DeviceLock
+        private set
+    private var sensitiveContent = false
     private var reminderApp by mutableStateOf<io.weave.client.apps.InstalledApp?>(null)
     private var notificationsEnabled by mutableStateOf(true)
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -97,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private var readyProfile by mutableStateOf<ReadyProfile?>(null)
     private val readyModel get() = readyProfile?.model
+    internal val launcherExits get() = readyModel?.launcherExits
     private var startupFailed by mutableStateOf(false)
     private var startupRecoveryLocale by mutableStateOf<PackagedAppLocale?>(null)
     private var startupJob: Job? = null
@@ -128,6 +133,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deviceLock = DeviceLock(this)
+        refreshSecureFlag()
         val firstHome = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
         animateFirstHome = firstHome
         if (savedInstanceState == null) {
@@ -170,7 +177,7 @@ class MainActivity : ComponentActivity() {
 
     private fun installContent(launchStore: QuickStartStore) {
         val launchPalette = launchStore.launchPalette()
-        setContent {
+        val unlocked: @Composable () -> Unit = content@{
             val ready = readyProfile
             if (ready == null) {
                 val observed = LocalConfiguration.current.locales
@@ -196,7 +203,7 @@ class MainActivity : ComponentActivity() {
                         ProfileRecoveryScreen(startupFailed, ::loadProfile, ::openSystemVpnSettings, ::finish)
                     }
                 }
-                return@setContent
+                return@content
             }
             val model = ready.model
             // Observe only the palette at the activity root so non-appearance settings edits
@@ -252,6 +259,21 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+        setContent {
+            io.weave.client.ui.LockableContent(deviceLock.locked, lockScreen = {
+                val ready = readyProfile
+                androidx.compose.runtime.SideEffect { findViewById<View>(android.R.id.content).alpha = 1f }
+                val language = ready?.model?.language?.collectAsStateWithLifecycle()?.value ?: WeaveLanguage.fromSystem()
+                val resources = remember(language, ready?.locale) {
+                    (ready?.locale?.wrap(this) ?: WeaveLocales.wrap(this, language)).resources
+                }
+                CompositionLocalProvider(LocalResources provides resources,
+                    LocalLayoutDirection provides if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                        LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    WeaveTheme(palette = launchPalette) { io.weave.client.ui.UnlockScreen(deviceLock) }
+                }
+            }, content = unlocked)
         }
     }
 
@@ -460,6 +482,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
+        deviceLock.start()
+        if (!deviceLock.locked) findViewById<View>(android.R.id.content).alpha = 1f
         super.onStart()
         started = true
         ContextCompat.registerReceiver(
@@ -487,7 +511,15 @@ class MainActivity : ComponentActivity() {
             .any { it.service == component }
     }
 
+    override fun onDestroy() {
+        deviceLock.destroy()
+        super.onDestroy()
+    }
+
     override fun onStop() {
+        // The lifecycle can suspend composition until the first frame on return.
+        if (deviceLock.minutes >= 0 && !deviceLock.locked) findViewById<View>(android.R.id.content).alpha = 0f
+        deviceLock.stop()
         started = false
         animateFirstHome = false
         unregisterReceiver(vpnServiceStarts)
@@ -502,6 +534,14 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null || isReplayedExitChoice(intent.action, intent.flags)) return
         selectionJob?.cancel()
+        if (intent.action == io.weave.client.ui.LauncherExits.ACTION) {
+            setIntent(Intent(Intent.ACTION_MAIN))
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                val id = intent.getStringExtra("shortcut")?.takeIf { it.length in 1..80 } ?: return
+                offerRequest(ExternalRequest.Launcher(id))
+            }
+            return
+        }
         if (intent.action == io.weave.client.apps.NewAppReminders.ACTION) {
             setIntent(Intent(Intent.ACTION_MAIN))
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) selectionJob = lifecycleScope.launch {
@@ -597,7 +637,9 @@ class MainActivity : ComponentActivity() {
             model.awaitReady()
             if (!started || vpnPermissionAttempt != VpnPermissionAttempt.GRANTED) return@launch
             vpnPermissionAttempt = VpnPermissionAttempt.IDLE
-            if (model.dashboard.value.connectionState !in setOf(ConnectionState.DISCONNECTED, ConnectionState.ERROR)) return@launch
+            if (model.dashboard.value.connectionState !in setOf(ConnectionState.DISCONNECTED, ConnectionState.ERROR) &&
+                !VpnRuntimeState.snapshot.value.trustedPause
+            ) return@launch
             if (!model.dashboard.value.coreAvailable) {
                 model.connect()
             } else if (VpnService.prepare(this@MainActivity) == null) {
@@ -630,7 +672,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setSensitiveSurface(sensitive: Boolean) {
-        if (sensitive) {
+        sensitiveContent = sensitive
+        refreshSecureFlag()
+    }
+
+    internal fun refreshSecureFlag() {
+        if (sensitiveContent || deviceLock.minutes >= 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

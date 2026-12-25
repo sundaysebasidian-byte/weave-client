@@ -158,7 +158,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=60
+expected_routing_tests=61
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -188,6 +188,25 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap
+  io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiNotificationOffersConnectOnlyForAppOwnedPauses
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trafficFiltersKeepTheNodeAxisLast
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetFitsAtLargeFontInAllLanguages
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#countdownKeepsCancelAndDisconnectWhileRespectingSystemOwnership
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiPauseHasIndependentEncryptedCrossProcessStorage
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#controlHasSeparateExactGrantAndRejectsUnpairedCalls
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#enablingAndRemovingNodeHistoryPreservesLegacyRouteTotals
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#liveTableUsesLargerBoundWithExplicitOverflow
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#defaultLiveAndAppReadsShareOnlyExactSocketOwners
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#existingFakeSocketsRequireVpnAndExactEndpointsOnBothReads
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#groupReadsCountAndShareAndOnlyShowsMissingCoverage
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#applyingTimerReturnsToHomeOnlyAfterSuccess
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#timerAndPauseCrossIpcWithoutNetworkIdentifiers
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetShowsSpeedAndExitForBothWidths
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#logPreviewNeverIncludesRawContent
   io.weave.client.ui.GuardResumeStatusUiTest#timelineShowsRecoveryAndKeepsUnknownLegacyDuration
   io.weave.client.ui.NetworkRuleEditorTest#temporaryDomainUsesSelectedExpiryAndShowsRemainingTime
   io.weave.client.ui.RoutingExtrasUiTest#customServiceCanBeAddedAndFoundWithoutDownloading

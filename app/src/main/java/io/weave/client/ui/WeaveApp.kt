@@ -515,6 +515,7 @@ fun WeaveApp(
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     val importDraft = viewModel.importDraft
     RememberImportForm(importDraft) { viewModel.externalRequest.value == null }
+    var launcherRequest by rememberToolDraft { mutableStateOf<String?>(null) }
     var shortcutVpnRequest by rememberToolDraft { mutableStateOf<ExternalRequest?>(null) }
     var showProxyMigration by rememberSaveable { mutableStateOf(false) }
     var showConnectionActions by rememberSaveable { mutableStateOf(false) }
@@ -690,7 +691,11 @@ fun WeaveApp(
         val dashboard = viewModel.dashboard.value
         when (dashboard.connectionState) {
             ConnectionState.CONNECTED, ConnectionState.CONNECTING -> {
-                if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) onRequestDisconnection()
+                if (io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.trustedPause) {
+                    if (vpnDisclosureAccepted) onRequestConnection() else disclosureMode = VpnDisclosureMode.CONNECT
+                } else if (allowDisconnect && heroModel(dashboard).action == HeroAction.DISCONNECT) {
+                    onRequestDisconnection()
+                }
             }
             ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
                 val action = heroModel(dashboard).action
@@ -731,6 +736,10 @@ fun WeaveApp(
             ExternalRequest.ChooseExit -> {
                 destination = Destination.HOME
                 openDefaultRoutePicker()
+            }
+            is ExternalRequest.Launcher -> {
+                destination = Destination.HOME
+                launcherRequest = request.id
             }
             is ExternalRequest.Import -> {
                 destination = Destination.SUBSCRIPTIONS
@@ -1321,6 +1330,9 @@ fun WeaveApp(
         }
     }
 
+    launcherRequest?.let { id ->
+        LauncherDestination(id, viewModel, networkPreferences) { launcherRequest = null }
+    }
     shortcutVpnRequest?.let { request ->
         val connect = request == ExternalRequest.Connect
         VpnShortcutConfirmation(
@@ -1346,7 +1358,9 @@ fun WeaveApp(
                     onAcceptVpnDisclosure()
                     disclosureMode = null
                     val state = viewModel.dashboard.value.connectionState
-                    if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) {
+                    if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR ||
+                        io.weave.client.core.vpn.VpnRuntimeState.snapshot.value.trustedPause
+                    ) {
                         onRequestConnection()
                     }
                 }
@@ -1864,7 +1878,8 @@ fun WeaveApp(
     androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides { requestConnect(allowDisconnect = false) }) {
         if (showConnections) {
             ConnectionRuleHost(viewModel, rulesViewModel, localGroupNames) {
-                ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
+                val catalog by viewModel.nodes.collectAsStateWithLifecycle()
+                ExitNamesHost(viewModel) { ConnectionsScreen(catalog) { showConnections = false } }
             }
         }
 

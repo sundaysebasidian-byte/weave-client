@@ -26,6 +26,12 @@ public class ConnectionTrafficLabelTest {
         assertEquals("↓ 4.0 KB · ↑ 128 B", visual(label, Bidi.DIRECTION_RIGHT_TO_LEFT));
     }
 
+    @Test public void rtlSummaryKeepsTheFilteredCountAndEachAmountInReadingOrder() {
+        String label = LiveConnectionPresentationKt.connectionSummaryLabel(
+                new kotlin.Pair<>(128L, 4096L), 10, 2, 3, true);
+        assertEquals("3/12 · ↓ 4.0 KB · ↑ 128 B", visual(label, Bidi.DIRECTION_RIGHT_TO_LEFT));
+    }
+
     @Test public void englishOrderingAndValuesStayUnchanged() {
         String label = ConnectionTrafficLabel.format("128 B", "4.0 KB");
         assertEquals("↑ 128 B · ↓ 4.0 KB", visual(label, Bidi.DIRECTION_LEFT_TO_RIGHT));

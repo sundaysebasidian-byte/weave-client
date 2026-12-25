@@ -18,8 +18,10 @@ internal fun connectionCountText(inspected: Int, uninspected: Int, matches: Int?
 
 /** No sample yet is different from a measured zero. */
 internal fun connectionSummaryLabel(
-    totals: Pair<Long, Long>?, inspected: Int, uninspected: Int, matches: Int?,
+    totals: Pair<Long, Long>?, inspected: Int, uninspected: Int, matches: Int?, rtl: Boolean = false,
 ): String? = totals?.let { (upload, download) ->
     val count = connectionCountText(inspected, uninspected, matches)
-    "↑ ${TrafficFormat.bytes(upload)} · ↓ ${TrafficFormat.bytes(download)} · $count"
+    val up = TrafficFormat.bytes(upload)
+    val down = TrafficFormat.bytes(download)
+    if (rtl) ConnectionTrafficLabel.format(up, down) + " · " + leftToRight(count) else "↑ $up · ↓ $down · $count"
 }

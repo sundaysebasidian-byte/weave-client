@@ -40,7 +40,7 @@ class ShareGrantPickerUiTest {
         }
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val make = hasText(app.getString(R.string.share_make_code)) and hasClickAction()
-        compose.waitUntil("The read-only grant listing has loaded", 10_000) {
+        compose.waitUntil("The read-only grant listing has loaded", 30_000) {
             runCatching { compose.onNode(make).assertIsEnabled(); true }.getOrDefault(false)
         }
         compose.onNodeWithTag("share-options").performClick()

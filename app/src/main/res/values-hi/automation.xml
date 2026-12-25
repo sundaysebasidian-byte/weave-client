@@ -1,0 +1,31 @@
+<resources>
+    <string name="auto_speed">गति</string>
+    <string name="auto_close_app">इस ऐप के सभी कनेक्शन बंद करें</string>
+    <string name="auto_node_stats">नोड के अनुसार ट्रैफ़िक दर्ज करें</string>
+    <string name="auto_csv">CSV निर्यात करें</string>
+    <string name="auto_logs">संवेदनशील डेटा हटाकर लॉग निर्यात करें</string>
+    <string name="auto_minutes">%1$d मिनट</string>
+    <string name="auto_minutes_range">1–1440 मिनट</string>
+    <string name="auto_two_hours">2 घंटे</string>
+    <string name="auto_lock">ऐप लॉक</string>
+    <string name="auto_unlock">Weave अनलॉक करें</string>
+    <string name="auto_secure">स्क्रीन लॉक सेट करें</string>
+    <string name="auto_now">तुरंत</string>
+    <string name="auto_trust">भरोसेमंद Wi-Fi पर VPN रोकें</string>
+    <string name="auto_trust_info">इस Wi-Fi की पहचान के लिए स्थान अनुमति चाहिए। रुकने पर ट्रैफ़िक सीधे जाएगा और नेटवर्क छोड़ने पर Weave फिर जुड़ेगा।</string>
+    <string name="auto_paused">भरोसेमंद Wi-Fi · सीधा ट्रैफ़िक</string>
+    <string name="auto_control">VPN नियंत्रण और सदस्यता अपडेट की अनुमति दें</string>
+    <string name="auto_shortcuts">होम स्क्रीन शॉर्टकट</string>
+    <string name="auto_shortcuts_scope">होम स्क्रीन पर पसंदीदा नोड के नाम और नेटवर्क प्रोफ़ाइल का शॉर्टकट दिखाएँ</string>
+    <string name="sg_harmony">सेटिंग → WLAN → मौजूदा नेटवर्क → बदलाव → उन्नत विकल्प → प्रॉक्सी। मैन्युअल चुनकर नीचे का सर्वर और पोर्ट भरें। पूछे जाने पर साइन इन करें। ऑटो कॉन्फ़िगरेशन उपलब्ध हो तो नीचे का PAC पता चिपकाकर सहेजें। PAC में लॉगिन विवरण नहीं होते।</string>
+    <string name="auto_wifi_open">इस वाई-फ़ाई का कोई पासवर्ड नहीं है</string>
+    <string name="auto_group_apps">ऐप के अनुसार समूह बनाएं</string>
+    <string name="auto_socket_count">कनेक्शन: %1$d</string>
+    <string name="auto_traffic_share">ट्रैफ़िक का हिस्सा: %1$d%%</string>
+    <string name="widget_global">वैश्विक</string>
+    <string name="widget_settings">VPN सेटिंग खोलें</string>
+    <string name="widget_on">चालू</string>
+    <string name="widget_off">बंद</string>
+    <string name="widget_wait">प्रतीक्षा</string>
+    <string name="widget_paused">रुका है</string>
+</resources>

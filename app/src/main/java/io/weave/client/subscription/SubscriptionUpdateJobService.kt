@@ -37,6 +37,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** Optional scheduled refresh of HTTPS subscriptions; off unless the user enables it. */
@@ -256,6 +257,39 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
             }
         } finally {
             if (applied) WeaveVpnService.reloadIfRunning(context)
+        }
+    }
+
+    suspend fun runAuthorized(authorized: () -> Boolean): String {
+        if (!authorized()) return "denied"
+        val ids = repository.loadRemoteIds()
+        val sources = repository.loadMetadata().filter { it.enabled && it.id in ids }
+        if (sources.isEmpty()) return "no_sources"
+        var changed = false
+        var review = false
+        var failed = false
+        try {
+            for (source in sources) {
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) return "denied"
+                try {
+                    when (val result = repository.refreshAuthorized(source.id, authorized) { pinnedNodeIds()[source.id].orEmpty() }) {
+                        is AutoRefreshOutcome.Updated -> if (result.runtimeChanged) changed = true
+                        is AutoRefreshOutcome.NeedsReview -> review = true
+                        null -> return "denied"
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { failed = true }
+            }
+        } finally {
+            if (changed) WeaveVpnService.reloadIfRunning(context)
+            io.weave.client.core.ipc.AutomationAccess.revisions.update { it + 1 }
+            SubscriptionUpdateScheduler.sync(context)
+        }
+        return when {
+            failed -> "failed"
+            review -> "review_required"
+            else -> "updated"
         }
     }
 

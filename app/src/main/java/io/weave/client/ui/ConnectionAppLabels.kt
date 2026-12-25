@@ -7,7 +7,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Cache by UID, but verify each socket against the current installation before naming it. */
-internal data class ConnectionLabel(val text: String, val installedAt: Instant?) {
+internal data class ConnectionLabel(val text: String, val installedAt: Instant?, val packageName: String? = null) {
+    fun sameInstallation(name: String?, firstInstallTime: Long?): Boolean =
+        !packageName.isNullOrBlank() && packageName == name && installedAt != null &&
+            installedAt.toEpochMilli() == firstInstallTime
+
     fun appliesTo(row: CoreConnection): Boolean {
         val start = row.startedAtInstant ?: return false
         return installedAt != null && start >= installedAt
@@ -16,13 +20,18 @@ internal data class ConnectionLabel(val text: String, val installedAt: Instant?)
     fun forRow(row: CoreConnection): String = if (appliesTo(row)) text else uidLabel(row.uid)
 }
 
-internal fun connectionAppLabel(connection: CoreConnection, resolvedLabel: ConnectionLabel?): String =
-    resolvedLabel?.forRow(connection) ?: connection.process.ifBlank { uidLabel(connection.uid) }
+internal fun connectionAppLabel(
+    connection: CoreConnection, resolvedLabel: ConnectionLabel?, unknown: String = "未知",
+): String {
+    if (connection.uid <= 0) return unknown
+    return resolvedLabel?.forRow(connection) ?: connection.process.ifBlank { uidLabel(connection.uid) }
+}
 
 // A traffic bar aggregates all measured rows for a UID. A recent socket cannot vouch for older ones.
 internal fun connectionLeaderLabel(
-    first: CoreConnection, rows: List<CoreConnection>, labels: Map<Int, ConnectionLabel>,
+    first: CoreConnection, rows: List<CoreConnection>, labels: Map<Int, ConnectionLabel>, unknown: String = "未知",
 ): String {
+    if (first.uid <= 0) return unknown
     val label = labels[first.uid] ?: return connectionAppLabel(first, null)
     val mixed = rows.any { row ->
         row.uid == first.uid && row.hasMeasuredCounters &&
@@ -37,6 +46,7 @@ internal fun filterConnectionRows(
     connections: List<CoreConnection>,
     query: String,
     labels: Map<Int, ConnectionLabel>,
+    matchUnknown: Boolean = false,
     checkActive: () -> Unit = {},
 ): List<CoreConnection> {
     val needle = query.trim()
@@ -51,6 +61,7 @@ internal fun filterConnectionRows(
     return connections.filterIndexed { index, connection ->
         if (index % 128 == 0) checkActive()
         if (folded.foundIn(connection.destination) || folded.foundIn(connection.rule)) return@filterIndexed true
+        if (connection.uid <= 0 && matchUnknown) return@filterIndexed true
         val resolvedLabel = labels[connection.uid]?.forRow(connection)
         if (resolvedLabel != null) {
             folded.foundIn(resolvedLabel) || folded.foundIn(connection.process)

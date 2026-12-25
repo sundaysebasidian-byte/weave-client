@@ -8,8 +8,8 @@
     <string name="share_wait_ip">Esperando una dirección de red local.</string>
     <string name="share_trust_api">Las redes de confianza requieren Android 12 o posterior.</string>
     <string name="share_show_pairing">Mostrar código y credenciales</string>
-    <string name="guide_connect">Importa una suscripción, elige una salida en la pantalla de conexión, conecta y acepta la solicitud de VPN de Android.</string>
-    <string name="guide_routes">En modo Reglas, toca + en una columna para añadir apps. Mantén pulsado un icono y arrástralo a otra columna para cambiar su ruta. Tócalo para elegir su salida.</string>
+    <string name="guide_connect">Importa un enlace, archivo o imagen QR. Elige una salida y permite la VPN de Android. En Más, en la página de conexión, puedes programar la desconexión.</string>
+    <string name="guide_routes">En modo Reglas, pulsa + para añadir aplicaciones. Arrastra un icono a otra columna o tócalo para elegir la salida. También puedes crear reglas desde conexiones activas o registros de red.</string>
     <string name="guide_privacy">Conecta, ejecuta la comprobación completa y abre una categoría. Repite la prueba si cambias de red o salida.</string>
     <string name="guide_share">Únete a la misma Wi-Fi o al punto de acceso de este teléfono, conecta Weave aquí, toca «Añadir dispositivo» y elige cómo se conectará.</string>
     <string name="settings_help_category">Ayuda</string>

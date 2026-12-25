@@ -259,6 +259,10 @@ object CoreClient {
         return sent
     }
 
+    internal fun observeConnectionOwners(revision: Long?) {
+        send(CoreIpc.MSG_LIVE_OWNERS, Bundle().apply { putLong(CoreIpc.KEY_REVISION, revision ?: -1L) })
+    }
+
     fun clearTrace() = send(CoreIpc.MSG_TRACE_CLEAR)
 
     suspend fun traceSnapshot(): List<AppConnectionTrace.Entry>? =

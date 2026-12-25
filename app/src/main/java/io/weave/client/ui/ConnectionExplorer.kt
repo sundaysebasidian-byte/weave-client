@@ -1,11 +1,19 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -13,20 +21,47 @@ import io.weave.client.domain.TrafficFormat
 import io.weave.client.R
 import io.weave.client.core.diagnostics.CoreConnection
 
+internal fun ownedConnectionIds(rows: List<CoreConnection>, uid: Int, installation: ConnectionLabel): List<String> {
+    if (uid <= 0 || installation.text.isBlank() || installation.installedAt == null) return emptyList()
+    return rows.filter { it.uid == uid && installation.appliesTo(it) }.map { it.id }
+}
+
+/** An explicit anchor also covers moves beyond LazyColumn's nearby key window. */
+@Composable
+internal fun KeepConnectionPosition(
+    state: LazyListState, rows: List<CoreConnection>, groups: List<SocketGroup>?, overview: Boolean,
+) {
+    DisposableEffect(state, rows, groups, overview) {
+        val index = state.firstVisibleItemIndex
+        val offset = state.firstVisibleItemScrollOffset
+        val key = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
+        if (!state.isScrollInProgress && key is String) {
+            val next = when {
+                index == 0 && offset == 0 -> 0
+                groups != null -> groups.indexOfFirst { "app:${it.uid}" == key }
+                else -> rows.indexOfFirst { it.id == key }.let { if (it >= 0 && overview) it + 1 else it }
+            }
+            if (next >= 0) state.requestScrollToItem(next, offset)
+        }
+        onDispose {}
+    }
+}
+
 internal enum class Transport { ALL, TCP, UDP, OTHER }
 
-internal enum class SocketOrder { DEFAULT, TOTAL, DOWN, UP, OLDEST, NEWEST }
+internal enum class SocketOrder { DEFAULT, TOTAL, DOWN, UP, OLDEST, NEWEST, SPEED, APP }
 
 internal data class SocketOptions(
     val order: SocketOrder = SocketOrder.DEFAULT,
     val uid: Int? = null,
     val transport: Transport = Transport.ALL,
     val route: ConnectionRouteKind? = null,
+    val matchUnknown: Boolean = false,
 ) {
     fun project(
         rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
     ): List<CoreConnection> {
-        val matches = filterConnectionRows(rows, term, labels, check)
+        val matches = filterConnectionRows(rows, term, labels, matchUnknown, check)
         if (this == SocketOptions()) return matches
         val result = matches.filterIndexedTo(ArrayList()) { index, row ->
             if (index % 128 == 0) check()
@@ -41,6 +76,11 @@ internal data class SocketOptions(
         check()
         when (order) {
             SocketOrder.DEFAULT -> Unit
+            SocketOrder.SPEED -> result.sortByDescending { it.bytesPerSecond }
+            SocketOrder.APP -> result.sortWith(compareBy<CoreConnection>(
+                { labels[it.uid]?.takeIf { name -> name.appliesTo(it) }?.text ?: "\uffff" },
+                { it.uid },
+            ))
             SocketOrder.OLDEST -> result.sortWith(compareBy(nullsLast<java.time.Instant>()) { it.startedAtInstant })
             SocketOrder.NEWEST -> result.sortByDescending { it.startedAtInstant }
             SocketOrder.UP -> result.sortByDescending { if (it.hasMeasuredCounters) it.uploadBytes else null }
@@ -59,6 +99,8 @@ internal fun SocketTools(current: SocketOptions, apply: (SocketOptions) -> Unit)
         ToolChoices(R.string.library_sort, SocketOrder.entries, draft.order, {
             when (it) {
                 SocketOrder.DEFAULT -> R.string.library_default
+                SocketOrder.SPEED -> R.string.auto_speed
+                SocketOrder.APP -> R.string.net_apps
                 SocketOrder.TOTAL -> R.string.library_total
                 SocketOrder.UP -> R.string.library_up
                 SocketOrder.DOWN -> R.string.library_down
@@ -93,7 +135,14 @@ internal data class SocketGroup(
     val measured: Int,
     val sent: Long,
     val received: Long,
-)
+    val speed: Long? = null,
+) {
+    fun shareOf(total: Double): Float? =
+        if (measured == 0 || total <= 0.0) null else ((sent.toDouble() + received) / total).toFloat().coerceIn(0f, 1f)
+}
+
+internal fun measuredTraffic(rows: List<CoreConnection>): Double =
+    rows.sumOf { if (it.hasMeasuredCounters) it.uploadBytes.toDouble() + it.downloadBytes else 0.0 }
 
 internal fun groupSockets(
     rows: List<CoreConnection>,
@@ -101,26 +150,36 @@ internal fun groupSockets(
     order: SocketOrder = SocketOrder.DEFAULT,
     check: () -> Unit,
 ): List<SocketGroup> {
-    val owners = LinkedHashMap<Int?, MutableList<CoreConnection>>()
+    class Accumulator(val uid: Int?) {
+        private val owner = uid?.let(labels::get)
+        private var identified = owner?.text?.isNotBlank() == true
+        private var count = 0
+        private var measured = 0
+        private var sent = 0L
+        private var received = 0L
+        private var speed: Long? = null
+
+        fun add(row: CoreConnection) {
+            count++
+            if (identified && owner?.appliesTo(row) != true) identified = false
+            if (!row.hasMeasuredCounters) return
+            measured++
+            sent = saturatedSum(sent, row.uploadBytes)
+            received = saturatedSum(received, row.downloadBytes)
+            row.bytesPerSecond?.let { speed = saturatedSum(speed ?: 0, it) }
+        }
+
+        fun group() = SocketGroup(uid, owner?.text?.takeIf { identified }, count, measured, sent, received, speed)
+    }
+    val owners = linkedMapOf<Int?, Accumulator>()
     rows.forEachIndexed { index, row ->
         if (index % 128 == 0) check()
-        owners.getOrPut(row.uid.takeIf { it > 0 }) { ArrayList() }.add(row)
+        val id = row.uid.takeIf { it > 0 }
+        owners.getOrPut(id) { Accumulator(id) }.add(row)
     }
-    val groups = owners.map { (uid, sockets) ->
-        check()
-        val owner = uid?.let(labels::get)
-        val name = owner?.takeIf { it.text.isNotBlank() && sockets.all(it::appliesTo) }?.text
-        var sent = 0L
-        var received = 0L
-        var measured = 0
-        for (socket in sockets) {
-            if (!socket.hasMeasuredCounters) continue
-            sent = saturatedSum(sent, socket.uploadBytes)
-            received = saturatedSum(received, socket.downloadBytes)
-            measured++
-        }
-        SocketGroup(uid, name, sockets.size, measured, sent, received)
-    }
+    val groups = owners.values.map { it.group() }
+    if (order == SocketOrder.APP) return groups.sortedWith(compareBy({ it.label ?: "\uffff" }, { it.uid }))
+    if (order == SocketOrder.SPEED) return groups.sortedByDescending { it.speed }
     // For age, the first socket in each group already has the requested extreme timestamp.
     if (order == SocketOrder.OLDEST || order == SocketOrder.NEWEST) return groups
     return groups.sortedWith(compareByDescending<SocketGroup> { it.measured > 0 }
@@ -134,20 +193,52 @@ internal fun groupSockets(
 }
 
 @Composable
-internal fun SocketGroupRow(group: SocketGroup, open: (Int) -> Unit) {
+internal fun SocketGroupRow(group: SocketGroup, total: Double, close: (() -> Unit)? = null, open: (Int) -> Unit) {
     val name = group.label ?: group.uid?.let { "UID $it" } ?: stringResource(R.string.library_unknown)
-    val totals = if (group.measured == 0) "—" else
-        "↓ ${TrafficFormat.bytes(group.received)}   ↑ ${TrafficFormat.bytes(group.sent)}"
+    val count = stringResource(R.string.auto_socket_count, group.count)
+    val fraction = group.shareOf(total)
+    val coverage = if (group.measured < group.count) stringResource(R.string.library_measured, group.measured, group.count) else null
+    val down = TrafficFormat.bytes(group.received).replace(".0 ", " ")
+    val up = TrafficFormat.bytes(group.sent).replace(".0 ", " ")
+    val speed = group.speed?.let { TrafficFormat.rate(it).replace(".0 ", " ") }
+    val totals = if (group.measured > 0) {
+        "${stringResource(R.string.library_down)} $down, ${stringResource(R.string.library_up)} $up"
+    } else null
+    val rate = if (speed == null) null else "${stringResource(R.string.auto_speed)} $speed"
+    val share = fraction?.let { stringResource(R.string.auto_traffic_share, Math.round(it * 100)) }
+    val description = listOfNotNull(name, count, totals, rate, share, coverage).joinToString(", ")
     val action = if (group.uid == null) Modifier else Modifier.testTag("socket-uid-${group.uid}")
         .clickable { open(group.uid) }
-    LiquidGlassPanel(modifier = Modifier.fillMaxWidth().then(action), shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, translate = false)
-            Text(totals, translate = false)
-            Text(
-                stringResource(R.string.library_measured, group.measured, group.count),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                translate = false,
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth().then(action).semantics(mergeDescendants = true) { contentDescription = description },
+        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, translate = false,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(group.count.toString(), style = MaterialTheme.typography.labelLarge, translate = false)
+                }
+                if (group.measured > 0) Text(
+                    "↓ $down   ↑ $up" + speed?.let { " · $it" }.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    translate = false,
+                )
+                if (fraction != null) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    WeaveMeterBar(fraction, Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f))
+                }
+                if (coverage != null) Text(
+                    coverage, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, translate = false,
+                )
+            }
+            if (close != null) HeaderActionButton(
+                androidx.compose.material.icons.Icons.Rounded.Close, stringResource(R.string.auto_close_app), close,
             )
         }
     }

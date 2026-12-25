@@ -171,6 +171,7 @@ internal fun WeaveToolScreen(
     /** On a tablet, whether the page beside this one still answers touches. */
     reachPage: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    fullWidthSubtitle: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pane = sidePaneWidth()
@@ -302,9 +303,8 @@ internal fun WeaveToolScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(
-                                    horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack, vertical = 10.dp,
-                                ),
+                                .padding(horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack)
+                                .padding(top = 10.dp, bottom = if (fullWidthSubtitle == null) 10.dp else 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             HeaderActionButton(
@@ -339,6 +339,7 @@ internal fun WeaveToolScreen(
                             }
                             actions()
                         }
+                        fullWidthSubtitle?.invoke()
                         WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
                         Spacer(Modifier.height(8.dp))
                         content()

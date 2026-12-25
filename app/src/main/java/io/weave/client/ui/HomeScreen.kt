@@ -67,6 +67,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text as MaterialText
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.weave.client.core.vpn.VpnRuntimeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -250,6 +252,7 @@ internal fun HomeScreen(
                         history = if (connected) trafficHistory else emptyList(),
                     )
                 }
+                SessionAutomationStatus()
                 PortalSignIn()
                 heroIssue(overviewState)?.let { issue ->
                     Spacer(Modifier.height(20.dp))
@@ -548,6 +551,17 @@ internal fun StatusBlock(
     unreachable: Boolean = false,
     offline: Boolean = false,
 ) {
+    if (state.connectionState == ConnectionState.CONNECTING) {
+        val session by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+        if (session.trustedPause) {
+            Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth().testTag("home-hero")
+                .semantics { liveRegion = LiveRegionMode.Polite }) {
+                MaterialText(androidx.compose.ui.res.stringResource(io.weave.client.R.string.auto_paused),
+                    style = MaterialTheme.typography.headlineMedium)
+            }
+            return
+        }
+    }
     val model = heroModel(state)
     val hero = if (offline) model.copy(
         headline = HeroHeadline.OFFLINE, detail = HeroDetail.WAITING_NETWORK,
@@ -843,8 +857,13 @@ internal fun ConnectionCapsule(
     val fontScale = LocalDensity.current.fontScale
     val modeAction: @Composable () -> Unit = { ModeChip(selected = state.routingMode, onModeSelected = onModeSelected) }
     val primaryAction: @Composable () -> Unit = {
+        val model = heroModel(state)
+        val paused = state.connectionState == ConnectionState.CONNECTING &&
+            VpnRuntimeState.snapshot.collectAsStateWithLifecycle().value.trustedPause
         PrimaryAction(
-            heroModel(state), onConnect, onChooseExit, onImport,
+            if (paused) model.copy(action = HeroAction.CONNECT, actionLabel = "连接", actionEnabled = true,
+                actionEmphasized = true) else model,
+            onConnect, onChooseExit, onImport,
             connected = state.connectionState == ConnectionState.CONNECTED,
         )
     }

@@ -1,8 +1,11 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -58,6 +61,28 @@ class DiagnosticsHomeUiTest {
 
     private fun verdict() {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("path-verdict").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun stretchesStayOnTheCircleCentersWhenLabelsWrap() {
+        val width = mutableStateOf(320)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            FixtureShell(fontScale = scale.value) {
+                CompositionLocalProvider(LocalResources provides zh) {
+                    DiagnosisPathCard(true, { error("unexpected probe") }, {},
+                        Modifier.requiredWidth(width.value.dp).padding(horizontal = WeaveUiTokens.screenHorizontal))
+                }
+            }
+        }
+        for (w in listOf(320, 640)) for (s in listOf(1f, 1.5f)) {
+            compose.runOnIdle { width.value = w; scale.value = s }
+            val stop = compose.onNodeWithTag("path-exit").fetchSemanticsNode().boundsInRoot
+            val center = stop.top + with(compose.density) { 4.dp.roundToPx() + STOP_SIZE.roundToPx() / 2f }
+            for (tag in listOf("path-node", "path-target")) {
+                val line = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                assertEquals("$tag at $w dp, $s", center, line.center.y, 1f)
+            }
+        }
     }
 
     @Test fun aTapWalksThePathAndNamesTheBrokenStretch() {

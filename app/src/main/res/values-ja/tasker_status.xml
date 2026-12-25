@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tasker_status_title">Tasker の接続ステータス</string>
-    <string name="tasker_status_scope">インストール済みの Tasker（net.dinglisch.android.taskerm）に VPN 状態の読み取りだけを許可します。接続やプロファイルは変更できません。信頼するアプリにだけ許可してください。</string>
+    <string name="tasker_status_scope">この権限で Tasker（net.dinglisch.android.taskerm）は VPN 状態のみ読み取れます。操作は別途許可します。</string>
     <string name="tasker_status_missing">Tasker がインストールされていません。</string>
     <string name="tasker_status_off">アクセスは無効です。</string>
     <string name="tasker_status_on">アクセスは取り消し、または Android を再起動するまで有効です。</string>

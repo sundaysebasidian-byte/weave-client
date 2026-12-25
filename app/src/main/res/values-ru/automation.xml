@@ -1,0 +1,31 @@
+<resources>
+    <string name="auto_speed">Скорость</string>
+    <string name="auto_close_app">Закрыть все соединения приложения</string>
+    <string name="auto_node_stats">Учитывать трафик по узлам</string>
+    <string name="auto_csv">Экспорт CSV</string>
+    <string name="auto_logs">Экспорт обезличенного журнала</string>
+    <string name="auto_minutes">%1$d мин</string>
+    <string name="auto_minutes_range">1–1440 мин</string>
+    <string name="auto_two_hours">2 часа</string>
+    <string name="auto_lock">Блокировка приложения</string>
+    <string name="auto_unlock">Разблокировать Weave</string>
+    <string name="auto_secure">Настроить блокировку экрана</string>
+    <string name="auto_now">Сразу</string>
+    <string name="auto_trust">Приостановить VPN в доверенной сети Wi-Fi</string>
+    <string name="auto_trust_info">Для распознавания Wi-Fi нужен доступ к местоположению. На время паузы трафик идёт напрямую. При выходе из сети Weave подключится снова.</string>
+    <string name="auto_paused">Доверенная сеть Wi-Fi · Прямой трафик</string>
+    <string name="auto_control">Разрешить управление VPN и обновление подписок</string>
+    <string name="auto_shortcuts">Ярлыки на главном экране</string>
+    <string name="auto_shortcuts_scope">Показывать имена избранных узлов и ярлык сетевых профилей на главном экране</string>
+    <string name="sg_harmony">Настройки → WLAN → текущая сеть → Изменить → Дополнительно → Прокси. В ручном режиме введите сервер и порт ниже и авторизуйтесь по запросу. Если доступна автонастройка, вставьте адрес PAC и сохраните. В PAC нет логина и пароля.</string>
+    <string name="auto_wifi_open">Эта сеть Wi-Fi без пароля</string>
+    <string name="auto_group_apps">Группировать по приложениям</string>
+    <string name="auto_socket_count">Подключения: %1$d</string>
+    <string name="auto_traffic_share">Доля трафика: %1$d %%</string>
+    <string name="widget_global">Глобальный</string>
+    <string name="widget_settings">Открыть настройки VPN</string>
+    <string name="widget_on">Вкл.</string>
+    <string name="widget_off">Выкл.</string>
+    <string name="widget_wait">Пуск…</string>
+    <string name="widget_paused">Пауза</string>
+</resources>

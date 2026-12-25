@@ -16,7 +16,8 @@ import io.weave.client.core.vpn.TrafficNotificationPolicy
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveStatusWidget
 import io.weave.client.core.vpn.WeaveVpnService
-import io.weave.client.data.RuntimeSettingsStore
+import io.weave.client.WeaveLocales
+import io.weave.client.domain.WeaveLanguage
 import io.weave.client.domain.ConnectionState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -83,8 +84,8 @@ class StatusWidgetRenderTest {
     @Test fun widgetReappliesConnectionSequenceWithoutRetainingPreviousExit() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val exercise = FutureTask<Unit> {
-            val context = target
-            val language = RuntimeSettingsStore(context).language()
+            val context = WeaveLocales.wrap(target)
+            val language = WeaveLanguage.matchSystem(context.resources.configuration.locales[0])
             VpnRuntimeState.update(ConnectionState.DISCONNECTED)
             val root = WeaveStatusWidget.views(context).apply(context, FrameLayout(context))
             val exit = root.findViewById<TextView>(R.id.widget_exit)
@@ -92,7 +93,14 @@ class StatusWidgetRenderTest {
             val power = root.findViewById<View>(R.id.widget_power)
 
             fun assertWidget(status: String, button: Int, expectedExit: String?) {
-                assertEquals(localizeWeaveText(status, language), headline.text.toString())
+                val expected = language?.let { localizeWeaveText(status, it) } ?: context.getString(when (status) {
+                    "未连接" -> R.string.sp_offline
+                    "正在连接" -> R.string.tile_connecting
+                    "已连接" -> R.string.sp_online
+                    else -> error("Unexpected fixture state")
+                })
+                assertEquals(expected, headline.text.toString())
+                assertEquals(expected, headline.contentDescription)
                 assertEquals(context.getString(button), power.contentDescription)
                 assertEquals(if (expectedExit == null) View.GONE else View.VISIBLE, exit.visibility)
                 assertEquals(expectedExit.orEmpty(), exit.text.toString())

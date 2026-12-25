@@ -16,12 +16,12 @@ class PowerToolsUiTest {
     @Test fun packagePlanRequiresExplicitDestinationAndExcludesUnknownApps() {
         val target = RouteTarget(RouteKind.DIRECT, "直连")
         var saved = emptyMap<String, AppRoute?>()
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 AppPlanEditor(emptyList(), listOf(InstalledApp("one.app", "One", "O", 0L)),
                     listOf(target), false, false, {}, emptySet()) { saved = it }
             }
-        }
+        } }
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         compose.onNodeWithText(ctx.getString(io.weave.client.R.string.power_packages)).performScrollTo().performClick()
         compose.onNodeWithTag("power-input").performTextInput("one.app\nunknown.app")
@@ -34,12 +34,12 @@ class PowerToolsUiTest {
 
     @Test fun appsArePickedByTheirIconsAndMovedTogether() {
         var saved = emptyMap<String, AppRoute?>()
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 AppPlanEditor(emptyList(), listOf(InstalledApp("one.app", "One", "O", 0L), InstalledApp("two.app", "Two", "T", 0L)),
                     listOf(RouteTarget(RouteKind.DIRECT, "直连")), false, false, {}, emptySet()) { saved = it }
             }
-        }
+        } }
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         compose.onNodeWithTag("plan-app-one.app").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
@@ -52,12 +52,12 @@ class PowerToolsUiTest {
     @Test fun groupSpansSubscriptionsOnlyAfterReview() {
         val nodes = listOf("a", "b").map { ProxyNode("1", "Tokyo", "JP", it, "HTTP", null) }
         var saved: CustomProxyGroup? = null
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 GroupBuilder(nodes, emptyList(), mapOf("a" to "A", "b" to "B"), emptySet(), false, false, {},
                     SubscriptionHealthState(), {}, {}) { group, _ -> saved = group }
             }
-        }
+        } }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Japan")
         // Typing brings the keyboard, which may push the row out again while it is being reached.
         compose.waitUntil(10_000) {
@@ -74,14 +74,14 @@ class PowerToolsUiTest {
 
     @Test fun failedSubscriptionRetriesWithoutReplayingSuccess() {
         val requests = mutableListOf<List<Int>>()
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 LinkBatch({}) { rows, status ->
                     requests.add(rows.map { it.number })
                     rows.forEach { status(it.number, it.number == 1 || requests.size > 1) }
                 }
             }
-        }
+        } }
         compose.onNodeWithTag("power-input").performTextInput("https://one.example.org\nhttps://two.example.org")
         repeat(2) { compose.onNodeWithTag("power-apply").performClick() }
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
@@ -94,11 +94,11 @@ class PowerToolsUiTest {
         val rules = "DOMAIN,list.example.test,DIRECT"
         val hosts = "0.0.0.0 hosts.example.test"
         val simulation = "simulation.example.test tcp 443"
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 RuleWorkshop(emptyList(), { _, next, done -> writes += next; done(true) }, {})
             }
-        }
+        } }
         fun select(label: Int) {
             compose.onNodeWithText(ctx.getString(label)).performScrollTo().performClick()
         }
@@ -133,9 +133,9 @@ class PowerToolsUiTest {
         val base = LocalRouteRule(type = LocalRuleType.DOMAIN_SUFFIX, value = "example.org", action = LocalRuleAction.REJECT)
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         var saved = emptyList<LocalRouteRule>()
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme { RuleWorkshop(listOf(base), { _, rules, done -> saved = rules; done(true) }, {}) }
-        }
+        } }
         compose.onNodeWithText(context.getString(io.weave.client.R.string.rule_exchange)).performScrollTo().performClick()
         compose.onNodeWithTag("power-input").performTextReplacement("$RULE_HEADER\nDOMAIN\tapi.example.org\tFUTURE\t1")
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
@@ -156,11 +156,11 @@ class PowerToolsUiTest {
 
     @Test fun invalidBatchCannotCommitAndValidRulesRequireApply() {
         var saved = emptyList<LocalRouteRule>()
-        compose.setContent {
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 RuleWorkshop(emptyList(), { _, rules, done -> saved = rules; done(true) }, {})
             }
-        }
+        } }
         val entry = compose.onNodeWithTag("power-input")
         entry.performTextInput("DOMAIN,a.test,Unknown")
         compose.onNodeWithTag("power-apply").assertDoesNotExist()

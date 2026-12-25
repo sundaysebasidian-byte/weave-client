@@ -511,6 +511,11 @@ class SubscriptionRepository(
         checkNotNull(applyAutomaticRefresh(store.readForUpdate(subscriptionId), pinnedNodeIds) { true })
     }
 
+    internal suspend fun refreshAuthorized(id: String, authorized: () -> Boolean, pins: () -> Set<String>): AutoRefreshOutcome? {
+        if (!authorized()) return null
+        return applyAutomaticRefresh(store.readForUpdate(id), pins, authorized)
+    }
+
     /** The JobScheduler queue is a snapshot. Recheck user choices at dispatch and at commit. */
     internal suspend fun refreshIfStillScheduled(subscriptionId: String, hoursAllowedNow: () -> Int,
         now: () -> Long = System::currentTimeMillis, pinnedNodeIds: () -> Set<String>): AutoRefreshOutcome? =

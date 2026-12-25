@@ -1,15 +1,22 @@
 package io.weave.client.core.diagnostics
 
+import android.app.KeyguardManager
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import io.weave.client.core.engine.mihomoNodePrefix
 import io.weave.client.core.engine.mihomoProviderName
+import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.data.LanShareGrantStore
 import androidx.compose.runtime.Immutable
 import java.io.InputStream
 import java.net.URLEncoder
+import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 @Immutable
@@ -36,6 +44,7 @@ data class CoreConnection(
     val hasMeasuredCounters: Boolean = false,
     val observedTerminal: String? = null,
     val observedRule: String = "",
+    val bytesPerSecond: Long? = null,
 ) {
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
@@ -98,16 +107,73 @@ internal suspend fun closeSharedConnections(ids: List<String>, close: suspend (S
     }
 
 @Immutable
-data class CoreLogLine(val level: String, val message: String)
+data class CoreLogLine(val level: String, val message: String, val time: java.time.LocalTime? = null)
+
+internal fun parseCoreLogLine(event: JSONObject, clock: Clock = Clock.systemDefaultZone()): CoreLogLine? {
+    val structured = event.has("message")
+    val payload = event.text(if (structured) "message" else "payload")
+    val level = event.text(if (structured) "level" else "type")
+    if (payload.isEmpty() || level.isBlank()) return null
+    return CoreLogLine(
+        if (level == "warn") "warning" else level, payload,
+        if (structured) coreLogReceiptTime(event.text("time"), clock) else null,
+    )
+}
 
 /**
  * Local controller client over the core's private Unix socket (see PrivateCoreConnections).
  * Works from either process; nothing read here is written to disk.
  */
 class CoreApi(private val context: Context) {
+    @Volatile private var liveOwners: ConnectionOwnerCache? = null
+
+    internal fun observeOwners(revision: Long?) {
+        liveOwners?.stop()
+        liveOwners = revision?.let { ConnectionOwnerCache(it) }
+    }
+
+    private fun onOurVpn(cache: ConnectionOwnerCache, manager: ConnectivityManager): Boolean {
+        // Android 10 can check a literal socket, but cannot confirm the VPN owner this way.
+        if (Build.VERSION.SDK_INT < 30 || cache !== liveOwners || !VpnRuntimeState.acceptsEvidence(cache.revision)) return false
+        return try {
+            val lock = context.getSystemService(KeyguardManager::class.java) ?: return false
+            if (lock.isKeyguardLocked || lock.isDeviceLocked) return false
+            val network = manager.activeNetwork ?: return false
+            val caps = manager.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && caps.ownerUid == Process.myUid() &&
+                manager.activeNetwork == network
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    private suspend fun ownerLookup(all: Boolean): OwnerLookup? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val cache = liveOwners ?: return null
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        if (cache.needsAnswers && onOurVpn(cache, manager)) {
+            cache.loadAnswers {
+                try {
+                    withTimeoutOrNull(150L) {
+                        val result = networkRecord()
+                        if (onOurVpn(cache, manager)) result else null
+                    } ?: NetworkRecord()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    NetworkRecord()
+                }
+            }
+        }
+        return cache.reader(kotlin.coroutines.coroutineContext, all,
+            currentVpn = { onOurVpn(cache, manager) }, query = manager::getConnectionOwnerUid)
+    }
+
     suspend fun connections(latestFirst: Boolean = false): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
         val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
-        val snapshot = parseConnections(JSONObject(body))
+        val snapshot = parseConnections(
+            JSONObject(body), liveTable = latestFirst, lookup = if (latestFirst) ownerLookup(all = false) else null,
+        )
         if (!latestFirst) return@withContext snapshot
         val ordered = snapshot.connections.latestFirst()
         if (ordered === snapshot.connections) snapshot else snapshot.copy(connections = ordered)
@@ -384,6 +450,12 @@ class CoreApi(private val context: Context) {
             reply
         }
 
+    internal suspend fun appConnections(uid: Int): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
+        require(uid > 0)
+        val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
+        parseConnections(JSONObject(body), owner = uid, lookup = ownerLookup(all = true))
+    }
+
     suspend fun close(id: String): Boolean = withContext(Dispatchers.IO) {
         require(ID.matches(id)) { "invalid connection id" }
         closePath("/connections/$id")
@@ -410,10 +482,8 @@ class CoreApi(private val context: Context) {
      */
     suspend fun streamLogs(level: String, onLine: (CoreLogLine) -> Unit) {
         require(level in LEVELS) { "invalid level" }
-        streamRows("/logs?level=$level") { event ->
-            val levelName = event.text("type")
-            val payload = event.text("payload")
-            if (levelName.isNotBlank() && payload.isNotEmpty()) onLine(CoreLogLine(levelName, payload))
+        streamRows("/logs?level=$level&format=structured") { event ->
+            parseCoreLogLine(event)?.let(onLine)
         }
     }
 
@@ -517,14 +587,26 @@ class CoreApi(private val context: Context) {
         internal val ID = Regex("[A-Za-z0-9-]{1,64}")
         val LEVELS = listOf("debug", "info", "warning", "error")
 
-        internal fun parseConnections(json: JSONObject): CoreConnectionsSnapshot {
+        internal fun parseConnections(
+            json: JSONObject, liveTable: Boolean = false, owner: Int? = null, lookup: OwnerLookup? = null,
+        ): CoreConnectionsSnapshot {
             val array = json.optJSONArray("connections")
+            // The one-shot app action must include matching rows beyond the live display window.
+            val limit = when {
+                owner != null -> array?.length() ?: 0
+                liveTable -> 4096
+                else -> MAX_CONNECTIONS
+            }
             val seen = HashSet<String>()
-            val connections = (0 until minOf(array?.length() ?: 0, MAX_CONNECTIONS)).mapNotNull { index ->
+            val connections = (0 until minOf(array?.length() ?: 0, limit)).mapNotNull { index ->
                 val value = array?.optJSONObject(index) ?: return@mapNotNull null
                 val id = value.text("id")
                 if (!isConnectionId(id) || !seen.add(id)) return@mapNotNull null
                 val metadata = value.optJSONObject("metadata")
+                val start = value.text("start")
+                val reported = metadata?.optInt("uid", -1) ?: -1
+                val uid = if (reported <= 0 && metadata != null && lookup != null) lookup(id, start, metadata, array) else reported
+                if (owner != null && uid != owner) return@mapNotNull null
                 val chains = value.optJSONArray("chains")
                 val rule = value.text("rule")
                 val host = metadata?.text("host")?.ifBlank { metadata.text("destinationIP") }.orEmpty()
@@ -535,7 +617,7 @@ class CoreApi(private val context: Context) {
                 }
                 CoreConnection(
                     id = id,
-                    uid = metadata?.optInt("uid", -1) ?: -1,
+                    uid = uid,
                     process = metadata?.text("process").orEmpty().take(120),
                     network = metadata?.text("network").orEmpty().take(16),
                     destination = (if (port.isBlank() || host.isBlank()) host else ConnectionEndpoint.withPort(host, port)).take(260),
@@ -543,14 +625,14 @@ class CoreApi(private val context: Context) {
                     chain = chains.summary(),
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
-                    startedAt = value.text("start").take(40),
+                    startedAt = start.take(40),
                     hasMeasuredCounters = isNonNegativeLong(value.opt("upload")) && isNonNegativeLong(value.opt("download")),
                     observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
                     observedRule = rule.take(40),
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
-                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
+                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - limit).coerceAtLeast(0))
         }
 
         /** Same as [ID] matching the whole id, without running a regex for every row of every poll. */

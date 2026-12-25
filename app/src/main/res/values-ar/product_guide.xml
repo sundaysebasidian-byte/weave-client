@@ -8,8 +8,8 @@
     <string name="share_wait_ip">بانتظار عنوان الشبكة المحلية.</string>
     <string name="share_trust_api">يتطلب تحديد شبكة موثوقة Android 12 أو أحدث.</string>
     <string name="share_show_pairing">عرض رمز الإقران وبيانات الدخول</string>
-    <string name="guide_connect">استورد اشتراكًا واختر مخرجًا في شاشة الاتصال، ثم اتصل ووافق على طلب VPN من Android.</string>
-    <string name="guide_routes">في وضع القواعد، اضغط + في أحد الأعمدة لإضافة تطبيقات. اضغط مطولًا على أيقونة واسحبها إلى عمود آخر لتغيير مسارها. اضغط عليها لاختيار مخرجها.</string>
+    <string name="guide_connect">استورد رابطًا أو ملفًا أو صورة QR واختر مخرجًا واسمح باتصال VPN في Android. اضبط مؤقت الفصل من قائمة المزيد في صفحة الاتصال.</string>
+    <string name="guide_routes">في وضع القواعد اضغط + لإضافة تطبيق. اسحب الأيقونة بين الأعمدة أو اضغط عليها لاختيار المخرج. يمكنك أيضًا إنشاء قواعد من الاتصالات الحية أو سجلات الشبكة.</string>
     <string name="guide_privacy">اتصل وشغّل الفحص الكامل ثم افتح إحدى الفئات لقراءة النتائج. أعد الفحص بعد تغيير الشبكة أو المخرج.</string>
     <string name="guide_share">انضم إلى شبكة Wi-Fi نفسها أو إلى نقطة اتصال هذا الهاتف، واتصل بـ Weave هنا، ثم اضغط «إضافة جهاز» واختر طريقة الاتصال.</string>
     <string name="settings_help_category">المساعدة</string>

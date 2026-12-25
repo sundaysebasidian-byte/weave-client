@@ -50,17 +50,16 @@ internal fun connectionTrafficLeaders(
     limit: Int = 3,
 ): List<TrafficLeader> {
     if (limit <= 0) return emptyList()
-    val totals = HashMap<Any, TrafficOwner>()
+    val totals = HashMap<Int, TrafficOwner>()
     for (connection in connections) {
         if (!connection.hasMeasuredCounters) continue
         val bytes = saturatedSum(connection.uploadBytes, connection.downloadBytes)
         if (bytes <= 0L) continue
-        // UID (Int) and process (String) cannot collide. Build the display key once per owner,
-        // not once per live connection on every refresh.
-        val ownerId: Any = if (connection.uid >= 0) connection.uid else connection.process
+        // Match the single unknown bucket used by the app groups.
+        val ownerId = connection.uid.coerceAtLeast(0)
         val previous = totals[ownerId]
         if (previous == null) {
-            val key = if (connection.uid >= 0) "uid:$ownerId" else "process:$ownerId"
+            val key = "uid:$ownerId"
             totals[ownerId] = TrafficOwner(key, connection, bytes)
         } else previous.bytes = saturatedSum(previous.bytes, bytes)
     }

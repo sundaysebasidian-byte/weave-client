@@ -54,7 +54,7 @@ internal class TrafficNotificationPolicy(
         val currentSurface = surface()
         if (currentSurface == TrafficSurface.NONE) return null
         val node = runtime.nodeName.takeIf(String::isNotBlank)
-        if (!VpnRuntimeState.exitChanged(owner.revision, node)) return ACTIVE_INTERVAL_MS
+        if (!VpnRuntimeState.exitChanged(owner.revision, node, runtime.uploadBytesPerSecond to runtime.downloadBytesPerSecond)) return ACTIVE_INTERVAL_MS
         if (currentSurface == TrafficSurface.NOTIFICATION) publishNotification(runtime, node)
         return nextDelayMillis(runtime.uploadBytesPerSecond > 0 || runtime.downloadBytesPerSecond > 0)
     }

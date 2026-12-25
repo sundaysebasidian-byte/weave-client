@@ -105,7 +105,8 @@ internal fun ConnectionTracePanel(routes: List<AppRoute>, mode: RoutingMode,
         }) { Text(l("读取实际命中")) }
         if (coreError) Text(stringResource(R.string.trace_retry), fontSize = 12.sp)
         coreEntries.forEach { entry ->
-            Text("${entry.app} · ${entry.protocol}\n${entry.rule} · ${entry.chain.joinToString(" ← ")}", fontSize = 12.sp)
+            val app = entry.app.ifBlank { stringResource(R.string.library_unknown) }
+            Text("$app · ${entry.protocol}\n${entry.rule} · ${entry.chain.joinToString(" ← ")}", fontSize = 12.sp)
         }
         if (!coreError && snapshotRevision > 0 && coreEntries.isEmpty()) Text(l("当前无活跃连接证据"), fontSize = 12.sp)
         Text(l("应用连接记录"), style = MaterialTheme.typography.titleSmall)

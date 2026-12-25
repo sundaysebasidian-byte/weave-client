@@ -178,12 +178,14 @@ class SettingsScreenUiTest {
         compose.onNodeWithText("减弱引导动画").performScrollTo().assertIsDisplayed()
         // The data path explanation is part of the security page instead of a second entry.
         compose.onNodeWithTag("settings-jump-protection").performScrollTo().performClick()
+        compose.onNodeWithText("应用锁").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("安全与隐私").performScrollTo().performClick()
         compose.onNodeWithText("VPN 数据路径说明").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, disclosures) }
         capture("settings-about")
         compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
+        compose.onNodeWithText("桌面快捷方式").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("极简风").assertDoesNotExist()
         compose.onNodeWithText("艺术风").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()
@@ -238,6 +240,11 @@ class SettingsScreenUiTest {
         compose.onNodeWithTag("settings-search").performTextInput("外观与语")
         compose.onNodeWithText("语言").assertExists()
         compose.onNodeWithTag("settings-search").performTextClearance()
+        for ((term, entry) in listOf("biometric" to "应用锁", "shortcut" to "桌面快捷方式")) {
+            compose.onNodeWithTag("settings-search").performTextInput(term)
+            compose.onNodeWithText(entry).assertExists()
+            compose.onNodeWithTag("settings-search").performTextClearance()
+        }
         // Search still indexes both the information page and the separate help category.
         compose.onNodeWithTag("settings-search").performTextInput("关于")
         compose.onNodeWithText("应用更新").assertExists()

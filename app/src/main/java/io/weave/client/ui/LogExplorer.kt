@@ -27,7 +27,9 @@ internal data class LogView(
         var lastId = -1L
         for (row in rows) {
             // Neither redaction collisions nor filtered-out events may create a run.
-            if (first != null && row.id == lastId + 1 && row.line == first.line) {
+            if (first != null && row.id == lastId + 1 &&
+                row.line.level == first.line.level && row.line.message == first.line.message
+            ) {
                 counts[first.id] = (counts[first.id] ?: 1) + 1
                 counts[row.id] = 0
             } else first = row
@@ -50,11 +52,11 @@ internal data class LogView(
 @Composable
 internal fun LogTools(current: LogView, apply: (LogView) -> Unit) {
     LibraryTools("log-tools", current, LogView(), apply) { draft, update ->
-        OutlinedTextField(
+        PrivateInput { OutlinedTextField(
             value = draft.query, onValueChange = { update(draft.copy(query = boundedSearchInput(it, 120))) },
             label = { Text(stringResource(R.string.library_logs), translate = false) },
             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("log-query"),
-        )
+        ) }
         Text(stringResource(R.string.library_level), translate = false)
         ChoiceChips(listOf(null) + CoreApi.LEVELS, draft.level, { it ?: stringResource(R.string.library_all) }) {
             update(draft.copy(level = it))

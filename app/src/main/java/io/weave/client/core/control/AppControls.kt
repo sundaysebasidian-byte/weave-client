@@ -61,6 +61,14 @@ internal data class CoreAppPolicy(
     val uid: Int, val block: Boolean, val meter: Boolean = false, val offset: Long = 0, val limit: Long = 0,
 )
 
+/**
+ * A nonempty policy asks the existing core hook for the original socket pair, even for fake IP.
+ * With no limits installed, use Weave's own UID without a block, meter or quota. This transient
+ * entry goes only to the core, never to the settings, routing exclusions or usage ledger.
+ */
+internal fun List<CoreAppPolicy>.withLiveOwners(observe: Boolean, ownUid: Int): List<CoreAppPolicy> =
+    if (observe && isEmpty() && ownUid > 0) listOf(CoreAppPolicy(ownUid, block = false)) else this
+
 internal data class LimitAlert(val packageName: String, val percent: Int, val used: Long, val limit: Long, val stopped: Boolean)
 
 /** Usage in one period, as saved on disk. */

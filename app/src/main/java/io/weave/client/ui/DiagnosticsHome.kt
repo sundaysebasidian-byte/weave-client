@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -143,7 +143,9 @@ internal fun DiagnosisPathCard(
 private fun RowScope.Stretch(color: Color, dashed: Boolean, running: Boolean, tag: String, onClick: () -> Unit) {
     val label = stringResource(R.string.diag_run)
     Box(
-        Modifier.weight(1f).height(WeaveUiTokens.minTouchTarget).clip(CircleShape).clickable(enabled = !running, role = Role.Button, onClick = onClick)
+        // Let PathLine set the height shared with the padded circles, independent of the labels.
+        Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).clip(CircleShape)
+            .clickable(enabled = !running, role = Role.Button, onClick = onClick)
             .testTag(tag).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

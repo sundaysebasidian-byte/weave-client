@@ -12,8 +12,6 @@ import io.weave.client.MainActivity
 import io.weave.client.R
 import io.weave.client.WeaveLocales
 import io.weave.client.domain.ConnectionState
-import io.weave.client.domain.WeaveLanguage
-import io.weave.client.ui.localizeWeaveText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,8 +36,8 @@ class WeaveTileService : TileService() {
             kotlinx.coroutines.flow.combine(
                 VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges,
             ) { snapshot, exit, _ ->
-                Triple(snapshot.state, exit, SystemVpnProtection.hasSystemManagedSession())
-            }.distinctUntilChanged().collect { (state, exit, managed) -> render(state, exit, managed) }
+                Triple(snapshot.state to snapshot.trustedPause, exit, SystemVpnProtection.hasSystemManagedSession())
+            }.distinctUntilChanged().collect { (status, exit, managed) -> render(status.first, exit, managed, status.second) }
         }
     }
 
@@ -57,7 +55,7 @@ class WeaveTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val action = VpnShortcutAction.forSession(
-            VpnRuntimeState.snapshot.value.state, SystemVpnProtection.hasSystemManagedSession(),
+            VpnRuntimeState.snapshot.value, SystemVpnProtection.hasSystemManagedSession(),
         )
         when (action) {
             VpnShortcutAction.SYSTEM_SETTINGS -> open(systemVpnSettingsIntent())
@@ -73,11 +71,11 @@ class WeaveTileService : TileService() {
     }
 
     /** Connected, the subtitle names the exit once the core reports it. */
-    private fun render(state: ConnectionState, exit: String?, managed: Boolean) {
+    private fun render(state: ConnectionState, exit: String?, managed: Boolean, paused: Boolean) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_label)
         tile.contentDescription = if (managed) {
-            val label = localizeWeaveText("打开 VPN 设置", WeaveLanguage.fromSystem(resources.configuration.locales[0]))
+            val label = getString(R.string.widget_settings)
             "${tile.label} · $label"
         } else tile.label
         tile.state = when (state) {
@@ -88,7 +86,7 @@ class WeaveTileService : TileService() {
             tile.subtitle = exit?.takeIf { state == ConnectionState.CONNECTED } ?: getString(
                 when (state) {
                     ConnectionState.CONNECTED -> R.string.tile_connected
-                    ConnectionState.CONNECTING -> R.string.tile_connecting
+                    ConnectionState.CONNECTING -> if (paused) R.string.auto_paused else R.string.tile_connecting
                     else -> R.string.tile_disconnected
                 },
             )
