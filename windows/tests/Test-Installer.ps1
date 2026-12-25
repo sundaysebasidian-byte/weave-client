@@ -1,7 +1,23 @@
-param([Parameter(Mandatory)][string] $Compiler, [Parameter(Mandatory)][string] $BuildId)
+param([Parameter(Mandatory)][string] $Compiler, [Parameter(Mandatory)][string] $BuildId, [switch] $CrossVersion)
 $ErrorActionPreference = 'Stop'
 if ($env:WEAVE_ISOLATED_INSTALLER_TEST -ne '1' -or $env:GITHUB_ACTIONS -ne 'true') {
     throw 'Installer acceptance requires a disposable GitHub Windows runner.'
+}
+
+if ($CrossVersion) {
+    if ($env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -cne 'sundaysebasidian-byte/weave-client' -or
+        $BuildId -cnotmatch '^[a-f0-9]{40}$' -or $BuildId -cne $env:GITHUB_SHA) {
+        throw 'The cross-version installer fixture requires the project disposable GitHub-hosted PR Windows runner.'
+    }
+    $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+    if ($event.repository.private -ne $false -or $event.pull_request.head.repo.full_name -cne $env:GITHUB_REPOSITORY -or
+        $event.pull_request.base.repo.full_name -cne $env:GITHUB_REPOSITORY -or
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Weave')) -or
+        (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{C6EC73B9-A01E-493F-A9E3-BC1747C219F1}_is1')) {
+        throw 'The cross-version installer fixture requires an owned public PR and no prior app data or registration.'
+    }
+    . (Join-Path $PSScriptRoot 'Test-CrossVersionInstallerFixture.ps1')
 }
 $root = Split-Path $PSScriptRoot -Parent
 $install = Join-Path $env:ProgramFiles 'Weave'
@@ -25,7 +41,7 @@ if (Test-Path $sentinel) { throw 'Existing user-data sentinel must not be overwr
 New-Item -ItemType Directory -Force (Split-Path $sentinel -Parent) | Out-Null
 [IO.File]::WriteAllText($sentinel, [Guid]::NewGuid().ToString())
 $sentinelHash = (Get-FileHash $sentinel -Algorithm SHA256).Hash
-function Invoke-Setup($file, $name, [bool] $success = $true, [switch] $SilentUpdateMode) {
+function Invoke-Setup($file, $name, [bool] $success = $true, [switch] $SilentUpdateMode, [int] $RequiredExitCode = -1) {
     $log = Join-Path $results "$name.log"
     $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=`"$log`"")
     if ($SilentUpdateMode) { $args += '/WEAVEUPDATE' }
@@ -42,6 +58,9 @@ function Invoke-Setup($file, $name, [bool] $success = $true, [switch] $SilentUpd
             throw 'Silent or failed update attempted an interactive relaunch.'
         }
         $steps.Add(@{ name = $name; exitCode = $process.ExitCode; expectedSuccess = $success })
+        if ($RequiredExitCode -ge 0 -and $process.ExitCode -ne $RequiredExitCode) {
+            throw "$name returned $($process.ExitCode); expected exact exit $RequiredExitCode."
+        }
         if (($process.ExitCode -eq 0) -ne $success) { Get-Content $log -Tail 70; throw "$name returned unexpected exit code $($process.ExitCode)" }
     } finally { $process.Dispose() }
 }
@@ -114,7 +133,14 @@ try {
     $resultsAcl = Get-Acl $results
     $resultsAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($testUser.Sid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     Set-Acl $results $resultsAcl
-    Invoke-Setup $package 'install' 
+    if ($CrossVersion) {
+        & $Compiler "/DBuildId=$BuildId" '/DSyntheticServiceFailure=1' (Join-Path $root 'installer.iss')
+        if ($LASTEXITCODE -ne 0) { throw 'Failure fixture installer compilation failed.' }
+        $fixture = Join-Path $root 'artifacts\installer\Weave-Windows-synthetic-failure-test.exe'
+        Invoke-CrossVersionInstallerFixture -SuiteRoot $root -InstallRoot $install -ResultsRoot $results -Candidate $package -FixtureFailure $fixture -Commit $BuildId
+    } else {
+        Invoke-Setup $package 'install'
+    }
     $first = Service-Image
     $null = Shortcut-Hashes $first
     $firstRelease = Split-Path (Split-Path $first.Trim('"') -Parent) -Parent
@@ -123,14 +149,20 @@ try {
     Assert-UserData
     $uninstaller = Join-Path $install 'unins000.exe'
     if (-not (Test-Path $uninstaller)) { throw 'Machine uninstaller is missing.' }
+    $versionDir = Join-Path $install 'versions'
+    $beforeMaintenanceVersions = [string[]]@(Get-ChildItem -LiteralPath $versionDir -Directory | Sort-Object Name | ForEach-Object Name)
+    if ($beforeMaintenanceVersions.Count -eq 0 -or (-not $CrossVersion -and $beforeMaintenanceVersions.Count -ne 1)) {
+        throw 'Unexpected version inventory before maintenance exclusion check.'
+    }
     $created = $false
     $maintenance = [Threading.Mutex]::new($false, 'Global\WeaveMachineSetup', [ref] $created)
     try {
         if (-not $created) { throw 'Another maintenance process owns the test installation.' }
         Invoke-Setup $package 'reject-concurrent-install' $false
         Invoke-Setup $uninstaller 'reject-concurrent-uninstall' $false
+        $afterMaintenanceVersions = [string[]]@(Get-ChildItem -LiteralPath $versionDir -Directory | Sort-Object Name | ForEach-Object Name)
         if ((Service-Image) -ne $first -or (Test-Path (Join-Path $install 'setup-pending.txt')) -or
-            @(Get-ChildItem (Join-Path $install 'versions') -Directory).Count -ne 1) {
+            [string]::Join('|', $beforeMaintenanceVersions) -cne [string]::Join('|', $afterMaintenanceVersions)) {
             throw 'Concurrent maintenance changed the installed service or staged a transaction.'
         }
         Assert-UserData
@@ -198,8 +230,10 @@ try {
     $gui.Dispose(); $gui = $null
     $guiLauncher.Dispose(); $guiLauncher = $null
 
-    & $Compiler "/DBuildId=$BuildId" '/DSyntheticServiceFailure=1' (Join-Path $root 'installer.iss')
-    if ($LASTEXITCODE -ne 0) { throw 'Failure fixture installer compilation failed.' }
+    if (-not $CrossVersion) {
+        & $Compiler "/DBuildId=$BuildId" '/DSyntheticServiceFailure=1' (Join-Path $root 'installer.iss')
+        if ($LASTEXITCODE -ne 0) { throw 'Failure fixture installer compilation failed.' }
+    }
     Invoke-Setup (Join-Path $root 'artifacts\installer\Weave-Windows-synthetic-failure-test.exe') 'activation-failure' $false -SilentUpdateMode
     if ((Service-Image) -ne $second) { throw 'Failed activation did not restore the preceding service.' }
     $restoredShortcuts = @(Shortcut-Hashes $second)
