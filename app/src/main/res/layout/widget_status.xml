@@ -7,6 +7,7 @@
     android:paddingStart="14dp"
     android:paddingEnd="6dp">
 
+    <!-- Auto-sizing can settle a hair wider than the view, so each label keeps 3dp spare. -->
     <!-- Include the outer insets in the hit areas at the 110dp minimum height. -->
     <FrameLayout
         android:layout_width="match_parent"
@@ -40,6 +41,7 @@
                 android:fontFamily="serif"
                 android:gravity="center_vertical|start"
                 android:maxLines="1"
+                android:paddingEnd="3dp"
                 android:text="@string/widget_off"
                 android:textColor="@color/widget_ink"
                 android:textStyle="bold" />
@@ -95,6 +97,7 @@
             android:autoSizeTextType="uniform"
             android:gravity="center_vertical|start"
             android:maxLines="2"
+            android:paddingEnd="3dp"
             android:text="@string/library_exit"
             android:textColor="@color/widget_sub" />
         <TextView
@@ -109,6 +112,7 @@
             android:ellipsize="end"
             android:gravity="center_vertical|start"
             android:maxLines="1"
+            android:paddingEnd="3dp"
             android:textColor="@color/widget_ink"
             android:visibility="gone" />
         <TextView
@@ -122,6 +126,7 @@
             android:autoSizeTextType="uniform"
             android:gravity="center_vertical|start"
             android:maxLines="1"
+            android:paddingEnd="3dp"
             android:textColor="@color/widget_sub"
             android:visibility="gone" />
     </LinearLayout>

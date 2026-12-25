@@ -310,7 +310,7 @@ class AutomationDiagnosticsIntegrationTest {
                             assertEquals(hint, label.text.length, layout.getLineEnd(layout.lineCount - 1))
                             for (index in 0 until layout.lineCount) {
                                 assertEquals(hint, 0, layout.getEllipsisCount(index))
-                                assertTrue(hint, layout.getLineWidth(index) <= label.width + 1)
+                                assertTrue("$hint '${label.text}' ${layout.getLineWidth(index)} > ${label.width}", layout.getLineWidth(index) <= label.width + 1)
                             }
                         }
                         return widget

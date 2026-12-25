@@ -764,7 +764,7 @@ internal fun ConnectionSummary(label: String) {
             if (width <= constraints.maxWidth) label else label.replaceFirst(" · ", "\n")
         }
         androidx.compose.material3.Text(
-            text, Modifier.testTag("connection-summary"), style = style,
+            text, Modifier.fillMaxWidth().testTag("connection-summary"), style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = false,
         )
     }
