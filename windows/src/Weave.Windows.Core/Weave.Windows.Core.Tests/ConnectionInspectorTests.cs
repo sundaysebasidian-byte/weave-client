@@ -55,6 +55,48 @@ public sealed class ConnectionInspectorTests
     }
 
     [Fact]
+    public async Task ClosedConnectionsStillHaveRealEngineByteTotals()
+    {
+        using var c = new MihomoController(Bundle(), new Handler(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"connections":null,"downloadTotal":123456789,"uploadTotal":67890}"""),
+        }));
+        var snapshot = await c.ListConnectionsAsync(default);
+        Assert.Empty(snapshot.Rows);
+        Assert.Equal(new EngineTrafficTotals(123456789, 67890), snapshot.Totals);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"downloadTotal":0}""")]
+    [InlineData("""{"downloadTotal":12,"uploadTotal":-1}""")]
+    [InlineData("""{"downloadTotal":"2","uploadTotal":1}""")]
+    [InlineData("""{"downloadTotal":2,"uploadTotal":9223372036854775808}""")]
+    public async Task MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(string raw)
+    {
+        var id = Guid.NewGuid();
+        var body = new Dictionary<string, object> { ["connections"] = new[] { Row(id) } };
+        using var json = JsonDocument.Parse(raw);
+        foreach (var value in json.RootElement.EnumerateObject()) body.Add(value.Name, value.Value);
+        using var c = new MihomoController(Bundle(), new Handler(_ => new(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(body)) }));
+        var s = await c.ListConnectionsAsync(default);
+        Assert.Null(s.Totals); Assert.Equal(id, Assert.Single(s.Rows).Id);
+    }
+
+    [Fact]
+    public void V1EnvelopeOmitsUnnegotiatedTotalsBothWays()
+    {
+        var snapshot = new ConnectionSnapshot(0, [], new(42, 0));
+        var old = new BrokerConnections(1);
+        Assert.DoesNotContain("IncludeTotals", JsonSerializer.Serialize(old));
+        Assert.DoesNotContain("Totals", JsonSerializer.Serialize(snapshot.ForRequest(old)));
+        var requested = new BrokerConnections(2, true);
+        Assert.Equal(snapshot, snapshot.ForRequest(requested));
+        Assert.False(BrokerClient.IsValidConnectionSnapshot(snapshot with { Totals = new(-1, 0) }));
+    }
+
+    [Fact]
     public async Task ExpiredConnectionIsAnIdempotentCloseAndDoesNotStopCore()
     {
         var id=Guid.NewGuid();
@@ -179,19 +221,21 @@ public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper
             }
             // The readiness challenge may appear briefly in /connections. Capture its
             // IDs before opening either peer; select by set difference, not list order.
-            var baseline=(await process.ListConnectionsAsync(token)).Rows.Select(row=>row.Id).ToHashSet();
+            var starting = await process.ListConnectionsAsync(token);
+            var counters = Assert.IsType<EngineTrafficTotals>(starting.Totals);
+            var baseline = starting.Rows.Select(row=>row.Id).ToHashSet();
             using var a=await OpenAsync();
             // The core dials lazily after the first byte on a CONNECT stream.
             await a.GetStream().WriteAsync("A"u8.ToArray(),token);
             using var srvA=await upstream.AcceptTcpClientAsync(token);
             bool FirstPeer(LiveConnection row) => row.Network=="TCP" && !baseline.Contains(row.Id);
             var initial=await Until(x=>x.Rows.Any(FirstPeer));
-            var selected=Assert.Single(initial.Rows.Where(FirstPeer)).Id;
+            var selected=Assert.Single(initial.Rows, FirstPeer).Id;
             using var b=await OpenAsync();
             await b.GetStream().WriteAsync("B"u8.ToArray(),token);
             using var srvB=await upstream.AcceptTcpClientAsync(token);
             var paired=await Until(x=>x.Rows.Any(row=>FirstPeer(row) && row.Id!=selected));
-            var sibling=Assert.Single(paired.Rows.Where(row=>FirstPeer(row) && row.Id!=selected)).Id;
+            var sibling=Assert.Single(paired.Rows, row=>FirstPeer(row) && row.Id!=selected).Id;
             await process.CloseConnectionAsync(selected,token);
             var state=await Until(x=>x.Rows.All(row=>row.Id!=selected));
             Assert.Contains(state.Rows,row=>row.Id==sibling);
@@ -207,6 +251,21 @@ public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper
             await srvB.GetStream().WriteAsync("Z"u8.ToArray(),token);
             var response=new byte[1];await b.GetStream().ReadExactlyAsync(response,token);
             Assert.Equal((byte)'Z',response[0]);Assert.True(process.IsReady);
+            // Real app payload, checked on both ends. Totals must survive removing all our live rows.
+            var sent = Encoding.ASCII.GetBytes(new string('u', 3072));
+            var returned = Encoding.ASCII.GetBytes(new string('d', 6144));
+            await b.GetStream().WriteAsync(sent, token);
+            var readSent = new byte[sent.Length + 1]; // Includes the lazy-dial 'B' above.
+            await srvB.GetStream().ReadExactlyAsync(readSent, token);
+            Assert.Equal(sent, readSent[1..]);
+            await srvB.GetStream().WriteAsync(returned, token);
+            var readReturned = new byte[returned.Length];
+            await b.GetStream().ReadExactlyAsync(readReturned, token);
+            Assert.Equal(returned, readReturned);
+            await process.CloseConnectionAsync(sibling, token);
+            var afterClose = await Until(x => x.Rows.All(row => !FirstPeer(row)) &&
+                x.Totals is { } t && t.Upload - counters.Upload >= sent.Length && t.Download - counters.Download >= returned.Length);
+            output.WriteLine($"Pinned loopback controller: before down={counters.Download}, up={counters.Upload}; after both peers closed down={afterClose.Totals!.Download}, up={afterClose.Totals.Upload}, active rows={afterClose.Total}.");
         }
         catch
         {
