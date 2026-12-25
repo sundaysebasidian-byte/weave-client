@@ -127,7 +127,7 @@ public sealed partial class MainWindow : Window
         {
             if (_shutdownComplete) return;
             args.Cancel = true;
-            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); Knot.StopWeaving(); AppWindow.Hide(); return; }
+            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
         // Minimising pauses sampling; restoring (which activates the window) resumes it.
@@ -513,6 +513,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSampling()
     {
+        SyncDashboardTelemetry();
         var wanted = !_closed && !_hiddenToTray && _model.IsConnected && !IsMinimized();
         if (wanted && _samplingCancellation is null) { _idleTrafficSamples = 0; StartSampling(2); }
         else if (!wanted && _samplingCancellation is not null) StopSampling();
@@ -814,6 +815,7 @@ public sealed partial class MainWindow : Window
         Knot.StopRenderingForShutdown();
         SavePreferences();
         _closed = true;
+        StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
         _tray?.Dispose();

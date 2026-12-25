@@ -26,6 +26,7 @@ public sealed partial class MainWindow
     private string _nodeQuery = "";
     private bool _syncingQuick, _syncingChips, _importOpen;
     private DispatcherQueueTimer? _uptimeTimer, _probeRefreshTimer;
+    private bool _dashboardTelemetryVisible;
 
     private void BuildPages()
     {
@@ -229,9 +230,9 @@ public sealed partial class MainWindow
         }
         if (empty && state == 0) ConnectButton.Content = L.T("导入订阅");
 
-        if (connected && _connectedAt is null) { _connectedAt = DateTimeOffset.UtcNow; _traffic.Clear(); StartUptimeTimer(); }
+        if (connected && _connectedAt is null) { _connectedAt = DateTimeOffset.UtcNow; _traffic.Clear(); if (_dashboardTelemetryVisible) StartUptimeTimer(); }
         else if (!connected && _connectedAt is not null) { _connectedAt = null; StopUptimeTimer(); _traffic.Clear(); }
-        UpdateTrafficTexts(exit.Latency);
+        if (_dashboardTelemetryVisible) UpdateTrafficTexts(exit.Latency);
 
         if (state != _dashState)
         {
@@ -267,6 +268,21 @@ public sealed partial class MainWindow
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), have);
     }
 
+    // Sampling feeds the session series even on other pages. Only its presentation
+    // is suspended. Re-entering the page paints the latest values before the next sample.
+    private void SyncDashboardTelemetry()
+    {
+        var visible = _initialized && !_closed && !_hiddenToTray && !_minimized && _page == "0";
+        if (_dashboardTelemetryVisible == visible) return;
+        _dashboardTelemetryVisible = visible;
+        if (!visible) { StopUptimeTimer(); return; }
+        if (_connectedAt is not null) StartUptimeTimer();
+        PaintTrafficSample();
+    }
+
+    private void PaintTrafficSample() => UpdateTrafficTexts(
+        DescribeExit(RoutingSelector.SelectedIndex == 2, false, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode).Latency);
+
     private void StartUptimeTimer()
     {
         if (_uptimeTimer is not null) return;
@@ -289,7 +305,7 @@ public sealed partial class MainWindow
         if (_closed || generation != _samplingGeneration || !_model.IsConnected) return;
         if (!sample.Ready || sample.Down < 0) return; // not ready, or a transient read failure: keep the last values
         _traffic.Add(sample.Down, sample.Up, _samplingSeconds);
-        UpdateTrafficTexts(DescribeExit(RoutingSelector.SelectedIndex == 2, false, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode).Latency);
+        if (_dashboardTelemetryVisible) PaintTrafficSample();
         // Back off to 10 s after three idle samples; return to 2 s as soon as traffic resumes.
         _idleTrafficSamples = sample.Down == 0 && sample.Up == 0 ? Math.Min(3, _idleTrafficSamples + 1) : 0;
         var seconds = _idleTrafficSamples >= 3 ? 10 : 2;
@@ -312,7 +328,7 @@ public sealed partial class MainWindow
             var wave = 0.5 + 0.35 * Math.Sin(i / 7.0) + 0.1 * Math.Sin(i / 2.3);
             _traffic.Add((long)(wave * 2.6 * 1048576), (long)((0.3 + 0.2 * Math.Sin(i / 5.0)) * 180 * 1024), 12);
         }
-        StartUptimeTimer();
+        if (_dashboardTelemetryVisible) StartUptimeTimer();
         // Picking the exit above is setup, not a change to apply. Selection and toggle events from that setup arrive later,
         // so settle the flag again once the queue has drained.
         _settingsDirty = false;
@@ -341,6 +357,7 @@ public sealed partial class MainWindow
         _page = page;
         foreach (var element in _pageElements[int.Parse(page)]) element.Visibility = Visibility.Visible;
         UpdateNavigation();
+        SyncDashboardTelemetry();
         UpdateListHeights();
         if (page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
             DispatcherQueue.TryEnqueue(() => (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard));

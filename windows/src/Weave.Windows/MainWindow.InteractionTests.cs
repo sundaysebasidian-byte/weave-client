@@ -56,6 +56,9 @@ public sealed partial class MainWindow
             RootGrid.UpdateLayout();
             if (_pageElements[int.Parse(page)][0].Visibility != Visibility.Visible)
                 throw new InvalidOperationException("Navigation did not show page " + page);
+            if (_model.IsPreviewSession && _connectedAt.HasValue && !_hiddenToTray && !_minimized &&
+                (_uptimeTimer?.IsRunning == true) != (page == "0"))
+                throw new InvalidOperationException("Dashboard clock ran on the wrong page: " + page);
         }
         NavigateTo(originalPage);
         if (!_model.IsConnected)
