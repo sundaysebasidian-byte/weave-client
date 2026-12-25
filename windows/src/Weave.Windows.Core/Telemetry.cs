@@ -62,6 +62,8 @@ public sealed class TrafficSeries(int capacity = 60)
 
     public int Capacity => capacity;
     public int Count => _count;
+    // Count stops advancing when full; the renderer still needs to see each successful mutation.
+    public long Revision { get; private set; }
     public long TotalDown { get; private set; }
     public long TotalUp { get; private set; }
 
@@ -76,10 +78,11 @@ public sealed class TrafficSeries(int capacity = 60)
         _elapsed += seconds;
         _sampleTime[slot] = _elapsed;
         _down[slot] = down; _up[slot] = up;
+        Revision++;
         TotalDown += (long)(down * seconds); TotalUp += (long)(up * seconds);
     }
 
-    public void Clear() { _start = 0; _count = 0; _elapsed = 0; TotalDown = 0; TotalUp = 0; }
+    public void Clear() { _start = 0; _count = 0; _elapsed = 0; TotalDown = 0; TotalUp = 0; Revision++; }
 
     private int Slot(int index) => (uint)index < (uint)_count ? (_start + index) % capacity : throw new ArgumentOutOfRangeException(nameof(index));
     public long LastDown => _count == 0 ? 0 : DownAt(_count - 1);

@@ -766,6 +766,14 @@ public sealed partial class MainWindow
     private async Task CapturePreviewAsync(string path)
     {
         await _dataReady.Task;
+#if WEAVE_CHART_MEASUREMENTS
+        if (_page == "0" && Environment.GetEnvironmentVariable("WEAVE_CHART_SAMPLE") == "1"
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")) && !_model.IsConnected)
+        {
+            RootGrid.UpdateLayout();
+            Chart.MeasureFixture(path);
+        }
+#endif
         await CheckInteractionsAsync(path);
         await CheckLibrarySurfaceAsync(path);
         if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "1")
