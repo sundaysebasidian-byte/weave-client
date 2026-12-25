@@ -507,7 +507,7 @@
   "应用流量": "App traffic",
   "此快照没有应用统计；旧版服务不支持此功能。": "App statistics are unavailable for this snapshot. Older services do not provide them.",
   "未识别应用": "Unidentified apps",
-  "下载 {0}，上传 {1}，{2} 个连接": "Down {0}, up {1} · {2} connections",
+  "下载 {0}，上传 {1}，{2} 个连接": "Down {0}, up {1} · Connections: {2}",
   "占本次可见代理流量 {0}%": "{0}% of observed proxy traffic",
   "只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。": "Only proxy connections still open at refresh are counted, ranked by bytes transferred. This is not usage history.",
   "本次观察 {0}/{1} 个连接；排除直连 {2} 个、未分类 {3} 个。": "Observed {0} of {1} connections; excluded {2} direct and {3} unclassified.",
