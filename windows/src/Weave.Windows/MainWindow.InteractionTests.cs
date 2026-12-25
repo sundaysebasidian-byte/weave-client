@@ -6,12 +6,49 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
+    // The UI self-test runs only in an explicit capture with an isolated data root.
+    // Two local tokens are enough to guard both directions; no node or website is contacted.
+    private void CheckProbeCancellationControls()
+    {
+        if (_busy || _diagnosticsCancellation is not null || _nodeProbeCancellation is not null)
+            throw new InvalidOperationException("Expected idle probe controls.");
+        using var network = new CancellationTokenSource();
+        using var nodes = new CancellationTokenSource();
+        try
+        {
+            _diagnosticsCancellation = network;
+            UpdateProbeControls();
+            if (RunDiagnosticsButton.IsEnabled || TestNodesButton.IsEnabled ||
+                !StopDiagnosticsButton.IsEnabled || StopNodeTestButton.IsEnabled)
+                throw new InvalidOperationException("Incorrect network probe controls.");
+            TestNodes_Click(this, new RoutedEventArgs()); // a queued start from the other page is harmless
+            StopNodeTest_Click(this, new RoutedEventArgs());
+            if (network.IsCancellationRequested) throw new InvalidOperationException("Node controls stopped the network check.");
+            StopDiagnostics_Click(this, new RoutedEventArgs());
+            if (!network.IsCancellationRequested || StopDiagnosticsButton.IsEnabled) throw new InvalidOperationException("Network Stop failed.");
+            _diagnosticsCancellation = null;
+            _nodeProbeCancellation = nodes;
+            UpdateProbeControls();
+            if (RunDiagnosticsButton.IsEnabled || TestNodesButton.IsEnabled ||
+                StopDiagnosticsButton.IsEnabled || !StopNodeTestButton.IsEnabled)
+                throw new InvalidOperationException("Incorrect node probe controls.");
+            StopDiagnostics_Click(this, new RoutedEventArgs());
+            if (nodes.IsCancellationRequested) throw new InvalidOperationException("Network controls stopped the node scan.");
+            CancelActiveProbe(); // shared Esc / genuine network change still cancels the open operation
+            if (!nodes.IsCancellationRequested || StopNodeTestButton.IsEnabled) throw new InvalidOperationException("Global cancellation failed.");
+        }
+        finally { _diagnosticsCancellation = null; _nodeProbeCancellation = null; UpdateProbeControls(); }
+        if (StopDiagnosticsButton.IsEnabled || StopNodeTestButton.IsEnabled || !RunDiagnosticsButton.IsEnabled || !TestNodesButton.IsEnabled)
+            throw new InvalidOperationException("Idle probe controls did not recover.");
+    }
+
     // Explicit acceptance mode, restricted to an isolated data directory and a capture run.
     private async Task CheckInteractionsAsync(string capture)
     {
         if (Environment.GetEnvironmentVariable("WEAVE_UI_SELF_TEST") != "1") return;
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
             throw new InvalidOperationException("Interaction acceptance requires isolated user data.");
+        CheckProbeCancellationControls();
         var originalPage = _page;
         foreach (var page in AcceleratorPages)
         {

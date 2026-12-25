@@ -683,6 +683,7 @@ public sealed partial class MainWindow : Window
 
     private async void RunDiagnostics_Click(object sender, RoutedEventArgs e)
     {
+        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
         if (DiagnosticConsent.IsChecked != true) { MessageText.Text = L.T("请先允许本次检测访问测试网站"); return; }
         if (!_model.IsConnected || _model.ActiveConnection is not { } bundle) { MessageText.Text = L.T("请先连接代理"); return; }
         await RunActionAsync(async () =>
