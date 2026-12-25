@@ -78,7 +78,8 @@ class WeaveStatusWidget : AppWidgetProvider() {
             scope.launch {
                 combine(VpnRuntimeState.snapshot, VpnRuntimeState.exitName, SystemVpnProtection.policyChanges, display, VpnRuntimeState.rates) {
                     snapshot, exit, _, interactive, rates ->
-                    if (!interactive) null
+                    // Never defer a terminal state: this process may be gone before the screen wakes.
+                    if (!interactive && snapshot.state == ConnectionState.CONNECTED) null
                     else Triple(snapshot.state, exit to rates, SystemVpnProtection.hasSystemManagedSession())
                 }.distinctUntilChanged().collect { if (it != null) refresh(app) }
             }
@@ -109,10 +110,9 @@ class WeaveStatusWidget : AppWidgetProvider() {
             }
         }
 
-        // A disconnect can retire the VPN service while the launcher is asleep.
         @Synchronized private fun deferWhileAsleep(app: Context): Boolean {
             val power = app.getSystemService(PowerManager::class.java)
-            if (power.isInteractive) return false
+            if (power.isInteractive || VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return false
             if (!waiting) {
                 ContextCompat.registerReceiver(app, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON),
                     ContextCompat.RECEIVER_NOT_EXPORTED)
