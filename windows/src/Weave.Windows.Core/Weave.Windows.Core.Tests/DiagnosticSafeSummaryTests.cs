@@ -20,6 +20,21 @@ public class DiagnosticSafeSummaryTests
         Assert.DoesNotContain("secret", summary);
     }
 
+    [Theory]
+    [InlineData(false, DiagnosticRunState.Incomplete)]
+    [InlineData(true, DiagnosticRunState.Incomplete)]
+    [InlineData(false, DiagnosticRunState.Completed)]
+    [InlineData(true, DiagnosticRunState.Completed)]
+    [InlineData(false, DiagnosticRunState.Running)]
+    [InlineData(false, DiagnosticRunState.NotRun)]
+    public void TestCompletionDoesNotImplyOrRequireANetworkChange(bool historical, DiagnosticRunState state)
+    {
+        var summary = DiagnosticSafeSummary.Build(Array.Empty<ProbeResult>(), historical, state);
+        Assert.Contains($"historical={historical}", summary);
+        Assert.Contains($"run_state={state}", summary);
+        Assert.Contains("ipv6_measured=False", summary);
+    }
+
     [Fact]
     public void StatusFieldsAreBoundedAndRedirectIsNotVerified()
     {

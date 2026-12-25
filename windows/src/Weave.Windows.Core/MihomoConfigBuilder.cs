@@ -91,6 +91,9 @@ public sealed class MihomoConfigBuilder
             var node = subscription.Nodes.First(item => item.Id == target.NodeId);
             requiredSelections[FixedGroup(subscription, node.Id)] = NodePrefix(subscription.Id) + node.RawName;
         }
+        // ProxyProviderSecurity validated the named transport nodes against their source above.
+        var proxyLeaves = usable.SelectMany(s => s.Nodes.Select(n => NodePrefix(s.Id) + n.RawName)).ToHashSet(StringComparer.Ordinal);
+        if (ProxyChain.Enabled(options)) proxyLeaves.Add("WEAVE-CHAIN-EXIT");
         if (ProxyChain.Enabled(options)) requiredSelections["WEAVE-CHAIN"] = "WEAVE-CHAIN-EXIT";
         return new RuntimeBundle
         {
@@ -104,6 +107,7 @@ public sealed class MihomoConfigBuilder
             RequiresTun = options.EnableTun,
             ProviderNodeCounts = usable.ToDictionary(ProviderName, subscription => subscription.Nodes.Count),
             RequiredSelections = requiredSelections,
+            ProxyTrafficLeaves = proxyLeaves,
         };
     }
 

@@ -6,7 +6,7 @@ namespace Weave.Windows.Core;
 
 public sealed record DiagnosticTarget(string Name, string Url, int? ExpectedStatus = null);
 
-public enum ProbeFailure { Timeout, Dns, Tls, Connection, InvalidResponse, Unknown }
+public enum ProbeFailure { Timeout, Dns, Tls, Connection, InvalidResponse, Unknown, ProxyAuthentication, ProxyTunnel }
 
 public sealed record ProbeResult(string Name, string Result, long? Milliseconds = null, int? HttpStatus = null, ProbeFailure? Failure = null, bool Pending = false) : System.ComponentModel.INotifyPropertyChanged
 {
@@ -58,6 +58,16 @@ public static class NetworkDiagnostics
     // the Windows network stacks, even if all website requests also fail.
     public static string CompletionText(IReadOnlyList<ProbeResult> results)
     {
+        // Only attribute a whole run when both named exit lookups and every website
+        // actually reached this outcome. Unknown/pending rows must not fill the gaps.
+        bool TunnelFailure(ProbeResult row) => !row.Pending &&
+            row.Failure is ProbeFailure.ProxyAuthentication or ProbeFailure.ProxyTunnel;
+        if (results.Count == Targets.Count + 2 && results.All(TunnelFailure) &&
+            Targets.Select(target => target.Name).Append("代理出口 IPv4").Append("代理出口 IPv6")
+                .All(name => results.Any(row => row.Name == name)))
+            return results.All(row => row.Failure == ProbeFailure.ProxyAuthentication)
+                ? L.T("代理需要身份验证，未建立 HTTPS 隧道。请检查当前代理配置；网站和出口状态仍未确认。")
+                : L.T("代理未建立 HTTPS 隧道。请检查当前代理连接；本次没有验证网站或出口状态。");
         bool MissingExit(string name) => results.Any(row => row.Name == name && !row.Pending && !row.ExitVerified);
         if (MissingExit("代理出口 IPv4") && MissingExit("代理出口 IPv6"))
             return results.Any(row => row.EndpointVerified && ExpectedStatuses.ContainsKey(row.Name))
@@ -96,7 +106,7 @@ public static class NetworkDiagnostics
             {
                 token.ThrowIfCancellationRequested();
                 var failure = ClassifyFailure(error);
-                return new ProbeResult(target.Name, FailureText(failure), Failure: failure);
+                return new ProbeResult(target.Name, FailureText(failure), clock.ElapsedMilliseconds, Failure: failure);
             }
             finally { gate.Release(); }
         }
@@ -104,6 +114,9 @@ public static class NetworkDiagnostics
         {
             var name = ipv6 ? "代理出口 IPv6" : "代理出口 IPv4";
             await gate.WaitAsync(token).ConfigureAwait(false);
+            // Start after the shared slot is acquired. This is request duration, not queue time or node ping.
+            var clock = Stopwatch.StartNew();
+            ProbeResult Finish(string value, ProbeFailure? failure = null) => new(name, value, clock.ElapsedMilliseconds, Failure: failure);
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -115,21 +128,21 @@ public static class NetworkDiagnostics
                     (response.Content.Headers.ContentType?.MediaType is { } media &&
                      !media.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
                      !media.Equals("text/plain", StringComparison.OrdinalIgnoreCase)))
-                    return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                    return Finish("响应无效", ProbeFailure.InvalidResponse);
                 await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
                 var bytes = new byte[MaxExitBodyBytes + 1];
                 var size = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, deadline.Token).ConfigureAwait(false);
-                if (size > MaxExitBodyBytes) return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                if (size > MaxExitBodyBytes) return Finish("响应无效", ProbeFailure.InvalidResponse);
                 using var json = JsonDocument.Parse(bytes.AsMemory(0, size), new() { MaxDepth = 8 });
                 var value = json.RootElement.GetProperty("ip").GetString();
-                return IsExpectedExitAddress(value, ipv6) ? new ProbeResult(name, IPAddress.Parse(value!).ToString()) :
-                    new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                return IsExpectedExitAddress(value, ipv6) ? Finish(IPAddress.Parse(value!).ToString()) :
+                    Finish("响应无效", ProbeFailure.InvalidResponse);
             }
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
                 token.ThrowIfCancellationRequested();
                 var failure = ClassifyFailure(error);
-                return new ProbeResult(name, FailureText(failure), Failure: failure);
+                return Finish(FailureText(failure), failure);
             }
             finally { gate.Release(); }
         }
@@ -150,6 +163,9 @@ public static class NetworkDiagnostics
     public static ProbeFailure ClassifyFailure(Exception error) => error switch
     {
         OperationCanceledException => ProbeFailure.Timeout,
+        HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError, StatusCode: HttpStatusCode.ProxyAuthenticationRequired }
+            => ProbeFailure.ProxyAuthentication,
+        HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } => ProbeFailure.ProxyTunnel,
         HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => ProbeFailure.Dns,
         HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => ProbeFailure.Tls,
         HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } or IOException => ProbeFailure.Connection,
@@ -163,6 +179,8 @@ public static class NetworkDiagnostics
         ProbeFailure.Dns => "域名解析失败",
         ProbeFailure.Tls => "TLS 握手失败",
         ProbeFailure.Connection => "连接失败",
+        ProbeFailure.ProxyAuthentication => "代理要求身份验证",
+        ProbeFailure.ProxyTunnel => "代理未建立 HTTPS 隧道",
         ProbeFailure.InvalidResponse => "响应无效",
         _ => "无法确认",
     };

@@ -3,13 +3,25 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
-public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload);
+public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload)
+{
+    // Match only labels already shown in the inspector; never consult controller metadata, UUIDs or byte counters.
+    public bool MatchesInspectorFilter(string query)
+    {
+        string term = query.Trim();
+        return term.Length == 0 || Host.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            Network.Contains(term, StringComparison.OrdinalIgnoreCase) || Rule.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+}
 public sealed record EngineTrafficTotals(long Download, long Upload);
 public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    EngineTrafficTotals? Totals = null)
+    EngineTrafficTotals? Totals = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ActiveAppTraffic? Apps = null)
 {
-    internal ConnectionSnapshot ForRequest(BrokerConnections request) => request.IncludeTotals == true ? this : this with { Totals = null };
+    internal ConnectionSnapshot ForRequest(BrokerConnections request) => this with
+    { Totals = request.IncludeTotals == true ? Totals : null, Apps = request.IncludeApps == true ? Apps : null };
 }
 
 public sealed partial class MihomoController
@@ -21,7 +33,7 @@ public sealed partial class MihomoController
     private HashSet<Guid> _listedConnections = [];
     private long _listRevision;
 
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token)
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token, bool includeApps = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
@@ -39,6 +51,7 @@ public sealed partial class MihomoController
         if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("connections", out var entries) || entries.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
             throw new InvalidDataException("Invalid connection list.");
         var rows = new List<LiveConnection>();
+        var apps = includeApps ? new ActiveAppSample(_proxyTrafficLeaves) : null;
         var presented = new HashSet<Guid>();
         var total = 0;
         if (entries.ValueKind == JsonValueKind.Array)
@@ -50,6 +63,7 @@ public sealed partial class MihomoController
                     !Guid.TryParseExact(Text(entry, "id"), "D", out var id) || id == Guid.Empty ||
                     !entry.TryGetProperty("metadata", out var meta) || meta.ValueKind != JsonValueKind.Object ||
                     !presented.Add(id)) continue;
+                apps?.Add(entry, meta, Counter(entry, "download"), Counter(entry, "upload"));
                 var host = Text(meta, "host");
                 if (Uri.CheckHostName(host) == UriHostNameType.Unknown || host is null or { Length: > 253 })
                     host = IPAddress.TryParse(Text(meta, "destinationIP"), out var ip) ? ip.ToString() : "";
@@ -62,7 +76,7 @@ public sealed partial class MihomoController
         var root = json.RootElement;
         var totals = Counter(root, "downloadTotal") is long down && Counter(root, "uploadTotal") is long up
             ? new EngineTrafficTotals(down, up) : null;
-        return new(total, rows.ToArray(), totals);
+        return new(total, rows.ToArray(), totals, apps?.Finish());
 
         // Missing/invalid is unknown, not zero. Never infer the lifetime totals from just the visible active rows.
         static long? Counter(JsonElement item, string key) => item.TryGetProperty(key, out var v) &&
