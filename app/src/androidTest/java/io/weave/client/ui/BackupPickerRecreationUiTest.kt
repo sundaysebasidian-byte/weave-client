@@ -3,6 +3,7 @@ package io.weave.client.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -45,6 +46,7 @@ class BackupPickerRecreationUiTest {
             }
         }
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("synthetic fixture")
+        compose.onNodeWithTag("backup-way-RESTORE").performClick()
         compose.onNodeWithText("读取备份").performClick()
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {

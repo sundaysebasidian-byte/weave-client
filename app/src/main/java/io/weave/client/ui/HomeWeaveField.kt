@@ -124,7 +124,7 @@ internal fun WeaveStrands(
         when (stage) {
             WeaveStage.IDLE -> 0f
             WeaveStage.WEAVING -> 0.78f
-            WeaveStage.WOVEN -> if (parted) 0f else 1f
+            WeaveStage.WOVEN -> 1f
             WeaveStage.FRAYED -> 0.4f
         },
         tween(1400, easing = WeaveEasing),
@@ -192,7 +192,7 @@ internal fun WeaveStrands(
                 // fast display need not redraw them at its full rate. Transitions still do.
                 when (currentStage) {
                     WeaveStage.IDLE -> if (tension.value == 0f) delay(IDLE_FRAME_GAP_MS)
-                    WeaveStage.WOVEN -> if (tension.value == (if (parted) 0f else 1f)) delay(WOVEN_FRAME_GAP_MS)
+                    WeaveStage.WOVEN -> if (tension.value == 1f) delay(WOVEN_FRAME_GAP_MS)
                     else -> Unit
                 }
             }
@@ -340,7 +340,7 @@ internal fun WeaveStrands(
                     stroke.shape(
                         x0, x1, base, radius, window,
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
-                        sag = fr * h * 0.22f + cut * h * 0.09f, sagSpan = if (cut > 0f) 0.5f else 0.16f, drawn = drawn,
+                        sag = fr * h * 0.22f, sagSpan = 0.16f, drawn = drawn,
                     )
                     drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
 

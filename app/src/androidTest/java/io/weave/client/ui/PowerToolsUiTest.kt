@@ -22,9 +22,27 @@ class PowerToolsUiTest {
                     listOf(target), false, false, {}, emptySet()) { saved = it }
             }
         }
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithText(ctx.getString(io.weave.client.R.string.power_packages)).performScrollTo().performClick()
         compose.onNodeWithTag("power-input").performTextInput("one.app\nunknown.app")
         compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        compose.onNodeWithText(ctx.getString(io.weave.client.R.string.library_exit)).performClick()
+        compose.onNodeWithText(ctx.getString(io.weave.client.R.string.net_direct)).performClick()
+        compose.onNodeWithTag("power-apply").performClick()
+        compose.runOnIdle { assertEquals(setOf("one.app"), saved.keys) }
+    }
+
+    @Test fun appsArePickedByTheirIconsAndMovedTogether() {
+        var saved = emptyMap<String, AppRoute?>()
+        compose.setContent {
+            WeaveTheme {
+                AppPlanEditor(emptyList(), listOf(InstalledApp("one.app", "One", "O", 0L), InstalledApp("two.app", "Two", "T", 0L)),
+                    listOf(RouteTarget(RouteKind.DIRECT, "直连")), false, false, {}, emptySet()) { saved = it }
+            }
+        }
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithTag("plan-app-one.app").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
         compose.onNodeWithText(ctx.getString(io.weave.client.R.string.library_exit)).performClick()
         compose.onNodeWithText(ctx.getString(io.weave.client.R.string.net_direct)).performClick()
         compose.onNodeWithTag("power-apply").performClick()

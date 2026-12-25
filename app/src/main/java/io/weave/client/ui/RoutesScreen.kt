@@ -83,6 +83,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
@@ -163,6 +164,17 @@ internal fun RoutesScreen(
     val haptics = LocalHapticFeedback.current
     val columnWidth = (LocalConfiguration.current.screenWidthDp.dp - WeaveUiTokens.screenHorizontal * 2 - COLUMN_GAP * 2) / 3
     val move by rememberUpdatedState(onMove)
+    // The columns hang down to the dock even with few apps in them.
+    var tail by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.contentType == ROUTES_ROW }
+            if (last == null || listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) null
+            else info.viewportEndOffset - info.afterContentPadding - last.offset
+        }.collect { if (it != null) tail = it }
+    }
+    val tailHeight = with(LocalDensity.current) { tail.coerceAtLeast(0).toDp() }
     Box(Modifier.fillMaxSize().onGloballyPositioned { drag.root = it }) {
         LazyColumn(
             state = listState,
@@ -231,12 +243,13 @@ internal fun RoutesScreen(
             val longest = lists.maxOf { it.size } + 1
             val perRow = if (longest <= ONE_ABREAST) 1 else (columnWidth / ICON_CELL).toInt().coerceIn(1, 6)
             val rows = (longest + perRow - 1) / perRow
-            items(rows, key = { "routes:row:$it" }, contentType = { "routes-row" }) { row ->
+            items(rows, key = { "routes:row:$it" }, contentType = { ROUTES_ROW }) { row ->
                 Row(
                     Modifier
                         .then(EntranceRowSlots.ROUTES.key(row)?.let { Modifier.weaveEntrance(it, 4 + row, enabled = true) } ?: Modifier)
                         .fillMaxWidth()
                         .padding(horizontal = WeaveUiTokens.screenHorizontal)
+                        .then(if (row == rows - 1) Modifier.heightIn(min = tailHeight) else Modifier)
                         .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
                 ) {
@@ -268,6 +281,7 @@ internal fun RoutesScreen(
     }
 }
 
+private const val ROUTES_ROW = "routes-row"
 private val COLUMN_GAP = 10.dp
 private val ICON_CELL = 52.dp
 private const val ONE_ABREAST = 5

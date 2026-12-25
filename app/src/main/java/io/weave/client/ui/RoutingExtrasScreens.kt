@@ -63,6 +63,16 @@ internal val ServiceCategory.title: Int
         ServiceCategory.DEVELOPMENT -> R.string.svc_development
     }
 
+private val ServiceCategory.icon
+    get() = when (this) {
+        ServiceCategory.AI -> WeaveIcons.Sparkle
+        ServiceCategory.MESSAGING -> WeaveIcons.Chat
+        ServiceCategory.STREAMING -> WeaveIcons.Play
+        ServiceCategory.SOCIAL -> WeaveIcons.People
+        ServiceCategory.GAMES -> WeaveIcons.Gamepad
+        ServiceCategory.DEVELOPMENT -> WeaveIcons.Code
+    }
+
 /** Runs one storage or network operation at a time and remembers whether the last one failed. */
 private class Operation(private val scope: kotlinx.coroutines.CoroutineScope) {
     var busy by mutableStateOf(false)
@@ -153,8 +163,8 @@ internal fun ServiceRoutesScreen(
                 val target = current.exits[category]
                 WeaveToolSection(Modifier.testTag("service-${category.id}")) {
                     WeaveActionRow(
-                        icon = null, title = stringResource(category.title), enabled = !operation.busy, onClick = { editing = category },
-                        supporting = target?.let { serviceExitLabel(it) } ?: stringResource(R.string.svc_default), translateSupporting = false,
+                        icon = category.icon, title = stringResource(category.title), translateTitle = false, enabled = !operation.busy, onClick = { editing = category },
+                        supporting = target?.let { serviceExitLabel(it) }, translateSupporting = false,
                     )
                     conflicts.filter { it.category == category }.forEach { conflict ->
                         val winner = conflict.winner?.let { stringResource(it.title) } ?: stringResource(R.string.svc_local_rules)

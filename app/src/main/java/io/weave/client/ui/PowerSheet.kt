@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -49,7 +48,7 @@ internal fun PowerSheet(
                 content = content,
             )
             if (apply != null) Button(
-                onClick = apply, enabled = !busy, shape = RoundedCornerShape(WeaveUiTokens.actionRadius),
+                onClick = apply, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).heightIn(min = WeaveUiTokens.actionHeight).testTag("power-apply"),
             ) { Text(stringResource(action), translate = false) }
         }

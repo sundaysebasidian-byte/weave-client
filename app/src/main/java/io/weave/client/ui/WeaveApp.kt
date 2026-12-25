@@ -1044,7 +1044,7 @@ fun WeaveApp(
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
                 var tools by remember { mutableStateOf(false) }
-                if (tools) SubscriptionTools(viewModel) { tools = false }
+                if (tools) SubscriptionTools(viewModel, { showManualBatch = true }) { tools = false }
                 SubscriptionsScreen(
                     onTools = { tools = true },
                     reselectRevision = subscriptionsReselectRevision,
@@ -1052,7 +1052,6 @@ fun WeaveApp(
                     migrationClients = migrationClients,
                     onAdd = ::openImport,
                     onCreateManual = { manualNodeAction = "" },
-                    onManageManual = { showManualBatch = true },
                     onAddFrom = { kind -> importDraft.open(kind) },
                     onMigrate = { showProxyMigration = true },
                     onTransfer = { showLanTransferDialog = true },

@@ -1,5 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
 import io.weave.client.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.progressSemantics
@@ -103,14 +106,11 @@ internal fun SubscriptionsScreen(
     onAddFrom: (ImportEntry) -> Unit = { onAdd() },
     onCancelRefresh: (() -> Unit)? = null,
     onCreateManual: (() -> Unit)? = null,
-    onManageManual: (() -> Unit)? = null,
     reselectRevision: Int = 0,
     onTools: (() -> Unit)? = null,
     onRefreshMatching: ((Set<String>) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
-    var showExactReview by remember { mutableStateOf(false) }
-    if (showExactReview) ExactNodeReviewDialog { showExactReview = false }
     val copy = rememberAppOwnedCopy()
     val empty = subscriptions.isEmpty()
     // Search and source filter survive recreation; the chip is stored by name so the saved state
@@ -133,7 +133,6 @@ internal fun SubscriptionsScreen(
     } else remember(project) { project {} }
     val visible = projection?.rows.orEmpty()
     val hasRemote = remember(subscriptions) { subscriptions.any { it.remote } }
-    val hasManual = remember(subscriptions) { subscriptions.any { it.manualNode } }
     val now = rememberListClock(nowMillis, projection?.hasTimeLabels == true)
     // Search only hides cards. Reconcile notices against the entire live library.
     val status = remember(refreshState, subscriptions) { refreshState.forLibrary(subscriptions) }
@@ -206,16 +205,9 @@ internal fun SubscriptionsScreen(
                 )
             }
         } else {
-            entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
+            if (filtering || subscriptions.size >= FIND_FROM) entranceItem("subscriptions", "find", 4, contentType = "subscription-find") {
                 SubscriptionFindControls(
                     actions = {
-                        if (onManageManual != null && hasManual) HeaderActionButton(
-                            Icons.Rounded.Checklist, localizedContentDescription("整理手动节点"), onManageManual,
-                        )
-                        if (subscriptions.size > 1) HeaderActionButton(
-                            Icons.Rounded.JoinInner, localizedContentDescription("相同节点"),
-                            { focusManager.clearFocus(); showExactReview = true },
-                        )
                         if (filtering && !status.running && onRefreshMatching != null) {
                             RefreshMatching(visible, onRefreshMatching)
                         }
@@ -230,7 +222,6 @@ internal fun SubscriptionsScreen(
                         sourceName = it.name
                     },
                     onSearchDone = { focusManager.clearFocus() },
-                    showFind = filtering || subscriptions.size > 1,
                     found = if (filtering && projection != null) copy("显示 ${visible.size} / ${subscriptions.size} 个订阅") else null,
                 )
             }
@@ -385,21 +376,33 @@ internal fun AddMethodTiles(
 
 @Composable
 private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onAddFrom: (ImportEntry) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
     val (label, icon) = when (kind) {
         ImportEntry.LINK -> rememberAppOwnedCopy()("链接") to AddMethodIcons.link
         ImportEntry.SCAN -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_scan) to AddMethodIcons.qr
         ImportEntry.IMAGE -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_image) to AddMethodIcons.image
         ImportEntry.FILE -> rememberAppOwnedCopy()("文件") to AddMethodIcons.file
     }
+    WeaveTile(label, icon, modifier.testTag("subscription-add-${kind.name}"), enabled) { onAddFrom(kind) }
+}
+
+/** An icon over its name: one of a few ways to go on, shown side by side. The label is already translated. */
+@Composable
+internal fun WeaveTile(
+    label: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true,
+    /** Null for a plain action; otherwise one of a set, of which one is chosen. */
+    selected: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
     Column(
         modifier
             .pressScale(interaction, pressedScale = 0.96f)
             .clip(shape)
             .then(
-                if (isGraphite()) Modifier.background(Graphite.raised)
+                if (selected == true) Modifier.background(weaveSelectedColor())
+                else if (isGraphite()) Modifier.background(Graphite.raised)
                 else Modifier.background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f)))),
             )
             .border(0.5.dp, weaveRimBrush(), shape)
@@ -407,9 +410,10 @@ private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolea
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 enabled = enabled,
-                role = Role.Button,
-            ) { onAddFrom(kind) }
-            .testTag("subscription-add-${kind.name}")
+                role = if (selected == null) Role.Button else Role.Tab,
+                onClick = onClick,
+            )
+            .then(if (selected == null) Modifier else Modifier.semantics { this.selected = selected })
             .heightIn(min = 88.dp)
             .padding(horizontal = 4.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -637,7 +641,9 @@ private fun SubscriptionCard(
         onClick = onClick,
     ) {
         Row(
-            Modifier.padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+            Modifier.padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp)
+                // An expired plan steps back; one about to expire keeps its full weight.
+                .graphicsLayer { alpha = if (expiry == SubscriptionExpiryStatus.EXPIRED) 0.55f else 1f },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -650,7 +656,7 @@ private fun SubscriptionCard(
                     overflow = TextOverflow.Ellipsis,
                     translate = false,
                 )
-                SubscriptionFigures(subscription, expiry)
+                SubscriptionFigures(subscription, expiry, nowMillis)
                 val tag = "subscription-outcome-${subscription.id}"
                 when {
                     refreshing -> Text("正在刷新", color = scheme.primary, fontSize = 12.sp, modifier = Modifier.testTag(tag))
@@ -708,7 +714,11 @@ private fun SubscriptionCard(
 
 /** One quiet line: the traffic when the provider reports it, otherwise the nodes. */
 @Composable
-internal fun SubscriptionFigures(subscription: Subscription, expiry: SubscriptionExpiryStatus, modifier: Modifier = Modifier) {
+internal fun SubscriptionFigures(
+    subscription: Subscription, expiry: SubscriptionExpiryStatus,
+    /** Null writes the date out instead of the days left. */
+    nowMillis: Long?, modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val copy = rememberAppOwnedCopy()
     val quota = subscription.quota
@@ -738,7 +748,17 @@ internal fun SubscriptionFigures(subscription: Subscription, expiry: Subscriptio
     }
     val tag = modifier.testTag("subscription-expiry-${subscription.id}")
     // The ticks already draw an ordinary date; it is written out only when it is close.
-    if (attention) Text(until, color = scheme.tertiary, style = small, fontSize = 12.sp, translate = false, modifier = tag)
+    if (attention && nowMillis == null) Text(until, color = scheme.tertiary, style = small, fontSize = 12.sp, translate = false, modifier = tag)
+    else if (attention && nowMillis != null) {
+        val expired = expiry == SubscriptionExpiryStatus.EXPIRED
+        val days = ((expireAt - nowMillis + DAY_MS - 1) / DAY_MS).coerceAtLeast(1)
+        Text(
+            if (expired) copy("已到期") else androidx.compose.ui.res.stringResource(io.weave.client.R.string.mt_days, days.toString()),
+            color = if (expired) scheme.onSurfaceVariant else scheme.tertiary, style = small, fontSize = 12.sp, translate = false,
+            // The date itself is read out here and drawn on the subscription's own page.
+            modifier = tag.clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(until) },
+        )
+    }
     else Spacer(tag.size(1.dp).semantics { text = androidx.compose.ui.text.AnnotatedString(until) })
 }
 
@@ -767,7 +787,10 @@ private fun AttentionChip(text: String, modifier: Modifier = Modifier, textTag: 
 }
 
 private const val MAX_QUERY_LENGTH = 120
+/** Fewer cards fit on one screen and need neither search nor filters. */
+private const val FIND_FROM = 5
 private const val MAX_FAILED_NAMES = 3
+private const val DAY_MS = 86_400_000L
 private const val CLOCK_TICK_MS = 60_000L
 
 private val SUBSCRIPTION_FILTERS = listOf(
@@ -815,15 +838,9 @@ private fun SubscriptionFindControls(
     source: SubscriptionSourceFilter,
     onSourceChange: (SubscriptionSourceFilter) -> Unit,
     onSearchDone: () -> Unit,
-    showFind: Boolean = true,
     /** Spoken, not drawn: the cards already show what is left. */
     found: String? = null,
 ) {
-    // One subscription needs no search; keep only what acts on it.
-    if (!showFind) {
-        Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), Arrangement.End) { actions() }
-        return
-    }
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack), verticalAlignment = Alignment.CenterVertically) {

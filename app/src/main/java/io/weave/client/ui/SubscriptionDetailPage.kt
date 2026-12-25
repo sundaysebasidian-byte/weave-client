@@ -544,7 +544,7 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
             NodeOrbit(count, Modifier.size(104.dp), most = 24)
         }
         Spacer(Modifier.height(6.dp))
-        SubscriptionFigures(subscription, expiry)
+        SubscriptionFigures(subscription, expiry, nowMillis = null)
     }
 }
 

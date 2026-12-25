@@ -6,6 +6,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -20,8 +27,8 @@ import io.weave.client.apps.InstalledApp
 import io.weave.client.apps.InstalledAppRepository
 
 private enum class PlanMode(val title: Int) {
-    PACKAGES(R.string.power_packages), CATEGORY(R.string.power_category), MOVE(R.string.power_move),
-    CLEAN(R.string.power_missing), SHARE(R.string.power_transfer),
+    APPS(R.string.net_apps), CATEGORY(R.string.power_category), MOVE(R.string.power_move),
+    CLEAN(R.string.power_missing), PACKAGES(R.string.power_packages), SHARE(R.string.power_transfer),
 }
 
 @Suppress("DEPRECATION")
@@ -139,7 +146,7 @@ internal fun AppPlanEditor(
 ) {
     val old = remember(base) { base.associateBy { it.packageName } }
     val installed = remember(apps) { apps.associateBy { it.packageName } }
-    var mode by remember { mutableStateOf(PlanMode.PACKAGES) }
+    var mode by remember { mutableStateOf(PlanMode.APPS) }
     var raw by remember(mode) { mutableStateOf("") }
     var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
     var source by remember(mode) { mutableStateOf<RouteTarget?>(null) }
@@ -149,8 +156,14 @@ internal fun AppPlanEditor(
     }
     var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
     var overwrite by remember(mode) { mutableStateOf(false) }
-    val packages = remember(raw, mode, categories, overwrite, installed, source) {
+    var picked by remember(mode) { mutableStateOf(emptySet<String>()) }
+    var query by remember(mode) { mutableStateOf("") }
+    val found = remember(apps, query) {
+        apps.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.packageName.contains(query.trim(), true) }.chunked(APPS_ABREAST)
+    }
+    val packages = remember(raw, mode, categories, overwrite, installed, source, picked) {
         when (mode) {
+            PlanMode.APPS -> picked
             PlanMode.SHARE -> transfer.orEmpty().keys
             PlanMode.CLEAN -> missing
             PlanMode.MOVE -> base.filter { it.target.copy(label = "") == source?.copy(label = "") }
@@ -223,6 +236,21 @@ internal fun AppPlanEditor(
         if (unknown.isNotEmpty()) item {
             Text(stringResource(R.string.power_missing) + " · " + unknown.size + "\n" + unknown.take(4).joinToString(), translate = false)
         }
+        if (mode == PlanMode.APPS) {
+            item {
+                LibrarySearchField("搜索应用或包名", "plan-search", query, { query = boundedSearchInput(it, 100) }, {}, horizontalPadding = 0.dp)
+            }
+            items(found.size, key = { found[it].first().packageName }) { line ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    found[line].forEach { app ->
+                        val chosen = app.packageName in picked
+                        PlanApp(app, chosen, Modifier.weight(1f)) { picked = if (chosen) picked - app.packageName else picked + app.packageName }
+                    }
+                    repeat(APPS_ABREAST - found[line].size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            return@PowerSheet
+        }
         item { Text("$count / $limit", color = if (count > limit) MaterialTheme.colorScheme.error else LocalContentColor.current) }
         items(keys.size) { i ->
             val pkg = keys[i]
@@ -233,6 +261,25 @@ internal fun AppPlanEditor(
                 excluded = if (it) excluded - pkg else excluded + pkg
             }
         }
+    }
+}
+
+private const val APPS_ABREAST = 4
+
+@Composable
+private fun PlanApp(app: InstalledApp, chosen: Boolean, modifier: Modifier, toggle: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
+            .background(if (chosen) weaveSelectedColor() else Color.Transparent)
+            .toggleable(chosen, role = Role.Checkbox, onValueChange = { toggle() })
+            .testTag("plan-app-${app.packageName}")
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RouteAppBadge(rememberRouteIconArtwork(app.packageName, 44.dp), app.monogram, app.tint, 46.dp, 42.dp, 14.dp)
+        Text(app.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
     }
 }
 

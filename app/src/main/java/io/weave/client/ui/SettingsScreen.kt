@@ -229,6 +229,12 @@ internal fun SettingsScreen(
     val catRoutingSummary = stringResource(R.string.settings_cat_routing)
     val catDiagnosticsSummary = stringResource(R.string.settings_cat_diagnostics)
     val taskerStatusLabel = stringResource(R.string.tasker_status_title)
+    val taskerContext = androidx.compose.ui.platform.LocalContext.current
+    val taskerInstalled by androidx.compose.runtime.produceState(false) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { io.weave.client.core.ipc.TaskerStatusAccess.state(taskerContext) != io.weave.client.core.ipc.TaskerStatusAccess.Access.NOT_INSTALLED }.getOrDefault(false)
+        }
+    }
     val usageGuideLabel = stringResource(R.string.usage_guide)
     val helpLabel = stringResource(R.string.settings_help_category)
     val cannotOpenLink = stringResource(R.string.about_github_unavailable)
@@ -366,16 +372,17 @@ internal fun SettingsScreen(
     }
     val quotaTitle = stringResource(R.string.net_quotas)
     val quotaTerms = stringResource(R.string.net_quota_terms)
-    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel) {
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel, taskerInstalled) {
         SettingsSection(
             key = "data",
             title = "数据管理",
             icon = SettingsCategoryIcons.data,
-            entries = listOf(
+            entries = listOfNotNull(
                 LinkEntry(WeaveIcons.Pie, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
                 LinkEntry(WeaveIcons.Archive, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
-                LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
+                LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true }
+                    .takeIf { taskerInstalled },
             ),
         )
     }
@@ -960,25 +967,11 @@ internal fun SettingsScreen(
         )
     }
     if (showSecurityDetails) {
-        InformationDialog(
-            title = "安全与隐私",
-            header = {
-                SettingsGroup {
-                    LinkSetting(WeaveIcons.Policy, "VPN 数据路径说明", null, onClick = {
-                        showSecurityDetails = false
-                        onShowVpnDisclosure()
-                    })
-                }
+        SecurityFlowPage(
+            onDisclosure = {
+                showSecurityDetails = false
+                onShowVpnDisclosure()
             },
-            sections = listOf(
-                "本机存储" to "订阅地址和正文使用 Android Keystore AES-256-GCM 加密；敏感文件不参与系统备份。",
-                "运行时" to "配置只在应用私有目录中短期解密，断开或失败后清理。应用不启用外部控制端口。",
-                "网络" to "订阅只接受 HTTPS 或你主动选择的本地文件；DNS 使用 DoH/DoT，应用自发的 53、853 和已知公共 DoH 旁路会被拒绝。",
-                "系统断网保护" to stringResource(R.string.settings_vpn_lock),
-                "遥测" to "当前版本没有广告、统计或第三方崩溃上报 SDK，也不上传访问域名、节点地址和应用规则。",
-                "本地发行边界" to DistributionProfile.disclosure,
-                "责任边界" to "你选择的订阅提供方和代理节点仍可能看到来源 IP、连接时间与部分流量元数据。",
-            ),
             onDismiss = { showSecurityDetails = false },
         )
     }

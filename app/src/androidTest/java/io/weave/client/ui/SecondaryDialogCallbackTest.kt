@@ -81,20 +81,17 @@ class SecondaryDialogCallbackTest {
         assertEquals(Triple(LocalRuleType.IP_CIDR, "203.0.113.0/24", LocalRuleAction.REJECT), submitted)
         capture("local-rule-choices.png")
     }
-    @Test fun recoverySafeModeKeepsRefreshAndClearAsExplicitActions() {
+    @Test fun recoverySafeModeIsClearedOnlyByItsButton() {
         var cleared = 0
-        var refreshed = 0
         compose.setContent { WeaveTheme {
             RecoveryCenterDialog(
                 RecoveryCenterState.Ready(RecoveryState(safeMode = true, failureCount = 2, safeModeReason = "Fixture failure")),
-                { cleared++ }, { refreshed++ }, {},
+                { cleared++ }, { error("Not requested") }, {},
             )
         } }
         assertEquals(0, cleared)
-        assertEquals(0, refreshed)
-        compose.onNodeWithText("刷新").performClick()
+        compose.onNodeWithTag("recovery-timeline").assertIsDisplayed()
         compose.onNodeWithText("解除安全模式").performClick()
-        assertEquals(1, refreshed)
         assertEquals(1, cleared)
         capture("recovery-safe-mode.png")
     }
@@ -106,14 +103,15 @@ class SecondaryDialogCallbackTest {
             RecoveryCenterDialog(observed.value, { error("Not requested") }, { observed.value = RecoveryCenterState.Loading }, {})
         } }
         compose.onNodeWithText("解除安全模式").assertIsDisplayed()
-        compose.onNodeWithText("刷新").performClick()
+        compose.runOnIdle { observed.value = RecoveryCenterState.Loading }
         compose.onNodeWithText("正在刷新").assertIsDisplayed()
         compose.onNodeWithText("解除安全模式").assertDoesNotExist()
         compose.runOnIdle { observed.value = RecoveryCenterState.Unavailable }
         compose.onNodeWithText("请求失败").assertIsDisplayed()
         compose.onNodeWithText("Fixture failure", substring = true).assertDoesNotExist()
         compose.onNodeWithText("复制诊断摘要").assertDoesNotExist()
-        compose.onNodeWithText("刷新").assertIsEnabled()
+        compose.onNodeWithText("刷新").performClick()
+        compose.onNodeWithText("正在刷新").assertIsDisplayed()
     }
     @Test fun emptyPolicyPackShowsActualErrorWithoutStartingImport() {
         var imports = 0

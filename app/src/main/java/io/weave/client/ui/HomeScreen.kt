@@ -726,6 +726,8 @@ internal fun LiveMetrics(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.sectionLabelHorizontal)) {
         val gap = 8.dp
         val dividerWidth = 0.5.dp
+        // The delay is known only after a tap on the line; until then the two rates share the row.
+        val cells = if (values[2] == "—") 2 else 3
         // Weighted cells can differ by a pixel; keep a small inset for actual font shaping.
         val cellWidth = with(density) { ((maxWidth - gap * 4 - dividerWidth * 2) / 3 - 2.dp).toPx().toInt() }
         // Shaping the samples is slow, so a smaller size is measured only when the next larger one is too wide.
@@ -739,9 +741,9 @@ internal fun LiveMetrics(
             else -> narrow
         }
         val divider = MaterialTheme.colorScheme.hairline
-        if (horizontal) {
+        if (horizontal) Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                labels.forEachIndexed { index, label ->
+                labels.take(cells).forEachIndexed { index, label ->
                     if (index > 0) Box(Modifier.padding(horizontal = gap).width(dividerWidth).fillMaxHeight().padding(vertical = 6.dp).background(divider))
                     Column(Modifier.weight(1f).metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
@@ -749,11 +751,11 @@ internal fun LiveMetrics(
                         // The entire reading fits this cell. Otherwise all metrics use the
                         // full-width stack, without a live wrap changing the dock geometry.
                         Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle) }
-                        Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(14.dp)) {
-                            if (index == 0 && history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
-                        }
                     }
                 }
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(14.dp)) {
+                if (history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
             }
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

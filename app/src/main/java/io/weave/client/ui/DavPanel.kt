@@ -26,9 +26,6 @@ internal typealias DavExchange = (DavFolder?, DavAction, String?, CharArray) -> 
 
 @Composable
 internal fun DavPanel(passphrase: String, canExport: Boolean, versions: List<String>?, busy: Boolean, submit: DavExchange) {
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = !open }, enabled = !busy) { Text("WebDAV", translate = false) }
-    if (!open) return
     val app = LocalContext.current.applicationContext
     val schedule = remember(app) { DavSync(app) }
     val scope = rememberCoroutineScope()

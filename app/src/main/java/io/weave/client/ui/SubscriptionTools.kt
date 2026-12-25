@@ -2,7 +2,11 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.JoinInner
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,7 +23,7 @@ import io.weave.client.subscription.SubscriptionUrlPolicy
 import io.weave.client.subscription.SubscriptionSecretStore
 
 @Composable
-internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
+internal fun SubscriptionTools(vm: AppViewModel, onManageManual: () -> Unit, close: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     when (page) {
         R.string.source_alert_title -> {
@@ -41,14 +45,37 @@ internal fun SubscriptionTools(vm: AppViewModel, close: () -> Unit) {
             if (epoch == null) PowerSheet(page, close, error = true) {}
             else LinkBatch(close) { links, progress -> vm.importLinks(epoch, links, progress) }
         }
-        else -> PowerSheet(R.string.power_tools, close) {
-            item { PowerButton(R.string.power_groups, "groups") { page = R.string.power_groups } }
-            item { PowerButton(R.string.source_alert_title, "alerts") { page = R.string.source_alert_title } }
-            item { PowerButton(R.string.net_refresh_usage, "balances") { page = R.string.net_refresh_usage } }
-            item { PowerButton(R.string.power_links, "links") { page = R.string.power_links } }
+        SAME_NODES -> ExactNodeReviewDialog(close)
+        else -> {
+            val subs by vm.subscriptions.collectAsStateWithLifecycle()
+            WeaveSheet(close, Modifier.testTag("subscription-tools")) {
+                Column(
+                    Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TOOLS.chunked(2).forEach { line ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            line.forEach { (label, icon, tag) ->
+                                WeaveTile(stringResource(label), icon(), Modifier.weight(1f).fillMaxHeight().testTag(tag)) { page = label }
+                            }
+                        }
+                    }
+                }
+                if (subs.size > 1) WeaveActionRow(Icons.Rounded.JoinInner, "相同节点", { page = SAME_NODES })
+                if (subs.any { it.manualNode }) WeaveActionRow(Icons.Rounded.Checklist, "整理手动节点", { close(); onManageManual() })
+            }
         }
     }
 }
+
+private const val SAME_NODES = -1
+
+private val TOOLS = listOf<Triple<Int, () -> androidx.compose.ui.graphics.vector.ImageVector, String>>(
+    Triple(R.string.power_groups, { WeaveIcons.Branches }, "groups"),
+    Triple(R.string.source_alert_title, { WeaveIcons.Bell }, "alerts"),
+    Triple(R.string.net_refresh_usage, { WeaveIcons.Pie }, "balances"),
+    Triple(R.string.power_links, { WeaveIcons.Layers }, "links"),
+)
 
 internal class ImportLine(val number: Int, val title: String, val url: String)
 
