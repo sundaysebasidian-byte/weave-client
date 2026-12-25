@@ -106,7 +106,7 @@ public static class NetworkDiagnostics
             {
                 token.ThrowIfCancellationRequested();
                 var failure = ClassifyFailure(error);
-                return new ProbeResult(target.Name, FailureText(failure), Failure: failure);
+                return new ProbeResult(target.Name, FailureText(failure), clock.ElapsedMilliseconds, Failure: failure);
             }
             finally { gate.Release(); }
         }
@@ -114,6 +114,9 @@ public static class NetworkDiagnostics
         {
             var name = ipv6 ? "代理出口 IPv6" : "代理出口 IPv4";
             await gate.WaitAsync(token).ConfigureAwait(false);
+            // Start after the shared slot is acquired. This is request duration, not queue time or node ping.
+            var clock = Stopwatch.StartNew();
+            ProbeResult Finish(string value, ProbeFailure? failure = null) => new(name, value, clock.ElapsedMilliseconds, Failure: failure);
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -125,21 +128,21 @@ public static class NetworkDiagnostics
                     (response.Content.Headers.ContentType?.MediaType is { } media &&
                      !media.Equals("application/json", StringComparison.OrdinalIgnoreCase) &&
                      !media.Equals("text/plain", StringComparison.OrdinalIgnoreCase)))
-                    return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                    return Finish("响应无效", ProbeFailure.InvalidResponse);
                 await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
                 var bytes = new byte[MaxExitBodyBytes + 1];
                 var size = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, deadline.Token).ConfigureAwait(false);
-                if (size > MaxExitBodyBytes) return new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                if (size > MaxExitBodyBytes) return Finish("响应无效", ProbeFailure.InvalidResponse);
                 using var json = JsonDocument.Parse(bytes.AsMemory(0, size), new() { MaxDepth = 8 });
                 var value = json.RootElement.GetProperty("ip").GetString();
-                return IsExpectedExitAddress(value, ipv6) ? new ProbeResult(name, IPAddress.Parse(value!).ToString()) :
-                    new ProbeResult(name, "响应无效", Failure: ProbeFailure.InvalidResponse);
+                return IsExpectedExitAddress(value, ipv6) ? Finish(IPAddress.Parse(value!).ToString()) :
+                    Finish("响应无效", ProbeFailure.InvalidResponse);
             }
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
                 token.ThrowIfCancellationRequested();
                 var failure = ClassifyFailure(error);
-                return new ProbeResult(name, FailureText(failure), Failure: failure);
+                return Finish(FailureText(failure), failure);
             }
             finally { gate.Release(); }
         }
