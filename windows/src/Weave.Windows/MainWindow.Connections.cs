@@ -243,7 +243,14 @@ public sealed partial class MainWindow
             if (latest != ObservedRouteDraftState.Ready && !(latest == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
             NavigateTo("2");
             ProcessNameBox.Text = appName;
-            ProcessNameBox.Focus(FocusState.Keyboard);
+            // The closing dialog restores its own focus. Wait for the newly shown
+            // routing page's layout, without stealing focus after a later navigation.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_closed || _page != "2" || ProcessNameBox.Text != appName) return;
+                RoutesPanel.UpdateLayout();
+                ProcessNameBox.Focus(FocusState.Keyboard);
+            });
             MessageText.Text = L.T("已填入进程名。选择出口后保存规则；现在尚未更改分流。");
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
