@@ -607,7 +607,7 @@ public sealed partial class MainWindow
 
     private async void TestNodes_Click(object sender, RoutedEventArgs e)
     {
-        if (_probeCancellation is { } running) { running.Cancel(); return; }
+        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
         { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
@@ -616,7 +616,8 @@ public sealed partial class MainWindow
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _probeCancellation = cancellation;
+            _nodeProbeCancellation = cancellation;
+            UpdateProbeControls();
             var stamp = new NodeQualityRunStamp(++_qualityEpoch, _model.NetworkRevision);
             bool current() => _qualityEpoch == stamp.RequestGeneration &&
                 ReferenceEquals(record, SubscriptionComboBox.SelectedItem) &&
@@ -665,7 +666,7 @@ public sealed partial class MainWindow
                 NodeQualityReportButton.IsEnabled = true;
                 NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => _history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
             }
-            finally { _probeCancellation = null; }
+            finally { _nodeProbeCancellation = null; UpdateProbeControls(); }
         });
     }
 

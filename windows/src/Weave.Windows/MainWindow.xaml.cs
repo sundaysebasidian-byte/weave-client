@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
     private bool _closed;
     private bool _shuttingDown;
     private bool _shutdownComplete;
-    private CancellationTokenSource? _probeCancellation;
+    private CancellationTokenSource? _nodeProbeCancellation;
+    private CancellationTokenSource? _diagnosticsCancellation;
     private CancellationTokenSource? _operationCancellation;
     private CancellationTokenSource? _connectCancellation;
     private CancellationTokenSource? _networkCancellation;
@@ -434,7 +435,7 @@ public sealed partial class MainWindow : Window
             _observedConnected != _model.IsConnected)
         {
             ClearQualityReport();
-            _probeCancellation?.Cancel();
+            CancelActiveProbe();
             _activePrivacyDialog?.Hide();
             if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
@@ -496,7 +497,7 @@ public sealed partial class MainWindow : Window
     {
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
-        else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
@@ -688,7 +689,8 @@ public sealed partial class MainWindow : Window
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             cancellation.CancelAfter(TimeSpan.FromSeconds(45));
-            _probeCancellation = cancellation;
+            _diagnosticsCancellation = cancellation;
+            UpdateProbeControls();
             var revision = _model.NetworkRevision;
             var rows = new DiagnosticResultList();
             DiagnosticResults.ItemsSource = rows;
@@ -719,12 +721,37 @@ public sealed partial class MainWindow : Window
                 DiagnosticProgress.Text = L.T("检测已停止，未完成项不作结论");
                 MessageText.Text = L.T("检测已停止，未完成项不作结论");
             }
-            finally { acceptingProgress = false; _probeCancellation = null; DiagnosticConsent.IsChecked = false; }
+            finally
+            {
+                acceptingProgress = false;
+                _diagnosticsCancellation = null;
+                DiagnosticConsent.IsChecked = false;
+                UpdateProbeControls();
+            }
         });
     }
     private bool EvidenceStillCurrent(ConnectionEndpoint bundle, long revision) => !_closed && _model.IsConnected &&
         ReferenceEquals(bundle, _model.ActiveConnection) && revision == _model.NetworkRevision;
-    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => _probeCancellation?.Cancel();
+    private void UpdateProbeControls()
+    {
+        // A page's Stop belongs to its own operation; Escape and network changes
+        // deliberately cancel whichever operation is active.
+        var idle = _diagnosticsCancellation is null && _nodeProbeCancellation is null;
+        RunDiagnosticsButton.IsEnabled = idle;
+        TestNodesButton.IsEnabled = idle;
+        StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
+        StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
+    }
+
+    private void CancelProbe(CancellationTokenSource? running)
+    {
+        running?.Cancel();
+        UpdateProbeControls();
+    }
+
+    private void CancelActiveProbe() => CancelProbe(_diagnosticsCancellation ?? _nodeProbeCancellation);
+    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
+    private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
     private sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
         bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
