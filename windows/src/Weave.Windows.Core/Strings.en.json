@@ -514,5 +514,9 @@
   "当前没有观察到可计量的代理连接。": "No measurable proxy connections are visible right now.",
   "筛选目标、协议或规则": "Filter by destination, protocol or rule",
   "筛选活动连接": "Filter active connections",
-  "本次快照：匹配 {0} 个；已检查 {1} 个，共 {2} 个连接。": "Snapshot matches: {0}. Connections checked: {1} of {2}."
+  "本次快照：匹配 {0} 个；已检查 {1} 个，共 {2} 个连接。": "Snapshot matches: {0}. Connections checked: {1} of {2}.",
+  "代理要求身份验证": "Proxy authentication required",
+  "代理未建立 HTTPS 隧道": "Proxy could not establish an HTTPS tunnel",
+  "代理需要身份验证，未建立 HTTPS 隧道。请检查当前代理配置；网站和出口状态仍未确认。": "The proxy requires authentication before it can open an HTTPS tunnel. Check the active proxy configuration. Websites and exit addresses are unverified.",
+  "代理未建立 HTTPS 隧道。请检查当前代理连接；本次没有验证网站或出口状态。": "The proxy could not open an HTTPS tunnel. Check the active proxy connection. This test did not verify websites or exit addresses."
 }
