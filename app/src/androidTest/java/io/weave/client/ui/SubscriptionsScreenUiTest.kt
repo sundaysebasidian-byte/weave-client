@@ -83,7 +83,7 @@ class SubscriptionsScreenUiTest {
         }
 
         compose.onNodeWithTag("subscription-card-a").assertIsDisplayed()
-        compose.onNodeWithText("已到期").assertIsDisplayed()
+        compose.onNodeWithText("已到期", substring = true).assertIsDisplayed()
         capture("subscriptions")
 
         compose.runOnIdle {

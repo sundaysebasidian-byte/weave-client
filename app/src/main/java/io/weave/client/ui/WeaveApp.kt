@@ -244,17 +244,16 @@ internal fun WeaveNavigationDock(
     val margin = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else DockHorizontalMargin
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
-    // Graphite: the pill is a raised graphite key with a lit top edge and a dark shadow under it; a
-    // pearl-tinted pill and glow would read as a light leak on the near-black dock.
+    // Dark: the pill is one flat tone, like the cards.
     val graphite = isGraphite()
     val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
     val indicatorTop = if (graphite) {
-        androidx.compose.ui.graphics.lerp(indicatorFill, Color.White, 0.05f)
+        indicatorFill
     } else {
         androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
     }
-    val indicatorRimTop = Color.White.copy(alpha = if (graphite) 0.13f else if (dark) 0.12f else 0.8f)
-    val indicatorRimBottom = if (graphite) Color.White.copy(alpha = 0.035f) else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
+    val indicatorRimTop = if (graphite) Color.Transparent else Color.White.copy(alpha = if (dark) 0.12f else 0.8f)
+    val indicatorRimBottom = if (graphite) Color.Transparent else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
     val indicatorShadow = if (graphite) Color.Transparent else scheme.primary.copy(alpha = 0.08f)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var scrub by remember { mutableStateOf<Float?>(null) }

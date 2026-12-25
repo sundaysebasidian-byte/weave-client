@@ -180,7 +180,7 @@ internal fun SubscriptionsScreen(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WeaveUiTokens.compactTitleHeight,
             bottom = 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         entranceItem("subscriptions", "header", 0) {
             SubscriptionsHeader(
@@ -399,7 +399,10 @@ private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolea
         modifier
             .pressScale(interaction, pressedScale = 0.96f)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f))))
+            .then(
+                if (isGraphite()) Modifier.background(Graphite.raised)
+                else Modifier.background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f)))),
+            )
             .border(0.5.dp, weaveRimBrush(), shape)
             .clickable(
                 interactionSource = interaction,
@@ -635,14 +638,14 @@ private fun SubscriptionCard(
         onClick = onClick,
     ) {
         Row(
-            Modifier.padding(start = 22.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            Modifier.padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 // The user's own subscription name leads and is never translated.
                 Text(
                     subscription.name,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = if (subscription.enabled) scheme.onSurface else scheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -658,7 +661,6 @@ private fun SubscriptionCard(
                     !subscription.enabled -> WeaveStatusPill(
                         text = "已停用", tone = WeaveStatusTone.NEUTRAL, modifier = Modifier.padding(top = 4.dp),
                     )
-                    expiry == SubscriptionExpiryStatus.EXPIRED -> AttentionChip("已到期", Modifier.padding(top = 4.dp))
                 }
                 if (failed && onRefresh != null) Button(
                     onClick = onRefresh,
@@ -674,7 +676,7 @@ private fun SubscriptionCard(
             val plain = quota == null || (quota.totalBytes <= 0 && (quota.expireAtMillis ?: 0L) <= 0L)
             SubscriptionRing(
                 quota = quota, nowMillis = nowMillis, enabled = subscription.enabled, busy = refreshing,
-                modifier = Modifier.size(88.dp).then(
+                modifier = Modifier.size(56.dp).then(
                     if (quota == null || quota.totalBytes <= 0) Modifier
                     else Modifier.testTag("subscription-quota-${subscription.id}").progressSemantics(quota.usedFraction),
                 ),
@@ -700,7 +702,7 @@ private fun SubscriptionCard(
                             )
                         }
                     }
-                    plain -> NodeOrbit(subscription.nodeCount, Modifier.size(44.dp))
+                    plain -> NodeOrbit(subscription.nodeCount, Modifier.size(36.dp))
                 }
             }
         }
