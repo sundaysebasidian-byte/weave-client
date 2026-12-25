@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -340,9 +341,9 @@ internal fun ConnectionsScreen(
 private fun ObserveLiveOwners(api: CoreApi, revision: Long, measuring: Boolean) {
     // A paused list still supports an explicit close. Keep its identities, but stop observing
     // new sockets in the VPN process until the user resumes the list.
-    DisposableEffect(api) {
-        api.observeOwners(true)
-        onDispose { api.observeOwners(false) }
+    DisposableEffect(api, revision) {
+        api.observeOwners(revision)
+        onDispose { api.observeOwners(null) }
     }
     val ready by CoreClient.connectionReady.collectAsState()
     if (measuring && ready) DisposableEffect(revision) {
@@ -383,7 +384,10 @@ private fun ConnectedSessionScreen(
     var byApp by rememberSaveable { mutableStateOf(false) }
     val grouped = byApp && selectedUid == null
     // Keep the poller alive across edits, but prepare the next snapshot for the current filters.
-    val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(uid = selectedUid))
+    val unknownApp = stringResource(R.string.library_unknown)
+    val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(
+        uid = selectedUid, matchUnknown = query.isNotBlank() && unknownApp.contains(query.trim(), ignoreCase = true),
+    ))
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
@@ -624,10 +628,12 @@ private fun ConnectedSessionScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 )
             }
+            val grouping = stringResource(R.string.auto_group_apps)
             FilterChip(
                 selected = byApp,
                 onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },
-                modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps"),
+                modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps")
+                    .semantics { if (selectedUid == null) contentDescription = grouping },
                 label = {
                     val apps = stringResource(R.string.net_apps)
                     Text(selectedUid?.let { "$apps  /  UID $it  ×" } ?: apps, translate = false)
@@ -704,7 +710,7 @@ private fun ConnectedSessionScreen(
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(
                     connection = connection,
-                    appName = connectionAppLabel(connection, labels[connection.uid]),
+                    appName = connectionAppLabel(connection, labels[connection.uid], unknownApp),
                     closeEnabled = canClose(),
                     onClose = { closeConnections(connection.id) },
                 )
@@ -767,8 +773,9 @@ private fun ConnectionsOverview(
             )
         }
     }
-    val leaders = remember(connections, labels) {
-        connectionTrafficLeaders(connections, { connectionLeaderLabel(it, connections, labels) }).map {
+    val unknownApp = stringResource(R.string.library_unknown)
+    val leaders = remember(connections, labels, unknownApp) {
+        connectionTrafficLeaders(connections, { connectionLeaderLabel(it, connections, labels, unknownApp) }).map {
             WeaveRank(it.key, it.label, it.bytes, TrafficFormat.bytes(it.bytes))
         }
     }

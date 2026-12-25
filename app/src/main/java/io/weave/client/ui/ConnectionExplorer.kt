@@ -56,11 +56,12 @@ internal data class SocketOptions(
     val uid: Int? = null,
     val transport: Transport = Transport.ALL,
     val route: ConnectionRouteKind? = null,
+    val matchUnknown: Boolean = false,
 ) {
     fun project(
         rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
     ): List<CoreConnection> {
-        val matches = filterConnectionRows(rows, term, labels, check)
+        val matches = filterConnectionRows(rows, term, labels, matchUnknown, check)
         if (this == SocketOptions()) return matches
         val result = matches.filterIndexedTo(ArrayList()) { index, row ->
             if (index % 128 == 0) check()

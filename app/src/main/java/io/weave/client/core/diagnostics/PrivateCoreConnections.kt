@@ -31,7 +31,9 @@ object PrivateCoreConnections {
         return (0 until minOf(connections.length(), 40)).mapNotNull { index ->
             val value = connections.optJSONObject(index) ?: return@mapNotNull null
             val metadata = value.optJSONObject("metadata")
-            Entry(metadata?.text("process").orEmpty().ifBlank { "UID ${metadata?.optInt("uid", -1) ?: -1}" }.take(120),
+            val uid = metadata?.optInt("uid", -1) ?: -1
+            val app = if (uid > 0) metadata?.text("process").orEmpty().ifBlank { "UID $uid" } else ""
+            Entry(app.take(120),
                 metadata?.text("network").orEmpty().take(16), value.text("rule").take(80),
                 value.optJSONArray("chains").summary())
         }
@@ -103,7 +105,7 @@ object PrivateCoreConnections {
 
     @androidx.annotation.RequiresApi(29)
     internal fun socketOwner(
-        data: JSONObject, owner: (Int, InetSocketAddress, InetSocketAddress) -> Int,
+        data: JSONObject, fakeIp: String? = null, owner: (Int, InetSocketAddress, InetSocketAddress) -> Int,
     ): Int {
         val protocol = when (data.text("network")) {
             "tcp" -> 6
@@ -111,14 +113,14 @@ object PrivateCoreConnections {
             else -> return 0
         }
         val source = data.socket("sourceIP", "sourcePort") ?: return 0
-        val destination = data.socket("destinationIP", "destinationPort") ?: return 0
+        val destination = data.socket("destinationIP", "destinationPort", fakeIp) ?: return 0
         if (source.address.isAnyLocalAddress || destination.address.isAnyLocalAddress) return 0
         return owner(protocol, source, destination)
     }
 
     @androidx.annotation.RequiresApi(29)
-    private fun JSONObject.socket(addressKey: String, portKey: String): InetSocketAddress? {
-        val host = text(addressKey)
+    private fun JSONObject.socket(addressKey: String, portKey: String, original: String? = null): InetSocketAddress? {
+        val host = original ?: text(addressKey)
         val port = optString(portKey).toIntOrNull() ?: return null
         if (port !in 1..65535 || !InetAddresses.isNumericAddress(host)) return null
         return InetSocketAddress(InetAddresses.parseNumericAddress(host), port)

@@ -19,6 +19,7 @@
     <string name="auto_shortcuts_scope">होम स्क्रीन पर पसंदीदा नोड के नाम और नेटवर्क प्रोफ़ाइल का शॉर्टकट दिखाएँ</string>
     <string name="sg_harmony">सेटिंग → WLAN → मौजूदा नेटवर्क → बदलाव → उन्नत विकल्प → प्रॉक्सी। मैन्युअल चुनकर नीचे का सर्वर और पोर्ट भरें। पूछे जाने पर साइन इन करें। ऑटो कॉन्फ़िगरेशन उपलब्ध हो तो नीचे का PAC पता चिपकाकर सहेजें। PAC में लॉगिन विवरण नहीं होते।</string>
     <string name="auto_wifi_open">इस वाई-फ़ाई का कोई पासवर्ड नहीं है</string>
+    <string name="auto_group_apps">ऐप के अनुसार समूह बनाएं</string>
     <string name="auto_socket_count">कनेक्शन: %1$d</string>
     <string name="auto_traffic_share">ट्रैफ़िक का हिस्सा: %1$d%%</string>
     <string name="widget_global">वैश्विक</string>

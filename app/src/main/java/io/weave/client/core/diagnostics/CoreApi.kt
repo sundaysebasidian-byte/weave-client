@@ -1,13 +1,17 @@
 package io.weave.client.core.diagnostics
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import io.weave.client.core.engine.mihomoNodePrefix
 import io.weave.client.core.engine.mihomoProviderName
+import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.data.LanShareGrantStore
 import androidx.compose.runtime.Immutable
 import java.io.InputStream
@@ -20,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 @Immutable
@@ -121,16 +126,46 @@ internal fun parseCoreLogLine(event: JSONObject): CoreLogLine? {
 class CoreApi(private val context: Context) {
     @Volatile private var liveOwners: ConnectionOwnerCache? = null
 
-    internal fun observeOwners(active: Boolean) {
+    internal fun observeOwners(revision: Long?) {
         liveOwners?.stop()
-        liveOwners = if (active) ConnectionOwnerCache() else null
+        liveOwners = revision?.let { ConnectionOwnerCache(it) }
+    }
+
+    private fun onOurVpn(cache: ConnectionOwnerCache, manager: ConnectivityManager): Boolean {
+        // Android 10 can check a literal socket, but cannot confirm the VPN owner this way.
+        if (Build.VERSION.SDK_INT < 30 || cache !== liveOwners || !VpnRuntimeState.acceptsEvidence(cache.revision)) return false
+        return try {
+            val lock = context.getSystemService(KeyguardManager::class.java) ?: return false
+            if (lock.isKeyguardLocked || lock.isDeviceLocked) return false
+            val network = manager.activeNetwork ?: return false
+            val caps = manager.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && caps.ownerUid == Process.myUid() &&
+                manager.activeNetwork == network
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
     private suspend fun ownerLookup(all: Boolean): OwnerLookup? {
         if (Build.VERSION.SDK_INT < 29) return null
         val cache = liveOwners ?: return null
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        return cache.reader(kotlin.coroutines.coroutineContext, all, manager::getConnectionOwnerUid)
+        if (cache.needsAnswers && onOurVpn(cache, manager)) {
+            cache.loadAnswers {
+                try {
+                    withTimeoutOrNull(150L) {
+                        val result = networkRecord()
+                        if (onOurVpn(cache, manager)) result else null
+                    } ?: NetworkRecord()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    NetworkRecord()
+                }
+            }
+        }
+        return cache.reader(kotlin.coroutines.coroutineContext, all,
+            currentVpn = { onOurVpn(cache, manager) }, query = manager::getConnectionOwnerUid)
     }
 
     suspend fun connections(latestFirst: Boolean = false): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
@@ -569,7 +604,7 @@ class CoreApi(private val context: Context) {
                 val metadata = value.optJSONObject("metadata")
                 val start = value.text("start")
                 val reported = metadata?.optInt("uid", -1) ?: -1
-                val uid = if (reported <= 0 && metadata != null && lookup != null) lookup(id, start, metadata) else reported
+                val uid = if (reported <= 0 && metadata != null && lookup != null) lookup(id, start, metadata, array) else reported
                 if (owner != null && uid != owner) return@mapNotNull null
                 val chains = value.optJSONArray("chains")
                 val rule = value.text("rule")

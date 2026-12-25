@@ -19,6 +19,7 @@
     <string name="auto_shortcuts_scope">Afficher les noms des nœuds favoris et le raccourci des profils réseau sur l’accueil</string>
     <string name="sg_harmony">Réglages → WLAN → réseau actuel → Modifier → Options avancées → Proxy. En mode manuel, saisissez le serveur et le port ci-dessous, puis les identifiants sur demande. Si disponible, choisissez la configuration automatique, collez l’URL PAC et enregistrez. Le PAC ne contient aucun identifiant.</string>
     <string name="auto_wifi_open">Ce Wi-Fi est sans mot de passe</string>
+    <string name="auto_group_apps">Regrouper par application</string>
     <string name="auto_socket_count">Connexions : %1$d</string>
     <string name="auto_traffic_share">Part du trafic : %1$d %%</string>
     <string name="widget_global">Global</string>

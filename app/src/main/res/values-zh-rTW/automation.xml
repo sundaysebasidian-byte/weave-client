@@ -19,6 +19,7 @@
     <string name="auto_shortcuts_scope">在啟動器顯示收藏節點名稱與網路情境入口</string>
     <string name="sg_harmony">設定 → WLAN → 目前網路 → 修改網路 → 進階選項 → 代理。選「手動」填入下方伺服器和連接埠，提示時輸入帳號密碼。若有「自動設定」，貼上下方 PAC 網址並儲存。PAC 不含帳密。</string>
     <string name="auto_wifi_open">此 Wi-Fi 沒有密碼</string>
+    <string name="auto_group_apps">依應用程式合併</string>
     <string name="auto_socket_count">%1$d 個連線</string>
     <string name="auto_traffic_share">流量占比 %1$d%%</string>
     <string name="widget_global">全域</string>

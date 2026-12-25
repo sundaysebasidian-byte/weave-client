@@ -7,6 +7,7 @@ import io.weave.client.core.diagnostics.*
 import io.weave.client.core.vpn.TrustedWifiId
 import io.weave.client.domain.ProxyNode
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,6 +15,86 @@ class LiveOwnersTest {
     private val start = "2026-02-01T00:00:00Z"
     private val row = CoreConnection("a", 0, "", "tcp", "example.com", "Match", emptyList(),
         10, 20, start, true, "weave:1234abcd:Fixture")
+
+    private val whenConnected = Instant.parse(start)
+    private fun answer(
+        ip: String = "198.18.0.10", host: String = "example.com",
+        source: RecordedQuery.Source = RecordedQuery.Source.FAKE_IP,
+    ) = RecordedQuery(1, whenConnected.toEpochMilli() - 1, 0, host, "A", source, "", "",
+        listOf(ip), RecordedQuery.Outcome.ANSWERED, null)
+
+    private fun mapping(vararg rows: RecordedQuery) = RecordedFakeIps(NetworkRecord(true, queries = rows.toList()))
+        .destination("example.com", "192.0.2.1", whenConnected)
+
+    @Test fun onlyOriginalFakeAnswersCanSupplyAnEndpoint() {
+        assertEquals("198.18.0.10", mapping(answer(host = "EXAMPLE.COM")))
+        assertEquals("198.18.255.254", mapping(answer("198.18.255.254")))
+        for (ip in listOf("192.0.2.2", "198.19.0.1", "198.18.256.3", "198.18.00.1", "198.18.1.1:53", "2001:db8::1")) {
+            assertNull(ip, mapping(answer(ip)))
+        }
+        assertNull(mapping(answer().copy(at = whenConnected.toEpochMilli() + 1)))
+        assertNull(mapping(answer().copy(type = "AAAA")))
+        assertNull(mapping(answer().copy(answers = listOf("198.18.0.10", "198.18.0.11"))))
+        assertNull(mapping(answer().copy(outcome = RecordedQuery.Outcome.FAILED)))
+        val ipv4 = RecordedFakeIps(NetworkRecord(true, queries = listOf(answer())))
+        assertNull(ipv4.destination("example.com", "2001:db8::1", whenConnected))
+        assertNull(ipv4.destination("example.com", "::ffff:192.0.2.1", whenConnected))
+        assertNull(ipv4.destination("other.example.com", "192.0.2.1", whenConnected))
+    }
+
+    @Test fun realAddressExceptionsAndReassignedMappingsAreNeverUsed() {
+        for (source in listOf(RecordedQuery.Source.UPSTREAM, RecordedQuery.Source.HOSTS, RecordedQuery.Source.CACHE)) {
+            assertNull(mapping(answer(source = source)))
+            assertNull(mapping(answer(), answer("192.0.2.2", source = source)))
+        }
+        assertNull(mapping(answer(), answer("198.18.0.11")))
+        assertNull(mapping(answer(), answer(host = "other.example.com")))
+        val off = RecordedFakeIps(NetworkRecord(false, queries = listOf(answer())))
+        assertNull(off.destination("example.com", "192.0.2.1", whenConnected))
+    }
+
+    @Test fun existingAnswersLoadOnceAfterDemandAndCannotSurviveThePage() = runBlocking {
+        val cache = ConnectionOwnerCache()
+        cache.loadAnswers { error("no fake sockets") }
+        cache.requestAnswers()
+        assertTrue(cache.needsAnswers)
+        cache.loadAnswers { NetworkRecord(true, queries = listOf(answer())) }
+        assertEquals("198.18.0.10", cache.answers?.destination("example.com", "192.0.2.1", whenConnected))
+        cache.loadAnswers { error("already indexed") }
+        cache.stop()
+        assertNull(cache.answers)
+        cache.requestAnswers()
+        cache.loadAnswers { error("retired session") }
+        val late = ConnectionOwnerCache()
+        late.requestAnswers()
+        late.loadAnswers {
+            late.stop()
+            NetworkRecord(true, queries = listOf(answer()))
+        }
+        assertNull(late.answers)
+    }
+
+    @Test fun portReuseCannotTransferOwnershipAndBothRoundLimitsDeferWork() {
+        val cache = ConnectionOwnerCache()
+        val sameLocalPort = 4444
+        fun owner(id: String, ip: String) = cache.resolve(id, start) {
+            when (sameLocalPort to ip) {
+                4444 to "198.18.0.10" -> 10123
+                4444 to "198.18.0.11" -> 10124
+                else -> -1
+            }
+        }
+        assertEquals(10123, owner("old", "198.18.0.10"))
+        assertEquals(10124, owner("new", "198.18.0.11"))
+        assertEquals(0, owner("gone", "198.18.0.12"))
+        var now = 0L
+        val count = FakeOwnerBudget { now }
+        repeat(32) { assertTrue(count.acquire()) }
+        assertFalse(count.acquire())
+        val time = FakeOwnerBudget { now }
+        now = 60_000_000L
+        assertFalse(time.acquire())
+    }
 
     @Test fun liveLookupAddsNoRestrictionsAndPreservesExistingLimits() {
         val empty = emptyList<CoreAppPolicy>()

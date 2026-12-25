@@ -19,6 +19,7 @@
     <string name="auto_shortcuts_scope">Favoritennamen und Netzwerkprofile im Launcher anzeigen</string>
     <string name="sg_harmony">Einstellungen → WLAN → aktuelles Netzwerk → Ändern → Erweiterte Optionen → Proxy. Unter „Manuell“ Server und Port unten eingeben und bei Aufforderung anmelden. Falls verfügbar, unter „Automatisch“ die PAC-Adresse einfügen und speichern. PAC enthält keine Anmeldedaten.</string>
     <string name="auto_wifi_open">Dieses WLAN hat kein Passwort</string>
+    <string name="auto_group_apps">Nach App gruppieren</string>
     <string name="auto_socket_count">Verbindungen: %1$d</string>
     <string name="auto_traffic_share">Anteil am Datenverkehr: %1$d %%</string>
     <string name="widget_global">Global</string>

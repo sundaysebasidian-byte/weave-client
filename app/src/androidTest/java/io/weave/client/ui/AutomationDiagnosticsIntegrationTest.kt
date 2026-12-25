@@ -138,6 +138,47 @@ class AutomationDiagnosticsIntegrationTest {
         assertEquals(7, live.connections.count { it.uid == 0 })
     }
 
+    @Test fun existingFakeSocketsRequireVpnAndExactEndpointsOnBothReads() = kotlinx.coroutines.runBlocking {
+        if (android.os.Build.VERSION.SDK_INT < 30) return@runBlocking
+        val cache = ConnectionOwnerCache(7)
+        fun row(id: String, host: String, source: String = "192.0.2.1") =
+            JSONObject().put("id", id).put("start", "2026-01-01T00:00:00Z").put("metadata", JSONObject()
+                .put("type", "Tun").put("network", "tcp").put("uid", 0).put("dnsMode", "fake-ip")
+                .put("host", host).put("sourceIP", source).put("sourcePort", "4444")
+                .put("destinationIP", "192.0.2.33").put("destinationPort", "443"))
+        val data = JSONObject().put("connections", JSONArray()
+            .put(row("before", "example.com")).put(row("reused", "other.example.com"))
+            .put(row("missing", "missing.example.com")).put(row("wrong-family", "example.com", "2001:db8::1"))
+            .put(row("old", "example.com", "192.0.2.3")).put(row("new", "EXAMPLE.COM", "192.0.2.3")))
+        val requests = mutableListOf<String>()
+        fun read(vpn: Boolean, uid: Int? = null) = CoreApi.parseConnections(data, liveTable = true, owner = uid,
+            lookup = cache.reader(coroutineContext, uid != null, { vpn }) { protocol, source, destination ->
+                assertEquals(6, protocol)
+                assertEquals("192.0.2.1", source.address.hostAddress)
+                assertEquals(4444, source.port)
+                assertEquals(443, destination.port)
+                val ip = requireNotNull(destination.address.hostAddress)
+                requests.add(ip)
+                if (ip == "198.18.0.10") 10123 else 10124
+            })
+        assertTrue(read(true).connections.all { it.uid == 0 })
+        assertTrue(requests.isEmpty())
+        cache.loadAnswers {
+            fun query(name: String, ip: String) = JSONObject().put("name", name).put("at", 1L)
+                .put("seq", ip.last().digitToInt()).put("type", "A").put("source", "fakeip")
+                .put("outcome", "answered").put("answers", JSONArray().put(ip))
+            NetworkRecord.parse(JSONObject().put("enabled", true).put("queries", JSONArray()
+                .put(query("example.com", "198.18.0.10")).put(query("other.example.com", "198.18.0.11"))))
+        }
+        assertTrue(read(false).connections.all { it.uid == 0 })
+        assertEquals(listOf(10123, 10124, 0, 0, 0, 0), read(true).connections.map { it.uid })
+        assertEquals(listOf("before"), read(true, 10123).connections.map { it.id })
+        assertTrue(read(false, 10123).connections.isEmpty())
+        assertEquals(listOf("198.18.0.10", "198.18.0.11"), requests)
+        cache.stop()
+        assertTrue(read(true, 10123).connections.isEmpty())
+    }
+
     @Test fun groupReadsCountAndShareAndOnlyShowsMissingCoverage() {
         val group = androidx.compose.runtime.mutableStateOf(SocketGroup(10123, "Fixture", 4, 4, 10, 20, 5))
         compose.setContent { WeaveTheme { SocketGroupRow(group.value, 120.0) {} } }
