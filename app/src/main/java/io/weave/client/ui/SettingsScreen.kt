@@ -198,12 +198,14 @@ internal fun SettingsScreen(
     lanGroupsProvider: (@Composable () -> List<CustomProxyGroup>)? = null,
     quotaSources: @Composable () -> List<io.weave.client.domain.Subscription> = { emptyList() },
     refreshQuota: suspend (String) -> Unit = {},
-    diagnosticsGlance: @Composable () -> DiagnosticsGlance = { DiagnosticsGlance() },
+    /** The argument is whether the diagnostics page is in view, so nothing is read behind the others. */
+    diagnosticsGlance: @Composable (Boolean) -> DiagnosticsGlance = { DiagnosticsGlance() },
     onConnect: (() -> Unit)? = null,
     onCheckPath: (suspend () -> io.weave.client.core.diagnostics.ConnectionDiagnosis)? = null,
     ruleCounts: @Composable () -> RuleCounts = { RuleCounts() },
 ) {
-    val glance = diagnosticsGlance()
+    var diagnosticsInView by remember { mutableStateOf(false) }
+    val glance = diagnosticsGlance(diagnosticsInView)
     val counts = ruleCounts()
 
     var quotaBoard by rememberSaveable { mutableStateOf(false) }
@@ -561,6 +563,8 @@ internal fun SettingsScreen(
         appearanceSection, dataSection, helpSection,
     )
     val pager = rememberPagerState { categories.size }
+    val diagnosticsPage = categories.indexOf(diagnosticsSection)
+    LaunchedEffect(pager, diagnosticsPage) { snapshotFlow { pager.targetPage == diagnosticsPage }.collect { diagnosticsInView = it } }
     val scope = rememberCoroutineScope()
     val navigation = remember { TabNavigationJob() }
     val motion = remember { TabJumpMotion() }

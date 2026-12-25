@@ -1147,7 +1147,7 @@ fun WeaveApp(
                     lanCredentialsProvider = { viewModel.lanCredentials.collectAsStateWithLifecycle().value },
                     lanNodesProvider = { viewModel.nodes.collectAsStateWithLifecycle().value },
                     lanGroupsProvider = { viewModel.customGroups.collectAsStateWithLifecycle().value },
-                    diagnosticsGlance = { rememberDiagnosticsGlance(viewModel) },
+                    diagnosticsGlance = { inView -> rememberDiagnosticsGlance(viewModel, inView) },
                     onConnect = { requestConnect(allowDisconnect = false) },
                     onCheckPath = { io.weave.client.core.diagnostics.CoreApi(viewModel.getApplication<android.app.Application>()).diagnose(PATH_TARGET, 0, "") },
                     ruleCounts = {
@@ -2225,16 +2225,16 @@ private fun AppViewModel.exitPickerStatus(): ExitPickerStatus {
 private val PATH_TARGET = io.weave.client.core.diagnostics.DiagnosisTarget(io.weave.client.core.diagnostics.MeasureEndpoints.LATENCY_HOST, 443)
 
 @Composable
-private fun rememberDiagnosticsGlance(viewModel: AppViewModel): DiagnosticsGlance {
+private fun rememberDiagnosticsGlance(viewModel: AppViewModel, inView: Boolean): DiagnosticsGlance {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val runtime by io.weave.client.core.vpn.VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
     val leaks by viewModel.leaks.collectAsStateWithLifecycle()
     val link by viewModel.linkCheck.collectAsStateWithLifecycle()
     val connected = runtime.state == ConnectionState.CONNECTED
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val core by androidx.compose.runtime.produceState<Pair<Int?, Boolean?>>(null to null, connected, owner) {
-        value = null to null
-        if (!connected) return@produceState
+    val core by androidx.compose.runtime.produceState<Pair<Int?, Boolean?>>(null to null, connected, inView, owner) {
+        if (!connected) value = null to null
+        if (!connected || !inView) return@produceState
         val api = io.weave.client.core.diagnostics.CoreApi(app)
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             // The core is on this phone; nothing leaves it. Recording changes only on its own page.
