@@ -127,7 +127,7 @@ public sealed partial class MainWindow
         }
         else if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https")
         {
-            SubscriptionUrlBox.Text = value; NavigateTo("1");
+            NavigateTo("1"); SetImportOpen(true); SubscriptionUrlBox.Text = value;
             MessageText.Text = L.T("已识别订阅链接，请确认后点击导入");
         }
         else throw new InvalidDataException(L.T("二维码不是 HTTPS 订阅或 Weave 加密互传链接"));

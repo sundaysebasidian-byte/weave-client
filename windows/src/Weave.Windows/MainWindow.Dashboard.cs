@@ -343,7 +343,7 @@ public sealed partial class MainWindow
         UpdateNavigation();
         UpdateListHeights();
         if (page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+            DispatcherQueue.TryEnqueue(() => (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard));
         DispatcherQueue.TryEnqueue(() => ContentScroll.ChangeView(null, _scrollOffsets.GetValueOrDefault(_page), null, true));
     }
 
@@ -368,8 +368,7 @@ public sealed partial class MainWindow
         ManageSubscriptionsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         RouteListView.Visibility = _model.AppRoutes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteCountText.Text = _model.AppRoutes.Count.ToString();
-        // With a library the import form folds away behind the + button; with none it is the whole point of the page.
-        ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateImportSurface();
         UpdateListHeights();
         if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
         UpdateDashboard();
@@ -391,13 +390,31 @@ public sealed partial class MainWindow
         MarkSettingsDirty();
     }
 
-    private void AddSubscription_Click(object sender, RoutedEventArgs e)
+    private void UpdateImportSurface()
     {
-        _importOpen = !_importOpen;
-        UpdateEmptyStates();
-        if (ImportPanel.Visibility == Visibility.Visible)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+        var any = _model.Subscriptions.Count > 0;
+        LibraryToolsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRemoteButton.Visibility = _model.Subscriptions.Any(ProfileRefresh.CanRefresh) ? Visibility.Visible : Visibility.Collapsed;
+        AddSubscriptionButton.Visibility = any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        LibraryFirstImport.Visibility = !any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        ImportPanel.Visibility = _importOpen ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void SetImportOpen(bool open)
+    {
+        _importOpen = open;
+        UpdateImportSurface();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_page != "1" || _importOpen != open) return;
+            Control focus = open ? SubscriptionUrlBox : _model.Subscriptions.Count == 0 ? EmptyAddButton : AddSubscriptionButton;
+            focus.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private void AddSubscription_Click(object sender, RoutedEventArgs e) => SetImportOpen(true);
+    private void CloseImport_Click(object sender, RoutedEventArgs e) => SetImportOpen(false);
+    private void LibraryTools_Click(object sender, RoutedEventArgs e) => LibraryMenu.ShowAt(LibraryToolsButton);
 
     // ---------------------------------------------------------------- quick exit grid
 
@@ -750,6 +767,7 @@ public sealed partial class MainWindow
     {
         await _dataReady.Task;
         await CheckInteractionsAsync(path);
+        await CheckLibrarySurfaceAsync(path);
         if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "1")
         {
             // Synthetic evidence exclusively for layout review; no requests or user data.

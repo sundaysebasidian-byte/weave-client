@@ -300,14 +300,15 @@
                                 <Grid Margin="10,0,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Style="{StaticResource SubtitleText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
-                                    <Button x:Name="AddSubscriptionButton" Grid.Column="1" Style="{StaticResource IconButton}" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                                        <Button x:Name="LibraryToolsButton" Visibility="Collapsed" Style="{StaticResource IconButton}" Click="LibraryTools_Click" AutomationProperties.Name="{Binding SubscriptionTools, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SubscriptionTools, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE712;" FontSize="14"/></Button>
+                                        <Button x:Name="RefreshRemoteButton" Visibility="Collapsed" Style="{StaticResource IconButton}" Click="RefreshRemoteSubscriptions_Click" AutomationProperties.Name="{Binding RefreshRemoteSubscriptions, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding RefreshRemoteSubscriptions, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                                        <Button x:Name="AddSubscriptionButton" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" MinWidth="34" MinHeight="32" Padding="8,0" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                                    </StackPanel>
                                 </Grid>
-                                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="0" Margin="4,0,0,0">
-                                    <Button Style="{StaticResource IconButton}" Click="RefreshSubscription_Click" ToolTipService.ToolTip="{Binding Refresh, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Refresh, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="EditSubscription_Click" ToolTipService.ToolTip="{Binding Edit, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Edit, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE70F;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="ExportSubscriptions_Click" ToolTipService.ToolTip="{Binding Export, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Export, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE896;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="ShareLan_Click" ToolTipService.ToolTip="{Binding SendToPhone, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SendToPhone, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE724;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="DeleteSelectedSubscriptions_Click" ToolTipService.ToolTip="{Binding Delete, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Delete, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                <StackPanel x:Name="LibraryFirstImport" Grid.Row="1" Visibility="Collapsed" Padding="10,6" Spacing="6">
+                                    <TextBlock Style="{StaticResource SecondaryText}" Text="{Binding DropToImport, Source={StaticResource UiText}}"/>
+                                    <Button x:Name="EmptyAddButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="AddSubscription_Click" Content="{Binding ImportSubscription, Source={StaticResource UiText}}"/>
                                 </StackPanel>
                                 <ListView x:Name="SubscriptionListView" Grid.Row="2" SelectionMode="Extended" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="SubscriptionListView_SelectionChanged" RightTapped="SubscriptionListView_RightTapped" KeyDown="SubscriptionListView_KeyDown" MaxHeight="360">
                                     <FlyoutBase.AttachedFlyout>
@@ -335,15 +336,14 @@
                                     </ListView.ItemTemplate>
                                 </ListView>
                                 <!-- Import: a drop target first, with the typed routes tucked below it. -->
-                                <ContentControl x:Name="ImportPanel" Grid.Row="3" Style="{StaticResource GlassCard}" Padding="14" CornerRadius="16" Background="Transparent">
+                                <ContentControl x:Name="ImportPanel" Visibility="Collapsed" Grid.Row="3" Style="{StaticResource GlassCard}" Padding="14" CornerRadius="16" Background="Transparent">
                                     <StackPanel Spacing="10">
-                                        <Grid>
-                                            <Rectangle RadiusX="14" RadiusY="14" Stroke="{ThemeResource WeaveFaintBrush}" StrokeThickness="1.4" StrokeDashArray="4 4" IsHitTestVisible="False"/>
-                                            <StackPanel Spacing="6" Padding="10,14" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE896;" FontSize="18" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                                <TextBlock Text="{Binding DropToImport, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}" TextAlignment="Center"/>
-                                            </StackPanel>
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource BodyStrongText}" Text="{Binding ImportSubscription, Source={StaticResource UiText}}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            <Button x:Name="CloseImportButton" Grid.Column="1" Style="{StaticResource IconButton}" Click="CloseImport_Click" AutomationProperties.Name="{Binding CloseImport, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding CloseImport, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
                                         </Grid>
+                                        <TextBlock Text="{Binding DropToImport, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                         <TextBox x:Name="SubscriptionUrlBox" PlaceholderText="https://example.com/sub" KeyDown="SubscriptionUrlBox_KeyDown" AutomationProperties.Name="{Binding HTTPSURL, Source={StaticResource UiText}}"/>
                                         <TextBox x:Name="SubscriptionNameBox" PlaceholderText="{Binding EGMainSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NameOptional, Source={StaticResource UiText}}"/>
                                         <!-- The primary action has its own row so it never clips in a narrow column; the other routes sit below it. -->
