@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tasker_status_title">Tasker-Verbindungsstatus</string>
-    <string name="tasker_status_scope">Die installierte App Tasker (net.dinglisch.android.taskerm) darf nur den VPN-Status lesen. Sie kann keine Profile oder Verbindungen ändern. Erlaube den Zugriff nur, wenn du der App vertraust.</string>
+    <string name="tasker_status_scope">Diese Berechtigung erlaubt Tasker (net.dinglisch.android.taskerm) nur das Lesen des VPN-Status. Die Steuerung erfordert eine separate Freigabe.</string>
     <string name="tasker_status_missing">Tasker ist nicht installiert.</string>
     <string name="tasker_status_off">Zugriff ist aus.</string>
     <string name="tasker_status_on">Der Zugriff gilt bis zum Widerruf oder Android-Neustart.</string>

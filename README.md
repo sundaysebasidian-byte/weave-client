@@ -47,6 +47,29 @@ Weave 不提供节点或订阅。你可以先用[在线演示](https://sundayseb
 - **局域网互传**：在同一局域网内勾选订阅，生成一次性二维码或链接，接收端核对六位确认码后导入。链接中含有解密密钥，请勿公开转发或截图。[互传说明](docs/LAN_TRANSFER_PROTOCOL.md)
 - **网络检测**：查看出口 IP、延迟和常用站点的访问结果。HTTP 探测失败率不是网络丢包率，网页能打开也不代表账号或流媒体可用。
 
+### Android 使用提示
+
+- 路由器启用 Clash fake-IP 时，可以用 HTTPS 域名链接导入和更新订阅。
+- 在订阅列表查看余量，为每个来源选择更新间隔和隐藏词。换址后检查匹配的节点，必要时回退最近一次更新。固定出口可另选备用节点，自动切换需单独开启。
+- 在实时连接或网络记录中点按目标创建分流规则。在网络场景中可以只改 15 分钟、1 小时或直到午夜。遇到公共 Wi-Fi 认证，先从首页打开系统登录页。
+- 在连接守护中开启可信 Wi-Fi 暂停前，请确认能接受流量直连。始终开启 VPN 时此功能停用。定时断开可从首页和通知取消。
+- 在流量记录里选择保留时间，按需开启节点统计。导出 CSV 前核对预览中的去向、规则类别或节点名称。日志页可单独导出脱敏事件。
+
+### Android 与 Tasker
+
+在设置的 Tasker 页面，为要控制 VPN 的应用单独授权，复制控制地址。重启设备后需重新授权。在同一页关闭授权即可撤销。只读状态授权不能执行命令。首次连接需先在 Weave 内完成 VPN 授权。
+
+在 Tasker 的 Java Function 中，通过 Context 的 `getContentResolver()` 取得 ContentResolver。用 `Uri.parse` 解析复制的地址，在后台调用 `call(uri, method, arg, null)`，从返回的 Bundle 读取 `getString("result")`。没有授权时 Android 会拒绝访问。
+
+| method | arg | 返回值 |
+|---|---|---|
+| `connect`、`disconnect` | `null` | `accepted` 表示已请求，实际连接状态另查。可能返回 `consent_required`、`disconnected` 或 `always_on` |
+| `exit` | 从页面复制的节点或策略组标识 | `saved` 表示已保存默认出口。无效或已删除的目标返回 `invalid_target` 或 `unknown_exit` |
+| `refresh` | `null` | `queued` 表示已排队更新启用的远程订阅。调度失败返回 `schedule_failed` |
+| `refreshResult` | `null` | 当前应用最近一次更新的状态，包括 `idle`、`queued`、`updated`、`no_sources`、`review_required` 和 `failed` |
+
+其他错误包括 `invalid_arguments`、`unknown_command`、`busy`、`denied` 和 `unavailable`。系统可能限制后台启动 VPN。
+
 Android 界面支持简体中文、繁體中文、English、日本語、Français、Deutsch、Español、한국어、Русский、العربية 和 हिन्दी。
 
 ![Weave 主题配色示意图](docs/images/themes.png)

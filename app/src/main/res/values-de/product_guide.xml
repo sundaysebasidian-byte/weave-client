@@ -8,8 +8,8 @@
     <string name="share_wait_ip">Warten auf eine LAN-Adresse.</string>
     <string name="share_trust_api">Vertrauenswürdiges WLAN erfordert Android 12 oder neuer.</string>
     <string name="share_show_pairing">Kopplungscode und Zugangsdaten anzeigen</string>
-    <string name="guide_connect">Abonnement importieren, auf der Verbindungsseite einen Ausgang auswählen, verbinden und die VPN-Anfrage von Android bestätigen.</string>
-    <string name="guide_routes">Tippe im Regelmodus auf + in einer Spalte, um Apps hinzuzufügen. Halte ein Symbol und ziehe es in eine andere Spalte, um die Route zu ändern. Tippe darauf, um den Ausgang zu wählen.</string>
+    <string name="guide_connect">Link, Datei oder QR-Bild importieren, Ausgang wählen und die VPN-Verbindung erlauben. Unter Mehr auf der Verbindungsseite lässt sich die Trennung planen.</string>
+    <string name="guide_routes">Im Regelmodus fügt + Apps hinzu. Symbole zwischen Spalten ziehen oder antippen, um einen Ausgang zu wählen. Regeln lassen sich auch aus aktuellen Verbindungen oder Netzwerkprotokollen erstellen.</string>
     <string name="guide_privacy">Verbinden, vollständige Prüfung starten und Ergebnisse nach Kategorie öffnen. Nach Netz- oder Ausgangswechsel erneut prüfen.</string>
     <string name="guide_share">Mit demselben WLAN oder dem Hotspot dieses Telefons verbinden, Weave hier verbinden, dann „Gerät hinzufügen“ antippen und die Verbindungsart wählen.</string>
     <string name="settings_help_category">Hilfe</string>

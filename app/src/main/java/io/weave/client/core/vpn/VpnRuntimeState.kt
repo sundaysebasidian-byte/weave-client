@@ -30,6 +30,8 @@ data class VpnRuntimeSnapshot(
     /** Wall-clock start of this session, kept through recoveries; 0 while there is none. */
     val connectedSince: Long = 0,
     val ruleStats: InstalledRuleStats? = null,
+    val disconnectAt: Long = 0,
+    val trustedPause: Boolean = false,
 )
 
 data class InstalledRuleStats(val startedElapsed: Long, val first: Int, val ids: List<String>, val revision: String)
@@ -59,11 +61,14 @@ object VpnRuntimeState {
      * surfaces (tile, widget) that live in that process. Cleared whenever the tunnel is not up.
      */
     val exitName = mutableExitName.asStateFlow()
+    private val mutableRates = MutableStateFlow<Pair<Long, Long>?>(null)
+    internal val rates = mutableRates.asStateFlow()
 
     /** Apply a sample only to the connected revision that started the engine query. */
-    @Synchronized fun exitChanged(revision: Long, name: String?): Boolean {
+    @Synchronized fun exitChanged(revision: Long, name: String?, rates: Pair<Long, Long>? = null): Boolean {
         val current = mutableSnapshot.value
         if (current.state != ConnectionState.CONNECTED || current.revision != revision) return false
+        mutableRates.value = rates
         mutableExitName.value = name?.takeIf(String::isNotBlank)
         return true
     }
@@ -101,7 +106,10 @@ object VpnRuntimeState {
             systemManagedSession = previous.systemManagedSession && state != ConnectionState.DISCONNECTED,
             connectedSince = if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) previous.connectedSince else 0,
         )
-        if (state != ConnectionState.CONNECTED) mutableExitName.value = null
+        if (state != ConnectionState.CONNECTED) {
+            mutableRates.value = null
+            mutableExitName.value = null
+        }
     }
 
     // A tunnel and its configuration are one observation. A collector must never see

@@ -264,7 +264,7 @@ internal fun DiagnosticControls(reserveRows: Boolean, content: @Composable () ->
 
 /** Live view of the core's connection table; destinations stay on screen only. */
 @Composable
-internal fun ConnectionsScreen(onDismiss: () -> Unit) {
+internal fun ConnectionsScreen(nodes: List<io.weave.client.domain.ProxyNode> = emptyList(), onDismiss: () -> Unit) {
     val context = LocalContext.current
     val api = remember(context.applicationContext) { CoreApi(context.applicationContext) }
     val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
@@ -273,7 +273,7 @@ internal fun ConnectionsScreen(onDismiss: () -> Unit) {
         archive, onDismiss, { api.connections(latestFirst = true) }, api::close, api::closeAll,
         sessionRevision = runtime.revision.takeIf { runtime.state == ConnectionState.CONNECTED },
         connecting = runtime.state == ConnectionState.CONNECTING,
-        memory = api::streamMemory,
+        memory = api::streamMemory, nodes = nodes, readApp = api::appConnections,
     )
 }
 
@@ -287,15 +287,20 @@ internal fun ConnectionsWithEvidence(
     sessionRevision: Long?,
     connecting: Boolean = false,
     memory: suspend ((Long) -> Unit) -> Unit = {},
+    nodes: List<io.weave.client.domain.ProxyNode> = emptyList(),
+    readApp: suspend (Int) -> CoreConnectionsSnapshot = { read() },
 ) {
+    val catalog by androidx.compose.runtime.produceState<io.weave.client.core.diagnostics.TrafficNodes?>(null, nodes) {
+        value = withContext(Dispatchers.Default) { io.weave.client.core.diagnostics.TrafficNodes(nodes) }
+    }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var departing by remember { mutableStateOf<ForegroundTraffic?>(null) }
     if (showHistory) {
-        TrafficEvidenceScreen(archive, { departing?.finish() }) { departing = null; showHistory = false }
+        TrafficEvidenceScreen(archive, { departing?.finish() }, { departing = null; showHistory = false }, catalog)
         return
     }
-    val sampling = remember(archive, sessionRevision) { ForegroundTraffic(archive) }
-    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory) {
+    val sampling = remember(archive, sessionRevision, catalog) { ForegroundTraffic(archive, catalog) }
+    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory, readApp) {
         TextButton(onClick = { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history")) {
             Text(stringResource(R.string.local_traffic_short), translate = false)
         }
@@ -312,6 +317,7 @@ internal fun ConnectionsScreen(
     connecting: Boolean = false,
     sampling: ForegroundTraffic? = null,
     memory: suspend ((Long) -> Unit) -> Unit = {},
+    readApp: suspend (Int) -> CoreConnectionsSnapshot = { read() },
     evidenceAction: @Composable () -> Unit = {},
 ) {
     if (sessionRevision == null) {
@@ -320,7 +326,7 @@ internal fun ConnectionsScreen(
         }
         return
     }
-    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, memory, evidenceAction) }
+    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, memory, readApp, evidenceAction) }
 }
 
 @Composable
@@ -331,6 +337,7 @@ private fun ConnectedSessionScreen(
     closeAll: suspend () -> Boolean,
     sampling: ForegroundTraffic?,
     memory: suspend ((Long) -> Unit) -> Unit,
+    readApp: suspend (Int) -> CoreConnectionsSnapshot,
     evidenceAction: @Composable () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -343,9 +350,13 @@ private fun ConnectedSessionScreen(
     // A live filter can contain private hostnames. Keep it in memory with the session.
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by rememberToolDraft { mutableStateOf("") }
-    var criteria by remember { mutableStateOf(SocketOptions()) }
-    var selectedUid by remember { mutableStateOf<Int?>(null) }
-    var byApp by remember { mutableStateOf(false) }
+    var criteria by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver(
+        save = { listOf(it.order.name, it.transport.name, it.route?.name.orEmpty()) },
+        restore = { SocketOptions(SocketOrder.valueOf(it[0]), transport = Transport.valueOf(it[1]),
+            route = it[2].takeIf(String::isNotEmpty)?.let(ConnectionRouteKind::valueOf)) },
+    )) { mutableStateOf(SocketOptions()) }
+    var selectedUid by rememberSaveable { mutableStateOf<Int?>(null) }
+    var byApp by rememberSaveable { mutableStateOf(false) }
     val grouped = byApp && selectedUid == null
     // Keep the poller alive across edits, but prepare the next snapshot for the current filters.
     val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(uid = selectedUid))
@@ -429,7 +440,35 @@ private fun ConnectedSessionScreen(
             }
         }
     }
+    fun closeApp(uid: Int) {
+        val expected = labels[uid] ?: return
+        if (!canClose() || expected.installedAt == null) return
+        closing = true
+        scope.launch {
+            try {
+                val snapshot = readApp(uid)
+                val installed = withContext(Dispatchers.IO) { apps.connectionOwner(uid)?.installedAt }
+                check(installed == expected.installedAt.toEpochMilli() && labels[uid] === expected)
+                val ids = ownedConnectionIds(snapshot.connections, uid, expected)
+                val closed = io.weave.client.core.diagnostics.closeSharedConnections(ids, close)
+                closeFailed = !closed || snapshot.uninspected != 0 || ids.size != snapshot.connections.count { it.uid == uid }
+                displayReads.disconnected(closed) {
+                    val removed = ids.toHashSet()
+                    connections = connections.filterNot { it.id in removed }
+                    prepared = null
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                closeFailed = true
+            } finally {
+                closing = false
+                readRevision++
+            }
+        }
+    }
     LaunchedEffect(reading, readRevision, sampling) {
+        var speeds = ConnectionSpeeds()
         // A paused or scrolled-away interval is not a measurement window.
         rateHistory.reset()
         rate = null
@@ -438,9 +477,13 @@ private fun ConnectedSessionScreen(
         try {
             while (reading) {
                 var pending: ConnectionMatches? = null
+                var mergedLabels: Map<Int, ConnectionLabel>? = null
                 displayReads.read(
                     load = {
-                        val snapshot = read()
+                        val raw = read()
+                        val snapshot = withContext(Dispatchers.Default) {
+                            raw.copy(connections = speeds.sample(raw.connections, SystemClock.elapsedRealtime()))
+                        }
                         val term = query.trim()
                         pending = when {
                             term.isEmpty() && options == SocketOptions() -> null
@@ -462,6 +505,7 @@ private fun ConnectedSessionScreen(
                         }.onFailure {
                             error = true
                             gap = true
+                            speeds = ConnectionSpeeds()
                             rateHistory.reset()
                             rate = null
                         }
@@ -476,16 +520,22 @@ private fun ConnectedSessionScreen(
                             }
                         }
                         gap = false
-                        resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
+                        val added = resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
                             val owner = apps.connectionOwner(uid)
                             val installed = owner?.installedAt?.takeIf { it > 0 }?.let(java.time.Instant::ofEpochMilli)
                             ConnectionLabel(owner?.app?.label.orEmpty(), installed)
                         }
-                    },
-                    publishLabels = { added ->
                         if (added.isNotEmpty()) {
-                            labels = mergeConnectionLabels(labels, added, connections)
-                            prepared = null
+                            val merged = mergeConnectionLabels(labels, added, connections)
+                            mergedLabels = merged
+                            pending = ConnectionMatches.prepare(connections, query.trim(), merged, options)
+                        }
+                        added
+                    },
+                    publishLabels = {
+                        mergedLabels?.let { merged ->
+                            labels = merged
+                            prepared = pending
                         }
                     },
                     markLoaded = { loaded = true },
@@ -568,13 +618,17 @@ private fun ConnectedSessionScreen(
                     tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = ::refresh)
             }
         }
+        val overview = !grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()
+        if (visible.isNotEmpty() && (!grouped || groups != null)) {
+            KeepConnectionPosition(listState, visible, groups, overview)
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()) {
+            if (overview) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
                     ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current, memoryBytes)
@@ -610,7 +664,13 @@ private fun ConnectedSessionScreen(
             }
             if (grouped && visible.isNotEmpty()) {
                 if (groups == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                else items(groups, key = { "app:${it.uid}" }) { group -> SocketGroupRow(group) { selectedUid = it } }
+                else items(groups, key = { "app:${it.uid}" }) { group ->
+                    val uid = group.uid
+                    val closeGroup: (() -> Unit)? = if (uid != null && group.label != null && canClose()) {
+                        { closeApp(uid) }
+                    } else null
+                    SocketGroupRow(group, closeGroup) { selectedUid = it }
+                }
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(
                     connection = connection,
@@ -620,18 +680,18 @@ private fun ConnectedSessionScreen(
                 )
             }
         }
-    }
-    if (confirmCloseAll) {
-        WeaveDialog(
-            onDismissRequest = { confirmCloseAll = false },
-            title = { Text("断开全部连接？") },
-            text = { Text("活动连接会立即断开。") },
-            confirmButton = { TextButton(enabled = canClose(), onClick = {
-                confirmCloseAll = false
-                closeConnections()
-            }) { Text("断开全部") } },
-            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("取消") } },
-        )
+        if (confirmCloseAll) {
+            WeaveDialog(
+                onDismissRequest = { confirmCloseAll = false },
+                title = { Text("断开全部连接？") },
+                text = { Text("活动连接会立即断开。") },
+                confirmButton = { TextButton(enabled = canClose(), onClick = {
+                    confirmCloseAll = false
+                    closeConnections()
+                }) { Text("断开全部") } },
+                dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("取消") } },
+            )
+        }
     }
 }
 
@@ -819,10 +879,10 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
         translate = false,
     )
     Text(
-        remember(connection.uploadBytes, connection.downloadBytes) {
+        remember(connection.uploadBytes, connection.downloadBytes, connection.bytesPerSecond) {
             ConnectionTrafficLabel.format(
                 TrafficFormat.bytes(connection.uploadBytes), TrafficFormat.bytes(connection.downloadBytes),
-            )
+            ) + connection.bytesPerSecond?.let { " · ${TrafficFormat.rate(it)}" }.orEmpty()
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
@@ -860,7 +920,7 @@ internal fun LogsScreen(
     var followsTail by remember { mutableStateOf(true) }
     var userPaused by rememberSaveable { mutableStateOf(false) }
     var redacted by remember { mutableStateOf(true) }
-    var view by remember { mutableStateOf(LogView()) }
+    var view by rememberToolDraft { mutableStateOf(LogView()) }
     var error by remember { mutableStateOf(false) }
     var collectionEpoch by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
@@ -972,6 +1032,9 @@ internal fun LogsScreen(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (shown.isNotEmpty()) DiagnosticExportButton(R.string.auto_logs, "weave-log.txt", "text/plain", icon = true) {
+                    io.weave.client.core.diagnostics.diagnosticLog(matches.map { it.line })
+                }
                 LogTools(view) { copy.cancel(); view = it; followsTail = true }
                 Text("隐藏 IP 地址", modifier = Modifier.weight(1f), fontSize = 13.sp)
                 WeaveSwitch(checked = redacted, onCheckedChange = null)

@@ -515,6 +515,7 @@ fun WeaveApp(
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     val importDraft = viewModel.importDraft
     RememberImportForm(importDraft) { viewModel.externalRequest.value == null }
+    var launcherRequest by rememberToolDraft { mutableStateOf<String?>(null) }
     var shortcutVpnRequest by rememberToolDraft { mutableStateOf<ExternalRequest?>(null) }
     var showProxyMigration by rememberSaveable { mutableStateOf(false) }
     var showConnectionActions by rememberSaveable { mutableStateOf(false) }
@@ -731,6 +732,10 @@ fun WeaveApp(
             ExternalRequest.ChooseExit -> {
                 destination = Destination.HOME
                 openDefaultRoutePicker()
+            }
+            is ExternalRequest.Launcher -> {
+                destination = Destination.HOME
+                launcherRequest = request.id
             }
             is ExternalRequest.Import -> {
                 destination = Destination.SUBSCRIPTIONS
@@ -1321,6 +1326,9 @@ fun WeaveApp(
         }
     }
 
+    launcherRequest?.let { id ->
+        LauncherDestination(id, viewModel, networkPreferences) { launcherRequest = null }
+    }
     shortcutVpnRequest?.let { request ->
         val connect = request == ExternalRequest.Connect
         VpnShortcutConfirmation(
@@ -1864,7 +1872,8 @@ fun WeaveApp(
     androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides { requestConnect(allowDisconnect = false) }) {
         if (showConnections) {
             ConnectionRuleHost(viewModel, rulesViewModel, localGroupNames) {
-                ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
+                val catalog by viewModel.nodes.collectAsStateWithLifecycle()
+                ExitNamesHost(viewModel) { ConnectionsScreen(catalog) { showConnections = false } }
             }
         }
 

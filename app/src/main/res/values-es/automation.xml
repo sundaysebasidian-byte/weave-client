@@ -1,0 +1,21 @@
+<resources>
+    <string name="auto_speed">Velocidad</string>
+    <string name="auto_close_app">Cerrar todas las conexiones de esta aplicación</string>
+    <string name="auto_node_stats">Registrar tráfico por nodo</string>
+    <string name="auto_csv">Exportar CSV</string>
+    <string name="auto_logs">Exportar registros anonimizados</string>
+    <string name="auto_minutes">%1$d min</string>
+    <string name="auto_minutes_range">1–1440 min</string>
+    <string name="auto_two_hours">2 horas</string>
+    <string name="auto_lock">Bloqueo de la aplicación</string>
+    <string name="auto_unlock">Desbloquear Weave</string>
+    <string name="auto_secure">Configurar bloqueo de pantalla</string>
+    <string name="auto_now">Inmediatamente</string>
+    <string name="auto_trust">Pausar la VPN en Wi-Fi de confianza</string>
+    <string name="auto_trust_info">La ubicación identifica esta red Wi-Fi. Durante la pausa el tráfico va directo. Weave se reconecta al salir.</string>
+    <string name="auto_paused">Wi-Fi de confianza · Tráfico directo</string>
+    <string name="auto_control">Permitir controlar la VPN y actualizar suscripciones</string>
+    <string name="auto_shortcuts">Accesos directos de inicio</string>
+    <string name="auto_shortcuts_scope">Mostrar los nombres de nodos favoritos y el acceso a perfiles de red en el inicio</string>
+    <string name="sg_harmony">Ajustes → WLAN → red actual → Modificar → Opciones avanzadas → Proxy. En Manual, introduce el servidor y el puerto de abajo e inicia sesión cuando se solicite. Si hay configuración automática, pega la URL PAC y guarda. PAC no incluye credenciales.</string>
+</resources>

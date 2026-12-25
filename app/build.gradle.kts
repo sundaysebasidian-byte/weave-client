@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // New install identity: never presented as an in-place update to io.weave.client.
-        versionCode = 191
-        versionName = "0.8.23"
+        versionCode = 192
+        versionName = "0.8.24"
 
         buildConfigField("String", "BUNDLED_MIHOMO_COMMIT", "\"$mihomoCommit\"")
         buildConfigField("String", "BUNDLED_CMFA_VERSION", "\"$cmfaVersion\"")

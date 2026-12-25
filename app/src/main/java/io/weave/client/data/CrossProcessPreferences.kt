@@ -170,7 +170,8 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
         val LOCKS = ConcurrentHashMap<String, Any>()
         val STORES = setOf(
             "runtime_settings_v1", "app_routes_v1", "recovery_vault_v1",
-            "offline_policy_packs_v1", "encrypted_subscriptions_v1", LanShareGrantStore.PREFERENCES, TrustedLanStore.PREFERENCES,
+            "offline_policy_packs_v1", "encrypted_subscriptions_v1", LanShareGrantStore.PREFERENCES,
+            TrustedLanStore.PREFERENCES, TrustedLanStore.PAUSE_PREFERENCES,
             AppControlStore.CONTROLS, AppControlStore.USAGE, HotspotStore.PREFERENCES,
         )
     }

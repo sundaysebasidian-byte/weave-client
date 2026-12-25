@@ -227,7 +227,11 @@ class CoreControlService : Service() {
     private fun stateBundle(): Bundle {
         val snapshot = VpnRuntimeState.snapshot.value
         val managed = snapshot.state != ConnectionState.DISCONNECTED && SystemVpnProtection.hasSystemManagedSession()
-        return CoreIpc.encodeState(snapshot.copy(systemManagedSession = managed),
+        return CoreIpc.encodeState(snapshot.copy(
+            systemManagedSession = managed,
+            disconnectAt = if (managed) 0 else io.weave.client.core.vpn.WeaveVpnService.timerDeadline(),
+            trustedPause = io.weave.client.core.vpn.WeaveVpnService.pausedOnWifi(),
+        ),
             SystemVpnProtection.lockdownEnabled(), SystemVpnProtection.activeAlwaysOn()).apply {
             if (snapshot.state == ConnectionState.CONNECTED && !managed) {
                 putBinder(CoreIpc.KEY_PROCESS, processLifetime)

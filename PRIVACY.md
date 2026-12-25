@@ -27,6 +27,10 @@ Windows x64 uses a separate static, signed GitHub release feed. By default it ch
 
 ## What stays on the device
 
+Trusted Wi-Fi pausing, Tasker control, app lock, dynamic shortcuts and per-node traffic recording are off by default. Control grants are per app and separate from read-only status. Authorized apps can connect, disconnect, switch to an existing exit and request updates of enabled remote subscriptions. App lock uses system authentication. Weave receives no biometric data or device credentials. Widget exit names and speeds, shortcut names and notifications remain visible outside the lock. Disconnect deadlines stay local.
+
+Per-node statistics keep local identifiers and newly observed attributable traffic increments for 1, 7 or 30 days. CSV exports may show route types, rule categories or node names. Core log exports contain only fixed severity levels and event categories. You can preview files before choosing a destination and control any external copies.
+
 New app reminders are off by default. When enabled, Weave checks visible launcher apps and installation times locally on open. A local checkpoint and notification token support these reminders. Rule exports contain the rule predicates, which can reveal domains and networks. They omit node and subscription data. Wi-Fi sign-in uses Android’s network status and settings. If you confirm a VPN pause, traffic can leave the VPN until it reconnects.
 
 Connection guard keeps the VPN process ID, session start, boot count and the causes, times, durations and recovery methods of up to ten recent interruptions in a local file excluded from backups. It checks Android exit records for Weave’s own VPN process. It does not save OS traces, hostnames or packet contents in this file. Manufacturer guidance is selected locally. Clearing app data removes these records.
@@ -49,11 +53,13 @@ decoded on the device, are not photographed or saved, and are not uploaded. Anal
 when the scanner closes or the app leaves the foreground. After a code is accepted, a
 subscription URL can be fetched by the normal user-initiated import workflow.
 
-When you opt in to sharing only on a trusted Wi-Fi access point, Android may ask
+If you enable trusted Wi-Fi sharing or VPN pausing, Android may ask
 for precise location permission to reveal that access point's Wi-Fi identity.
 Weave stores the selected SSID, BSSID and security type locally in encrypted
-storage for that setting. It does not obtain GPS coordinates or upload the access
-point identity. Sharing pauses when Android cannot provide the complete identity.
+storage separately for each setting. It does not obtain GPS coordinates or upload the access
+point identity. Missing identity suspends sharing and prevents automatic VPN
+pauses. Traffic goes direct during a VPN pause. Access point identifiers stay
+out of logs, diagnostic reports and backups.
 
 In personal-hotspot mode, a pairing QR contains a temporary proxy address and credentials. Anyone who can reach that hotspot and holds a copy can use it until expiry or revocation. A device label is a reminder, not proof of hardware identity. This QR is not the encrypted file-transfer link described below.
 
@@ -168,6 +174,7 @@ on networks you trust. Weave keeps no record of the devices that open the page.
 ## Permissions
 
 - `INTERNET` sends app traffic, including the documented public GitHub release check.
+- `USE_BIOMETRIC` supports optional app lock.
 - `ACCESS_NETWORK_STATE` handles network loss and Wi-Fi/mobile transitions. The diagnostics screen also reads a local snapshot of the app’s default network: whether Android reports a VPN transport, local IPv4/IPv6 addresses, and the number of configured DNS servers. This sends no packets and retains no raw addresses.
 - `FOREGROUND_SERVICE` and its special-use subtype support the active VPN service.
 - `FOREGROUND_SERVICE_SPECIAL_USE` keeps an active VPN visible and stable.
@@ -209,6 +216,6 @@ Do not post live subscription links, QR codes, node credentials, or traffic logs
 in a public issue. Use GitHub private vulnerability reporting for security
 problems as described in [`SECURITY.md`](SECURITY.md).
 
-**Optional local evidence.** Connection Insight is off by default. It counts only changes between visible foreground connection samples. Local history contains dates, bytes, observed row appearances and fixed route/rule categories. It does not contain destinations, app identifiers, connection IDs or rule contents. Appearances are not every connection, rule match or rejection. Turn it off to clear the archive. Expired days are pruned on access, and extending retention never restores expired days. Copied summaries contain only dates and counts.
+**Optional local evidence.** Connection Insight is off by default. It counts only changes between visible foreground connection samples. Local history contains dates, bytes, observed row appearances and fixed route/rule categories. A separate opt-in adds opaque local node identifiers. It does not contain destinations, app identifiers, connection IDs or rule contents. Appearances are not every connection, rule match or rejection. Turn it off to clear the archive. Expired days are pruned on access, and extending retention never restores expired days. Copied summaries contain only dates and counts.
 
-The private Hosts draft remains in memory and does not query, save, or apply DNS settings. A completed built-in resolver comparison can be saved manually; only its time, preset, transport and measured answers/attempts are stored, capped at 12 runs and seven days. Neither archive is backed up or shared.
+The private Hosts draft remains in memory and does not query, save, or apply DNS settings. A completed built-in resolver comparison can be saved manually; only its time, preset, transport and measured answers/attempts are stored, capped at 12 runs and seven days. Neither archive is backed up or automatically shared.

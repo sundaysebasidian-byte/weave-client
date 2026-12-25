@@ -1,0 +1,21 @@
+<resources>
+    <string name="auto_speed">السرعة</string>
+    <string name="auto_close_app">قطع جميع اتصالات هذا التطبيق</string>
+    <string name="auto_node_stats">تسجيل حركة البيانات حسب العقدة</string>
+    <string name="auto_csv">تصدير CSV</string>
+    <string name="auto_logs">تصدير سجل منقّح</string>
+    <string name="auto_minutes">%1$d د</string>
+    <string name="auto_minutes_range">1–1440 د</string>
+    <string name="auto_two_hours">ساعتان</string>
+    <string name="auto_lock">قفل التطبيق</string>
+    <string name="auto_unlock">فتح قفل Weave</string>
+    <string name="auto_secure">إعداد قفل الشاشة</string>
+    <string name="auto_now">فورًا</string>
+    <string name="auto_trust">إيقاف VPN مؤقتًا على شبكة Wi-Fi الموثوقة</string>
+    <string name="auto_trust_info">يلزم إذن الموقع لتحديد شبكة Wi-Fi هذه. يمرّ الاتصال مباشرة أثناء التوقف ويُستأنف VPN عند مغادرة الشبكة.</string>
+    <string name="auto_paused">شبكة Wi-Fi موثوقة · اتصال مباشر</string>
+    <string name="auto_control">السماح بالتحكم في VPN وتحديث الاشتراكات</string>
+    <string name="auto_shortcuts">اختصارات الشاشة الرئيسية</string>
+    <string name="auto_shortcuts_scope">عرض أسماء العقد المفضلة واختصار ملفات الشبكة على الشاشة الرئيسية</string>
+    <string name="sg_harmony">الإعدادات ← WLAN ← الشبكة الحالية ← تعديل ← خيارات متقدمة ← الوكيل. اختر يدويًا وأدخل الخادم والمنفذ أدناه وسجّل الدخول عند الطلب. إذا توفر الإعداد التلقائي، الصق عنوان PAC أدناه واحفظه. لا يتضمن PAC بيانات الدخول.</string>
+</resources>

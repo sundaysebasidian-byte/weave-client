@@ -10,7 +10,8 @@
 | Android Weave Next 版本检查 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50&page={页码}` | 官方签名 ARM64 版打开应用时默认检查，每 24 小时最多一次；可在「关于 → 应用更新」关闭，仍可手动检查 | 匿名 HTTPS 请求；GitHub 可见请求出口 IP 及常规 HTTP 信息。无订阅、分流规则、设备标识或诊断上报；开关和检查时间仅保存在本机 |
 | Android Weave Next 安装包下载 | 同仓库 `https://github.com/sundaysebasidian-byte/weave-client/releases/download/{已验证标签}/{对应 ARM64 APK 文件名}`，仅允许跳转到匹配该仓库附件路径的 `https://release-assets.githubusercontent.com` | 用户主动点击「下载并验证」 | 附件主机可见请求出口 IP 及常规 HTTP 信息；安装包在本机验证，只有用户通过系统选择器保存后才能在「文件」中发起安装；Weave 不自行安装 |
 | Windows 版本检查与下载 | `https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/main/windows/releases/stable.txt`；经签名指向同仓库 `windows-v*` 发行附件及其允许的 GitHub CDN | 开关默认启用。窗口打开且未最小化或隐藏到托盘时，启动约 20 秒后自动检查，最长每 12 小时一次。可在设置关闭自动检查，仍可手动检查。安装须用户确认 | 匿名 HTTPS；GitHub 看到常规请求信息，不上传订阅、规则、设备标识或诊断数据。客户端验证更新清单签名及安装包长度和摘要；发布端另验证安装包签名，Windows 仍执行自己的确认与信任判断 |
-| 订阅 | 用户粘贴、扫描或选中文字后确认的 `https://` URL | 用户导入、手动更新；启用自动更新后按所选周期在后台更新（默认关闭） | 请求使用 HTTPS，自定义 User-Agent 仅发给同主机同端口。可单次经当前隧道重试。按订阅开启自动重试后先直连，可能暴露真实出口 IP，失败后通过当前隧道重试，节点方可见域名。默认关闭。响应在本机审计和加密保存 |
+| Android 自动化 | 应用私有的 automation 内容提供程序，本机 IPC | 用户对单个应用授予控制权限后 | 仅接受连接、断开、已有出口标识和订阅更新及其状态查询。返回结果码。网络请求使用原有节点和订阅地址 |
+| 订阅 | 用户粘贴、扫描或选中文字后确认的 `https://` URL | 用户导入、手动更新或已授权应用请求更新启用的远程订阅。启用自动更新后按所选周期在后台更新（默认关闭） | 请求使用 HTTPS，自定义 User-Agent 仅发给同主机同端口。可单次经当前隧道重试。按订阅开启自动重试后先直连，可能暴露真实出口 IP，失败后通过当前隧道重试，节点方可见域名。默认关闭。响应在本机审计和加密保存 |
 | 订阅节点集合 | 导入配置中明确列出的 HTTPS `proxy-providers` 地址 | 导入或更新该订阅时，一次最多 16 个集合；重复 URL 只取一次 | 同样执行 HTTPS、重定向、私网地址和大小检查；只展开节点，不下载 rule-providers。任何子集合失败都不覆盖旧订阅；启动 VPN 不重新下载这些文件 |
 | 服务分类数据 | `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/` 下固定名称的列表 | 用户在「服务分流」点按「更新」 | 匿名 HTTPS 请求；GitHub 可见出口 IP 及常规 HTTP 信息，不发送所选分类和出口。逐条校验后保存在本机，保留上一版 |
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |

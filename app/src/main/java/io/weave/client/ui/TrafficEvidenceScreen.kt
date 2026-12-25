@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun TrafficEvidenceScreen(archive: TrafficArchive, finishPending: () -> Unit, onDismiss: () -> Unit) {
+@Composable internal fun TrafficEvidenceScreen(archive: TrafficArchive, finishPending: () -> Unit, onDismiss: () -> Unit, catalog: TrafficNodes? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val copyLanguage = LocalWeaveLanguage.current
@@ -43,12 +43,12 @@ import kotlinx.coroutines.withContext
     var viewDays by rememberSaveable { mutableIntStateOf(7) }
     var axis by rememberSaveable { mutableStateOf<EvidenceAxis?>(null) }
     var copied by remember { mutableStateOf(false) }
-    suspend fun load(retention: Int? = null) {
+    suspend fun load(retention: Int? = null, nodes: Boolean? = null) {
         try {
             state = withContext(Dispatchers.IO) {
                 currentFinish()
                 val today = TrafficArchive.today()
-                if (retention == null) archive.read(today) else archive.configure(retention, today)
+                if (retention == null) archive.read(today) else archive.configure(retention, today, nodes)
             }
             error = false
             copied = false
@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
     val breakdown = when (axis) {
         EvidenceAxis.ROUTE -> prepared?.routes
         EvidenceAxis.RULE -> prepared?.rules
+        EvidenceAxis.NODE -> prepared?.nodes
         null -> null
     }.orEmpty()
     val ranking = remember(breakdown) { rankTraffic(breakdown) }
@@ -93,6 +94,15 @@ import kotlinx.coroutines.withContext
                             )
                         }
                     }
+                    if (enabled > 0) {
+                        val record = state?.consent?.nodes == true
+                        WeaveChoiceRow(stringResource(R.string.auto_node_stats), record, {
+                            busy = true
+                            axis = null
+                            scope.launch { load(enabled, !record) }
+                        }, enabled = !busy, translateTitle = false, role = androidx.compose.ui.semantics.Role.Switch,
+                            modifier = Modifier.testTag("traffic-nodes"))
+                    }
                     if (error) {
                         Text(stringResource(R.string.local_evidence_error), color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, translate = false)
@@ -111,6 +121,10 @@ import kotlinx.coroutines.withContext
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (prepared.nodes.isNotEmpty()) FilterChip(
+                            selected = axis == EvidenceAxis.NODE, onClick = { axis = EvidenceAxis.NODE },
+                            label = { Text(stringResource(R.string.diag_node), translate = false) },
+                        )
                         for ((mode, label) in listOf(null to R.string.local_traffic_totals, EvidenceAxis.ROUTE to R.string.local_traffic_routes,
                             EvidenceAxis.RULE to R.string.local_traffic_rules)
                         ) {
@@ -121,7 +135,23 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
-            if (ranking.isNotEmpty()) item("ranking") { TrafficRanking(ranking, category) { category = it } }
+            if (totals.isNotEmpty() && (axis == null || daily.isNotEmpty())) item("export") {
+                val rows = if (axis == null) prepared.routes else daily
+                DiagnosticExportButton(R.string.auto_csv, "weave-traffic.csv", "text/csv") {
+                    trafficCsv(rows) { catalog?.label(it) ?: "…${it.takeLast(8)}" }
+                }
+            }
+            if (axis == EvidenceAxis.NODE && ranking.isNotEmpty()) {
+                val peak = ranking.first().second.volume.coerceAtLeast(1)
+                items(ranking, key = { "rank:${it.first}" }) { (id, count) ->
+                    WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
+                        WeaveChoiceRow(catalog?.label(id) ?: "…${id.takeLast(8)}", id == category,
+                            { category = if (id == category) null else id }, translateTitle = false,
+                            supporting = TrafficFormat.bytes(count.volume), translateSupporting = false)
+                        WeaveMeterBar((count.volume.toDouble() / peak).toFloat(), Modifier.fillMaxWidth())
+                    }
+                }
+            } else if (ranking.isNotEmpty()) item("ranking") { TrafficRanking(ranking, category) { category = it } }
             if (axis == null && totals.isNotEmpty()) item("period") { PeriodSummary(prepared, minOf(enabled, viewDays)) }
             if (axis == null && totals.isNotEmpty() && viewDays > 1 && enabled > 1) {
                 item("calendar") { TrafficCalendar(totals, prepared.routes) }
@@ -138,7 +168,7 @@ import kotlinx.coroutines.withContext
             }
             if (axis == null) items(prepared.totalRows, key = { it.key }) { (day, count) -> TrafficEvidenceRow(day, null, count) }
             else items(daily, key = { "${it.epochDay}:${it.key.axis}:${it.key.name}" }) {
-                TrafficEvidenceRow(it.epochDay, it.key.name, it.count)
+                TrafficEvidenceRow(it.epochDay, if (axis == EvidenceAxis.NODE) catalog?.label(it.key.name) else it.key.name, it.count)
             }
         }
     }
@@ -147,7 +177,8 @@ import kotlinx.coroutines.withContext
 @Composable internal fun TrafficEvidenceRow(day: Long, label: String?, value: TrafficCount) {
     val title = if (label == null) LocalDate.ofEpochDay(day).toString() else "${LocalDate.ofEpochDay(day)} · $label"
     Column(Modifier.semantics(mergeDescendants = true) {}) {
-        Text(title, style = MaterialTheme.typography.labelMedium, translate = false)
+        Text(title, style = MaterialTheme.typography.labelMedium, translate = false, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(stringResource(R.string.local_traffic_counts, TrafficFormat.bytes(value.up), TrafficFormat.bytes(value.down), value.appearances),
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
     }

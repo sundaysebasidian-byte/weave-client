@@ -237,13 +237,11 @@ internal fun SettingsScreen(
     val catConnectionSummary = stringResource(R.string.settings_cat_connection)
     val catRoutingSummary = stringResource(R.string.settings_cat_routing)
     val catDiagnosticsSummary = stringResource(R.string.settings_cat_diagnostics)
-    val taskerStatusLabel = stringResource(R.string.tasker_status_title)
-    val taskerContext = androidx.compose.ui.platform.LocalContext.current
-    val taskerInstalled by androidx.compose.runtime.produceState(false) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { io.weave.client.core.ipc.TaskerStatusAccess.state(taskerContext) != io.weave.client.core.ipc.TaskerStatusAccess.Access.NOT_INSTALLED }.getOrDefault(false)
-        }
-    }
+    val taskerStatusLabel = "Tasker"
+    val lockLabel = stringResource(R.string.auto_lock)
+    val shortcutLabel = stringResource(R.string.auto_shortcuts)
+    var showShortcuts by rememberSaveable { mutableStateOf(false) }
+    var showLock by rememberSaveable { mutableStateOf(false) }
     val usageGuideLabel = stringResource(R.string.usage_guide)
     val helpLabel = stringResource(R.string.settings_help_category)
     val cannotOpenLink = stringResource(R.string.about_github_unavailable)
@@ -381,7 +379,7 @@ internal fun SettingsScreen(
     }
     val quotaTitle = stringResource(R.string.net_quotas)
     val quotaTerms = stringResource(R.string.net_quota_terms)
-    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel, taskerInstalled) {
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel, lockLabel, shortcutLabel) {
         SettingsSection(
             key = "data",
             title = "数据管理",
@@ -390,8 +388,9 @@ internal fun SettingsScreen(
                 LinkEntry(WeaveIcons.Pie, quotaTitle, null, keywords = listOf("quota", quotaTerms)) { quotaBoard = true },
                 LinkEntry(WeaveIcons.Archive, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
-                LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true }
-                    .takeIf { taskerInstalled },
+                LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
+                LinkEntry(WeaveIcons.Bolt, shortcutLabel, null, keywords = listOf("shortcut")) { showShortcuts = true },
+                LinkEntry(WeaveIcons.Lock, lockLabel, null, keywords = listOf("biometric")) { showLock = true },
             ),
         )
     }
@@ -806,6 +805,10 @@ internal fun SettingsScreen(
     if (quotaBoard) QuotaBoard(quotaSources(), refreshQuota) { quotaBoard = false }
     if (showNetworkProfiles) NetworkProfilesScreen(preferences) { showNetworkProfiles = false }
     if (showLookExchange) AppearanceExchangeDialog(preferences.weavePalette, onPaletteSelected) { showLookExchange = false }
+    if (showShortcuts) (LocalActivity.current as? io.weave.client.MainActivity)?.let {
+        LauncherSettings(it) { showShortcuts = false }
+    }
+    if (showLock) DeviceLockSettings { showLock = false }
     if (showTaskerStatus) TaskerStatusDialog { showTaskerStatus = false }
     if (showLanguage) {
         val picker = packagedLanguages

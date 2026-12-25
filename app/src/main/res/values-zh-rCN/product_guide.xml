@@ -8,8 +8,8 @@
     <string name="share_wait_ip">正在等待局域网地址。</string>
     <string name="share_trust_api">可信 Wi-Fi 需要 Android 12 或更高版本。</string>
     <string name="share_show_pairing">查看配对码和凭据</string>
-    <string name="guide_connect">导入订阅，在连接页选择出口，点击连接并允许 Android 建立 VPN。</string>
-    <string name="guide_routes">规则模式下，点列里的加号添加应用。长按图标拖到另一列，就能换走法。轻点图标可以指定出口。</string>
+    <string name="guide_connect">从链接、文件或二维码图片导入订阅，选择出口并允许 Android 建立 VPN。连接页的更多菜单可设置定时断开。</string>
+    <string name="guide_routes">规则模式下，点加号添加应用，长按拖动换列，点图标选择出口。也可以从实时连接或网络记录创建规则。</string>
     <string name="guide_privacy">连接后运行完整检测，点开分类查看结果。换网络或节点后请重测。</string>
     <string name="guide_share">两台设备加入同一 Wi-Fi，或让对方连上本机热点。先连接 Weave，再点「添加设备」，按对方的情况选择连接方式。</string>
     <string name="settings_help_category">帮助</string>

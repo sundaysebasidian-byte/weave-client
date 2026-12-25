@@ -1,0 +1,21 @@
+<resources>
+    <string name="auto_speed">速度</string>
+    <string name="auto_close_app">このアプリの全接続を切断</string>
+    <string name="auto_node_stats">ノード別に通信量を記録</string>
+    <string name="auto_csv">CSV を出力</string>
+    <string name="auto_logs">匿名化したログを出力</string>
+    <string name="auto_minutes">%1$d 分</string>
+    <string name="auto_minutes_range">1–1440 分</string>
+    <string name="auto_two_hours">2 時間</string>
+    <string name="auto_lock">アプリロック</string>
+    <string name="auto_unlock">Weave をロック解除</string>
+    <string name="auto_secure">画面ロックを設定</string>
+    <string name="auto_now">すぐに</string>
+    <string name="auto_trust">信頼する Wi-Fi で VPN を一時停止</string>
+    <string name="auto_trust_info">この Wi-Fi の識別には位置情報の権限が必要です。停止中は直接通信し、離れると再接続します。</string>
+    <string name="auto_paused">信頼する Wi-Fi · 直接通信</string>
+    <string name="auto_control">VPN の操作と購読更新を許可</string>
+    <string name="auto_shortcuts">ホーム画面のショートカット</string>
+    <string name="auto_shortcuts_scope">お気に入りのノード名とネットワーク設定へのショートカットをホームに表示</string>
+    <string name="sg_harmony">設定 → WLAN → 接続中のネットワーク → 変更 → 詳細設定 → プロキシ。「手動」で下のサーバーとポートを入力し、求められたら認証します。「自動設定」があれば下の PAC URL を貼り付けて保存します。PAC は認証情報を含みません。</string>
+</resources>

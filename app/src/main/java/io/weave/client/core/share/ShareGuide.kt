@@ -36,10 +36,11 @@ internal object ShareGuide {
 
     fun literal(address: String) = if (':' in address) "[$address]" else address
 
-    enum class Device { APPLE_MOBILE, MAC, WINDOWS, ANDROID, LINUX }
+    enum class Device { APPLE_MOBILE, MAC, WINDOWS, ANDROID, HARMONY, LINUX }
 
     fun device(agent: String): Device? = when {
         "iPhone" in agent || "iPad" in agent || "iPod" in agent -> Device.APPLE_MOBILE
+        agent.contains("HarmonyOS", true) || agent.contains("OpenHarmony", true) -> Device.HARMONY
         "Android" in agent -> Device.ANDROID
         "Windows" in agent -> Device.WINDOWS
         // iPadOS introduces itself as a Mac; the page lists both next to each other.
@@ -134,6 +135,7 @@ $removal
                 Device.MAC -> append("<p>${html(text(GuideText.MAC))}</p>")
                 Device.WINDOWS -> append("<p>${html(text(GuideText.WINDOWS))}</p>")
                 Device.ANDROID -> append("<p>${html(text(GuideText.ANDROID))}</p>")
+                Device.HARMONY -> append("<p>${html(text(GuideText.HARMONY))}</p>")
                 Device.LINUX -> append("<p>${html(text(GuideText.LINUX))}</p>")
             }
             if (device != Device.APPLE_MOBILE) append("<dl>").also { value(GuideText.SETUP_ADDRESS, setup) }.append("</dl>")
@@ -164,7 +166,7 @@ dd{margin:0 0 .6rem;font-family:ui-monospace,monospace;font-size:.92rem;overflow
 
     private val NAMES = mapOf(
         Device.APPLE_MOBILE to "iPhone · iPad", Device.MAC to "Mac", Device.WINDOWS to "Windows",
-        Device.ANDROID to "Android", Device.LINUX to "Linux",
+        Device.ANDROID to "Android", Device.HARMONY to "HarmonyOS", Device.LINUX to "Linux",
     )
 
     internal fun html(text: String) = buildString(text.length) {
@@ -181,5 +183,5 @@ dd{margin:0 0 .6rem;font-family:ui-monospace,monospace;font-size:.92rem;overflow
 
 internal enum class GuideText {
     TITLE, EXPIRED, APPLE_MOBILE, WIFI_NAME, DOWNLOAD, APPLE_MANUAL, MAC, WINDOWS, ANDROID, LINUX,
-    SETUP_ADDRESS, SERVER, PORT, USER, PASSWORD, REMOVE,
+    HARMONY, SETUP_ADDRESS, SERVER, PORT, USER, PASSWORD, REMOVE,
 }

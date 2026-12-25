@@ -8,8 +8,8 @@
     <string name="share_wait_ip">LAN 주소를 기다리는 중입니다.</string>
     <string name="share_trust_api">신뢰하는 Wi-Fi에는 Android 12 이상이 필요합니다.</string>
     <string name="share_show_pairing">페어링 코드 및 인증 정보 보기</string>
-    <string name="guide_connect">구독을 가져오고 연결 화면에서 출구를 선택하세요. 연결을 누르고 Android VPN 요청을 허용하세요.</string>
-    <string name="guide_routes">규칙 모드에서 열의 +를 눌러 앱을 추가하세요. 아이콘을 길게 눌러 다른 열로 끌면 경로가 바뀝니다. 아이콘을 누르면 출구를 지정할 수 있습니다.</string>
+    <string name="guide_connect">링크, 파일 또는 QR 이미지로 구독을 추가하고 출구를 선택한 다음 Android VPN을 허용하세요. 연결 화면의 더보기에서 종료 타이머를 설정하세요.</string>
+    <string name="guide_routes">규칙 모드에서 +로 앱을 추가하세요. 아이콘을 다른 열로 드래그하거나 눌러 출구를 선택하세요. 실시간 연결이나 네트워크 기록에서도 규칙을 만들 수 있습니다.</string>
     <string name="guide_privacy">연결 후 전체 검사를 실행하고 범주를 눌러 결과를 확인하세요. 네트워크나 출구를 바꾸면 다시 검사하세요.</string>
     <string name="guide_share">같은 Wi-Fi나 이 휴대전화의 핫스팟에 연결하고 Weave를 연결한 뒤 ‘기기 추가’를 눌러 상대 기기의 연결 방법을 고르세요.</string>
     <string name="settings_help_category">도움말</string>

@@ -188,6 +188,14 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#countdownKeepsCancelAndDisconnectWhileRespectingSystemOwnership
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiPauseHasIndependentEncryptedCrossProcessStorage
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#controlHasSeparateExactGrantAndRejectsUnpairedCalls
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#enablingAndRemovingNodeHistoryPreservesLegacyRouteTotals
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#liveTableUsesLargerBoundWithExplicitOverflow
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#timerAndPauseCrossIpcWithoutNetworkIdentifiers
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetShowsSpeedAndExitForBothWidths
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#logPreviewNeverIncludesRawContent
   io.weave.client.ui.GuardResumeStatusUiTest#timelineShowsRecoveryAndKeepsUnknownLegacyDuration
   io.weave.client.ui.NetworkRuleEditorTest#temporaryDomainUsesSelectedExpiryAndShowsRemainingTime
   io.weave.client.ui.RoutingExtrasUiTest#customServiceCanBeAddedAndFoundWithoutDownloading

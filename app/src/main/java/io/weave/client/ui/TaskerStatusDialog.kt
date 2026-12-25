@@ -33,8 +33,9 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
     }
 
     WeavePage(
-        title = stringResource(R.string.tasker_status_title), translateTitle = false, onDismiss = { if (!busy) dismiss() },
+        title = "Tasker", translateTitle = false, secure = true, onDismiss = { if (!busy) dismiss() },
     ) {
+        AutomationGrants()
         val on = access == Access.ON
         val flow = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         WeaveToolSection {
@@ -54,18 +55,20 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
         if (failed && access != null) {
             Text(stringResource(R.string.tasker_status_failed), translate = false, color = MaterialTheme.colorScheme.error)
         }
-        if (on) WeaveActionRow(
-            icon = WeaveIcons.Document, title = stringResource(if (copied) R.string.share_copied else R.string.tasker_status_copy),
-            translateTitle = false, supporting = stringResource(R.string.tasker_status_query), translateSupporting = false,
-            onClick = {
-                val ok = runCatching {
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
-                }.isSuccess
-                copied = ok
-                if (!ok) failed = true
-            },
-        )
+        if (on) WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+            WeaveActionRow(
+                icon = WeaveIcons.Document, title = stringResource(if (copied) R.string.share_copied else R.string.tasker_status_copy),
+                translateTitle = false, supporting = stringResource(R.string.tasker_status_query), translateSupporting = false,
+                onClick = {
+                    val ok = runCatching {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
+                    }.isSuccess
+                    copied = ok
+                    if (!ok) failed = true
+                },
+            )
+        }
         if (access == Access.ON || access == Access.OFF) {
             val revoking = access == Access.ON
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight), onClick = {

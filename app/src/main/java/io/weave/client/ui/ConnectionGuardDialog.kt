@@ -101,7 +101,7 @@ internal fun ConnectionGuardDialog(
     WeavePage(
         title = stringResource(R.string.guard_title), translateTitle = false, onDismiss = onClose,
         subtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} · Android ${Build.VERSION.RELEASE}",
-        modifier = Modifier.testTag("guard-dialog"),
+        modifier = Modifier.testTag("guard-dialog"), secure = true,
     ) {
         Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
             GuardShield(ink, live && !reducedMotion && homeMotionAllowed(), always == true && lockdown == true)
@@ -129,6 +129,7 @@ internal fun ConnectionGuardDialog(
             Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
             WeaveSwitch(checked = boot, onCheckedChange = null)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) TrustedPauseSetting(always == true || runtime.systemManagedSession)
         if (requestNotifications != null) NewAppReminderSwitch(requestNotifications)
         if (device.interruptions.isNotEmpty()) {
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))

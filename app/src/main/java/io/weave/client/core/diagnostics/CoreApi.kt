@@ -36,6 +36,7 @@ data class CoreConnection(
     val hasMeasuredCounters: Boolean = false,
     val observedTerminal: String? = null,
     val observedRule: String = "",
+    val bytesPerSecond: Long? = null,
 ) {
     internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
 }
@@ -107,7 +108,7 @@ data class CoreLogLine(val level: String, val message: String)
 class CoreApi(private val context: Context) {
     suspend fun connections(latestFirst: Boolean = false): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
         val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
-        val snapshot = parseConnections(JSONObject(body))
+        val snapshot = parseConnections(JSONObject(body), liveTable = latestFirst)
         if (!latestFirst) return@withContext snapshot
         val ordered = snapshot.connections.latestFirst()
         if (ordered === snapshot.connections) snapshot else snapshot.copy(connections = ordered)
@@ -384,6 +385,12 @@ class CoreApi(private val context: Context) {
             reply
         }
 
+    internal suspend fun appConnections(uid: Int): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
+        require(uid > 0)
+        val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
+        parseConnections(JSONObject(body), owner = uid)
+    }
+
     suspend fun close(id: String): Boolean = withContext(Dispatchers.IO) {
         require(ID.matches(id)) { "invalid connection id" }
         closePath("/connections/$id")
@@ -517,14 +524,22 @@ class CoreApi(private val context: Context) {
         internal val ID = Regex("[A-Za-z0-9-]{1,64}")
         val LEVELS = listOf("debug", "info", "warning", "error")
 
-        internal fun parseConnections(json: JSONObject): CoreConnectionsSnapshot {
+        internal fun parseConnections(json: JSONObject, liveTable: Boolean = false, owner: Int? = null): CoreConnectionsSnapshot {
             val array = json.optJSONArray("connections")
+            // The one-shot app action must include matching rows beyond the live display window.
+            val limit = when {
+                owner != null -> array?.length() ?: 0
+                liveTable -> 4096
+                else -> MAX_CONNECTIONS
+            }
             val seen = HashSet<String>()
-            val connections = (0 until minOf(array?.length() ?: 0, MAX_CONNECTIONS)).mapNotNull { index ->
+            val connections = (0 until minOf(array?.length() ?: 0, limit)).mapNotNull { index ->
                 val value = array?.optJSONObject(index) ?: return@mapNotNull null
+                val metadata = value.optJSONObject("metadata")
+                val uid = metadata?.optInt("uid", -1) ?: -1
+                if (owner != null && uid != owner) return@mapNotNull null
                 val id = value.text("id")
                 if (!isConnectionId(id) || !seen.add(id)) return@mapNotNull null
-                val metadata = value.optJSONObject("metadata")
                 val chains = value.optJSONArray("chains")
                 val rule = value.text("rule")
                 val host = metadata?.text("host")?.ifBlank { metadata.text("destinationIP") }.orEmpty()
@@ -535,7 +550,7 @@ class CoreApi(private val context: Context) {
                 }
                 CoreConnection(
                     id = id,
-                    uid = metadata?.optInt("uid", -1) ?: -1,
+                    uid = uid,
                     process = metadata?.text("process").orEmpty().take(120),
                     network = metadata?.text("network").orEmpty().take(16),
                     destination = (if (port.isBlank() || host.isBlank()) host else ConnectionEndpoint.withPort(host, port)).take(260),
@@ -550,7 +565,7 @@ class CoreApi(private val context: Context) {
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
-                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - MAX_CONNECTIONS).coerceAtLeast(0))
+                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - limit).coerceAtLeast(0))
         }
 
         /** Same as [ID] matching the whole id, without running a regex for every row of every poll. */

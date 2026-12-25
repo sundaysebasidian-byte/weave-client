@@ -1,0 +1,21 @@
+<resources>
+    <string name="auto_speed">速度</string>
+    <string name="auto_close_app">断开此应用的全部连接</string>
+    <string name="auto_node_stats">按节点记录流量</string>
+    <string name="auto_csv">导出 CSV</string>
+    <string name="auto_logs">导出脱敏日志</string>
+    <string name="auto_minutes">%1$d 分钟</string>
+    <string name="auto_minutes_range">1–1440 分钟</string>
+    <string name="auto_two_hours">2 小时</string>
+    <string name="auto_lock">应用锁</string>
+    <string name="auto_unlock">解锁 Weave</string>
+    <string name="auto_secure">设置系统锁屏密码</string>
+    <string name="auto_now">立即</string>
+    <string name="auto_trust">在可信 Wi-Fi 上暂停 VPN</string>
+    <string name="auto_trust_info">需要定位权限识别当前 Wi-Fi。暂停后流量将直连，离开后自动重连。</string>
+    <string name="auto_paused">可信 Wi-Fi · 流量直连</string>
+    <string name="auto_control">允许控制 VPN 和更新订阅</string>
+    <string name="auto_shortcuts">桌面快捷方式</string>
+    <string name="auto_shortcuts_scope">在启动器显示收藏节点名称和网络场景入口</string>
+    <string name="sg_harmony">设置 → WLAN → 当前网络 → 修改网络 → 高级选项 → 代理。选「手动」填写下方服务器和端口，提示时输入账号和密码。若有「自动配置」，粘贴下方 PAC 地址并保存。PAC 不包含账号和密码。</string>
+</resources>
