@@ -1271,7 +1271,7 @@ private fun SettingsCategoryStrip(
     val scroll = rememberScrollState()
     val current = pager.currentPage
     var scrubbing by remember { mutableStateOf(false) }
-    val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, Graphite.sunken) else
+    val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, scheme.surface) else
         Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
             .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape)
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -1312,7 +1312,7 @@ private fun SettingsCategoryStrip(
                 modifier = Modifier.selectableGroup(),
                 content = {
                     Box(
-                        Modifier.padding(4.dp).background(scheme.surface, CircleShape)
+                        Modifier.padding(4.dp).background(if (isGraphite()) Graphite.raised else scheme.surface, CircleShape)
                             .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape),
                     )
                     categories.forEachIndexed { index, category ->

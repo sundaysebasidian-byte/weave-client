@@ -141,8 +141,6 @@ internal fun LibrarySearchField(
                     .heightIn(min = WeaveUiTokens.minTouchTarget)
                     .clip(CircleShape)
                     .background(container)
-                    // Graphite keeps a lit top edge on the pill so it reads as glass, not a hole.
-                    .then(if (graphite) Modifier.border(0.5.dp, graphiteRim(top = 0.12f, bottom = 0.03f), CircleShape) else Modifier)
                     .border(1.dp, edge, CircleShape)
                     .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -8,9 +8,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.core.diagnostics.PacketCapture
 import io.weave.client.core.ipc.CoreIpc
 import io.weave.client.data.AppControlStore
+import io.weave.client.data.ProfileStorage
 import io.weave.client.data.crossProcessPreferences
 import io.weave.client.onEmulator
 import io.weave.client.watchdogMillis
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.After
@@ -48,6 +55,23 @@ class AppControlStoreTest {
         assertEquals(AppControlBook(emptyList(), nodeAlerts = true), store.book())
         assertThrows(IllegalArgumentException::class.java) { store.put(AppControl("fixture.one")) }
         assertThrows(IllegalArgumentException::class.java) { store.put(AppControl(context.packageName, offScreen = true)) }
+    }
+
+    /** A network callback creates the limits while a connection attempt holds the profile lock and waits for them. */
+    @Test fun creatingTheLimitsNeverWaitsForTheProfileLock() {
+        val created = CountDownLatch(1)
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            ProfileStorage.access(context) {
+                thread(isDaemon = true) {
+                    AppControlRuntime(context, scope, network = { null }, control = { null })
+                    created.countDown()
+                }
+                assertTrue("Creating the limits took the profile lock", created.await(5, TimeUnit.SECONDS))
+            }
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test fun oneDamagedRowKeepsTheOthersAndBlocksItsApp() {

@@ -34,6 +34,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.*
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -236,7 +237,10 @@ class ProductExperienceUiTest {
         val keys = listOf("connection-advanced", "routing", "protection", "diagnostics", "appearance", "data", "help")
         keys.forEach { key ->
             compose.onNodeWithTag("settings-jump-$key").performClick().assertIsSelected()
-            compose.onNodeWithTag("settings-jump-$key").assertIsDisplayed()
+            // Measured against the strip: this page is wider than the screen of a small emulator.
+            val tab = compose.onNodeWithTag("settings-jump-$key").getUnclippedBoundsInRoot()
+            val track = compose.onNodeWithTag("settings-tabs").getUnclippedBoundsInRoot()
+            assertTrue("$key leaves the strip", tab.left >= track.left && tab.right <= track.right)
         }
         compose.onNodeWithTag("settings-jump-connection-advanced").performClick()
         val strip = compose.onNodeWithTag("settings-tabs")

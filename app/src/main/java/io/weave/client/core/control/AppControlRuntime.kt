@@ -73,7 +73,9 @@ internal class AppControlRuntime(
     private val alerts = AppAlerts(context)
     private val power = context.getSystemService(PowerManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
-    private val ledger: AppControlLedger = ledger(store)
+    // Read on first use, not here: the service creates this object from network callbacks and from
+    // code that already holds the profile lock, and reading storage in both would deadlock.
+    private val ledger: AppControlLedger by lazy { ledger(store) }
     @Volatile private var book: AppControlBook? = null
     private var unreadable = false
     // An unknown network counts as metered: it must not cost money by mistake.

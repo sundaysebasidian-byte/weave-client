@@ -367,9 +367,9 @@ private fun ExitKind(icon: ImageVector, label: String, selected: Boolean, modifi
 internal fun Modifier.weaveCard(selected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
     val edge by androidx.compose.animation.animateColorAsState(
-        if (selected) scheme.primary.copy(alpha = 0.55f) else scheme.outline.copy(alpha = 0.18f), WeaveMotion.quick(), label = "card-edge",
+        if (selected) scheme.primary.copy(alpha = 0.55f) else if (isGraphite()) androidx.compose.ui.graphics.Color.Transparent else scheme.outline.copy(alpha = 0.18f), WeaveMotion.quick(), label = "card-edge",
     )
-    return background(scheme.surface.copy(alpha = if (selected) 0f else 0.86f), WeaveRowShape)
+    return background(scheme.surface.copy(alpha = if (selected) 0f else if (isGraphite()) 1f else 0.86f), WeaveRowShape)
         .border(if (selected) 1.dp else WeaveUiTokens.panelBorderWidth, edge, WeaveRowShape)
         .weaveSelectionSurface(selected)
 }

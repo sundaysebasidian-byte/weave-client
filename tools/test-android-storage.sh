@@ -378,6 +378,7 @@ quality_cases=(
   io.weave.client.ui.ControlToolsUiTest#captureNeedsAnAppAndItsFileCanBeDeleted
   io.weave.client.ui.ControlToolsUiTest#aFinishedFileStaysReachableWithoutAConnection
   io.weave.client.core.control.AppControlStoreTest#limitsAlertsAndUsageAreStoredApart
+  io.weave.client.core.control.AppControlStoreTest#creatingTheLimitsNeverWaitsForTheProfileLock
   io.weave.client.core.control.AppControlStoreTest#oneDamagedRowKeepsTheOthersAndBlocksItsApp
   io.weave.client.core.control.AppControlStoreTest#coreStatusIsParsedAndCrossesProcesses
   io.weave.client.core.control.AppControlStoreTest#captureStatusNamesWhyItEnded

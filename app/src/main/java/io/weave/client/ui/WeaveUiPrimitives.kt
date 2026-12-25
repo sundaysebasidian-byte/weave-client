@@ -125,6 +125,16 @@ internal fun LiquidGlassPanel(
         }
         return
     }
+    if (isGraphite()) {
+        // Dark cards are one flat tone. Only what floats above the page (the dock) is a step lighter.
+        val floats = elevation != null && elevation >= WeaveUiTokens.navigationElevation
+        Box(modifier.then(pressModifier).clip(shape)
+            .background(if (floats) Graphite.floating else MaterialTheme.colorScheme.surface)
+            .then(clickModifier)) {
+            content()
+        }
+        return
+    }
     val minimal = palette.group == WeaveAppearanceGroup.MINIMAL
     val minimalWhiteGreen = palette == WeavePalette.MINIMAL_WHITE_GREEN
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.35f
@@ -141,15 +151,7 @@ internal fun LiquidGlassPanel(
         primaryContainer,
         background,
     ) {
-        if (minimal && dark) {
-            // Only the graphite dark palette reaches here. Light falls from above: the top of the
-            // card is a shade brighter and the bottom settles just below the card color.
-            Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.lerp(surface, Color.White, 0.045f),
-                0.55f to surface,
-                1f to androidx.compose.ui.graphics.lerp(surface, Color.Black, 0.12f),
-            )
-        } else if (minimal) {
+        if (minimal) {
             Brush.linearGradient(
                 colors = if (minimalWhiteGreen) {
                     listOf(
@@ -187,14 +189,7 @@ internal fun LiquidGlassPanel(
             )
         }
     }
-    // Every dark canvas (minimal dark, and art palettes while the system is dark) gets the lit rim.
-    val minimalDark = isGraphite()
-    // Graphite cards get a rim that catches light on the top edge and fades along the sides; a flat
-    // grey outline looked dusty and a uniform white one drew a box around every card.
-    val edgeBrush = if (minimalDark) remember { graphiteRim(top = 0.12f, bottom = 0.04f) } else null
-    val edge = if (minimalDark) {
-        Color.White.copy(alpha = 0.06f)
-    } else if (minimal) {
+    val edge = if (minimal) {
         // Use the theme's neutral outline instead of a bright white stroke. It is more legible
         // on the white/green canvas and avoids the "dirty white + grey" look on adjacent cards.
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.58f else 0.42f)
@@ -214,10 +209,9 @@ internal fun LiquidGlassPanel(
             panelElevation,
             shape,
             clip = false,
-            // On the graphite canvas only a deep, dense shadow still separates a floating panel.
             // Light canvases take their own ink, thinned, so a shadow never greys the paper.
-            ambientColor = if (minimalDark) Color.Black.copy(alpha = 0.35f) else ink.copy(alpha = 0.20f),
-            spotColor = if (minimalDark) Color.Black.copy(alpha = 0.55f) else ink.copy(alpha = 0.28f),
+            ambientColor = ink.copy(alpha = 0.20f),
+            spotColor = ink.copy(alpha = 0.28f),
         )
     } else {
         Modifier
@@ -233,11 +227,7 @@ internal fun LiquidGlassPanel(
             .then(
                 if (showEdge) {
                     Modifier.border(
-                        if (edgeBrush != null) {
-                            BorderStroke(WeaveUiTokens.panelBorderWidth, edgeBrush)
-                        } else {
-                            BorderStroke(WeaveUiTokens.panelBorderWidth, edge)
-                        },
+                        BorderStroke(WeaveUiTokens.panelBorderWidth, edge),
                         shape,
                     )
                 } else {
@@ -256,15 +246,15 @@ internal fun LiquidGlassPanel(
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx())
                 val rim = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (minimalDark) 0.11f else if (dark) 0.20f else 0.78f),
+                        Color.White.copy(alpha = if (dark) 0.20f else 0.78f),
                         Color.White.copy(alpha = 0.025f),
-                        edge.copy(alpha = if (minimalDark) 0.03f else if (dark) 0.15f else 0.30f),
+                        edge.copy(alpha = if (dark) 0.15f else 0.30f),
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height),
                 )
                 val topLight = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = if (minimalDark) 0.028f else if (dark) 0.035f else if (minimal) 0.05f else 0.10f), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = if (dark) 0.035f else if (minimal) 0.05f else 0.10f), Color.Transparent),
                     endY = minOf(size.height, 104.dp.toPx()).coerceAtLeast(1f),
                 )
                 onDrawBehind {
@@ -272,9 +262,7 @@ internal fun LiquidGlassPanel(
                     if (showEdge) drawRect(topLight)
                     // Match the real panel silhouette; short rows no longer get an unrelated
                     // second corner radius or a flat highlight across their rounded corners.
-                    // Graphite already lights its top edge through the border; a second diagonal
-                    // rim there doubled the outline.
-                    if (showEdge && !minimalDark) translate(inset, inset) {
+                    if (showEdge) translate(inset, inset) {
                         drawOutline(outline, rim, style = stroke)
                     }
                 }

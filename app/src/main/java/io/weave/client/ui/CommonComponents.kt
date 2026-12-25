@@ -200,7 +200,6 @@ internal fun WeaveIconTile(
     Box(
         modifier = modifier
             .size(WeaveUiTokens.iconTile)
-            // Graphite tiles are small raised keys: lit from above with a glinting top edge.
             .then(if (isGraphite()) Modifier.graphiteRaised(shape, base = container.compositeOver(MaterialTheme.colorScheme.surface)) else Modifier.clip(shape).background(container)),
         contentAlignment = Alignment.Center,
     ) {
@@ -366,7 +365,7 @@ internal fun InformationDialog(
 /** A rim that is bright where light falls on it and settles into the outline below. */
 @Composable
 internal fun weaveRimBrush(): androidx.compose.ui.graphics.Brush {
-    if (isGraphite()) return graphiteRim(top = 0.16f, bottom = 0.045f)
+    if (isGraphite()) return androidx.compose.ui.graphics.SolidColor(Color.Transparent)
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.35f
     val top = Color.White.copy(alpha = if (dark) 0.16f else 0.95f)
