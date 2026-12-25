@@ -126,7 +126,14 @@ public sealed class RouteTarget
 public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-    public void RefreshLanguage() => PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
+    public void RefreshLanguage()
+    {
+        PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
+        PropertyChanged?.Invoke(this, new(nameof(DeleteLabel)));
+    }
+    // The routing record contains an executable name, not verified icon artwork.
+    [JsonIgnore] public string AppMark => RouteAppMark.From(ProcessName);
+    [JsonIgnore] public string DeleteLabel => L.F($"删除 {ProcessName} 的分流规则");
     [JsonIgnore]
     public string TargetLabel => Target.Kind switch
     {

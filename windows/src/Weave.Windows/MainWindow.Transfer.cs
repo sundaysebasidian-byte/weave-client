@@ -76,6 +76,7 @@ public sealed partial class MainWindow
     }
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
+        if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
         await RunCancellableAsync(async token =>
         {
             _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
@@ -95,6 +96,7 @@ public sealed partial class MainWindow
     }
     private async void ConfirmTransfer_Click(object sender, RoutedEventArgs e)
     {
+        if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
         var selected = ReceivePreview.SelectedItems.Cast<TransferSubscription>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
         await RunCancellableAsync(async token =>

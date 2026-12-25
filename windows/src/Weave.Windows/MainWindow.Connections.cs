@@ -67,7 +67,7 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tabs, "ConnectionInspectorViews");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(connectionsTab, "LiveConnectionsView");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appsTab, "ObservedAppTrafficView");
-            var appList = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270, MinWidth = 250,
+            var appList = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 270, MinWidth = 250,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
             var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter, L.T("筛选活动连接"));
@@ -76,9 +76,13 @@ public sealed partial class MainWindow
             var showApps = false;
             var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            controls.Children.Add(refresh); controls.Children.Add(closeOne);
+            var draftWarning = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(draftWarning, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+            var draftRule = new Button { Content = L.T("起草分流规则"), IsEnabled = false, Visibility = Visibility.Collapsed };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(draftRule, "DraftObservedAppRoute");
+            controls.Children.Add(refresh); controls.Children.Add(closeOne); controls.Children.Add(draftRule);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(draftWarning); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
@@ -88,6 +92,18 @@ public sealed partial class MainWindow
             var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
             string? lastTerm = null, lastAppTerm = null;
             string sampleVolume = "";
+            string? pendingApp = null, confirmedDraft = null, selectedForRoute = null, replacedDraft = null;
+            void ResetDraftAction()
+            {
+                pendingApp = confirmedDraft = null;
+                draftWarning.Visibility = Visibility.Collapsed;
+                var name = (appList.SelectedItem as ListViewItem)?.Tag as string;
+                var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
+                draftRule.Content = L.T(state == ObservedRouteDraftState.AlreadySaved ? "已有分流规则" : "起草分流规则");
+                draftRule.IsEnabled = !busy && current is not null && showApps && ReferenceEquals(_model.ActiveConnection, session)
+                    && state is ObservedRouteDraftState.Ready or ObservedRouteDraftState.ConfirmReplacement;
+            }
+            appList.SelectionChanged += (_, _) => ResetDraftAction();
             void FilterApps()
             {
                 if (current is null || !showApps || token.IsCancellationRequested) return;
@@ -95,7 +111,9 @@ public sealed partial class MainWindow
                 if (string.Equals(term, lastAppTerm, StringComparison.OrdinalIgnoreCase)) return;
                 lastAppTerm = term;
                 string unknown = L.T("未识别应用");
-                OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown));
+                OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown),
+                    view => { if (view.IsSelected) view.IsSelected = false; });
+                ResetDraftAction();
                 status.Text = FormatObservedAppSummary(current, sampleVolume, term.Length == 0 ? null : appList.Items.Count);
             }
             appFilter.TextChanged += (_, _) => FilterApps();
@@ -135,7 +153,7 @@ public sealed partial class MainWindow
             async Task ReadPageAsync(bool requestedApps, Guid? endId)
             {
                 current = null; lastTerm = lastAppTerm = null; cached.Clear(); appRows.Clear();
-                appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
+                appList.Items.Clear(); list.Items.Clear(); ResetDraftAction(); status.Text = L.T("正在读取连接…");
                 try
                 {
                     if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
@@ -181,14 +199,15 @@ public sealed partial class MainWindow
                         endId = null; // a close action is never replayed for the next view
                     } while (!token.IsCancellationRequested && requestedApps != showApps);
                 }
-                finally { busy = false; if (!token.IsCancellationRequested) refresh.IsEnabled = true; }
+                finally { busy = false; if (!token.IsCancellationRequested) { refresh.IsEnabled = true; ResetDraftAction(); } }
             }
             async Task SwitchAsync(bool toApps)
             {
                 if (toApps == showApps || token.IsCancellationRequested) return;
                 showApps = toApps;
                 filter.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
-                appFilter.Visibility = appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
+                appFilter.Visibility = appList.Visibility = draftRule.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
+                ResetDraftAction();
                 await ReloadAsync();
             }
             tabs.SelectionChanged += async (_, _) =>
@@ -198,9 +217,41 @@ public sealed partial class MainWindow
             list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
             refresh.Click += async (_, _) => await ReloadAsync();
             closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
+            draftRule.Click += (_, _) =>
+            {
+                if (busy || !showApps || current is null || token.IsCancellationRequested ||
+                    !ReferenceEquals(_model.ActiveConnection, session) || appList.SelectedItem is not ListViewItem { Tag: string name })
+                { ResetDraftAction(); return; }
+                var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
+                if (state is ObservedRouteDraftState.Unavailable or ObservedRouteDraftState.AlreadySaved) { ResetDraftAction(); return; }
+                if (state == ObservedRouteDraftState.ConfirmReplacement && (pendingApp != name || confirmedDraft != ProcessNameBox.Text))
+                {
+                    pendingApp = name; confirmedDraft = ProcessNameBox.Text;
+                    draftRule.Content = L.T("替换草稿进程名");
+                    draftWarning.Text = L.T("已有未保存的进程名。再次点击只替换进程名，其他设置不变。");
+                    draftWarning.Visibility = Visibility.Visible;
+                    return;
+                }
+                selectedForRoute = name; replacedDraft = state == ObservedRouteDraftState.ConfirmReplacement ? confirmedDraft : null;
+                dialog.Hide();
+            };
             dialog.Opened += async (_, _) => await ReloadAsync();
             dialog.Closing += (_, _) => life.Cancel();
             await dialog.ShowAsync();
+            if (selectedForRoute is not { } appName || _closed || _lifetime.IsCancellationRequested || !ReferenceEquals(_model.ActiveConnection, session)) return;
+            var latest = ObservedRouteDraft.Assess(appName, ProcessNameBox.Text, _model.AppRoutes);
+            if (latest != ObservedRouteDraftState.Ready && !(latest == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
+            NavigateTo("2");
+            ProcessNameBox.Text = appName;
+            // The closing dialog restores its own focus. Wait for the newly shown
+            // routing page's layout, without stealing focus after a later navigation.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_closed || _page != "2" || ProcessNameBox.Text != appName) return;
+                RoutesPanel.UpdateLayout();
+                ProcessNameBox.Focus(FocusState.Keyboard);
+            });
+            MessageText.Text = L.T("已填入进程名。选择出口后保存规则；现在尚未更改分流。");
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
         { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
@@ -221,7 +272,7 @@ public sealed partial class MainWindow
                 TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
             var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = part, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(part)}%"));
-            tile.Children.Add(bar); yield return (app, new ListViewItem { Content = tile, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+            tile.Children.Add(bar); yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
     }
 
