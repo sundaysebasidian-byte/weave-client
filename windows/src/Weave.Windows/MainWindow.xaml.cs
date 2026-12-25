@@ -31,6 +31,8 @@ public sealed partial class MainWindow : Window
     private TrayIcon? _tray;
     private bool _hiddenToTray;
     private bool _dataLoaded;
+    private bool _initialReadRunning;
+    private readonly DomainRuleDraft _domainDraft = new();
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
     private bool _connectAccent = true;
@@ -148,13 +150,26 @@ public sealed partial class MainWindow : Window
     }
 
     // Registry recovery and the encrypted vault are read on a worker; selections and preferences are restored here.
+    private async void RetryInitialRead_Click(object sender, RoutedEventArgs e) => await InitializeDataAsync();
+
     private async Task InitializeDataAsync()
     {
+        if (_closed || _dataLoaded || _initialReadRunning) return;
+        _initialReadRunning = true;
+        RetryInitialReadButton.IsEnabled = false;
         try
         {
             try { await _model.LoadAsync(_lifetime.Token); }
             catch (OperationCanceledException) { return; }
-            catch (Exception) { if (!_closed) MessageText.Text = L.T("本地配置读取失败。原文件已保留，请检查当前 Windows 用户与文件权限。"); }
+            catch (Exception)
+            {
+                if (!_closed)
+                {
+                    RouteReadWarning.Visibility = Visibility.Visible;
+                    MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
+                }
+                return;
+            }
             if (_closed) return;
             if (PreviewFixtures.Demo && _model.Subscriptions.Count == 0)
             {
@@ -167,15 +182,29 @@ public sealed partial class MainWindow : Window
                 RouteSubscriptionComboBox.SelectedIndex = 0;
                 SubscriptionListView.SelectedItem = _model.Subscriptions[0]; // also fills the node table
             }
-            LoadPreferences();
+            if (!TryLoadPreferences())
+            {
+                RouteReadWarning.Visibility = Visibility.Visible;
+                MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
+                return;
+            }
             _dataLoaded = true;
+            SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
+            DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
+            RouteReadWarning.Visibility = Visibility.Collapsed;
+            RouteSaveButton.IsEnabled = true;
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
         }
-        finally { _dataReady.TrySetResult(); }
+        finally
+        {
+            _initialReadRunning = false;
+            if (!_closed) RetryInitialReadButton.IsEnabled = !_dataLoaded;
+            _dataReady.TrySetResult(); // capture/diagnostics may also report a failed attempt
+        }
     }
 
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -228,6 +257,11 @@ public sealed partial class MainWindow : Window
 
     private async void AddRouteButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             var mode = RouteTargetModeComboBox.SelectedIndex;
@@ -333,6 +367,16 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
+        if (RoutingSelector.SelectedIndex == 0 && _domainDraft.Differs(DomainRulesBox.Text))
+        {
+            MessageText.Text = L.T("自订域名规则有未保存的修改。请先在分流页保存或恢复原文，再连接。");
+            return;
+        }
         var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         if (RoutingSelector.SelectedIndex != 2 && _missingFixedNodeId is not null)
         {
@@ -347,7 +391,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        SavePreferences();
+        if (!TrySavePreferences()) return;
         await RunActionAsync(async () =>
         {
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -362,7 +406,7 @@ public sealed partial class MainWindow : Window
             _model.NetworkOptions = new WindowsNetworkOptions { Ipv6Enabled = Ipv6Toggle.IsOn,
                 EnableTun = TunToggle.IsOn, ChinaDirect = ChinaDirectToggle.IsOn,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
-                DomainRules = RoutingSelector.SelectedIndex == 0 ? DomainRoute.Parse(DomainRulesBox.Text) : Array.Empty<DomainRoute>(),
+                DomainRules = RoutingSelector.SelectedIndex == 0 ? DomainRoute.Parse(_domainDraft.Committed) : Array.Empty<DomainRoute>(),
                 ChainEntrySubscriptionId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainNode.SelectedItem as ProxyNode)?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = (RoutingMode)Math.Max(0, RoutingSelector.SelectedIndex),
@@ -759,36 +803,35 @@ public sealed partial class MainWindow : Window
     private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
     private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
-    private sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
-    private void SavePreferences()
+    private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
-        if (!_dataLoaded) return;
+        if (!_dataLoaded) return false;
         try
         {
             var value = new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
                 (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
                 Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id, DomainRulesBox.Text);
+                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id, explicitDomainDraft ?? _domainDraft.Committed);
             Directory.CreateDirectory(Path.GetDirectoryName(PreferencesPath)!);
             var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
             try { AtomicFile.WriteAllBytes(PreferencesPath, new WindowsDpapiProtector().Protect(data)); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { MessageText.Text = L.T("偏好暂未保存"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            MessageText.Text = L.T("偏好暂未保存");
+            return false;
+        }
     }
-    private void LoadPreferences()
+    private bool TryLoadPreferences()
     {
         try
         {
-            if (!File.Exists(PreferencesPath)) return;
-            var data = new WindowsDpapiProtector().Unprotect(File.ReadAllBytes(PreferencesPath));
-            Preferences? value;
-            try { value = System.Text.Json.JsonSerializer.Deserialize<Preferences>(data); }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
-            if (value is null) return;
+            var value = _model.InitialPreferences;
+            if (value is null) return true; // All three stores were read; preferences genuinely absent.
             var record = _model.Subscriptions.FirstOrDefault(item => item.Id == value.SubscriptionId);
             if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
             else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }
@@ -800,9 +843,11 @@ public sealed partial class MainWindow : Window
             TunToggle.IsOn = value.Tun; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);
             ChainNode.SelectedItem = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes.FirstOrDefault(node => node.Id == value.ChainNodeId);
-            DomainRulesBox.Text = value.DomainRules;
+            _domainDraft.Restore(value.DomainRules);
+            DomainRulesBox.Text = _domainDraft.Committed;
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     private async void MainWindow_Closed(object sender, WindowEventArgs args)
@@ -813,7 +858,7 @@ public sealed partial class MainWindow : Window
         if (_shuttingDown || _shutdownComplete) return;
         _shuttingDown = true;
         Knot.StopRenderingForShutdown();
-        SavePreferences();
+        TrySavePreferences();
         _closed = true;
         StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
@@ -841,7 +886,18 @@ public sealed partial class MainWindow : Window
     }
     private void ValidateRules_Click(object sender, RoutedEventArgs e)
     {
-        try { var rules = DomainRoute.Parse(DomainRulesBox.Text); SavePreferences(); MarkSettingsDirty(); MessageText.Text = L.F($"已保存 {rules.Count} 条规则，重新连接后生效"); }
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
+        try
+        {
+            var count = _domainDraft.ValidateAndSave(DomainRulesBox.Text, text => TrySavePreferences(text));
+            if (count is null) return;
+            MarkSettingsDirty();
+            MessageText.Text = count == 1 ? L.T("已保存 1 条规则，重新连接后生效") : L.F($"已保存 {count.Value} 条规则，重新连接后生效");
+        }
         catch (InvalidDataException error) { MessageText.Text = error.Message; }
     }
 
